@@ -40,6 +40,9 @@ namespace writer
 
         void init() override;
         void execute() override;
+        // The open file's unsaved edits written before the window goes (<path>.unsaved when the
+        // file changed on disk meanwhile)
+        void onShutdown() override;
 
         void onEvent(const pg::OnMouseClick& event) override;
         void onEvent(const pg::OnMouseMove& event) override;
@@ -121,6 +124,7 @@ namespace writer
         Autosave autosave;
         double lastDiskCheck = 0.0;
         bool diskBar = false;
+        bool savedDuringCommand = false;    // the open file saved while a command ran
         std::optional<Confirm> confirm;
 
         std::deque<LogLine> log;

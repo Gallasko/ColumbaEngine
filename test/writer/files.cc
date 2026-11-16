@@ -139,6 +139,15 @@ TEST(WriterFileRules, DiskVerdict)
     EXPECT_EQ(diskVerdict("a", std::nullopt, true), DiskVerdict::Ask);
 }
 
+// Final review, Important 2: edits saved while a command ran are not reloaded away when the
+// command then rewrites the file: the bar asks, even with nothing unsaved
+TEST(WriterFileRules, AFileSavedDuringACommandAsksBeforeReloading)
+{
+    EXPECT_EQ(diskVerdict("mine", std::string("the command's"), false, true), DiskVerdict::Ask);
+    EXPECT_EQ(diskVerdict("mine", std::string("mine"), false, true), DiskVerdict::Same);
+    EXPECT_EQ(diskVerdict("mine", std::string("the command's"), false, false), DiskVerdict::Reload);
+}
+
 TEST(WriterFileRules, AutosaveTwoSecondsAfterTheLastEdit)
 {
     Autosave autosave;

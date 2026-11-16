@@ -143,13 +143,13 @@ namespace writer
         return true;
     }
 
-    DiskVerdict diskVerdict(const std::string& known, const std::optional<std::string>& onDisk, bool dirty)
+    DiskVerdict diskVerdict(const std::string& known, const std::optional<std::string>& onDisk, bool dirty, bool savedDuringCommand)
     {
         if (not onDisk)
             return dirty ? DiskVerdict::Ask : DiskVerdict::Same;
         if (*onDisk == known)
             return DiskVerdict::Same;
-        return dirty ? DiskVerdict::Ask : DiskVerdict::Reload;
+        return dirty or savedDuringCommand ? DiskVerdict::Ask : DiskVerdict::Reload;
     }
 
     std::string confirmQuestion(const std::vector<std::string>& args, const ArticleState& state)

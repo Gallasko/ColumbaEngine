@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <iostream>
 
 #ifdef _WIN32
 #include <SDL.h>
@@ -164,6 +165,21 @@ namespace writer
             layout();
     }
 
+    void WriterSystem::onShutdown()
+    {
+        auto e = editor();
+        if (not e or not hasOpen or not open.editable or not e->dirty())
+            return;
+        if (save())
+            return;
+        // Changed on disk while it was edited: the author's text kept beside it
+        const std::string kept = open.path + ".unsaved";
+        if (writeFile(kept, e->text()))
+            std::cerr << "writer: " << open.path << " changed on disk; your unsaved text is in " << kept << std::endl;
+        else
+            std::cerr << "writer: could not save your text of " << open.path << std::endl;
+    }
+
     // ------------------------------------------------------------------------------- articles and files
 
     void WriterSystem::loadArticles()
@@ -196,11 +212,26 @@ namespace writer
         if (not save())
             return;
         slug = wanted;
+        // A command still running (it may be another article's) stays shown and keeps the buttons off
+        const bool busy = app.busy;
+        const std::vector<std::string> running = app.runningArgs;
         app = AppState();
+        app.busy = busy;
+        app.runningArgs = running;
         hasOpen = false;
+        open = FileEntry();
+        if (auto e = editor())
+        {
+            e->setText("");
+            e->readOnly = true;
+        }
         refreshState();
         if (not app.article)
+        {
+            // Its plan cannot be read: open it, to fix it
+            openRel("plan.md");
             return;
+        }
 
         // Open what the next step is about, else the plan
         Screen screen = buildScreen(app);
@@ -257,7 +288,7 @@ namespace writer
             entry.rel = rel;
             entry.label = rel;
         }
-        entry.editable = isEditable(entry.kind);
+        entry.editable = isEditable(entry.kind) and readFile(entry.path).has_value();
         openEntry(entry);
     }
 
@@ -286,6 +317,7 @@ namespace writer
         open = entry;
         hasOpen = true;
         known = text;
+        savedDuringCommand = false;
         markers = countMarkers(text);
         app.openPath = entry.rel;
         autosave.saved();
@@ -348,6 +380,8 @@ namespace writer
         known = text;
         e->markSaved();
         autosave.saved();
+        if (app.busy)
+            savedDuringCommand = true;
         // A saved chapter can change the next step (write → mine, a stitch due again)
         if (open.kind == FileKind::Kept or open.kind == FileKind::Plan)
             refreshState();
@@ -361,7 +395,7 @@ namespace writer
         if (not e or not hasOpen or open.kind == FileKind::Posts or diskBar)
             return;
         auto onDisk = readFile(open.path);
-        switch (diskVerdict(known, onDisk, e->dirty()))
+        switch (diskVerdict(known, onDisk, e->dirty(), savedDuringCommand))
         {
             case DiskVerdict::Same:
                 break;
@@ -439,7 +473,7 @@ namespace writer
         refreshState();
 
         // Open what the step made: the kept chapter after a pick or mine, the first draft after a draft
-        if (not event.failed and event.args.size() >= 3 and app.article)
+        if (not event.failed and event.args.size() >= 3 and event.args[1] == slug and app.article)
         {
             const std::string& command = event.args[0];
             const int n = std::atoi(event.args[2].c_str());
@@ -451,6 +485,8 @@ namespace writer
                         openRel("chapters/" + twoDigits(n) + "-" + c.drafts[0] + ".md");
         }
         checkDisk();
+        // What the command wrote has been compared: later changes are other programs'
+        savedDuringCommand = false;
         needsLayout = true;
     }
 
@@ -793,10 +829,13 @@ namespace writer
                 diskBar = false;
             }, 5.0f);
             button("disk.keep", x + 100.0f, y0 + 3.0f, 110.0f, BarH - 6.0f, "Keep mine", true, [this]() {
-                // What is on disk now counts as seen: the next save writes the author's text over it
+                // What is on disk now counts as seen: the author's text goes over it, now when it
+                // has nothing unsaved (saved during a command that then wrote the file), else at the next save
                 if (auto onDisk = readFile(open.path))
                     known = *onDisk;
                 diskBar = false;
+                if (auto e = editor(); e and not e->dirty() and open.editable and writeFile(open.path, e->text()))
+                    known = e->text();
             }, 5.0f);
             top += BarH;
         }

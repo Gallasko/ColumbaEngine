@@ -39,8 +39,9 @@ namespace writer
     bool writeFile(const std::string& path, const std::string& text);     // through <path>.tmp, then renamed
 
     enum class DiskVerdict { Same, Reload, Ask };
-    // The file open in the editor against what is on disk now (none: removed)
-    DiskVerdict diskVerdict(const std::string& known, const std::optional<std::string>& onDisk, bool dirty);
+    // The file open in the editor against what is on disk now (none: removed). savedDuringCommand:
+    // the author saved it while a command ran, so a change now may be the command writing over it
+    DiskVerdict diskVerdict(const std::string& known, const std::optional<std::string>& onDisk, bool dirty, bool savedDuringCommand = false);
 
     // Due 2 s after the last edit
     struct Autosave
