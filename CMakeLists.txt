@@ -488,6 +488,7 @@ if(NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
         # The os module is built into the command-line tools only, never into an engine library a
         # game links: a game cannot run a command by construction
         src/Engine/Helpers/osmodule.cpp
+        src/Engine/Helpers/process.cpp
         examples/PgCompiler/constant_uniformity_pass.cpp
     )
 
@@ -1600,6 +1601,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         target_sources(PgCompiler PRIVATE
             examples/PgCompiler/application.cpp
             src/Engine/Helpers/osmodule.cpp
+            src/Engine/Helpers/process.cpp
             examples/PgCompiler/constant_uniformity_pass.cpp
         )
 
@@ -1889,6 +1891,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
 
         target_sources(test_compiler PRIVATE
             src/Engine/Helpers/osmodule.cpp
+            src/Engine/Helpers/process.cpp
             test/pgcompiler/ast_parser_parity.cc
             test/pgcompiler/differential_testbench.cc
             test/pgcompiler/unit/test_ast_passes.cc
@@ -1911,6 +1914,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/pgcompiler/unit/test_import_as.cc
             test/pgcompiler/unit/test_json_module.cc
             test/pgcompiler/unit/test_os_module.cc
+            test/pgcompiler/unit/test_process.cc
         )
 
         # Include directories for compiler tests
