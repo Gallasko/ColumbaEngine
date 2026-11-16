@@ -45,15 +45,19 @@ namespace pg
             wantedColumn_.reset();
             undo_.clear();
             redo_.clear();
+            groupStart_.clear();
             groupOpen_ = false;
             edited();
         }
 
-        void TextBuffer::restore(const Snapshot& s)
+        void TextBuffer::apply(size_t first, size_t removeCount, const std::vector<std::string>& insert, TextPos cursor, std::optional<TextPos> anchor)
         {
-            lines_ = s.lines;
-            cursor_ = s.cursor;
-            anchor_ = s.anchor;
+            lines_.erase(lines_.begin() + static_cast<long>(first), lines_.begin() + static_cast<long>(first + removeCount));
+            lines_.insert(lines_.begin() + static_cast<long>(first), insert.begin(), insert.end());
+            if (lines_.empty())
+                lines_.emplace_back();
+            cursor_ = cursor;
+            anchor_ = anchor;
             wantedColumn_.reset();
             edited();
         }
@@ -64,10 +68,16 @@ namespace pg
                 return;
             // Typing joins the open typing group, except a word starting after a non-word
             // character (a space, a comma); backspaces join backspaces; anything else is alone
-            const bool joins = groupOpen_ and kind == groupKind_ and kind != EditKind::Other and not hasSelection() and not (kind == EditKind::Typing and startsWord and not lastTypedWordByte_);
+            const bool joins = groupOpen_ and kind == groupKind_ and kind != EditKind::Other and not hasSelection() and not (kind == EditKind::Typing and startsWord and not lastTypedWordByte_) and not undo_.empty();
             if (not joins)
             {
-                undo_.push_back(UndoGroup{snapshot(), snapshot()});
+                UndoGroup group;
+                group.cursorBefore = cursor_;
+                group.anchorBefore = anchor_;
+                undo_.push_back(std::move(group));
+                if (undo_.size() > MaxUndoSteps)
+                    undo_.erase(undo_.begin());
+                groupStart_ = lines_;
                 groupOpen_ = true;
                 groupKind_ = kind;
             }
@@ -77,34 +87,65 @@ namespace pg
         {
             if (--editDepth_ > 0)
                 return;
-            undo_.back().after = snapshot();
+            // Only the lines that differ from the group's start are kept
+            UndoGroup& group = undo_.back();
+            size_t prefix = 0;
+            while (prefix < groupStart_.size() and prefix < lines_.size() and groupStart_[prefix] == lines_[prefix])
+                ++prefix;
+            size_t suffix = 0;
+            while (suffix < groupStart_.size() - prefix and suffix < lines_.size() - prefix and groupStart_[groupStart_.size() - 1 - suffix] == lines_[lines_.size() - 1 - suffix])
+                ++suffix;
+            group.first = prefix;
+            group.oldLines.assign(groupStart_.begin() + static_cast<long>(prefix), groupStart_.end() - static_cast<long>(suffix));
+            group.newLines.assign(lines_.begin() + static_cast<long>(prefix), lines_.end() - static_cast<long>(suffix));
+            group.cursorAfter = cursor_;
+            group.anchorAfter = anchor_;
             redo_.clear();
             if (kind == EditKind::Other)
+            {
                 groupOpen_ = false;
+                groupStart_.clear();
+            }
         }
 
         bool TextBuffer::undo()
         {
             groupOpen_ = false;
+            groupStart_.clear();
             if (undo_.empty())
                 return false;
-            UndoGroup group = undo_.back();
+            UndoGroup group = std::move(undo_.back());
             undo_.pop_back();
-            restore(group.before);
-            redo_.push_back(group);
+            apply(group.first, group.newLines.size(), group.oldLines, group.cursorBefore, group.anchorBefore);
+            redo_.push_back(std::move(group));
             return true;
         }
 
         bool TextBuffer::redo()
         {
             groupOpen_ = false;
+            groupStart_.clear();
             if (redo_.empty())
                 return false;
-            UndoGroup group = redo_.back();
+            UndoGroup group = std::move(redo_.back());
             redo_.pop_back();
-            restore(group.after);
-            undo_.push_back(group);
+            apply(group.first, group.oldLines.size(), group.newLines, group.cursorAfter, group.anchorAfter);
+            undo_.push_back(std::move(group));
             return true;
+        }
+
+        size_t TextBuffer::undoBytes() const
+        {
+            size_t bytes = 0;
+            for (const auto* history : {&undo_, &redo_})
+                for (const UndoGroup& g : *history)
+                {
+                    for (const auto& l : g.oldLines)
+                        bytes += l.size() + 1;
+                    for (const auto& l : g.newLines)
+                        bytes += l.size() + 1;
+                }
+            return bytes;
         }
 
         std::string TextBuffer::text() const

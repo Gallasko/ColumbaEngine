@@ -12,6 +12,12 @@
 #include "ECS/entitysystem.h"
 #include "mocklogger.h"
 #include "Input/clipboard.h"
+#include "Input/input.h"
+#include "UI/texteditor/texteditor.h"
+#include "UI/focusable.h"
+#include "2D/simple2dobject.h"
+
+#include <SDL2/SDL.h>
 
 namespace pg
 {
@@ -666,6 +672,149 @@ namespace pg
             ecs.executeOnce();
             EXPECT_EQ(setTo, "");
             EXPECT_EQ(catcher->got.size(), 1u);
+        }
+
+        // ---------------------------------------------------------------- Review fixes: the model
+
+        TEST(TextBuffer, UndoKeepsOnlyWhatChanged)
+        {
+            std::string text;
+            for (int i = 0; i < 300; ++i)
+                text += "a line of fifty bytes, more or less, to fill a doc\n";
+            TextBuffer b(text);
+            b.setCursor({150, 10}, false);
+            for (int w = 0; w < 500; ++w)
+                typeEach(b, "ab ");
+            // 500 words in a 15 KB text: two whole copies a step would be 15 MB; a step keeps
+            // only its line (here one line growing to about 1.5 KB), under 2 MB in all
+            EXPECT_LT(b.undoBytes(), 2u * 1024u * 1024u);
+            EXPECT_TRUE(b.undo());
+            EXPECT_EQ(b.lines().size(), 301u);
+        }
+
+        TEST(TextBuffer, UndoHistoryIsCapped)
+        {
+            TextBuffer b;
+            for (int i = 0; i < 1500; ++i)
+            {
+                typeEach(b, "x");
+                b.breakUndoGroup();
+            }
+            int undone = 0;
+            while (b.undo())
+                ++undone;
+            EXPECT_EQ(undone, 1000);
+        }
+
+        TEST(Search, NextMatchInclusive)
+        {
+            const std::vector<std::string> lines{"foo foo"};
+            auto matches = texteditor::findAll(lines, "foo");
+            auto strict = texteditor::nextMatch(matches, TextPos{0, 0}, false);
+            auto here = texteditor::nextMatch(matches, TextPos{0, 0}, false, true);
+            ASSERT_TRUE(strict and here);
+            EXPECT_EQ(strict->start, 4u);
+            EXPECT_EQ(here->start, 0u);
+        }
+
+        TEST(Wrap, FewMeasuresForALongLine)
+        {
+            FixedMeasure m;
+            std::string line;
+            for (int i = 0; i < 200; ++i)
+                line += "word word ";
+            std::vector<std::string> lines{line};
+            texteditor::WrapLayout w;
+            w.rebuild(lines, 1000, m.fn());
+            // 2000 bytes, 100 a visual line: measuring every code point would be about 2000 calls
+            EXPECT_LT(m.calls, 600u);
+            std::string joined;
+            for (const auto& piece : piecesOf(w, lines))
+            {
+                EXPECT_LE(piece.size(), 100u);
+                joined += piece;
+            }
+            EXPECT_EQ(joined, line);
+        }
+
+        // ---------------------------------------------------------------- Review fixes: the widget
+
+        namespace
+        {
+            struct EditorFixture
+            {
+                MockLogger<> logger;
+                EntitySystem ecs;
+                MasterRenderer renderer;
+                Input input;
+
+                EditorFixture()
+                {
+                    ecs.createSystem<PositionComponentSystem>();
+                    auto* ttf = ecs.createSystem<TTFTextSystem>(&renderer);
+                    ttf->registerFont("fonts/Inter-Regular.ttf", "editor", 16);
+                    ecs.createSystem<FocusableSystem>();
+                    ecs.createSystem<TextEditorSystem>();
+                }
+
+                void run(int passes = 4)
+                {
+                    for (int i = 0; i < passes; ++i)
+                        ecs.executeOnce();
+                }
+
+                CompRef<TextEditorComponent> editorOf(_unique_id id)
+                {
+                    return ecs.getEntity(id)->get<TextEditorComponent>();
+                }
+
+                std::string lineText(_unique_id editorId, size_t i)
+                {
+                    auto editor = editorOf(editorId);
+                    if (i >= editor->lineTexts.size())
+                        return "";
+                    auto ent = ecs.getEntity(editor->lineTexts[i]);
+                    return ent and ent->has<TTFText>() ? ent->get<TTFText>()->text : "";
+                }
+            };
+        }
+
+        TEST(TextEditorWidget, UnfocusedEditorDrawsItsText)
+        {
+            EditorFixture f;
+            auto editor = makeTextEditor(&f.ecs, 0.0f, 0.0f, 400.0f, 300.0f, "hello world");
+            f.run(6);
+            EXPECT_NE(f.lineText(editor.entity.id, 0).find("hello"), std::string::npos);
+        }
+
+        TEST(TextEditorWidget, DeletingTheEditorRemovesItsParts)
+        {
+            EditorFixture f;
+            auto editor = makeTextEditor(&f.ecs, 0.0f, 0.0f, 400.0f, 300.0f, "one\ntwo");
+            f.run(6);
+            auto comp = f.editorOf(editor.entity.id);
+            std::vector<_unique_id> parts = comp->lineTexts;
+            parts.push_back(comp->background);
+            parts.push_back(comp->cursorRect);
+            ASSERT_GT(parts.size(), 2u);
+            f.ecs.removeEntity(editor.entity.id);
+            f.run(3);
+            for (_unique_id id : parts)
+                EXPECT_EQ(f.ecs.getEntity(id), nullptr) << "part " << id;
+        }
+
+        TEST(TextEditorWidget, HiddenEditorIgnoresClicksAndDrawsNothing)
+        {
+            EditorFixture f;
+            auto shown = makeTextEditor(&f.ecs, 0.0f, 0.0f, 400.0f, 300.0f, "hello world");
+            auto hidden = makeTextEditor(&f.ecs, 0.0f, 0.0f, 400.0f, 300.0f, "hello world");
+            hidden.get<PositionComponent>()->setVisible(false);
+            f.run(6);
+            f.ecs.sendEvent(OnMouseClick(Point2D{200.0f, 10.0f}, SDL_BUTTON_LEFT));
+            f.run(2);
+            EXPECT_GT(f.editorOf(shown.entity.id)->buffer.cursor().column, 0u);
+            EXPECT_EQ(f.editorOf(hidden.entity.id)->buffer.cursor().column, 0u);
+            EXPECT_EQ(f.lineText(hidden.entity.id, 0), "");
         }
     }
 }

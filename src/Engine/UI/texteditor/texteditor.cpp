@@ -60,6 +60,8 @@ namespace pg
         // A string drawn plainly (its backslashes escaped), for measuring as it is drawn
         std::string plainMarkup(const std::string& s)
         {
+            if (s.find('\\') == std::string::npos)
+                return s;
             return texteditor::lineMarkup(s, 0, s.size(), {}, [](SpanKind) { return texteditor::Rgba{255, 255, 255, 255}; });
         }
 
@@ -70,6 +72,19 @@ namespace pg
     }
 
     // ------------------------------------------------------------------------------- helpers
+
+    void TextEditorSystem::init()
+    {
+        ecsRef->succeed<PositionComponentSystem, TextEditorSystem>();
+        ecsRef->succeed<TTFTextSystem, TextEditorSystem>();
+        ecsRef->succeed<Simple2DObjectSystem, TextEditorSystem>();
+    }
+
+    bool TextEditorSystem::renderable(_unique_id id)
+    {
+        auto ent = ecsRef->getEntity(id);
+        return ent and ent->has<PositionComponent>() and ent->get<PositionComponent>()->isRenderable();
+    }
 
     double TextEditorSystem::nowMs()
     {
@@ -220,22 +235,18 @@ namespace pg
     {
         editor->matches = texteditor::findAll(editor->buffer.lines(), editor->query);
         editor->currentMatch = 0;
+        // Typing in the field keeps the match it is on when it still matches
         if (jump and not editor->matches.empty())
-        {
-            auto from = editor->buffer.cursor();
-            if (from.column > 0)
-                from.column -= 1;
-            jumpToMatch(editor, false);
-        }
+            jumpToMatch(editor, false, true);
         editor->needsRefresh = true;
     }
 
-    void TextEditorSystem::jumpToMatch(TextEditorComponent* editor, bool backwards)
+    void TextEditorSystem::jumpToMatch(TextEditorComponent* editor, bool backwards, bool inclusive)
     {
         if (editor->matches.empty())
             return;
         TextPos from = editor->buffer.hasSelection() ? editor->buffer.selection().first : editor->buffer.cursor();
-        auto m = texteditor::nextMatch(editor->matches, from, backwards);
+        auto m = texteditor::nextMatch(editor->matches, from, backwards, inclusive);
         if (not m)
             return;
         for (size_t i = 0; i < editor->matches.size(); ++i)
@@ -441,6 +452,8 @@ namespace pg
             return;
         for (auto editor : view<TextEditorComponent>())
         {
+            if (not renderable(editor->entityId))
+                continue;
             auto g = geometryOf(editor->entityId, editor);
             if (not inside(event.pos.x, event.pos.y, g.x, g.y, g.width, g.height))
                 continue;
@@ -495,6 +508,8 @@ namespace pg
     {
         for (auto editor : view<TextEditorComponent>())
         {
+            if (not renderable(editor->entityId))
+                continue;
             auto g = geometryOf(editor->entityId, editor);
             if (not inside(mouse.x, mouse.y, g.x, g.y, g.width, g.height))
                 continue;
@@ -539,6 +554,13 @@ namespace pg
         }
     }
 
+    void TextEditorSystem::onEvent(const TextEditorPartsRemoved& event)
+    {
+        for (_unique_id id : event.ids)
+            if (id != 0)
+                ecsRef->removeEntity(id);
+    }
+
     void TextEditorSystem::onEvent(const OnFocus&)
     {
         for (auto editor : view<TextEditorComponent>())
@@ -566,14 +588,14 @@ namespace pg
         return text.entity.id;
     }
 
-    void TextEditorSystem::placeRect(_unique_id id, float x, float y, float w, float h, bool visible, const constant::Vector4D* colour)
+    bool TextEditorSystem::placeRect(_unique_id id, float x, float y, float w, float h, bool visible, const constant::Vector4D* colour)
     {
         auto ent = ecsRef->getEntity(id);
         if (not ent)
-            return;
+            return false;
         auto pos = ent->get<PositionComponent>();
         if (not pos)
-            return;
+            return false;
         if (not visible)
         {
             w = 0.0f;
@@ -590,17 +612,18 @@ namespace pg
             if (c.x != colour->x or c.y != colour->y or c.z != colour->z or c.w != colour->w)
                 shape->setColors(*colour);
         }
+        return true;
     }
 
-    void TextEditorSystem::placeText(_unique_id id, float x, float y, const std::string& markup, std::string* last, bool visible)
+    bool TextEditorSystem::placeText(_unique_id id, float x, float y, const std::string& markup, std::string* last, bool visible)
     {
         auto ent = ecsRef->getEntity(id);
         if (not ent)
-            return;
+            return false;
         auto pos = ent->get<PositionComponent>();
         auto ttf = ent->get<TTFText>();
         if (not pos or not ttf)
-            return;
+            return false;
         const std::string shown = visible ? markup : std::string();
         if (visible)
         {
@@ -619,14 +642,16 @@ namespace pg
         {
             ttf->setText(shown);
         }
+        return true;
     }
 
-    void TextEditorSystem::draw(TextEditorComponent* editor, const Geometry& g)
+    bool TextEditorSystem::draw(TextEditorComponent* editor, const Geometry& g)
     {
         const _unique_id self = editor->entityId;
         auto selfEnt = ecsRef->getEntity(self);
         if (not selfEnt)
-            return;
+            return false;
+        bool all = true;
         const float z = selfEnt->get<PositionComponent>()->z;
 
         if (not editor->background)
@@ -640,23 +665,23 @@ namespace pg
         if (not editor->findText)
             editor->findText = makeText(self, z + 3, editor->font, editor->scale);
 
-        placeRect(editor->background, g.x, g.y, g.width, g.height, true);
-        placeRect(editor->gutter, g.x, g.y, g.gutterWidth, g.height, editor->showLineNumbers);
+        all &= placeRect(editor->background, g.x, g.y, g.width, g.height, true);
+        all &= placeRect(editor->gutter, g.x, g.y, g.gutterWidth, g.height, editor->showLineNumbers);
 
         // Find bar
         const float findHeight = editor->findOpen ? g.lineHeight + Padding : 0.0f;
-        placeRect(editor->findBar, g.x, g.y, g.width, findHeight, editor->findOpen);
+        all &= placeRect(editor->findBar, g.x, g.y, g.width, findHeight, editor->findOpen);
         if (editor->findOpen)
         {
             std::string label = "Find: " + editor->query;
             if (not editor->query.empty())
                 label += editor->matches.empty() ? "   (no match)" : "   " + std::to_string(editor->currentMatch + 1) + "/" + std::to_string(editor->matches.size());
             const std::string markup = texteditor::lineMarkup(label, 0, label.size(), {}, [](SpanKind) { return FindTextColour; });
-            placeText(editor->findText, g.x + Padding, g.y + Padding / 2, markup, nullptr, true);
+            all &= placeText(editor->findText, g.x + Padding, g.y + Padding / 2, markup, nullptr, true);
         }
         else
         {
-            placeText(editor->findText, 0, 0, "", nullptr, false);
+            all &= placeText(editor->findText, 0, 0, "", nullptr, false);
         }
 
         // Lines in view
@@ -676,25 +701,25 @@ namespace pg
             const bool shown = i < g.visibleLines + 1 and vi < visual.size();
             if (not shown)
             {
-                placeText(editor->lineTexts[i], 0, 0, "", &editor->lineMarkups[i], false);
-                placeText(editor->numberTexts[i], 0, 0, "", &editor->numberMarkups[i], false);
+                all &= placeText(editor->lineTexts[i], 0, 0, "", &editor->lineMarkups[i], false);
+                all &= placeText(editor->numberTexts[i], 0, 0, "", &editor->numberMarkups[i], false);
                 continue;
             }
             const auto& v = visual[vi];
             const float y = g.textY + static_cast<float>(i) * g.lineHeight;
             const auto& spans = v.line < editor->spans.size() ? editor->spans[v.line] : std::vector<texteditor::Span>{};
-            placeText(editor->lineTexts[i], g.textX, y, texteditor::lineMarkup(lines[v.line], v.start, v.end, spans, colourOf), &editor->lineMarkups[i], true);
+            all &= placeText(editor->lineTexts[i], g.textX, y, texteditor::lineMarkup(lines[v.line], v.start, v.end, spans, colourOf), &editor->lineMarkups[i], true);
 
             const bool first = v.start == 0;
             if (editor->showLineNumbers and first)
             {
                 const std::string number = std::to_string(v.line + 1);
                 const float nx = g.x + g.gutterWidth - Padding - measure(number);
-                placeText(editor->numberTexts[i], nx, y, texteditor::lineMarkup(number, 0, number.size(), {}, [](SpanKind) { return LineNumberColour; }), &editor->numberMarkups[i], true);
+                all &= placeText(editor->numberTexts[i], nx, y, texteditor::lineMarkup(number, 0, number.size(), {}, [](SpanKind) { return LineNumberColour; }), &editor->numberMarkups[i], true);
             }
             else
             {
-                placeText(editor->numberTexts[i], 0, 0, "", &editor->numberMarkups[i], false);
+                all &= placeText(editor->numberTexts[i], 0, 0, "", &editor->numberMarkups[i], false);
             }
         }
 
@@ -741,9 +766,9 @@ namespace pg
         for (size_t i = 0; i < editor->highlightRects.size(); ++i)
         {
             if (i < boxes.size())
-                placeRect(editor->highlightRects[i], boxes[i].x, boxes[i].y, boxes[i].w, boxes[i].h, true, boxes[i].colour);
+                all &= placeRect(editor->highlightRects[i], boxes[i].x, boxes[i].y, boxes[i].w, boxes[i].h, true, boxes[i].colour);
             else
-                placeRect(editor->highlightRects[i], 0, 0, 0, 0, false);
+                all &= placeRect(editor->highlightRects[i], 0, 0, 0, 0, false);
         }
 
         // The cursor
@@ -756,16 +781,47 @@ namespace pg
         const float cy = g.textY + static_cast<float>(cv >= editor->topVisual ? cv - editor->topVisual : 0) * g.lineHeight;
         constant::Vector4D cursorColour = CursorColour;
         cursorColour.w = cursorOn ? 255.0f : 0.0f;
-        placeRect(editor->cursorRect, cx, cy, 2.0f, g.lineHeight, showCursor, &cursorColour);
+        all &= placeRect(editor->cursorRect, cx, cy, 2.0f, g.lineHeight, showCursor, &cursorColour);
+        return all;
+    }
+
+    bool TextEditorSystem::blank(TextEditorComponent* editor)
+    {
+        bool all = true;
+        for (_unique_id id : {editor->background, editor->gutter, editor->cursorRect, editor->findBar})
+            if (id)
+                all &= placeRect(id, 0, 0, 0, 0, false);
+        if (editor->findText)
+            all &= placeText(editor->findText, 0, 0, "", nullptr, false);
+        for (size_t i = 0; i < editor->lineTexts.size(); ++i)
+            all &= placeText(editor->lineTexts[i], 0, 0, "", &editor->lineMarkups[i], false);
+        for (size_t i = 0; i < editor->numberTexts.size(); ++i)
+            all &= placeText(editor->numberTexts[i], 0, 0, "", &editor->numberMarkups[i], false);
+        for (_unique_id id : editor->highlightRects)
+            all &= placeRect(id, 0, 0, 0, 0, false);
+        return all;
     }
 
     void TextEditorSystem::execute()
     {
         for (auto editor : view<TextEditorComponent>())
         {
+            // Hidden: drawn as nothing, its parts kept for when it shows again
+            if (not renderable(editor->entityId))
+            {
+                if (not editor->blanked)
+                    editor->blanked = blank(editor);
+                continue;
+            }
+            if (editor->blanked)
+            {
+                editor->blanked = false;
+                editor->needsRefresh = true;
+            }
+
             auto g = geometryOf(editor->entityId, editor);
-            const bool resized = editor->laidOutWidth != g.textWidth;
-            if (not editor->needsRefresh and not resized and editor->laidOutRevision == editor->buffer.revision())
+            const bool moved = g.x != editor->drawnX or g.y != editor->drawnY or g.width != editor->drawnWidth or g.height != editor->drawnHeight or editor->findOpen != editor->drawnFindOpen;
+            if (not editor->needsRefresh and not moved and editor->laidOutRevision == editor->buffer.revision())
                 continue;
             layout(editor, g);
             if (editor->followCursor)
@@ -773,8 +829,14 @@ namespace pg
                 keepCursorInView(editor, g);
                 editor->followCursor = false;
             }
-            draw(editor, g);
-            editor->needsRefresh = false;
+            const bool done = draw(editor, g);
+            editor->drawnX = g.x;
+            editor->drawnY = g.y;
+            editor->drawnWidth = g.width;
+            editor->drawnHeight = g.height;
+            editor->drawnFindOpen = editor->findOpen;
+            // A part made this pass does not exist yet: draw again next pass
+            editor->needsRefresh = not done;
         }
     }
 }

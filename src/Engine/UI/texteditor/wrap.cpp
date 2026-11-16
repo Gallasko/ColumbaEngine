@@ -29,31 +29,60 @@ namespace pg
                 pieces.emplace_back(0, 0);
                 return pieces;
             }
+            // The fit point is found by doubling then halving a count of code points, a few
+            // measures a visual line instead of one a code point
+            auto advance = [&text](size_t from, size_t count) {
+                size_t at = from;
+                for (size_t i = 0; i < count and at < text.size(); ++i)
+                    at = nextCodePoint(text, at);
+                return at;
+            };
+            auto fits = [&](size_t from, size_t to) { return measure(text.substr(from, to - from)) <= width; };
+
             size_t start = 0;
             while (start < text.size())
             {
-                size_t lastFit = start;
-                size_t lastSpace = std::string::npos;
-                size_t at = start;
-                while (at < text.size())
+                size_t good = 0;
+                size_t bad = 0;
+                size_t probe = 1;
+                while (true)
                 {
-                    const size_t next = nextCodePoint(text, at);
-                    if (measure(text.substr(start, next - start)) > width)
+                    const size_t at = advance(start, probe);
+                    if (not fits(start, at))
+                    {
+                        bad = probe;
                         break;
-                    lastFit = next;
-                    if (text[next - 1] == ' ')
-                        lastSpace = next;
-                    at = next;
+                    }
+                    good = probe;
+                    if (at >= text.size())
+                        break;
+                    probe *= 2;
                 }
+                if (bad > 0)
+                {
+                    while (bad - good > 1)
+                    {
+                        const size_t mid = good + (bad - good) / 2;
+                        if (fits(start, advance(start, mid)))
+                            good = mid;
+                        else
+                            bad = mid;
+                    }
+                }
+                size_t lastFit = advance(start, good);
+
                 // Spaces past the width still end the line they follow
                 while (lastFit < text.size() and text[lastFit] == ' ')
-                {
                     ++lastFit;
-                    lastSpace = lastFit;
-                }
                 size_t end = lastFit;
-                if (lastFit < text.size() and lastSpace != std::string::npos and lastSpace > start)
-                    end = lastSpace;
+                if (lastFit < text.size())
+                {
+                    size_t space = lastFit;
+                    while (space > start and text[space - 1] != ' ')
+                        --space;
+                    if (space > start)
+                        end = space;
+                }
                 if (end == start)
                     end = nextCodePoint(text, start);
                 pieces.emplace_back(start, end);

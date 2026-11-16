@@ -72,6 +72,10 @@ namespace pg
             bool undo();
             bool redo();
             void breakUndoGroup() { groupOpen_ = false; }
+            // The bytes the undo and redo history holds (each step keeps only the lines it changed)
+            size_t undoBytes() const;
+            // Steps kept: the oldest go beyond this
+            static constexpr size_t MaxUndoSteps = 1000;
 
             // Grows on every edit (a move leaves it)
             size_t revision() const { return revision_; }
@@ -85,21 +89,18 @@ namespace pg
             size_t wordRight(size_t line, size_t column) const;
 
         private:
-            struct Snapshot
-            {
-                std::vector<std::string> lines;
-                TextPos cursor;
-                std::optional<TextPos> anchor;
-            };
+            // A step: lines [first, first + newLines.size()) were oldLines before it
             struct UndoGroup
             {
-                Snapshot before;
-                Snapshot after;
+                size_t first = 0;
+                std::vector<std::string> oldLines;
+                std::vector<std::string> newLines;
+                TextPos cursorBefore, cursorAfter;
+                std::optional<TextPos> anchorBefore, anchorAfter;
             };
             enum class EditKind { Typing, Backspace, Other };
 
-            Snapshot snapshot() const { return {lines_, cursor_, anchor_}; }
-            void restore(const Snapshot& s);
+            void apply(size_t first, size_t removeCount, const std::vector<std::string>& insert, TextPos cursor, std::optional<TextPos> anchor);
             // Around every public edit: joins the edit to the open group or starts one
             void beginEdit(EditKind kind, bool startsWord);
             void endEdit(EditKind kind);
@@ -120,6 +121,8 @@ namespace pg
 
             std::vector<UndoGroup> undo_;
             std::vector<UndoGroup> redo_;
+            // The text as the open group started, to diff against (dropped when the group closes)
+            std::vector<std::string> groupStart_;
             bool groupOpen_ = false;
             EditKind groupKind_ = EditKind::Other;
             bool lastTypedWordByte_ = false;

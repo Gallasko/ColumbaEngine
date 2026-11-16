@@ -21,15 +21,29 @@ namespace pg
     // Sent after every edit of an editor, and on Ctrl+S
     struct TextEditorChanged { _unique_id id; };
     struct TextEditorSaveRequested { _unique_id id; };
+    // Sent as an editor is deleted: the entities it drew with, for the system to remove
+    struct TextEditorPartsRemoved { std::vector<_unique_id> ids; };
 
     /**
      * A multi-line Markdown text editor: the text, its wrapping, the find state and what the
      * system draws for it. Only the visual lines in view are drawn (a TTFText each, in a pool),
      * clipped to the editor's box.
      */
-    struct TextEditorComponent : public Component
+    struct TextEditorComponent : public Component, public Dtor
     {
         DEFAULT_COMPONENT_MEMBERS(TextEditorComponent)
+
+        // Its drawing entities go with it (the system removes them)
+        virtual void onDeletion(EntityRef) override
+        {
+            if (not ecsRef)
+                return;
+            std::vector<_unique_id> ids{background, gutter, cursorRect, findBar, findText};
+            ids.insert(ids.end(), lineTexts.begin(), lineTexts.end());
+            ids.insert(ids.end(), numberTexts.begin(), numberTexts.end());
+            ids.insert(ids.end(), highlightRects.begin(), highlightRects.end());
+            ecsRef->sendEvent(TextEditorPartsRemoved{ids});
+        }
 
         explicit TextEditorComponent(const std::string& text) : buffer(text) {}
 
@@ -84,6 +98,11 @@ namespace pg
         std::vector<std::string> numberMarkups;
         std::vector<_unique_id> highlightRects;
 
+        // Drawn while hidden as nothing; the geometry last drawn, to redraw when it moves
+        bool blanked = false;
+        float drawnX = -1.0f, drawnY = -1.0f, drawnWidth = -1.0f, drawnHeight = -1.0f;
+        bool drawnFindOpen = false;
+
         size_t laidOutRevision = static_cast<size_t>(-1);
         float laidOutWidth = -1.0f;
         double lastEditMs = 0.0;
@@ -109,11 +128,12 @@ namespace pg
         return {entity, ui, anchor, editor, focus};
     }
 
-    struct TextEditorSystem : public System<Own<TextEditorComponent>, Listener<OnSDLTextInput>, Listener<OnSDLScanCode>, Listener<OnSDLScanCodeReleased>, Listener<OnMouseClick>, Listener<OnMouseMove>, Listener<OnMouseRelease>, Listener<OnSDLMouseWheel>, Listener<ClipboardText>, Listener<TickEvent>, Listener<OnFocus>, InitSys>
+    struct TextEditorSystem : public System<Own<TextEditorComponent>, Listener<OnSDLTextInput>, Listener<OnSDLScanCode>, Listener<OnSDLScanCodeReleased>, Listener<OnMouseClick>, Listener<OnMouseMove>, Listener<OnMouseRelease>, Listener<OnSDLMouseWheel>, Listener<ClipboardText>, Listener<TickEvent>, Listener<OnFocus>, Listener<TextEditorPartsRemoved>, InitSys>
     {
         virtual std::string getSystemName() const override { return "Text Editor System"; }
 
-        virtual void init() override {}
+        // Runs before the systems that read what it writes (positions, texts, shapes)
+        virtual void init() override;
 
         virtual void onEvent(const OnSDLTextInput& event) override;
         virtual void onEvent(const OnSDLScanCode& event) override;
@@ -125,6 +145,7 @@ namespace pg
         virtual void onEvent(const ClipboardText& event) override;
         virtual void onEvent(const TickEvent& event) override;
         virtual void onEvent(const OnFocus& event) override;
+        virtual void onEvent(const TextEditorPartsRemoved& event) override;
 
         virtual void execute() override;
 
@@ -143,18 +164,21 @@ namespace pg
         texteditor::MeasureFn measureFor(TextEditorComponent* editor);
 
         void layout(TextEditorComponent* editor, const Geometry& g);
-        void draw(TextEditorComponent* editor, const Geometry& g);
+        // False when a part did not exist yet (made this pass): the editor is drawn again next pass
+        bool draw(TextEditorComponent* editor, const Geometry& g);
+        bool blank(TextEditorComponent* editor);
+        bool renderable(_unique_id id);
         void edited(TextEditorComponent* editor);
         void moveVertically(TextEditorComponent* editor, long lines, bool extend);
         void keepCursorInView(TextEditorComponent* editor, const Geometry& g);
         texteditor::TextPos positionAt(TextEditorComponent* editor, float px, float py);
         void refreshMatches(TextEditorComponent* editor, bool jump);
-        void jumpToMatch(TextEditorComponent* editor, bool backwards);
+        void jumpToMatch(TextEditorComponent* editor, bool backwards, bool inclusive = false);
 
         _unique_id makeRect(_unique_id clipper, float z, constant::Vector4D colour);
         _unique_id makeText(_unique_id clipper, float z, const std::string& font, float scale);
-        void placeRect(_unique_id id, float x, float y, float w, float h, bool visible, const constant::Vector4D* colour = nullptr);
-        void placeText(_unique_id id, float x, float y, const std::string& markup, std::string* last, bool visible);
+        bool placeRect(_unique_id id, float x, float y, float w, float h, bool visible, const constant::Vector4D* colour = nullptr);
+        bool placeText(_unique_id id, float x, float y, const std::string& markup, std::string* last, bool visible);
 
         bool shiftDown = false;
         bool ctrlDown = false;

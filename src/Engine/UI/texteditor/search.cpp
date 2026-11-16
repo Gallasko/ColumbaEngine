@@ -37,7 +37,7 @@ namespace pg
             return out;
         }
 
-        std::optional<Match> nextMatch(const std::vector<Match>& matches, TextPos from, bool backwards)
+        std::optional<Match> nextMatch(const std::vector<Match>& matches, TextPos from, bool backwards, bool inclusive)
         {
             if (matches.empty())
                 return std::nullopt;
@@ -52,7 +52,7 @@ namespace pg
                 return matches.back();
             }
             for (const Match& m : matches)
-                if (from < TextPos{m.line, m.start})
+                if (from < TextPos{m.line, m.start} or (inclusive and from == TextPos{m.line, m.start}))
                     return m;
             return matches.front();
         }
