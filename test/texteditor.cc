@@ -816,5 +816,44 @@ namespace pg
             EXPECT_EQ(f.editorOf(hidden.entity.id)->buffer.cursor().column, 0u);
             EXPECT_EQ(f.lineText(hidden.entity.id, 0), "");
         }
+
+        // ---------------------------------------------------------------- Single-line fields
+
+        namespace
+        {
+            struct SubmitCatcher : public System<Listener<TextEditorSubmitted>, StoragePolicy>
+            {
+                void onEvent(const TextEditorSubmitted& event) override { submitted.push_back(event.id); }
+                std::vector<_unique_id> submitted;
+            };
+        }
+
+        TEST(TextEditorWidget, SingleLineEnterSubmits)
+        {
+            EditorFixture f;
+            auto* catcher = f.ecs.createSystem<SubmitCatcher>();
+            auto field = makeTextEditor(&f.ecs, 0.0f, 0.0f, 300.0f, 30.0f, "a title");
+            f.editorOf(field.entity.id)->singleLine = true;
+            f.run(4);
+            f.ecs.sendEvent(OnFocus{field.entity.id});
+            f.run(2);
+
+            f.ecs.sendEvent(OnSDLScanCode{SDL_SCANCODE_RETURN, 0});
+            f.run(2);
+            EXPECT_EQ(f.editorOf(field.entity.id)->text(), "a title");
+            ASSERT_EQ(catcher->submitted.size(), 1u);
+            EXPECT_EQ(catcher->submitted[0], field.entity.id);
+        }
+
+        TEST(TextEditorWidget, SingleLinePasteJoinsLines)
+        {
+            EditorFixture f;
+            auto field = makeTextEditor(&f.ecs, 0.0f, 0.0f, 300.0f, 30.0f, "");
+            f.editorOf(field.entity.id)->singleLine = true;
+            f.run(4);
+            f.ecs.sendEvent(ClipboardText{field.entity.id, "a\nb\r\nc"});
+            f.run(2);
+            EXPECT_EQ(f.editorOf(field.entity.id)->text(), "a b c");
+        }
     }
 }

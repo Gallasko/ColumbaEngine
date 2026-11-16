@@ -58,6 +58,14 @@ namespace writer
                 ecsRef->sendEvent(OnMouseClick{pos, SDL_BUTTON_LEFT});
                 ecsRef->sendEvent(OnMouseRelease{pos, SDL_BUTTON_LEFT});
             }
+            else if (step.action == "quit")
+            {
+                // Closes the window as its close button does, so the app's destructors run
+                SDL_Event quit{};
+                quit.type = SDL_WINDOWEVENT;
+                quit.window.event = SDL_WINDOWEVENT_CLOSE;
+                SDL_PushEvent(&quit);
+            }
             else if (step.action == "sh" and step.args.size() == 1)
                 process::run({"sh", "-c", step.args[0]}, {});
             else if (step.action == "type" and step.args.size() == 1)

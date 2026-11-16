@@ -139,7 +139,7 @@ namespace pg
             if (lh > 0.0f)
                 g.lineHeight = lh;
         }
-        g.gutterWidth = editor->showLineNumbers ? measure("0000") + 2 * Padding : 0.0f;
+        g.gutterWidth = editor->showLineNumbers and not editor->singleLine ? measure("0000") + 2 * Padding : 0.0f;
         const float findHeight = editor->findOpen ? g.lineHeight + Padding : 0.0f;
         g.textX = g.x + g.gutterWidth + Padding;
         g.textY = g.y + findHeight + Padding;
@@ -427,7 +427,9 @@ namespace pg
                 return;
             case SDL_SCANCODE_RETURN:
             case SDL_SCANCODE_KP_ENTER:
-                if (canEdit) { b.newLine(); edited(editor); }
+                if (editor->singleLine)
+                    ecsRef->sendEvent(TextEditorSubmitted{editor->entityId});
+                else if (canEdit) { b.newLine(); edited(editor); }
                 return;
             case SDL_SCANCODE_TAB:
                 if (canEdit) { b.insert("    "); edited(editor); }
@@ -530,7 +532,20 @@ namespace pg
         auto editor = ent->get<TextEditorComponent>();
         if (editor->readOnly or event.text.empty())
             return;
-        editor->buffer.insert(event.text);
+        if (editor->singleLine)
+        {
+            std::string joined;
+            for (size_t i = 0; i < event.text.size(); ++i)
+            {
+                const char c = event.text[i];
+                if (c == '\r' and i + 1 < event.text.size() and event.text[i + 1] == '\n')
+                    continue;
+                joined += (c == '\n' or c == '\r') ? ' ' : c;
+            }
+            editor->buffer.insert(joined);
+        }
+        else
+            editor->buffer.insert(event.text);
         edited(editor);
     }
 
@@ -666,7 +681,7 @@ namespace pg
             editor->findText = makeText(self, z + 3, editor->font, editor->scale);
 
         all &= placeRect(editor->background, g.x, g.y, g.width, g.height, true);
-        all &= placeRect(editor->gutter, g.x, g.y, g.gutterWidth, g.height, editor->showLineNumbers);
+        all &= placeRect(editor->gutter, g.x, g.y, g.gutterWidth, g.height, editor->showLineNumbers and not editor->singleLine);
 
         // Find bar
         const float findHeight = editor->findOpen ? g.lineHeight + Padding : 0.0f;
@@ -711,7 +726,7 @@ namespace pg
             all &= placeText(editor->lineTexts[i], g.textX, y, texteditor::lineMarkup(lines[v.line], v.start, v.end, spans, colourOf), &editor->lineMarkups[i], true);
 
             const bool first = v.start == 0;
-            if (editor->showLineNumbers and first)
+            if (editor->showLineNumbers and not editor->singleLine and first)
             {
                 const std::string number = std::to_string(v.line + 1);
                 const float nx = g.x + g.gutterWidth - Padding - measure(number);

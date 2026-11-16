@@ -32,7 +32,7 @@ namespace writer
     // the left, the editor in the middle with its status line, the log at the bottom
     struct WriterSystem : public pg::System<pg::InitSys, pg::Listener<pg::OnMouseClick>, pg::Listener<pg::OnMouseMove>,
         pg::Listener<pg::OnSDLMouseWheel>, pg::Listener<pg::ResizeEvent>, pg::Listener<pg::TextEditorChanged>,
-        pg::Listener<pg::TextEditorSaveRequested>>
+        pg::Listener<pg::TextEditorSaveRequested>, pg::Listener<pg::TextEditorSubmitted>>
     {
         WriterSystem(WriterPaths paths, float width, float height);
 
@@ -47,6 +47,7 @@ namespace writer
         void onEvent(const pg::ResizeEvent& event) override;
         void onEvent(const pg::TextEditorChanged& event) override;
         void onEvent(const pg::TextEditorSaveRequested& event) override;
+        void onEvent(const pg::TextEditorSubmitted& event) override;
 
     protected:
         enum class LogKind { Plain, Err, Command, Done, Failed };
@@ -63,6 +64,20 @@ namespace writer
         void openPosts();
         bool save();
         void checkDisk();
+
+        // The Ideas screen, the articles menu, the preview
+        enum class Mode { Article, Ideas };
+        void loadIdeas();
+        void reloadArticles();
+        void showMode(Mode mode);
+        void scan(bool again);
+        void addIdea();
+        void openPreview();
+        std::string fieldText(pg::_unique_id id);
+        void placeField(pg::_unique_id id, float x, float y, float w, float h);
+        void layoutIdeas(float y0, float y1);
+        void layoutMenu();
+        const Idea* ideaOfArticle() const;
 
         // Commands
         void requestRun(const std::vector<std::string>& args, const std::string& question);
@@ -113,6 +128,11 @@ namespace writer
         float filesScroll = 0.0f, filesContent = 0.0f;
         float mouseX = 0.0f, mouseY = 0.0f;
         bool hoverTitle = false;
+        Mode mode = Mode::Article;
+        bool menuOpen = false;
+        std::vector<Idea> ideas;
+        float ideasScroll = 0.0f, ideasContent = 0.0f;
+        pg::_unique_id daysField = 0, directionField = 0, addField = 0;
         bool started = false;
         bool needsLayout = true;
         std::string lastStateError;

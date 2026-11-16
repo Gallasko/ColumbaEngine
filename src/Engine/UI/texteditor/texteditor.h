@@ -21,6 +21,7 @@ namespace pg
     // Sent after every edit of an editor, and on Ctrl+S
     struct TextEditorChanged { _unique_id id; };
     struct TextEditorSaveRequested { _unique_id id; };
+    struct TextEditorSubmitted { _unique_id id; };      // Enter in a single-line editor
     // Sent as an editor is deleted: the entities it drew with, for the system to remove
     struct TextEditorPartsRemoved { std::vector<_unique_id> ids; };
 
@@ -68,6 +69,9 @@ namespace pg
         float scale = 0.4f;
         bool readOnly = false;
         bool showLineNumbers = true;
+        // A field: Enter sends TextEditorSubmitted and inserts nothing, pasted line breaks become
+        // spaces, no line numbers
+        bool singleLine = false;
 
         // The first visual line in view
         size_t topVisual = 0;
