@@ -1,0 +1,110 @@
+#include "gtest/gtest.h"
+
+#include "model/state.h"
+
+#include <fstream>
+#include <sstream>
+
+using namespace writer;
+
+namespace
+{
+    std::string readData(const std::string& name)
+    {
+        std::ifstream in(std::string(WRITER_TEST_DATA) + "/" + name);
+        std::stringstream text;
+        text << in.rdbuf();
+        return text.str();
+    }
+}
+
+TEST(WriterState, TheRealArticleParses)
+{
+    auto json = lastJsonLine("8 bytes per Value on this platform.\n" + readData("state-real.json") + "\n\n");
+    ASSERT_TRUE(json.has_value());
+    auto state = parseState(*json);
+    ASSERT_TRUE(state.has_value());
+
+    EXPECT_EQ(state->slug, "when-can-a-compiler-delete-a-b");
+    EXPECT_EQ(state->theme, "vm-performance");
+    ASSERT_EQ(state->chapters.size(), 6u);
+    EXPECT_EQ(state->chapters[0].drafts, (std::vector<std::string>{"guide", "story", "brief"}));
+    EXPECT_TRUE(state->chapters[0].hasCode);
+    EXPECT_FALSE(state->chapters[0].hasKept);
+    EXPECT_EQ(state->chapters[0].kept, "");
+    EXPECT_FALSE(state->published);
+    EXPECT_EQ(state->next.step, "pick");
+    EXPECT_EQ(state->next.n, 1);
+    EXPECT_TRUE(state->next.needsAuthor);
+    EXPECT_EQ(state->next.args, (std::vector<std::string>{"pick", "when-can-a-compiler-delete-a-b", "1"}));
+}
+
+TEST(WriterState, LastJsonLineIsTheLastNonEmptyLine)
+{
+    auto json = lastJsonLine("8 bytes per Value on this platform.\n{\"a\":1}\n\n");
+    ASSERT_TRUE(json.has_value());
+    EXPECT_EQ((*json)["a"], 1);
+
+    EXPECT_FALSE(lastJsonLine("{\"a\":1}\n[Error]: Runtime error occurred\n").has_value());
+    EXPECT_FALSE(lastJsonLine("").has_value());
+    EXPECT_FALSE(lastJsonLine("\n\n").has_value());
+}
+
+TEST(WriterState, CommandFailedOnCodeOrRuntimeError)
+{
+    EXPECT_TRUE(commandFailed(0, "8 bytes\n\x1b[31m[Error]: Runtime error occurred\x1b[0m\n"));
+    EXPECT_FALSE(commandFailed(0, "ok\n"));
+    EXPECT_TRUE(commandFailed(1, ""));
+}
+
+TEST(WriterState, StripAnsi)
+{
+    EXPECT_EQ(stripAnsi("\x1b[31m[Error]: x\x1b[0m"), "[Error]: x");
+    EXPECT_EQ(stripAnsi("plain"), "plain");
+}
+
+TEST(WriterState, AStateMissingNextIsRefused)
+{
+    auto json = Json::parse(readData("state-real.json"));
+    json.erase("next");
+    EXPECT_FALSE(parseState(json).has_value());
+
+    auto badChapter = Json::parse(readData("state-real.json"));
+    badChapter["chapters"][0]["files"]["drafts"] = 3;
+    EXPECT_FALSE(parseState(badChapter).has_value());
+}
+
+TEST(WriterState, KeptEditedAndPublished)
+{
+    auto json = Json::parse(readData("state-real.json"));
+    json["chapters"][0]["kept"] = "mine";
+    json["chapters"][0]["edited"] = true;
+    json["published"] = {{"path", "/site/src/content/blog/x.md"}, {"date", "2026-11-16"}};
+    json["posts"] = 2;
+    auto state = parseState(json);
+    ASSERT_TRUE(state.has_value());
+    EXPECT_EQ(state->chapters[0].kept, "mine");
+    EXPECT_TRUE(state->chapters[0].edited);
+    EXPECT_TRUE(state->published);
+    EXPECT_EQ(state->publishedPath, "/site/src/content/blog/x.md");
+    EXPECT_EQ(state->posts, 2);
+}
+
+TEST(WriterState, ArticlesAndIdeas)
+{
+    auto articles = parseArticles(Json::parse(R"([{"slug":"a-b","title":"A b","next":{"step":"draft","n":2,"label":"draft chapter 2","args":["draft","a-b","2"],"needsAuthor":false}}])"));
+    ASSERT_TRUE(articles.has_value());
+    ASSERT_EQ(articles->size(), 1u);
+    EXPECT_EQ((*articles)[0].next.step, "draft");
+
+    auto ideas = parseIdeas(Json::parse(R"({"lastScan":{"commit":null,"time":0},"ideas":[
+        {"id":1,"title":"One","question":"Q?","why":"W","sources":[],"theme":"vm","status":"new","created":1,"slug":null},
+        {"id":2,"title":"Two","status":"planned","slug":"two"}]})"));
+    ASSERT_TRUE(ideas.has_value());
+    ASSERT_EQ(ideas->size(), 2u);
+    EXPECT_EQ((*ideas)[0].slug, "");
+    EXPECT_EQ((*ideas)[1].slug, "two");
+    EXPECT_EQ((*ideas)[1].status, "planned");
+
+    EXPECT_FALSE(parseIdeas(Json::parse("[]")).has_value());
+}

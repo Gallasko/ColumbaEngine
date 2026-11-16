@@ -1779,6 +1779,21 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         target_sources(TextEditorDemo PRIVATE examples/TextEditorDemo/application.cpp)
         target_link_libraries(TextEditorDemo PRIVATE ColumbaEngine)
 
+        # The Writer app's model (examples/Writer/model/): plain C++, tested with no window
+        set(WRITER_MODEL_SOURCES
+            examples/Writer/model/state.cpp
+            examples/Writer/model/screen.cpp
+            src/Engine/Helpers/process.cpp
+        )
+        add_executable(test_writer
+            ${WRITER_MODEL_SOURCES}
+            test/writer/state.cc
+            test/writer/screen.cc
+        )
+        target_include_directories(test_writer PRIVATE examples/Writer ${CMAKE_SOURCE_DIR}/src/Engine)
+        target_compile_definitions(test_writer PRIVATE WRITER_TEST_DATA="${CMAKE_SOURCE_DIR}/test/writer/data")
+        target_link_libraries(test_writer PRIVATE gtest gtest_main)
+
         add_executable(test_chronicle test/chronicle/maintest.cc)
         target_include_directories(test_chronicle PUBLIC examples/Chronicle examples/Chronicle/Core ${CMAKE_SOURCE_DIR}/test ${CHRONICLE_GENERATED_DIR})
         target_sources(test_chronicle PRIVATE

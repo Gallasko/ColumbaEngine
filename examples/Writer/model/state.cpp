@@ -1,0 +1,207 @@
+#include "state.h"
+
+namespace writer
+{
+    namespace
+    {
+        // A string, or "" for null; none for anything else
+        std::optional<std::string> textOrNull(const Json& value)
+        {
+            if (value.is_string())
+                return value.get<std::string>();
+            if (value.is_null())
+                return std::string();
+            return std::nullopt;
+        }
+
+        std::optional<NextStep> parseNext(const Json& json)
+        {
+            if (not json.is_object() or not json.contains("step") or not json["step"].is_string())
+                return std::nullopt;
+            NextStep next;
+            next.step = json["step"].get<std::string>();
+            if (json.contains("n") and json["n"].is_number_integer())
+                next.n = json["n"].get<int>();
+            if (json.contains("label") and json["label"].is_string())
+                next.label = json["label"].get<std::string>();
+            if (not json.contains("args") or not json["args"].is_array())
+                return std::nullopt;
+            for (const auto& arg : json["args"])
+            {
+                if (not arg.is_string())
+                    return std::nullopt;
+                next.args.push_back(arg.get<std::string>());
+            }
+            next.needsAuthor = json.value("needsAuthor", false);
+            return next;
+        }
+
+        std::optional<Chapter> parseChapter(const Json& json)
+        {
+            if (not json.is_object() or not json.contains("n") or not json["n"].is_number_integer())
+                return std::nullopt;
+            Chapter c;
+            c.n = json["n"].get<int>();
+            auto title = textOrNull(json.value("title", Json()));
+            auto code = textOrNull(json.value("code", Json()));
+            auto kept = textOrNull(json.value("kept", Json()));
+            if (not title or not code or not kept)
+                return std::nullopt;
+            c.title = *title;
+            c.code = *code;
+            c.kept = *kept;
+
+            if (not json.contains("files") or not json["files"].is_object())
+                return std::nullopt;
+            const Json& files = json["files"];
+            c.hasKept = files.value("kept", false);
+            c.hasCode = files.value("code", false);
+            if (not files.contains("drafts") or not files["drafts"].is_array())
+                return std::nullopt;
+            for (const auto& voice : files["drafts"])
+            {
+                if (not voice.is_string())
+                    return std::nullopt;
+                c.drafts.push_back(voice.get<std::string>());
+            }
+
+            const Json edited = json.value("edited", Json());
+            c.edited = edited.is_boolean() and edited.get<bool>();
+            if (json.contains("markers") and json["markers"].is_number_integer())
+                c.markers = json["markers"].get<int>();
+            return c;
+        }
+    }
+
+    std::string stripAnsi(const std::string& text)
+    {
+        std::string out;
+        out.reserve(text.size());
+        for (size_t i = 0; i < text.size(); ++i)
+        {
+            if (text[i] == '\x1b' and i + 1 < text.size() and text[i + 1] == '[')
+            {
+                size_t j = i + 2;
+                while (j < text.size() and not (text[j] >= '@' and text[j] <= '~'))
+                    ++j;
+                i = j;
+                continue;
+            }
+            out += text[i];
+        }
+        return out;
+    }
+
+    std::optional<Json> lastJsonLine(const std::string& output)
+    {
+        size_t end = output.size();
+        while (end > 0)
+        {
+            size_t start = output.rfind('\n', end - 1);
+            start = start == std::string::npos ? 0 : start + 1;
+            const std::string line = output.substr(start, end - start);
+            if (line.find_first_not_of(" \t\r") != std::string::npos)
+            {
+                Json parsed = Json::parse(line, nullptr, false);
+                if (parsed.is_discarded())
+                    return std::nullopt;
+                return parsed;
+            }
+            if (start == 0)
+                break;
+            end = start - 1;
+        }
+        return std::nullopt;
+    }
+
+    bool commandFailed(int code, const std::string& output)
+    {
+        return code != 0 or stripAnsi(output).find("[Error]: Runtime error occurred") != std::string::npos;
+    }
+
+    std::optional<ArticleState> parseState(const Json& json)
+    {
+        if (not json.is_object())
+            return std::nullopt;
+        ArticleState state;
+        auto slug = textOrNull(json.value("slug", Json(1)));
+        auto title = textOrNull(json.value("title", Json(1)));
+        auto theme = textOrNull(json.value("theme", Json()));
+        if (not slug or slug->empty() or not title or not theme)
+            return std::nullopt;
+        state.slug = *slug;
+        state.title = *title;
+        state.theme = *theme;
+
+        if (not json.contains("chapters") or not json["chapters"].is_array())
+            return std::nullopt;
+        for (const auto& c : json["chapters"])
+        {
+            auto chapter = parseChapter(c);
+            if (not chapter)
+                return std::nullopt;
+            state.chapters.push_back(*chapter);
+        }
+
+        const Json published = json.value("published", Json());
+        if (published.is_object())
+        {
+            state.published = true;
+            state.publishedPath = published.value("path", std::string());
+        }
+        if (json.contains("posts") and json["posts"].is_number_integer())
+            state.posts = json["posts"].get<int>();
+
+        if (not json.contains("next"))
+            return std::nullopt;
+        auto next = parseNext(json["next"]);
+        if (not next)
+            return std::nullopt;
+        state.next = *next;
+        return state;
+    }
+
+    std::optional<std::vector<ArticleEntry>> parseArticles(const Json& json)
+    {
+        if (not json.is_array())
+            return std::nullopt;
+        std::vector<ArticleEntry> entries;
+        for (const auto& a : json)
+        {
+            if (not a.is_object() or not a.contains("slug") or not a["slug"].is_string())
+                return std::nullopt;
+            ArticleEntry entry;
+            entry.slug = a["slug"].get<std::string>();
+            entry.title = textOrNull(a.value("title", Json())).value_or(entry.slug);
+            if (entry.title.empty())
+                entry.title = entry.slug;
+            if (a.contains("next"))
+                if (auto next = parseNext(a["next"]))
+                    entry.next = *next;
+            entries.push_back(entry);
+        }
+        return entries;
+    }
+
+    std::optional<std::vector<Idea>> parseIdeas(const Json& json)
+    {
+        if (not json.is_object() or not json.contains("ideas") or not json["ideas"].is_array())
+            return std::nullopt;
+        std::vector<Idea> ideas;
+        for (const auto& i : json["ideas"])
+        {
+            if (not i.is_object() or not i.contains("id") or not i["id"].is_number_integer())
+                return std::nullopt;
+            Idea idea;
+            idea.id = i["id"].get<int>();
+            idea.title = textOrNull(i.value("title", Json())).value_or("");
+            idea.question = textOrNull(i.value("question", Json())).value_or("");
+            idea.why = textOrNull(i.value("why", Json())).value_or("");
+            idea.theme = textOrNull(i.value("theme", Json())).value_or("");
+            idea.status = textOrNull(i.value("status", Json())).value_or("");
+            idea.slug = textOrNull(i.value("slug", Json())).value_or("");
+            ideas.push_back(idea);
+        }
+        return ideas;
+    }
+}

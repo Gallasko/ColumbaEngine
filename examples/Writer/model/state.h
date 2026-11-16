@@ -1,0 +1,69 @@
+#pragma once
+
+#include "Helpers/json.hpp"
+
+#include <optional>
+#include <string>
+#include <vector>
+
+// What the `article` tool says, read from its JSON (tools/writer/lib/state.pg, ideas.pg)
+namespace writer
+{
+    using Json = nlohmann::ordered_json;
+
+    struct NextStep
+    {
+        std::string step;                   // plan, draft, pick, mine, write, stitch, share, done
+        int n = 0;                          // the chapter, 0 for none
+        std::string label;
+        std::vector<std::string> args;      // the command; empty for a step done by hand
+        bool needsAuthor = false;
+    };
+
+    struct Chapter
+    {
+        int n = 0;
+        std::string title, code;
+        bool hasKept = false, hasCode = false;    // chapters/NN.md, code/NN.md exist
+        std::vector<std::string> drafts;          // the voices drafted
+        std::string kept;                         // "" (not kept), "mine" or the voice kept
+        bool edited = false;
+        int markers = 0;
+    };
+
+    struct ArticleState
+    {
+        std::string slug, title, theme;
+        std::vector<Chapter> chapters;
+        bool published = false;
+        std::string publishedPath;
+        int posts = 0;
+        NextStep next;
+    };
+
+    struct ArticleEntry
+    {
+        std::string slug, title;
+        NextStep next;
+    };
+
+    struct Idea
+    {
+        int id = 0;
+        std::string title, question, why, theme, status, slug;
+    };
+
+    // Colour codes (ESC [ ... m) taken out of a line the engine printed
+    std::string stripAnsi(const std::string& text);
+
+    // A query's answer: its last non-empty line, parsed; none when it is not JSON
+    std::optional<Json> lastJsonLine(const std::string& output);
+
+    // A command failed: its exit code, or a runtime error printed (the engine exits 0 on one)
+    bool commandFailed(int code, const std::string& output);
+
+    // None when a field is missing or of the wrong type
+    std::optional<ArticleState> parseState(const Json& json);
+    std::optional<std::vector<ArticleEntry>> parseArticles(const Json& json);
+    std::optional<std::vector<Idea>> parseIdeas(const Json& json);      // the object ideas.json holds
+}
