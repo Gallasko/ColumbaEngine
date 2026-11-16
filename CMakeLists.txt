@@ -1783,12 +1783,14 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         set(WRITER_MODEL_SOURCES
             examples/Writer/model/state.cpp
             examples/Writer/model/screen.cpp
+            examples/Writer/model/files.cpp
             src/Engine/Helpers/process.cpp
         )
         add_executable(test_writer
             ${WRITER_MODEL_SOURCES}
             test/writer/state.cc
             test/writer/screen.cc
+            test/writer/files.cc
         )
         target_include_directories(test_writer PRIVATE examples/Writer ${CMAKE_SOURCE_DIR}/src/Engine)
         target_compile_definitions(test_writer PRIVATE WRITER_TEST_DATA="${CMAKE_SOURCE_DIR}/test/writer/data")
