@@ -1784,6 +1784,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             examples/Writer/model/state.cpp
             examples/Writer/model/screen.cpp
             examples/Writer/model/files.cpp
+            examples/Writer/model/runner.cpp
             src/Engine/Helpers/process.cpp
         )
         add_executable(test_writer
@@ -1791,6 +1792,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/writer/state.cc
             test/writer/screen.cc
             test/writer/files.cc
+            test/writer/runner.cc
         )
         target_include_directories(test_writer PRIVATE examples/Writer ${CMAKE_SOURCE_DIR}/src/Engine)
         target_compile_definitions(test_writer PRIVATE WRITER_TEST_DATA="${CMAKE_SOURCE_DIR}/test/writer/data")
