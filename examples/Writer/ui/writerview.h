@@ -1,0 +1,123 @@
+#pragma once
+
+#include "ECS/entitysystem.h"
+#include "ECS/entitysystem_fwd.h"
+#include "Input/inputcomponent.h"
+#include "Input/sdlevents.h"
+#include "UI/texteditor/texteditor.h"
+
+#include "model/files.h"
+#include "model/preview.h"
+#include "model/runner.h"
+#include "model/screen.h"
+#include "painter.h"
+
+#include <deque>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace writer
+{
+    struct WriterPaths
+    {
+        std::string engine;     // the repository: release/PgCompilerBootstrap, tools/writer/article.pg
+        std::string site;       // $ARTICLE_SITE or the author's site
+        std::string writer;     // <site>/writer
+    };
+
+    // Layout B over the `article` tool: the pipeline strip and its main button on top, the files on
+    // the left, the editor in the middle with its status line, the log at the bottom
+    struct WriterSystem : public pg::System<pg::InitSys, pg::Listener<pg::OnMouseClick>, pg::Listener<pg::OnMouseMove>,
+        pg::Listener<pg::OnSDLMouseWheel>, pg::Listener<pg::ResizeEvent>, pg::Listener<pg::TextEditorChanged>,
+        pg::Listener<pg::TextEditorSaveRequested>>
+    {
+        WriterSystem(WriterPaths paths, float width, float height);
+
+        std::string getSystemName() const override { return "Writer System"; }
+
+        void init() override;
+        void execute() override;
+
+        void onEvent(const pg::OnMouseClick& event) override;
+        void onEvent(const pg::OnMouseMove& event) override;
+        void onEvent(const pg::OnSDLMouseWheel& event) override;
+        void onEvent(const pg::ResizeEvent& event) override;
+        void onEvent(const pg::TextEditorChanged& event) override;
+        void onEvent(const pg::TextEditorSaveRequested& event) override;
+
+    protected:
+        enum class LogKind { Plain, Err, Command, Done, Failed };
+        struct LogLine { std::string text; LogKind kind; };
+        struct Hit { float x, y, w, h; std::function<void()> action; };
+        struct Confirm { std::string question; std::vector<std::string> args; };
+
+        // Articles and files
+        void loadArticles();
+        void openArticle(const std::string& slug);
+        void refreshState();
+        void openRel(const std::string& rel);
+        void openEntry(const FileEntry& entry, const std::optional<std::string>& text = std::nullopt);
+        void openPosts();
+        bool save();
+        void checkDisk();
+
+        // Commands
+        void requestRun(const std::vector<std::string>& args, const std::string& question);
+        void run(const std::vector<std::string>& args);
+        void onFinished(const RunnerEvent& event);
+        void addLog(const std::string& text, LogKind kind);
+
+        // Drawing
+        void layout();
+        void layoutTop(float y, float h);
+        void layoutStrip(float y, float h);
+        void layoutFiles(float y0, float y1);
+        void layoutEditor(float y0, float y1);
+        void layoutLog(float y0, float y1);
+        void button(const std::string& key, float x, float y, float w, float h, const std::string& label, bool enabled, std::function<void()> action, float z = 2.0f);
+        void link(const std::string& key, float x, float y, const std::string& label, bool enabled, std::function<void()> action, float* advance);
+        void hit(float x, float y, float w, float h, std::function<void()> action) { hits.push_back({x, y, w, h, std::move(action)}); }
+
+        pg::TextEditorComponent* editor();
+        double nowMs() const;
+        std::string articleDir() const { return paths.writer + "/articles/" + slug; }
+
+        WriterPaths paths;
+        float width, height;
+        Painter painter{nullptr};
+        std::unique_ptr<CommandRunner> runner;
+        std::unique_ptr<PreviewLauncher> preview;
+
+        AppState app;
+        std::string slug;
+        std::vector<ArticleEntry> articles;
+        std::vector<FileEntry> files;
+
+        bool hasOpen = false;
+        FileEntry open;
+        std::string known;              // the open file's text as last read or saved
+        int markers = 0;
+        size_t cursorLine = 0;
+
+        pg::_unique_id editorId = 0;
+        Autosave autosave;
+        double lastDiskCheck = 0.0;
+        bool diskBar = false;
+        std::optional<Confirm> confirm;
+
+        std::deque<LogLine> log;
+        std::vector<Hit> hits;
+        float filesScroll = 0.0f, filesContent = 0.0f;
+        float mouseX = 0.0f, mouseY = 0.0f;
+        bool hoverTitle = false;
+        bool started = false;
+        bool needsLayout = true;
+        std::string lastStateError;
+
+        static constexpr float TopH = 40.0f, StripH = 60.0f, FilesW = 260.0f, StatusH = 22.0f, LogH = 130.0f, BarH = 30.0f;
+        static constexpr size_t LogKept = 200, LogShown = 6;
+    };
+}

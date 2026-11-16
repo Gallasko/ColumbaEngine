@@ -1779,6 +1779,23 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         target_sources(TextEditorDemo PRIVATE examples/TextEditorDemo/application.cpp)
         target_link_libraries(TextEditorDemo PRIVATE ColumbaEngine)
 
+        # The Writer: a window over the article tool (tools/writer/); its model is tested by test_writer
+        add_executable(Writer examples/Writer/main.cpp)
+        target_include_directories(Writer PUBLIC examples/Writer)
+        target_sources(Writer PRIVATE
+            examples/Writer/application.cpp
+            examples/Writer/ui/painter.cpp
+            examples/Writer/ui/writerview.cpp
+            examples/Writer/ui/script.cpp
+            examples/Writer/model/state.cpp
+            examples/Writer/model/screen.cpp
+            examples/Writer/model/files.cpp
+            examples/Writer/model/runner.cpp
+            examples/Writer/model/preview.cpp
+            src/Engine/Helpers/process.cpp
+        )
+        target_link_libraries(Writer PRIVATE ColumbaEngine)
+
         # The Writer app's model (examples/Writer/model/): plain C++, tested with no window
         set(WRITER_MODEL_SOURCES
             examples/Writer/model/state.cpp
