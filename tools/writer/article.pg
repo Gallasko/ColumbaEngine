@@ -20,6 +20,7 @@ import "lib/history"
 import "lib/console"
 import "lib/svg"
 import "lib/charts"
+import "lib/flow"
 import "string"
 import "algorithm"
 import "os" as os

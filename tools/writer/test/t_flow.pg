@@ -1,0 +1,87 @@
+// t_flow.pg - the "flow" test group (run.pg imports it): boxes and arrows.
+
+import "string"
+import "algorithm"
+
+// An edge (`from` is a keyword: the key is set by name)
+fun edgeOf(a, b, label)
+{
+    var e = {to: b, label: label}
+    e["from"] = a
+    return e
+}
+
+fun pipeline(direction)
+{
+    return {kind: "flow", title: "", caption: "The passes", alt: "Four passes in a row", direction: direction,
+        nodes: [{id: "a", label: "Parse"}, {id: "b", label: "Fold"}, {id: "c", label: "Hoist", note: "O2+"}, {id: "d", label: "Emit"}],
+        edges: [edgeOf("a", "b", ""), edgeOf("b", "c", "AST"), edgeOf("c", "d", "")]}
+}
+
+fun idsOf(layers)
+{
+    var out = []
+    for (var layer : layers)
+    {
+        push(out, join(layer, "+"))
+    }
+    return join(out, "|")
+}
+
+if (wants("flow"))
+{
+    checkEq("check: a good flow", typeOf(checkFlow(pipeline("right"))), "none")
+    checkEq("check: through checkDescription", typeOf(checkDescription(pipeline("down"))), "none")
+    var unknown = pipeline("right")
+    push(unknown.edges, edgeOf("a", "zz", ""))
+    check("check: an edge to an unknown node", contains(checkFlow(unknown), "zz"))
+    var twice = pipeline("right")
+    push(twice.nodes, {id: "a", label: "Again"})
+    check("check: an id twice", contains(checkFlow(twice), "a"))
+    var sideways = pipeline("diagonal")
+    check("check: a direction", contains(checkFlow(sideways), "direction"))
+
+    checkEq("layers: a pipeline", idsOf(flowLayers(pipeline("right"))), "a|b|c|d")
+    var branch = {kind: "flow", direction: "right", nodes: [{id: "a", label: "A"}, {id: "b", label: "B"}, {id: "c", label: "C"}, {id: "d", label: "D"}],
+        edges: [edgeOf("a", "b", ""), edgeOf("a", "c", ""), edgeOf("b", "d", ""), edgeOf("c", "d", "")]}
+    checkEq("layers: a branch", idsOf(flowLayers(branch)), "a|b+c|d")
+
+    var right = flowLayout(pipeline("right"))
+    check("right: x grows", right.places.a.x < right.places.b.x and right.places.b.x < right.places.c.x and right.places.c.x < right.places.d.x)
+    var down = flowLayout(pipeline("down"))
+    check("down: y grows", down.places.a.y < down.places.b.y and down.places.c.y < down.places.d.y)
+
+    var svg = drawFlow(pipeline("right"))
+    check("svg: well formed", startsWith(svg, "<svg") and endsWith(svg, "</svg>") and not contains(svg, "\n\n"))
+    check("svg: no colours", not contains(svg, "fill=") and not contains(svg, "stroke="))
+    checkEq("svg: four boxes", countOf(svg, "class=\"fig-node\""), 4)
+    checkEq("svg: three arrows", countOf(svg, "class=\"fig-edge\""), 3)
+    check("svg: a labelled edge", contains(svg, ">AST<"))
+    check("svg: a note", contains(svg, ">O2+<"))
+    check("svg: its own arrow id", contains(svg, "id=\"fig-arrow-") and contains(svg, "marker-end=\"url(#fig-arrow-"))
+    check("svg: two figures, two ids", substring(svg, indexOf(svg, "fig-arrow-"), indexOf(svg, "fig-arrow-") + 18) != substring(drawFlow(down2()), indexOf(drawFlow(down2()), "fig-arrow-"), indexOf(drawFlow(down2()), "fig-arrow-") + 18))
+
+    var tricky = pipeline("right")
+    tricky.nodes[0].label = "a<b & \"c\" é"
+    check("escapes node labels", contains(drawFlow(tricky), "a&lt;b &amp; &quot;c&quot; é"))
+
+    // Cycles, a node alone, an edge to itself: every node once, and it ends
+    var loops = {kind: "flow", direction: "right", nodes: [{id: "a", label: "A"}, {id: "b", label: "B"}, {id: "lone", label: "Alone"}, {id: "x", label: "X"}],
+        edges: [edgeOf("a", "b", ""), edgeOf("b", "a", ""), edgeOf("x", "x", "")]}
+    var placed = []
+    for (var layer : flowLayers(loops))
+    {
+        for (var id : layer)
+        {
+            push(placed, id)
+        }
+    }
+    checkEq("cycles and loners: every node once", len(placed), 4)
+    var looped = drawFlow(loops)
+    check("cycles and loners: drawn", startsWith(looped, "<svg") and countOf(looped, "class=\"fig-edge\"") == 3)
+}
+
+fun down2()
+{
+    return {kind: "flow", direction: "down", nodes: [{id: "p", label: "P"}, {id: "q", label: "Q"}], edges: [edgeOf("p", "q", "")]}
+}

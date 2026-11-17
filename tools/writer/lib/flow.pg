@@ -1,0 +1,468 @@
+// flow.pg - flow diagrams (boxes and arrows) as SVG, from a figure's description:
+//   {direction: "right" | "down", nodes: [{id, label, note}], edges: [{from, to, label}]}
+// Layers: each node at the end of the longest path from a source, the edges closing a cycle left
+// out of that count (and drawn bent); in a layer, nodes in the order of their first parent.
+// Classes: fig-node, fig-node-text, fig-note, fig-edge, fig-edge-label, fig-edge-label-bg,
+// fig-arrowhead, fig-heading. `from` is a keyword: an edge's start is read as e["from"].
+
+import "string"
+import "algorithm"
+import "math"
+
+var FLOW_BOX_H = 34
+var FLOW_NOTE_H = 14
+var FLOW_GAP_LAYER = 60
+var FLOW_GAP_NODE = 20
+var FLOW_MARGIN = 14
+
+fun checkFlow(d)
+{
+    if (typeOf(d.direction) == "string" and d.direction != "right" and d.direction != "down")
+    {
+        return "direction is \"right\" or \"down\", not " + d.direction
+    }
+    if (typeOf(d.nodes) != "array" or len(d.nodes) == 0)
+    {
+        return "a flow needs nodes: [{id, label}]"
+    }
+    var seen = []
+    for (var n : d.nodes)
+    {
+        if (typeOf(n) != "table" or typeOf(n.id) != "string" or typeOf(n.label) != "string")
+        {
+            return "each node needs an id and a label"
+        }
+        if (has(seen, n.id))
+        {
+            return "node " + n.id + " is there twice"
+        }
+        push(seen, n.id)
+    }
+    if (typeOf(d.edges) == "none")
+    {
+        return none
+    }
+    if (typeOf(d.edges) != "array")
+    {
+        return "edges is a list"
+    }
+    for (var e : d.edges)
+    {
+        if (typeOf(e) != "table" or not has(seen, e["from"]) or not has(seen, e.to))
+        {
+            var which = "?"
+            if (typeOf(e) == "table")
+            {
+                which = toString(e["from"]) + " -> " + toString(e.to)
+            }
+            return "an edge (" + which + ") goes to or from a node that is not there"
+        }
+    }
+    return none
+}
+
+fun flowEdges(d)
+{
+    if (typeOf(d.edges) != "array")
+    {
+        return []
+    }
+    return d.edges
+}
+
+// The edges that close a cycle (a DFS in the nodes' order), by their index
+fun backEdges(d)
+{
+    var state = {}
+    var back = {}
+    var edges = flowEdges(d)
+    for (var n : d.nodes)
+    {
+        if (typeOf(state[n.id]) == "none")
+        {
+            visitForBackEdges(n.id, edges, state, back)
+        }
+    }
+    return back
+}
+
+fun visitForBackEdges(id, edges, state, back)
+{
+    state[id] = "open"
+    var i = 0
+    while (i < len(edges))
+    {
+        var e = edges[i]
+        if (e["from"] == id)
+        {
+            if (state[e.to] == "open")
+            {
+                back[toString(i)] = true
+            }
+            else if (typeOf(state[e.to]) == "none")
+            {
+                visitForBackEdges(e.to, edges, state, back)
+            }
+        }
+        i++
+    }
+    state[id] = "done"
+}
+
+// The layers, each a list of node ids
+fun flowLayers(d)
+{
+    var edges = flowEdges(d)
+    var back = backEdges(d)
+    var layer = {}
+    for (var n : d.nodes)
+    {
+        layer[n.id] = 0
+    }
+    // Longest path: relax the forward edges as many times as there are nodes
+    var rounds = 0
+    var changed = true
+    while (changed and rounds <= len(d.nodes))
+    {
+        changed = false
+        var i = 0
+        while (i < len(edges))
+        {
+            var e = edges[i]
+            if (not back[toString(i)] == true and e["from"] != e.to and layer[e.to] < layer[e["from"]] + 1)
+            {
+                layer[e.to] = layer[e["from"]] + 1
+                changed = true
+            }
+            i++
+        }
+        rounds++
+    }
+    var deepest = 0
+    for (var n : d.nodes)
+    {
+        if (layer[n.id] > deepest)
+        {
+            deepest = layer[n.id]
+        }
+    }
+    var out = []
+    var k = 0
+    while (k <= deepest)
+    {
+        push(out, [])
+        k++
+    }
+    // In a layer: by the place of the first parent in the layer before, then as given
+    var placeOf = {}
+    k = 0
+    while (k <= deepest)
+    {
+        var members = []
+        for (var n : d.nodes)
+        {
+            if (layer[n.id] == k)
+            {
+                var rank = 1000000 + len(members)
+                for (var e : edges)
+                {
+                    if (e.to == n.id and e["from"] != n.id and typeOf(placeOf[e["from"]]) != "none" and placeOf[e["from"]] * 1000 + len(members) < rank)
+                    {
+                        rank = placeOf[e["from"]] * 1000 + len(members)
+                    }
+                }
+                push(members, {id: n.id, rank: rank})
+            }
+        }
+        // Insertion order by rank (few nodes a layer)
+        var sorted = []
+        for (var m : members)
+        {
+            var at = 0
+            while (at < len(sorted) and sorted[at].rank <= m.rank)
+            {
+                at++
+            }
+            insert(sorted, at, m)
+        }
+        var place = 0
+        for (var m : sorted)
+        {
+            push(out[k], m.id)
+            placeOf[m.id] = place
+            place++
+        }
+        k++
+    }
+    return out
+}
+
+fun flowNode(d, id)
+{
+    for (var n : d.nodes)
+    {
+        if (n.id == id)
+        {
+            return n
+        }
+    }
+    return none
+}
+
+// Each node's box {x, y, w, h}, the drawing's size
+fun flowLayout(d)
+{
+    var down = d.direction == "down"
+    var layers = flowLayers(d)
+    var size = {}
+    for (var n : d.nodes)
+    {
+        var w = textWidth(n.label, SVG_FONT) + 28
+        var h = FLOW_BOX_H
+        if (typeOf(n.note) == "string" and n.note != "")
+        {
+            w = max2(w, textWidth(n.note, SVG_SMALL) + 24)
+            h = h + FLOW_NOTE_H
+        }
+        size[n.id] = {w: w, h: h}
+    }
+    // Each layer's thickness (across the flow) and length (along it)
+    var spans = []
+    var longest = 0
+    for (var layer : layers)
+    {
+        var across = 0
+        var along = 0
+        for (var id : layer)
+        {
+            var s = size[id]
+            if (down)
+            {
+                across = max2(across, s.h)
+                along = along + s.w + FLOW_GAP_NODE
+            }
+            else
+            {
+                across = max2(across, s.w)
+                along = along + s.h + FLOW_GAP_NODE
+            }
+        }
+        push(spans, {across: across, along: along - FLOW_GAP_NODE})
+        longest = max2(longest, along - FLOW_GAP_NODE)
+    }
+    var places = {}
+    var offset = FLOW_MARGIN + headingSpace(d)
+    if (not down)
+    {
+        offset = FLOW_MARGIN
+    }
+    var i = 0
+    for (var layer : layers)
+    {
+        var start = FLOW_MARGIN + (longest - spans[i].along) / 2
+        if (not down)
+        {
+            start = start + headingSpace(d)
+        }
+        for (var id : layer)
+        {
+            var s = size[id]
+            if (down)
+            {
+                places[id] = {x: start, y: offset + (spans[i].across - s.h) / 2, w: s.w, h: s.h}
+                start = start + s.w + FLOW_GAP_NODE
+            }
+            else
+            {
+                places[id] = {x: offset + (spans[i].across - s.w) / 2, y: start, w: s.w, h: s.h}
+                start = start + s.h + FLOW_GAP_NODE
+            }
+        }
+        offset = offset + spans[i].across + layerGap(d)
+        i++
+    }
+    var width = 0
+    var height = 0
+    for (var n : d.nodes)
+    {
+        var p = places[n.id]
+        width = max2(width, p.x + p.w)
+        height = max2(height, p.y + p.h)
+    }
+    // Room for the edges going back: lanes below (right) or beside (down) the boxes, their labels
+    var lanes = 0
+    for (var key : backEdges(d))
+    {
+        lanes++
+    }
+    for (var e : flowEdges(d))
+    {
+        if (e["from"] == e.to)
+        {
+            lanes++
+        }
+    }
+    var room = 0
+    if (lanes > 0)
+    {
+        room = 20 + 12 * lanes
+    }
+    if (down)
+    {
+        return {places: places, width: max2(width + FLOW_MARGIN + room + 20, 240), height: height + FLOW_MARGIN, layers: layers}
+    }
+    return {places: places, width: max2(width + FLOW_MARGIN, 240), height: height + FLOW_MARGIN + room + 10, layers: layers}
+}
+
+// The gap between layers: room for the widest edge label
+fun layerGap(d)
+{
+    var gap = FLOW_GAP_LAYER
+    for (var e : flowEdges(d))
+    {
+        if (typeOf(e.label) == "string" and e.label != "")
+        {
+            gap = max2(gap, textWidth(e.label, SVG_SMALL) + 40)
+        }
+    }
+    return gap
+}
+
+fun headingSpace(d)
+{
+    if (typeOf(d.title) == "string" and d.title != "")
+    {
+        return 24
+    }
+    return 0
+}
+
+// A short hash of the description's text, so two figures on one page never share a marker id
+fun flowId(d)
+{
+    var text = json.stringify(d)
+    var h = 7
+    var i = 0
+    while (i < strlen(text))
+    {
+        h = (h * 31 + indexOf(ASCII, charAt(text, i)) + 2) % 1000003
+        i++
+    }
+    return toString(h)
+}
+
+fun drawFlow(d)
+{
+    var layout = flowLayout(d)
+    var places = layout.places
+    var down = d.direction == "down"
+    var arrow = "fig-arrow-" + flowId(d)
+    var out = [svgOpen(layout.width, layout.height, textOr(d.alt, textOr(d.title, "a flow diagram")))]
+    headingRow(d, out)
+    push(out, "<defs><marker id=\"" + arrow + "\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0 0 L10 5 L0 10 z\" class=\"fig-arrowhead\"/></marker></defs>")
+
+    var back = backEdges(d)
+    var edges = flowEdges(d)
+    var labels = []
+    // Edges going back pass beyond every box: below them (right) or to their right (down)
+    var lowest = 0
+    var rightmost = 0
+    for (var n : d.nodes)
+    {
+        lowest = max2(lowest, places[n.id].y + places[n.id].h)
+        rightmost = max2(rightmost, places[n.id].x + places[n.id].w)
+    }
+    var lane = 0
+    var i = 0
+    while (i < len(edges))
+    {
+        var e = edges[i]
+        var a = places[e["from"]]
+        var b = places[e.to]
+        var path = ""
+        var mx = 0
+        var my = 0
+        if (e["from"] == e.to)
+        {
+            // An edge to itself: a loop on the far side
+            if (down)
+            {
+                path = "M" + svgNum(a.x + a.w) + " " + svgNum(a.y + a.h * 0.3) + " C" + svgNum(a.x + a.w + 28) + " " + svgNum(a.y) + " " + svgNum(a.x + a.w + 28) + " " + svgNum(a.y + a.h) + " " + svgNum(a.x + a.w) + " " + svgNum(a.y + a.h * 0.7)
+                mx = a.x + a.w + 30
+                my = a.y + a.h / 2
+            }
+            else
+            {
+                path = "M" + svgNum(a.x + a.w * 0.3) + " " + svgNum(a.y + a.h) + " C" + svgNum(a.x) + " " + svgNum(a.y + a.h + 28) + " " + svgNum(a.x + a.w) + " " + svgNum(a.y + a.h + 28) + " " + svgNum(a.x + a.w * 0.7) + " " + svgNum(a.y + a.h)
+                mx = a.x + a.w / 2
+                my = a.y + a.h + 30
+            }
+        }
+        else if (back[toString(i)] == true)
+        {
+            // Back against the flow: around, under (right) or beside (down) the boxes
+            if (down)
+            {
+                lane = lane + 1
+                var side = rightmost + 10 + 12 * lane
+                path = "M" + svgNum(a.x + a.w) + " " + svgNum(a.y + a.h / 2) + " L" + svgNum(side) + " " + svgNum(a.y + a.h / 2) + " L" + svgNum(side) + " " + svgNum(b.y + b.h / 2) + " L" + svgNum(b.x + b.w) + " " + svgNum(b.y + b.h / 2)
+                mx = side
+                my = (a.y + b.y + b.h) / 2
+            }
+            else
+            {
+                lane = lane + 1
+                var under = lowest + 10 + 12 * lane
+                path = "M" + svgNum(a.x + a.w / 2) + " " + svgNum(a.y + a.h) + " L" + svgNum(a.x + a.w / 2) + " " + svgNum(under) + " L" + svgNum(b.x + b.w / 2) + " " + svgNum(under) + " L" + svgNum(b.x + b.w / 2) + " " + svgNum(b.y + b.h)
+                mx = (a.x + b.x + b.w) / 2
+                my = under
+            }
+        }
+        else if (down)
+        {
+            var x1 = a.x + a.w / 2
+            var y1 = a.y + a.h
+            var x2 = b.x + b.w / 2
+            var y2 = b.y
+            path = "M" + svgNum(x1) + " " + svgNum(y1) + " C" + svgNum(x1) + " " + svgNum((y1 + y2) / 2) + " " + svgNum(x2) + " " + svgNum((y1 + y2) / 2) + " " + svgNum(x2) + " " + svgNum(y2)
+            mx = (x1 + x2) / 2
+            my = (y1 + y2) / 2
+        }
+        else
+        {
+            var x1 = a.x + a.w
+            var y1 = a.y + a.h / 2
+            var x2 = b.x
+            var y2 = b.y + b.h / 2
+            path = "M" + svgNum(x1) + " " + svgNum(y1) + " C" + svgNum((x1 + x2) / 2) + " " + svgNum(y1) + " " + svgNum((x1 + x2) / 2) + " " + svgNum(y2) + " " + svgNum(x2) + " " + svgNum(y2)
+            mx = (x1 + x2) / 2
+            my = (y1 + y2) / 2
+        }
+        push(out, "<path d=\"" + path + "\" class=\"fig-edge\" marker-end=\"url(#" + arrow + ")\"/>")
+        if (typeOf(e.label) == "string" and e.label != "")
+        {
+            var lw = textWidth(e.label, SVG_SMALL) + 8
+            push(labels, svgRoundRect(mx - lw / 2, my - 9, lw, 16, 3, "fig-edge-label-bg"))
+            push(labels, svgText(mx, my + 3, e.label, "fig-edge-label", "middle"))
+        }
+        i++
+    }
+    for (var n : d.nodes)
+    {
+        var p = places[n.id]
+        push(out, svgRoundRect(p.x, p.y, p.w, p.h, 6, "fig-node"))
+        var ty = p.y + FLOW_BOX_H / 2 + 5
+        push(out, svgText(p.x + p.w / 2, ty, n.label, "fig-node-text", "middle"))
+        if (typeOf(n.note) == "string" and n.note != "")
+        {
+            push(out, svgText(p.x + p.w / 2, ty + FLOW_NOTE_H, n.note, "fig-note", "middle"))
+        }
+    }
+    // Edge labels last: over the boxes and the lines
+    for (var l : labels)
+    {
+        push(out, l)
+    }
+    push(out, svgClose())
+    return join(out, "\n")
+}

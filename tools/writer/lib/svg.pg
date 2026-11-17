@@ -25,10 +25,11 @@ fun svgNum(x)
     return formatNumber(x, 1)
 }
 
-// The root: a viewBox and no size (the figure scales to the column), its words for screen readers
+// The root: a viewBox and no size (the figure shrinks with the column, never past its own width),
+// its words for screen readers
 fun svgOpen(width, height, alt)
 {
-    return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + svgNum(width) + " " + svgNum(height) + "\" role=\"img\" class=\"fig\">\n<title>" + svgEscape(alt) + "</title>"
+    return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + svgNum(width) + " " + svgNum(height) + "\" role=\"img\" class=\"fig\" style=\"max-width: " + svgNum(width) + "px\">\n<title>" + svgEscape(alt) + "</title>"
 }
 
 fun svgClose()
