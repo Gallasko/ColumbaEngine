@@ -723,7 +723,15 @@ namespace pg
             const auto& v = visual[vi];
             const float y = g.textY + static_cast<float>(i) * g.lineHeight;
             const auto& spans = v.line < editor->spans.size() ? editor->spans[v.line] : std::vector<texteditor::Span>{};
-            all &= placeText(editor->lineTexts[i], g.textX, y, texteditor::lineMarkup(lines[v.line], v.start, v.end, spans, colourOf), &editor->lineMarkups[i], true);
+            std::string markup;
+            if (v.line < editor->lineColours.size() and editor->lineColours[v.line])
+            {
+                const texteditor::Rgba colour = *editor->lineColours[v.line];
+                markup = texteditor::lineMarkup(lines[v.line], v.start, v.end, {}, [colour](SpanKind) { return colour; });
+            }
+            else
+                markup = texteditor::lineMarkup(lines[v.line], v.start, v.end, spans, colourOf);
+            all &= placeText(editor->lineTexts[i], g.textX, y, markup, &editor->lineMarkups[i], true);
 
             const bool first = v.start == 0;
             if (editor->showLineNumbers and not editor->singleLine and first)

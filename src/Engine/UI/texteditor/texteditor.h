@@ -13,6 +13,8 @@
 #include "textbuffer.h"
 #include "wrap.h"
 #include "markdown.h"
+
+#include <optional>
 #include "search.h"
 #include "markup.h"
 
@@ -75,6 +77,9 @@ namespace pg
         // Several lines, but Enter sends TextEditorSubmitted as a single line does; Shift+Enter
         // breaks the line
         bool submitOnEnter = false;
+        // A colour per line (by the text's line) that wins over its Markdown; none: drawn as usual.
+        // Set needsRefresh after changing it
+        std::vector<std::optional<texteditor::Rgba>> lineColours;
 
         // The first visual line in view
         size_t topVisual = 0;

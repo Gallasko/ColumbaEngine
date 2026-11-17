@@ -51,6 +51,13 @@ namespace writer
     // Plain text (the box shows Markdown's markers): per turn "You: …", "   about «selection»",
     // "Claude: …", "   (outcome)"; turns apart by a blank line
     std::string conversationText(const Conversation& conversation);
+    // The console's lines with what each is: the turns before the last one greyed (Old), the last
+    // as it is (Last); while a request runs (`running`: its text) every turn is old, the request is
+    // the last and "Claude is thinking…" its own kind; with no turn and none running, the hint
+    enum class ConsoleLineKind { Old, Last, Thinking, Hint };
+    struct ConsoleLine { std::string text; ConsoleLineKind kind; };
+    std::vector<ConsoleLine> conversationLines(const Conversation& conversation, const std::string& running);
+
     // Per change its file, "- " old lines, "+ " new lines; then "not proposed: file: why"
     std::string proposalText(const Proposal& proposal);
     // "About lines 12–15: «first 40 bytes…»" (one line: "About line 3: …")

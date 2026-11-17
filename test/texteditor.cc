@@ -788,6 +788,23 @@ namespace pg
             EXPECT_NE(f.lineText(editor.entity.id, 0).find("hello"), std::string::npos);
         }
 
+        // A line given its own colour is drawn in it whatever its Markdown; the others as before
+        TEST(TextEditorWidget, LineColoursOverrideTheSpans)
+        {
+            EditorFixture f;
+            auto editor = makeTextEditor(&f.ecs, 0.0f, 0.0f, 400.0f, 300.0f, "## old\nnew");
+            f.editorOf(editor.entity.id)->lineColours = {texteditor::Rgba{100, 101, 102, 255}};
+            f.run(6);
+            EXPECT_EQ(f.lineText(editor.entity.id, 0), "\\c{100,101,102,255}## old");
+            EXPECT_EQ(f.lineText(editor.entity.id, 1), "\\c{220,220,228,255}new");
+
+            // Changed after it was drawn: drawn again
+            f.editorOf(editor.entity.id)->lineColours = {std::nullopt, texteditor::Rgba{1, 2, 3, 255}};
+            f.editorOf(editor.entity.id)->needsRefresh = true;
+            f.run(4);
+            EXPECT_EQ(f.lineText(editor.entity.id, 1), "\\c{1,2,3,255}new");
+        }
+
         TEST(TextEditorWidget, DeletingTheEditorRemovesItsParts)
         {
             EditorFixture f;

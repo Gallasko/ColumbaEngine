@@ -258,12 +258,36 @@ namespace writer
             convBottom = py - slh - 10.0f;
         }
 
-        std::string text = conversationText(conversation);
+        // The last turn in white, the ones before greyed, Claude thinking in blue
         const bool thinking = app.busy and app.runningArgs.size() >= 3 and app.runningArgs[0] == "ask" and app.runningArgs[1] == slug;
-        if (thinking)
-            text += (text.empty() ? "" : "\n\n") + std::string("You: ") + app.runningArgs[2] + "\nClaude is thinking…";
-        if (text.empty())
-            text = "Ask Claude about the article: change the plan, or select text in a chapter and ask for a rewrite, a cut or a move. Its changes come as a proposal you accept or reject.";
+        std::string text;
+        std::vector<std::optional<texteditor::Rgba>> colours;
+        for (const auto& line : conversationLines(conversation, thinking ? app.runningArgs[2] : ""))
+        {
+            texteditor::Rgba colour{140, 147, 158, 255};
+            if (line.kind == ConsoleLineKind::Last)
+                colour = {240, 240, 245, 255};
+            else if (line.kind == ConsoleLineKind::Thinking)
+                colour = {110, 168, 255, 255};
+            // A reply of several lines: each of them in its colour
+            size_t start = 0;
+            while (true)
+            {
+                const size_t end = line.text.find('\n', start);
+                text += (colours.empty() ? "" : "\n") + line.text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+                colours.push_back(colour);
+                if (end == std::string::npos)
+                    break;
+                start = end + 1;
+            }
+        }
+        if (text != shownConversation)
+            if (auto ent = ecsRef->getEntity(conversationField))
+            {
+                auto box = ent->get<TextEditorComponent>();
+                box->lineColours = colours;
+                box->needsRefresh = true;
+            }
         setBoxText(ecsRef, conversationField, text, shownConversation, true);
         placeField(conversationField, x0, y, w, std::max(40.0f, convBottom - y));
     }

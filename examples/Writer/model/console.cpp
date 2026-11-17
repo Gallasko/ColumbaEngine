@@ -92,20 +92,42 @@ namespace writer
         return args;
     }
 
-    std::string conversationText(const Conversation& conversation)
+    std::vector<ConsoleLine> conversationLines(const Conversation& conversation, const std::string& running)
     {
-        std::string out;
-        for (const auto& t : conversation.turns)
+        std::vector<ConsoleLine> out;
+        const size_t turns = conversation.turns.size();
+        for (size_t i = 0; i < turns; ++i)
+        {
+            const Turn& t = conversation.turns[i];
+            const ConsoleLineKind kind = i + 1 == turns and running.empty() ? ConsoleLineKind::Last : ConsoleLineKind::Old;
+            if (i > 0)
+                out.push_back({"", ConsoleLineKind::Old});
+            out.push_back({"You: " + t.request, kind});
+            if (not t.selection.empty())
+                out.push_back({"   about «" + linesOf(t.selection).front() + "»", kind});
+            out.push_back({"Claude: " + t.reply, kind});
+            if (not t.outcome.empty())
+                out.push_back({"   (" + t.outcome + ")", kind});
+        }
+        if (not running.empty())
         {
             if (not out.empty())
-                out += "\n\n";
-            out += "You: " + t.request;
-            if (not t.selection.empty())
-                out += "\n   about «" + linesOf(t.selection).front() + "»";
-            out += "\nClaude: " + t.reply;
-            if (not t.outcome.empty())
-                out += "\n   (" + t.outcome + ")";
+                out.push_back({"", ConsoleLineKind::Old});
+            out.push_back({"You: " + running, ConsoleLineKind::Last});
+            out.push_back({"Claude is thinking…", ConsoleLineKind::Thinking});
         }
+        if (out.empty())
+            out.push_back({"Ask Claude about the article: change the plan, or select text in a chapter and ask for a rewrite, a cut or a move. Its changes come as a proposal you accept or reject.", ConsoleLineKind::Hint});
+        return out;
+    }
+
+    std::string conversationText(const Conversation& conversation)
+    {
+        if (conversation.turns.empty())
+            return "";
+        std::string out;
+        for (const auto& line : conversationLines(conversation, ""))
+            out += (out.empty() ? "" : "\n") + line.text;
         return out;
     }
 

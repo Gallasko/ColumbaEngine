@@ -113,3 +113,33 @@ TEST(WriterConsole, EditedArgsByKind)
     draft.rel = "chapters/01-guide.md";
     EXPECT_TRUE(editedArgs("a-b", draft, false).empty());
 }
+
+// The console's lines: the turns before the last greyed, the last as it is, Claude thinking apart
+TEST(WriterConsole, ConversationLinesDimAllButTheLastTurn)
+{
+    Conversation c;
+    c.turns.push_back({"First", "One.", "", "", "accepted"});
+    c.turns.push_back({"Second", "Two.", "", "", ""});
+    auto lines = conversationLines(c, "");
+    ASSERT_EQ(lines.size(), 6u);
+    EXPECT_EQ(lines[0].text, "You: First");
+    EXPECT_EQ(lines[0].kind, ConsoleLineKind::Old);
+    EXPECT_EQ(lines[2].kind, ConsoleLineKind::Old);      // (accepted)
+    EXPECT_EQ(lines[3].text, "");
+    EXPECT_EQ(lines[4].text, "You: Second");
+    EXPECT_EQ(lines[4].kind, ConsoleLineKind::Last);
+    EXPECT_EQ(lines[5].kind, ConsoleLineKind::Last);
+
+    // A request running: every turn is old, the request is the last, Claude thinking its own kind
+    auto thinking = conversationLines(c, "Third");
+    EXPECT_EQ(thinking[4].kind, ConsoleLineKind::Old);
+    EXPECT_EQ(thinking[thinking.size() - 2].text, "You: Third");
+    EXPECT_EQ(thinking[thinking.size() - 2].kind, ConsoleLineKind::Last);
+    EXPECT_EQ(thinking.back().text, "Claude is thinking…");
+    EXPECT_EQ(thinking.back().kind, ConsoleLineKind::Thinking);
+
+    // Nothing yet: the hint
+    auto empty = conversationLines(Conversation(), "");
+    ASSERT_FALSE(empty.empty());
+    EXPECT_EQ(empty[0].kind, ConsoleLineKind::Hint);
+}
