@@ -116,3 +116,16 @@ if (wants("visuals"))
     var unknownMarker = runTool(site, ["visual", slug, "2", "--marker", "not there"], "")
     checkEq("a marker that is not in the chapter: exit 1", unknownMarker.code, 1)
 }
+
+// Final review: a number is found only as a whole number of the chapter
+if (wants("visuals2"))
+{
+    var d = {kind: "bar", categories: ["a", "b", "c", "d"], series: [{name: "s", values: [12, 201, 412, 2012]}]}
+    var flags = numberFlags(d, "In 2012 we had 4125 entries, 3.5 ms each.")
+    check("numbers: flagged inside longer numbers", len(flags) == 1 and contains(flags[0], "12, 201, 412"))
+    check("numbers: a whole one found", not contains(flags[0], "2012"))
+    var dec = {kind: "bar", categories: ["a"], series: [{name: "s", values: [3.5]}]}
+    checkEq("numbers: a decimal found", len(numberFlags(dec, "3.5 ms each.")), 0)
+    var part = {kind: "bar", categories: ["a"], series: [{name: "s", values: [3]}]}
+    checkEq("numbers: not the 3 of 3.5", len(numberFlags(part, "3.5 ms each.")), 1)
+}

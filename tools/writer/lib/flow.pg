@@ -340,15 +340,7 @@ fun headingSpace(d)
 // A short hash of the description's text, so two figures on one page never share a marker id
 fun flowId(d)
 {
-    var text = json.stringify(d)
-    var h = 7
-    var i = 0
-    while (i < strlen(text))
-    {
-        h = (h * 31 + indexOf(ASCII, charAt(text, i)) + 2) % 1000003
-        i++
-    }
-    return toString(h)
+    return textHash(json.stringify(d))
 }
 
 fun drawFlow(d)

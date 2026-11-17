@@ -463,10 +463,12 @@ namespace writer
                 args.push_back(note);
             return args;
         };
-        auto target = [this, &here, f]() {
-            if (f)
-                return std::vector<std::string>{f->id};
-            return std::vector<std::string>{std::to_string(here.chapter), "--marker", here.marker};
+        // By value: the buttons' actions run on a later click, after this layout and its locals
+        // are gone (and a state reload replaces the figures)
+        auto target = [chapter = here.chapter, marker = here.marker, id = f ? f->id : std::string()]() {
+            if (not id.empty())
+                return std::vector<std::string>{id};
+            return std::vector<std::string>{std::to_string(chapter), "--marker", marker};
         };
         auto runAndClear = [this](const std::vector<std::string>& args, bool usedNote) {
             requestRun(args, "");

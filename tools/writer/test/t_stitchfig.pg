@@ -29,3 +29,18 @@ if (wants("stitchfig"))
     check("stitch: the raster copied", fileExists(site + "/public/blog/" + slug + "/03-2.png"))
     check("stitch: the raster shown", contains(post, "<img src=\"/blog/" + slug + "/03-2.png\""))
 }
+
+// Final review: a figure picked after the stitch makes the stitch due again
+if (wants("stitchfig2"))
+{
+    var site = keptSite()
+    var slug = PLANNED_SLUG
+    var dir = site + "/writer/articles/" + slug
+    writeText(dir + "/chapters/03.md", "Chapter three.\n\n<!-- visual: lookup times before and after -->\n")
+    runTool(site, ["visual", slug, "3"], "")
+    runTool(site, ["visual-pick", slug, "03-1", "1"], "")
+    runTool(site, ["stitch", slug], "")
+    checkEq("after the stitch: not due", jsonOut(runTool(site, ["state", slug], "")).next.step != "stitch", true)
+    runTool(site, ["visual-pick", slug, "03-1", "2"], "")
+    checkEq("another pick: due again", jsonOut(runTool(site, ["state", slug], "")).next.step, "stitch")
+}

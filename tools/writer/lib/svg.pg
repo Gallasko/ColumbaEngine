@@ -108,10 +108,27 @@ fun textWidth(text, size)
     return em * size
 }
 
+// A short hash of a text (ids, signatures)
+fun textHash(text)
+{
+    var h = 7
+    var i = 0
+    while (i < strlen(text))
+    {
+        h = (h * 31 + indexOf(ASCII, charAt(text, i)) + 2) % 1000003
+        i++
+    }
+    return toString(h)
+}
+
 // The text cut to a width, "…" at its end when cut; cut only after an ASCII byte, so a UTF-8
 // character is never split
 fun fitText(text, width, size)
 {
+    if (typeOf(text) != "string")
+    {
+        text = toString(text)
+    }
     if (textWidth(text, size) <= width)
     {
         return text

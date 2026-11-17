@@ -103,3 +103,20 @@ if (wants("charts"))
 
     checkEq("numbers of a bar", join(numbersOf(barDescription()), ","), "1594,300,117,280")
 }
+
+// Final review: numeric categories (years), many of them
+if (wants("charts2"))
+{
+    var years = {kind: "bar", title: "", caption: "", alt: "years", categories: [], series: [{name: "a", values: []}], unit: "", horizontal: false}
+    var y = 2000
+    while (y < 2022)
+    {
+        push(years.categories, y)
+        push(years.series[0].values, y - 1990)
+        y++
+    }
+    checkEq("numeric categories: fit their kind", typeOf(checkDescription(years)), "none")
+    var drawn = drawBar(years)
+    check("numeric categories: drawn", startsWith(drawn, "<svg") and endsWith(drawn, "</svg>"))
+    check("fitText takes a number", typeOf(fitText(123456789, 10, 11)) == "string")
+}

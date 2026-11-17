@@ -195,13 +195,62 @@ fun chapterHaystack(config, slug, chapter, text)
     return toString(chapter.facts) + "\n" + text + "\n" + code
 }
 
+// Whether `number` is in the text as a whole number: no digit right before or after it, and no
+// point joining it to more digits ("12" is not in "2012", "3" not in "3.5")
+fun numberIn(text, number)
+{
+    var digits = "0123456789"
+    var startAt = 0
+    while (true)
+    {
+        var rest = substring(text, startAt, strlen(text))
+        var at = indexOf(rest, number)
+        if (at < 0)
+        {
+            return false
+        }
+        var start = startAt + at
+        var end = start + strlen(number)
+        var before = ""
+        var before2 = ""
+        if (start >= 1)
+        {
+            before = charAt(text, start - 1)
+        }
+        if (start >= 2)
+        {
+            before2 = charAt(text, start - 2)
+        }
+        var after = ""
+        var after2 = ""
+        if (end < strlen(text))
+        {
+            after = charAt(text, end)
+        }
+        if (end + 1 < strlen(text))
+        {
+            after2 = charAt(text, end + 1)
+        }
+        var digitBefore = before != "" and indexOf(digits, before) >= 0
+        var pointBefore = before == "." and before2 != "" and indexOf(digits, before2) >= 0
+        var digitAfter = after != "" and indexOf(digits, after) >= 0
+        var pointAfter = after == "." and after2 != "" and indexOf(digits, after2) >= 0
+        if (not digitBefore and not pointBefore and not digitAfter and not pointAfter)
+        {
+            return true
+        }
+        startAt = start + 1
+    }
+    return false
+}
+
 fun numberFlags(d, haystack)
 {
     var missing = []
     for (var v : numbersOf(d))
     {
         var shown = formatNumber(v, 2)
-        if (not contains(haystack, shown) and not has(missing, shown))
+        if (not numberIn(haystack, shown) and not has(missing, shown))
         {
             push(missing, shown)
         }
@@ -268,12 +317,13 @@ fun makeRound(config, slug, plan, chapter, text, figure, note)
     var promptText = fill(prompt(config, "visual"), values)
     var answer = askClaude(config, "visual", promptText, visualSchema(), "", [])
 
-    removeCandidates(config, slug, figure)
+    // Everything drawn before the old candidates go: a drawing that fails leaves them as they are
     var dir = figureDir(config, slug, figure.id)
     var haystack = chapterHaystack(config, slug, chapter, text)
     var candidates = []
     var refused = []
     var rels = []
+    var files = []
     var k = 1
     for (var d : answer.candidates)
     {
@@ -286,8 +336,8 @@ fun makeRound(config, slug, plan, chapter, text, figure, note)
             }
             else
             {
-                writeJson(dir + "/" + toString(k) + ".json", d)
-                writeText(dir + "/" + toString(k) + ".svg", drawDescription(d))
+                push(files, {path: dir + "/" + toString(k) + ".json", text: json.stringify(d, 2) + "\n"})
+                push(files, {path: dir + "/" + toString(k) + ".svg", text: drawDescription(d)})
                 push(candidates, {n: k, kind: d.kind, source: "pgscript", caption: textOr(d.caption, ""), alt: textOr(d.alt, ""), flags: numberFlags(d, haystack)})
                 push(rels, "visuals/" + figure.id + "/" + toString(k) + ".json")
                 k++
@@ -302,11 +352,16 @@ fun makeRound(config, slug, plan, chapter, text, figure, note)
             }
             else
             {
-                writeText(dir + "/" + toString(k) + ".svg", cleaned.svg)
+                push(files, {path: dir + "/" + toString(k) + ".svg", text: cleaned.svg})
                 push(candidates, {n: k, kind: "svg", source: "claude", caption: textOr(d.caption, ""), alt: textOr(d.alt, ""), flags: []})
                 k++
             }
         }
+    }
+    removeCandidates(config, slug, figure)
+    for (var file : files)
+    {
+        writeText(file.path, file.text)
     }
     figure.round = figure.round + 1
     figure.candidates = candidates
@@ -513,6 +568,43 @@ fun chapterFigures(config, slug, n, text)
         }
     }
     return out
+}
+
+// The chosen figures of the article as a stitch would publish them: "id:n:hash" each, "" for none
+// (a pick, a redraw or a fallback after a stitch makes the stitch due again)
+fun figuresSignature(config, slug, plan)
+{
+    var parts = []
+    for (var chapter : plan.chapters)
+    {
+        var text = fileText(chapterFile(config, slug, chapter.n, ""))
+        for (var fig : chapterFigures(config, slug, chapter.n, text))
+        {
+            if (typeOf(fig.chosen) != "none")
+            {
+                var f = loadFigure(config, slug, fig.id)
+                var drawing = ""
+                for (var c : f.candidates)
+                {
+                    if (c.n == f.chosen)
+                    {
+                        var name = toString(c.n) + ".svg"
+                        if (typeOf(c.file) == "string")
+                        {
+                            name = c.file
+                        }
+                        var bytes = exactText(figureDir(config, slug, fig.id) + "/" + name)
+                        if (typeOf(bytes) == "string")
+                        {
+                            drawing = textHash(bytes)
+                        }
+                    }
+                }
+                push(parts, fig.id + ":" + toString(fig.chosen) + ":" + drawing)
+            }
+        }
+    }
+    return join(parts, ",")
 }
 
 // The chosen figure as the article shows it: <figure> with the SVG (or an <img> of the file,

@@ -161,7 +161,7 @@ fun commandStitch(config, slug)
     {
         push(texts, {n: c.chapter.n, title: c.chapter.title, text: c.own})
     }
-    record.published = {path: relative, time: publishedTime, date: pubDate, description: answer.description, excerpt: answer.excerpt, title: plan.title, texts: texts}
+    record.published = {path: relative, time: publishedTime, date: pubDate, description: answer.description, excerpt: answer.excerpt, title: plan.title, texts: texts, figures: figuresSignature(config, slug, plan)}
     var findings = []
     for (var w : warnings)
     {

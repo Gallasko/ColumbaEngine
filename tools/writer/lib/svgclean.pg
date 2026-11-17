@@ -9,18 +9,20 @@ import "algorithm"
 var BLACKS = ["black", "#000", "#000000", "rgb(0,0,0)", "rgb(0, 0, 0)"]
 var WHITES = ["white", "#fff", "#ffffff", "rgb(255,255,255)", "rgb(255, 255, 255)"]
 
-// The text without every <name …>…</name> (or <name …/>)
+// The text without every <name …>…</name> (or <name …/>), whatever the case of the name
+// (an HTML page reads <SCRIPT> in an inline SVG as a script)
 fun removeElement(text, name)
 {
+    var lname = toLowerCase(name)
     while (true)
     {
-        var at = indexOf(text, "<" + name)
+        var at = indexOf(toLowerCase(text), "<" + lname)
         if (at < 0)
         {
             return text
         }
         var after = substring(text, at, strlen(text))
-        var close = indexOf(after, "</" + name + ">")
+        var close = indexOf(toLowerCase(after), "</" + lname + ">")
         var stop = 0
         var tagEnd = indexOf(after, ">")
         if (tagEnd > 0 and charAt(after, tagEnd - 1) == "/")
@@ -151,6 +153,10 @@ fun cleanTag(tag, isRoot)
         {
             // reaches out: dropped
         }
+        else if (lname == "src" or lname == "data" or lname == "formaction")
+        {
+            // loads or runs something: dropped
+        }
         else if (lname == "class" and typeOf(a.value) == "string")
         {
             push(own, a.value)
@@ -232,20 +238,23 @@ fun cleanSvg(text)
     {
         return {svg: none, problem: "no SVG given"}
     }
-    var start = indexOf(text, "<svg")
+    var start = indexOf(toLowerCase(text), "<svg")
     if (start < 0)
     {
         return {svg: none, problem: "no <svg> element"}
     }
     var rest = substring(text, start, strlen(text))
-    var end = indexOf(rest, "</svg>")
+    // What runs, loads a page or styles the whole page goes first, so a closing tag inside it
+    // cannot end the figure early
+    rest = removeElement(rest, "script")
+    rest = removeElement(rest, "foreignObject")
+    rest = removeElement(rest, "style")
+    var end = indexOf(toLowerCase(rest), "</svg>")
     if (end < 0)
     {
         return {svg: none, problem: "the <svg> element is not closed"}
     }
-    var svg = substring(rest, 0, end + 6)
-    svg = removeElement(svg, "script")
-    svg = removeElement(svg, "foreignObject")
+    var svg = substring(rest, 0, end) + "</svg>"
 
     // Every opening tag rebuilt; closing tags, comments and text as they are
     var out = ""

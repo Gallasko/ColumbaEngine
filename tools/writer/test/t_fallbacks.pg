@@ -60,3 +60,18 @@ if (wants("fallbacks"))
     }
     check("history: both kinds", has(kinds, "visual-claude") and has(kinds, "visual-file"))
 }
+
+// Final review: the cleaner by case, src, a mismatched close, <style>
+if (wants("fallbacks2"))
+{
+    var upper = cleanSvg("<svg viewBox=\"0 0 1 1\"><SCRIPT>alert(1)</SCRIPT><rect/></svg>")
+    check("clean: SCRIPT in capitals", not contains(toLowerCase(upper.svg), "script") and not contains(upper.svg, "alert"))
+    var lowerFo = cleanSvg("<svg viewBox=\"0 0 1 1\"><foreignobject><iframe src=\"javascript:x\"></iframe></foreignobject><rect/></svg>")
+    check("clean: foreignobject in lower case", not contains(toLowerCase(lowerFo.svg), "foreignobject") and not contains(lowerFo.svg, "iframe"))
+    var src = cleanSvg("<svg viewBox=\"0 0 1 1\"><image src=\"https://x.example/a.png\" data=\"x\"/></svg>")
+    check("clean: src and data dropped", not contains(src.svg, "x.example") and not contains(src.svg, "data="))
+    var mismatched = cleanSvg("<svg viewBox=\"0 0 1 1\"><script>a()</SCRIPT><rect class=\"r\"/></svg>")
+    check("clean: a mismatched close keeps the rest", contains(mismatched.svg, "class=\"r\"") and endsWith(mismatched.svg, "</svg>"))
+    var styled = cleanSvg("<svg viewBox=\"0 0 1 1\"><style>text { fill: red }</style><Style>.fig-bar{}</Style><rect/></svg>")
+    check("clean: no style element", not contains(toLowerCase(styled.svg), "<style") and not contains(styled.svg, "fill: red"))
+}
