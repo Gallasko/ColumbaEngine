@@ -79,10 +79,10 @@ TEST(WriterConsole, ConversationTextShowsTurns)
     Conversation c;
     c.turns.push_back({"Shorter", "Done.", "chapters/01.md", "A table", "accepted"});
     const std::string text = conversationText(c);
-    EXPECT_NE(text.find("**You:** Shorter"), std::string::npos) << text;
-    EXPECT_NE(text.find("> A table"), std::string::npos) << text;
-    EXPECT_NE(text.find("**Claude:** Done."), std::string::npos) << text;
-    EXPECT_NE(text.find("_accepted_"), std::string::npos) << text;
+    // Plain text: the box shows Markdown's markers as typed
+    EXPECT_EQ(text, "You: Shorter\n   about «A table»\nClaude: Done.\n   (accepted)");
+    c.turns.push_back({"Why?", "Because.", "", "", ""});
+    EXPECT_EQ(conversationText(c), "You: Shorter\n   about «A table»\nClaude: Done.\n   (accepted)\n\nYou: Why?\nClaude: Because.");
 }
 
 TEST(WriterConsole, SelectionLabelCutsOnACodePoint)

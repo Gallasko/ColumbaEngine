@@ -6,6 +6,7 @@
 #include "Input/sdlevents.h"
 #include "UI/texteditor/texteditor.h"
 
+#include "model/console.h"
 #include "model/files.h"
 #include "model/preview.h"
 #include "model/runner.h"
@@ -32,7 +33,8 @@ namespace writer
     // the left, the editor in the middle with its status line, the log at the bottom
     struct WriterSystem : public pg::System<pg::InitSys, pg::Listener<pg::OnMouseClick>, pg::Listener<pg::OnMouseMove>,
         pg::Listener<pg::OnSDLMouseWheel>, pg::Listener<pg::ResizeEvent>, pg::Listener<pg::TextEditorChanged>,
-        pg::Listener<pg::TextEditorSaveRequested>, pg::Listener<pg::TextEditorSubmitted>, pg::Listener<pg::OnFocus>>
+        pg::Listener<pg::TextEditorSaveRequested>, pg::Listener<pg::TextEditorSubmitted>, pg::Listener<pg::OnFocus>,
+        pg::Listener<pg::OnSDLScanCode>>
     {
         WriterSystem(WriterPaths paths, float width, float height);
 
@@ -54,6 +56,8 @@ namespace writer
         // The keyboard stays in a text field: a click on a button or on nothing gives the focus to
         // the window, and it comes back to the field that had it
         void onEvent(const pg::OnFocus& event) override;
+        // Ctrl+L in the editor: the keyboard to the console (the selection kept); Escape there: back
+        void onEvent(const pg::OnSDLScanCode& event) override;
 
     protected:
         enum class LogKind { Plain, Err, Command, Done, Failed };
@@ -66,7 +70,8 @@ namespace writer
         void openArticle(const std::string& slug);
         void refreshState();
         void openRel(const std::string& rel);
-        void openEntry(const FileEntry& entry, const std::optional<std::string>& text = std::nullopt);
+        // By value: saving the open file first can list the files again, and `entry` is often one of them
+        void openEntry(FileEntry entry, const std::optional<std::string>& text = std::nullopt);
         void openPosts();
         bool save();
         void checkDisk();
@@ -99,6 +104,21 @@ namespace writer
         void refreshReading();
         void showIdeaFields(bool ideasTab);
         bool isTextField(pg::_unique_id id) const;
+
+        // The article's right column: the outline (its chapters, what each answers, plan changed)
+        // and the console (the conversation with Claude, the proposal, the request)
+        void loadConversation();
+        void sendAsk();
+        // The editor's selection when it is in a file of the article, for a request about it
+        std::optional<Selection> currentSelection();
+        // The file a request is about: the open file of the article, "" for none
+        std::string consoleFile() const;
+        void showConsoleFields(bool article);
+        // The author's change to a saved or opened file, recorded in the history (never while a
+        // command runs: the command records it first)
+        void recordEdit(bool outside);
+        void layoutOutline(float x, float y0, float y1);
+        void layoutConsole(float x, float y0, float y1);
 
         // Commands
         void requestRun(const std::vector<std::string>& args, const std::string& question);
@@ -169,10 +189,18 @@ namespace writer
         Autosave notesAutosave;             // they are sent 2 s after the last change
         std::vector<std::string> afterNotes;    // a command waiting for the notes to be sent first
         float listW = 0.0f;                 // the Ideas list's width
+        // The console: the conversation shown, the proposal's box, the request typed
+        pg::_unique_id conversationField = 0, proposalField = 0, consoleInput = 0;
+        Conversation conversation;
+        std::string shownConversation, shownProposal;
+        std::string lastRequest;            // put back in the input when its turn failed
+        std::pair<pg::texteditor::TextPos, pg::texteditor::TextPos> lastSelection;
+        float outlineScroll = 0.0f, outlineContent = 0.0f, outlineTop = 0.0f, outlineBottom = 0.0f;
         bool started = false;
         bool needsLayout = true;
         std::string lastStateError;
 
+        static constexpr float ConsoleW = 380.0f;
         static constexpr float TopH = 40.0f, StripH = 60.0f, FilesW = 260.0f, StatusH = 22.0f, LogH = 130.0f, BarH = 30.0f;
         static constexpr size_t LogKept = 200, LogShown = 6;
     };

@@ -94,15 +94,24 @@ namespace writer
                 ecsRef->sendEvent(OnSDLTextInput{step.args[0]});
             else if (step.action == "key" and step.args.size() == 1)
             {
-                const std::string& key = step.args[0];
-                if (key == "ctrl+s")
-                    ecsRef->sendEvent(OnSDLScanCode{SDL_SCANCODE_S, KMOD_CTRL});
-                else if (key == "escape")
-                    ecsRef->sendEvent(OnSDLScanCode{SDL_SCANCODE_ESCAPE, 0});
-                else if (key == "enter")
-                    ecsRef->sendEvent(OnSDLScanCode{SDL_SCANCODE_RETURN, 0});
-                else if (key == "end")
-                    ecsRef->sendEvent(OnSDLScanCode{SDL_SCANCODE_END, KMOD_CTRL});
+                // [ctrl+][shift+]<name>; "end" alone is the document's end (ctrl+end)
+                std::string key = step.args[0];
+                int mod = 0;
+                for (const auto& [prefix, bit] : {std::pair<std::string, int>{"ctrl+", KMOD_CTRL}, {"shift+", KMOD_SHIFT}, {"ctrl+", KMOD_CTRL}})
+                    if (key.rfind(prefix, 0) == 0)
+                    {
+                        mod |= bit;
+                        key = key.substr(prefix.size());
+                    }
+                if (key == "end" and mod == 0)
+                    mod = KMOD_CTRL;
+                static const std::vector<std::pair<std::string, SDL_Scancode>> names{
+                    {"s", SDL_SCANCODE_S}, {"l", SDL_SCANCODE_L}, {"escape", SDL_SCANCODE_ESCAPE}, {"enter", SDL_SCANCODE_RETURN},
+                    {"end", SDL_SCANCODE_END}, {"home", SDL_SCANCODE_HOME}, {"left", SDL_SCANCODE_LEFT}, {"right", SDL_SCANCODE_RIGHT},
+                    {"up", SDL_SCANCODE_UP}, {"down", SDL_SCANCODE_DOWN}};
+                for (const auto& [name, code] : names)
+                    if (key == name)
+                        ecsRef->sendEvent(OnSDLScanCode{code, static_cast<uint16_t>(mod)});
             }
             std::cout << "[writer script] " << step.at << " " << step.action << std::endl;
         }

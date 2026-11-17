@@ -151,8 +151,11 @@ TEST(WriterState, ParsesPlanChanged)
 {
     auto json = Json::parse(readData("state-real.json"));
     json["chapters"][0]["planChanged"] = true;
+    json["chapters"][0]["answers"] = "what we saw";
     auto state = parseState(json);
     ASSERT_TRUE(state.has_value());
     EXPECT_TRUE(state->chapters[0].planChanged);
+    EXPECT_EQ(state->chapters[1].answers, "");
     EXPECT_FALSE(state->chapters[1].planChanged);
+    EXPECT_EQ(state->chapters[0].answers, "what we saw");
 }

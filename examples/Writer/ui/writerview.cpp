@@ -70,6 +70,18 @@ namespace writer
         if (auto ent = ecsRef->getEntity(readInfoField))
             ent->get<TextEditorComponent>()->readOnly = true;
 
+        // The console: the conversation and the proposal read-only, the request sent by Enter
+        for (_unique_id* field : {&conversationField, &proposalField, &consoleInput})
+        {
+            auto f = makeTextEditor(ecsRef, 0.0f, 0.0f, 100.0f, 100.0f, "");
+            f.get<PositionComponent>()->setZ(10.0f);
+            f.get<PositionComponent>()->setVisible(false);
+            f.get<TextEditorComponent>()->showLineNumbers = false;
+            f.get<TextEditorComponent>()->readOnly = field != &consoleInput;
+            f.get<TextEditorComponent>()->submitOnEnter = field == &consoleInput;
+            *field = f.entity.id;
+        }
+
         addLog("engine " + paths.engine + " · site " + paths.site, LogKind::Plain);
     }
 
@@ -103,6 +115,9 @@ namespace writer
                 // The VM's banner and blank lines say nothing to the author
                 if (event.text.find_first_not_of(" \t") == std::string::npos or event.text.find("bytes per Value on this platform") != std::string::npos)
                     continue;
+                // A console turn's answer for the app: the console shows it
+                if (event.text.rfind("{\"reply\":", 0) == 0)
+                    continue;
                 addLog(event.text, event.isErr ? LogKind::Err : LogKind::Plain);
             }
             else
@@ -132,6 +147,14 @@ namespace writer
             {
                 cursorLine = e->buffer.cursor().line;
                 needsLayout = true;
+            }
+            // The console says what a request is about: the selection as it changes
+            const auto selection = e->buffer.hasSelection() ? e->buffer.selection() : std::pair{e->buffer.cursor(), e->buffer.cursor()};
+            if (selection != lastSelection)
+            {
+                lastSelection = selection;
+                if (mode == Mode::Article)
+                    needsLayout = true;
             }
         }
 
@@ -256,6 +279,13 @@ namespace writer
         // Notes refused: kept in the box, unsaved, rather than replaced by the old ones
         if (command == "notes" and event.failed and event.args.size() >= 2 and std::to_string(readingId) == event.args[1])
             readNotesDirty = true;
+        // The console's turns and proposals: shown as the history now has them; a failed request
+        // goes back to the input to try again
+        if (command == "ask" or command == "apply" or command == "reject" or command == "converse" or command == "fits")
+            loadConversation();
+        if (command == "ask" and event.failed and fieldText(consoleInput).find_first_not_of(" \t\r\n") == std::string::npos)
+            if (auto ent = ecsRef->getEntity(consoleInput))
+                ent->get<TextEditorComponent>()->setText(lastRequest);
         if (command == "ideas" or command == "idea" or command == "decline" or command == "plan" or command == "accept" or command == "restore" or command == "notes")
         {
             loadIdeas();
@@ -367,6 +397,12 @@ namespace writer
             needsLayout = true;
             return;
         }
+        if (inside(mouseX, mouseY, width - ConsoleW, outlineTop, ConsoleW, outlineBottom - outlineTop))
+        {
+            outlineScroll = std::clamp(outlineScroll - static_cast<float>(event.y) * 40.0f, 0.0f, std::max(0.0f, outlineContent - (outlineBottom - outlineTop)));
+            needsLayout = true;
+            return;
+        }
         if (not inside(mouseX, mouseY, 0.0f, TopH + StripH, FilesW, height - TopH - StripH - LogH))
             return;
         const float visible = height - TopH - StripH - LogH;
@@ -410,7 +446,9 @@ namespace writer
 
     void WriterSystem::onEvent(const TextEditorSubmitted& event)
     {
-        if (event.id == noteField)
+        if (event.id == consoleInput)
+            sendAsk();
+        else if (event.id == noteField)
             startDraft();
         else if (event.id == titleField)
             ecsRef->sendEvent(OnFocus{notesField});     // the title, then its notes
@@ -455,6 +493,8 @@ namespace writer
             const float y1 = std::max(y0 + 80.0f, height - LogH);
             layoutFiles(y0, y1);
             layoutEditor(y0, y1);
+            layoutOutline(width - ConsoleW, y0, y1);
+            layoutConsole(width - ConsoleW, outlineBottom, y1);
             layoutLog(y1, height);
         }
         else
@@ -551,6 +591,7 @@ namespace writer
         if (auto ent = ecsRef->getEntity(editorId))
             ent->get<PositionComponent>()->setVisible(article);
         showIdeaFields(ideasTab);
+        showConsoleFields(article);
         // A hidden editor still takes the keys it is given: on the Articles tab nothing does
         typingField = article ? editorId : (ideasTab ? (readingId == 0 ? titleField : readNotesField) : 0);
         ecsRef->sendEvent(OnFocus{typingField});

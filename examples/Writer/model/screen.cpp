@@ -154,7 +154,7 @@ namespace writer
         for (const auto& c : article.chapters)
         {
             Chip chip;
-            chip.label = std::to_string(c.n) + ". " + c.title;
+            chip.label = std::to_string(c.n) + ". " + (c.planChanged ? "plan changed · " : "") + c.title;
             if (c.hasKept)
                 chip.opens = "chapters/" + twoDigits(c.n) + ".md";
             else if (not c.drafts.empty())

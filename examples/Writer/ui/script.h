@@ -10,6 +10,7 @@
 // timed steps as a mouse and a keyboard would, separated by ';':
 //   "2 click 1124 64; 3 wheel -5; 4 type Hello; 5 key ctrl+s; 6 key escape; 7 sh echo x >> file; 9 quit"
 // (wheel: up when positive, at the pointer's last click)
+// (key: [ctrl+][shift+] s, l, escape, enter, end, home, left, right, up, down; "end" alone: ctrl+end)
 // (seconds since the start, then the step). Prints each step to stdout
 namespace writer
 {

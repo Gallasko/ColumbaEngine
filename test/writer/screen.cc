@@ -195,3 +195,14 @@ TEST(WriterScreen, AFailedQueryKeepsTheLastState)
     applyQuery(app, 1, changed.dump() + "\n");   // a failing exit, whatever it printed
     EXPECT_NE(app.stateError, "");
 }
+
+// A kept chapter whose part of the plan changed says so on its chip
+TEST(WriterScreen, PlanChangedOnTheChip)
+{
+    ArticleState state = realState();
+    state.chapters[0].planChanged = true;
+    Screen s = buildScreen(appWith(state));
+    EXPECT_EQ(s.chips[1].label, "1. plan changed · A benchmark made of thrown-away comparisons");
+    EXPECT_EQ(s.chips[2].label.rfind("2. ", 0), 0u);
+    EXPECT_EQ(s.chips[2].label.find("plan changed"), std::string::npos);
+}

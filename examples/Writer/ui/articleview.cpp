@@ -58,6 +58,7 @@ namespace writer
             e->readOnly = true;
         }
         refreshState();
+        loadConversation();
         if (not app.article)
         {
             // Its plan cannot be read: open it, to fix it
@@ -124,7 +125,7 @@ namespace writer
         openEntry(entry);
     }
 
-    void WriterSystem::openEntry(const FileEntry& entry, const std::optional<std::string>& given)
+    void WriterSystem::openEntry(FileEntry entry, const std::optional<std::string>& given)
     {
         auto e = editor();
         if (not e)
@@ -155,6 +156,8 @@ namespace writer
         autosave.saved();
         diskBar = false;
         needsLayout = true;
+        // Changes made to it elsewhere since the history last saw it
+        recordEdit(true);
     }
 
     // The posts the tool prepared, from record.json, as a page to read
@@ -214,6 +217,7 @@ namespace writer
         autosave.saved();
         if (app.busy)
             savedDuringCommand = true;
+        recordEdit(false);
         // A saved chapter can change the next step (write → mine, a stitch due again)
         if (open.kind == FileKind::Kept or open.kind == FileKind::Plan)
             refreshState();
@@ -428,9 +432,10 @@ namespace writer
     {
         float top = y0;
         const float lh = painter.lineHeight();
+        const float editorW = width - FilesW - ConsoleW;
         if (diskBar)
         {
-            painter.rect("disk.bg", FilesW, y0, width - FilesW, BarH, AmberDark, 4.0f);
+            painter.rect("disk.bg", FilesW, y0, editorW, BarH, AmberDark, 4.0f);
             painter.text("disk.text", FilesW + 12.0f, y0 + (BarH - lh) * 0.5f, "Changed on disk:", Ink, 5.0f);
             const float x = FilesW + 12.0f + painter.width("Changed on disk:") + 12.0f;
             button("disk.reload", x, y0 + 3.0f, 90.0f, BarH - 6.0f, "Reload", true, [this]() {
@@ -461,13 +466,13 @@ namespace writer
             const float h = std::max(40.0f, y1 - StatusH - top);
             if (pos->x != FilesW) pos->setX(FilesW);
             if (pos->y != top) pos->setY(top);
-            if (pos->width != width - FilesW) pos->setWidth(width - FilesW);
+            if (pos->width != editorW) pos->setWidth(editorW);
             if (pos->height != h) pos->setHeight(h);
         }
 
         // The status line
         const float sy = y1 - StatusH;
-        painter.rect("status.bg", FilesW, sy, width - FilesW, StatusH, Bar, 1.0f);
+        painter.rect("status.bg", FilesW, sy, editorW, StatusH, Bar, 1.0f);
         const float slh = painter.lineHeight("ui", Painter::SmallScale);
         std::string status;
         if (hoverTitle)
@@ -487,11 +492,11 @@ namespace writer
                 status += " · " + std::to_string(markers) + (markers == 1 ? " marker left" : " markers left");
             status += " · line " + std::to_string(cursorLine + 1);
         }
-        painter.text("status.text", FilesW + 12.0f, sy + (StatusH - slh) * 0.5f, painter.fit(status, (width - FilesW) * 0.6f, "ui", Painter::SmallScale), Dim, 3.0f, "ui", Painter::SmallScale);
+        painter.text("status.text", FilesW + 12.0f, sy + (StatusH - slh) * 0.5f, painter.fit(status, editorW * 0.6f, "ui", Painter::SmallScale), Dim, 3.0f, "ui", Painter::SmallScale);
         if (not app.stateError.empty())
         {
-            const std::string error = painter.fit(app.stateError, (width - FilesW) * 0.38f, "ui", Painter::SmallScale);
-            painter.text("status.error", width - 12.0f - painter.width(error, "ui", Painter::SmallScale), sy + (StatusH - slh) * 0.5f, error, Red, 3.0f, "ui", Painter::SmallScale);
+            const std::string error = painter.fit(app.stateError, editorW * 0.38f, "ui", Painter::SmallScale);
+            painter.text("status.error", FilesW + editorW - 12.0f - painter.width(error, "ui", Painter::SmallScale), sy + (StatusH - slh) * 0.5f, error, Red, 3.0f, "ui", Painter::SmallScale);
         }
     }
 

@@ -48,7 +48,8 @@ namespace writer
     // {"ask", slug, request} [--file F] [--from L:C --to L:C], L 1-based
     std::vector<std::string> askArgs(const std::string& slug, const std::string& request, const std::string& file, const std::optional<Selection>& selection);
 
-    // Markdown: per turn "**You:** …", the selection quoted, "**Claude:** …", the outcome in italics
+    // Plain text (the box shows Markdown's markers): per turn "You: …", "   about «selection»",
+    // "Claude: …", "   (outcome)"; turns apart by a blank line
     std::string conversationText(const Conversation& conversation);
     // Per change its file, "- " old lines, "+ " new lines; then "not proposed: file: why"
     std::string proposalText(const Proposal& proposal);

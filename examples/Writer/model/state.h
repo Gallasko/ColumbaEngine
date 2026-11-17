@@ -24,6 +24,7 @@ namespace writer
     {
         int n = 0;
         std::string title, code;
+        std::string answers;                      // the question it answers, from the plan
         bool hasKept = false, hasCode = false;    // chapters/NN.md, code/NN.md exist
         std::vector<std::string> drafts;          // the voices drafted
         std::string kept;                         // "" (not kept), "mine" or the voice kept

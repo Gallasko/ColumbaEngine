@@ -99,12 +99,12 @@ namespace writer
         {
             if (not out.empty())
                 out += "\n\n";
-            out += "**You:** " + t.request;
+            out += "You: " + t.request;
             if (not t.selection.empty())
-                out += "\n\n> " + linesOf(t.selection).front();
-            out += "\n\n**Claude:** " + t.reply;
+                out += "\n   about «" + linesOf(t.selection).front() + "»";
+            out += "\nClaude: " + t.reply;
             if (not t.outcome.empty())
-                out += "\n\n_" + t.outcome + "_";
+                out += "\n   (" + t.outcome + ")";
         }
         return out;
     }
