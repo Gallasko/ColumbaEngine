@@ -13,6 +13,7 @@
 #include "mocklogger.h"
 #include "Input/clipboard.h"
 #include "Input/input.h"
+#include "Input/inputcomponent.h"
 #include "UI/texteditor/texteditor.h"
 #include "UI/focusable.h"
 #include "2D/simple2dobject.h"
@@ -854,6 +855,39 @@ namespace pg
             f.ecs.sendEvent(ClipboardText{field.entity.id, "a\nb\r\nc"});
             f.run(2);
             EXPECT_EQ(f.editorOf(field.entity.id)->text(), "a b c");
+        }
+
+        // The window takes the focus on a release over it (window.cpp): a click in the editor
+        // still leaves the editor focused once the button is up, so it shows its cursor and types
+        TEST(TextEditorWidget, AClickLeavesTheEditorFocusedAfterTheRelease)
+        {
+            EditorFixture f;
+            f.ecs.createSystem<MouseClickSystem>(&f.input);
+
+            auto window = f.ecs.createEntity();
+            auto windowPos = f.ecs.attach<PositionComponent>(window);
+            windowPos->setWidth(800.0f);
+            windowPos->setHeight(600.0f);
+            windowPos->setZ(-1);
+            f.ecs.attach<UiAnchor>(window);
+            f.ecs.attach<FocusableComponent>(window);
+            f.ecs.attach<MouseLeftClickComponent>(window, makeCallable<OnFocus>(window.id));
+
+            auto editor = makeTextEditor(&f.ecs, 100.0f, 100.0f, 400.0f, 300.0f, "hello");
+            f.run(4);
+
+            f.input.registerMouseMove(Point2D{200.0f, 150.0f}, Point2D{0.0f, 0.0f});
+            f.input.registerMouseInput(SDL_BUTTON_LEFT, Input::InputState::MOUSEPRESS);
+            f.run(3);
+            f.input.registerMouseInput(SDL_BUTTON_LEFT, Input::InputState::MOUSERELEASE);
+            f.run(3);
+
+            EXPECT_TRUE(f.ecs.getEntity(editor.entity.id)->get<FocusableComponent>()->focused);
+            EXPECT_FALSE(f.ecs.getEntity(window.id)->get<FocusableComponent>()->focused);
+
+            f.ecs.sendEvent(OnSDLTextInput{"x"});
+            f.run(2);
+            EXPECT_EQ(f.editorOf(editor.entity.id)->text().size(), 6u);
         }
     }
 }

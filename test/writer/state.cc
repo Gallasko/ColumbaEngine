@@ -108,3 +108,14 @@ TEST(WriterState, ArticlesAndIdeas)
 
     EXPECT_FALSE(parseIdeas(Json::parse("[]")).has_value());
 }
+
+// The instructions the chapter was last drafted with; "" when none, or from a tool before them
+TEST(WriterState, ChapterInstructions)
+{
+    auto json = Json::parse(readData("state-real.json"));
+    json["chapters"][0]["instructions"] = "Shorter";
+    auto state = parseState(json);
+    ASSERT_TRUE(state.has_value());
+    EXPECT_EQ(state->chapters[0].instructions, "Shorter");
+    EXPECT_EQ(state->chapters[1].instructions, "");
+}

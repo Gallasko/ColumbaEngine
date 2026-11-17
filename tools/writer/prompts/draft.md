@@ -28,6 +28,8 @@ Use only the numbers and facts given above (the facts line, the code, the chapte
 never invent a measurement, a percentage or a date. Where the chapter needs a number it does not have,
 leave `<!-- number: what is needed -->` for the author.
 
+{{instructions}}
+
 Follow the teaching rules of the system prompt. Open with how this chapter answers what the
 previous one left open (unless it is the first). Write the chapter's text only, in Markdown: no
 chapter heading (the tool adds it), no "##" headings inside.

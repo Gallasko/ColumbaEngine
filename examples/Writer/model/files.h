@@ -58,6 +58,15 @@ namespace writer
     // asked by the Keep this draft button itself)
     std::string confirmQuestion(const std::vector<std::string>& args, const ArticleState& state);
 
+    // A draft asks for the author's instructions first: the bar's question for args, "" when
+    // args are not a draft
+    std::string instructionsQuestion(const std::vector<std::string>& args);
+    // The instructions the chapter of a draft's args was last drafted with
+    std::string lastInstructions(const std::vector<std::string>& args, const ArticleState& state);
+    // args with the instructions after them, trimmed (none when blank); a leading space keeps text
+    // starting with "--" from being read as an option (the tool trims it)
+    std::vector<std::string> withInstructions(std::vector<std::string> args, const std::string& instructions);
+
     // "Write my own": chapters/NN.md made empty when it does not exist; its path
     std::string writeMyOwn(const std::string& writerDir, const std::string& slug, int n);
 }

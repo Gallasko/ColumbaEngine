@@ -69,6 +69,8 @@ namespace writer
             c.edited = edited.is_boolean() and edited.get<bool>();
             if (json.contains("markers") and json["markers"].is_number_integer())
                 c.markers = json["markers"].get<int>();
+            if (json.contains("instructions") and json["instructions"].is_string())
+                c.instructions = json["instructions"].get<std::string>();
             return c;
         }
     }

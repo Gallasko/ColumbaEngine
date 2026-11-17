@@ -29,6 +29,7 @@ namespace writer
 
         std::vector<Step> steps;
         size_t next = 0;
+        double releaseAt = -1.0;        // a click's button goes up a moment after it went down
         std::chrono::steady_clock::time_point start;
     };
 }

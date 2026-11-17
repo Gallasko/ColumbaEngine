@@ -34,6 +34,7 @@ article idea "My own idea"         # add one; article decline <id> drops one
 article plan 3                     # writer/articles/<slug>/plan.md: edit it before drafting
 article code <slug> 2              # code/02.md, the engine code chapter 2 needs (draft runs it when missing)
 article draft <slug> 2             # chapters/02-<voice>.md in every voice (--again to redo)
+article draft <slug> 2 --again "Shorter, with a table"   # instructions steer this draft; the record keeps them
 article pick <slug> 2 story        # keep a draft as chapters/02.md (edit it freely after)
 article mine <slug> 3              # or write chapters/03.md yourself and record it as yours
 article stitch <slug>              # src/content/blog/<slug>.md in the site, and the checks of the thread

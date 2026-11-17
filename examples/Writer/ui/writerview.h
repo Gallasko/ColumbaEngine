@@ -32,7 +32,7 @@ namespace writer
     // the left, the editor in the middle with its status line, the log at the bottom
     struct WriterSystem : public pg::System<pg::InitSys, pg::Listener<pg::OnMouseClick>, pg::Listener<pg::OnMouseMove>,
         pg::Listener<pg::OnSDLMouseWheel>, pg::Listener<pg::ResizeEvent>, pg::Listener<pg::TextEditorChanged>,
-        pg::Listener<pg::TextEditorSaveRequested>, pg::Listener<pg::TextEditorSubmitted>>
+        pg::Listener<pg::TextEditorSaveRequested>, pg::Listener<pg::TextEditorSubmitted>, pg::Listener<pg::OnFocus>>
     {
         WriterSystem(WriterPaths paths, float width, float height);
 
@@ -51,6 +51,9 @@ namespace writer
         void onEvent(const pg::TextEditorChanged& event) override;
         void onEvent(const pg::TextEditorSaveRequested& event) override;
         void onEvent(const pg::TextEditorSubmitted& event) override;
+        // The keyboard stays in a text field: a click on a button or on nothing gives the focus to
+        // the window, and it comes back to the field that had it
+        void onEvent(const pg::OnFocus& event) override;
 
     protected:
         enum class LogKind { Plain, Err, Command, Done, Failed };
@@ -84,6 +87,9 @@ namespace writer
 
         // Commands
         void requestRun(const std::vector<std::string>& args, const std::string& question);
+        // The instructions bar a draft asks through: run with what the author wrote, or close it
+        void startDraft();
+        void closeInstructions();
         void run(const std::vector<std::string>& args);
         void onFinished(const RunnerEvent& event);
         void addLog(const std::string& text, LogKind kind);
@@ -121,11 +127,14 @@ namespace writer
         size_t cursorLine = 0;
 
         pg::_unique_id editorId = 0;
+        pg::_unique_id typingField = 0;     // the text field the keyboard goes to
+        bool refocus = false;               // the window took the focus: give it back
         Autosave autosave;
         double lastDiskCheck = 0.0;
         bool diskBar = false;
         bool savedDuringCommand = false;    // the open file saved while a command ran
         std::optional<Confirm> confirm;
+        std::optional<Confirm> instructions;     // a draft waiting for the author's instructions
 
         std::deque<LogLine> log;
         std::vector<Hit> hits;
@@ -136,7 +145,7 @@ namespace writer
         bool menuOpen = false;
         std::vector<Idea> ideas;
         float ideasScroll = 0.0f, ideasContent = 0.0f;
-        pg::_unique_id daysField = 0, directionField = 0, addField = 0;
+        pg::_unique_id daysField = 0, directionField = 0, addField = 0, noteField = 0;
         bool started = false;
         bool needsLayout = true;
         std::string lastStateError;

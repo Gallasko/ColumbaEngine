@@ -127,7 +127,8 @@ namespace pg
         auto anchor = ecs->template attach<UiAnchor>(entity);
         auto editor = ecs->template attach<TextEditorComponent>(entity, text);
         auto focus = ecs->template attach<FocusableComponent>(entity);
-        ecs->template attach<MouseLeftClickComponent>(entity, makeCallable<OnFocus>(OnFocus{entity.id}), MouseStateTrigger::OnPress);
+        // On the release too: the window takes the focus on a release over it
+        ecs->template attach<MouseLeftClickComponent>(entity, makeCallable<OnFocus>(OnFocus{entity.id}), MouseStateTrigger::Both);
 
         return {entity, ui, anchor, editor, focus};
     }

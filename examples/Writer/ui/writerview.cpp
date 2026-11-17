@@ -102,8 +102,8 @@ namespace writer
         made.get<PositionComponent>()->setZ(10.0f);
         editorId = made.entity.id;
 
-        // The Ideas screen's fields: one line each, hidden until the screen shows
-        for (_unique_id* field : {&daysField, &directionField, &addField})
+        // The Ideas screen's fields and the draft instructions: one line each, hidden until shown
+        for (_unique_id* field : {&daysField, &directionField, &addField, &noteField})
         {
             auto f = makeTextEditor(ecsRef, 0.0f, 0.0f, 100.0f, 30.0f, "");
             f.get<PositionComponent>()->setZ(10.0f);
@@ -126,6 +126,12 @@ namespace writer
             loadArticles();
             loadIdeas();
             ecsRef->sendEvent(OnFocus{editorId});
+        }
+
+        if (refocus and typingField != 0)
+        {
+            refocus = false;
+            ecsRef->sendEvent(OnFocus{typingField});
         }
 
         for (auto& event : runner->poll())
@@ -212,6 +218,7 @@ namespace writer
         if (not save())
             return;
         slug = wanted;
+        closeInstructions();
         // A command still running (it may be another article's) stays shown and keeps the buttons off
         const bool busy = app.busy;
         const std::vector<std::string> running = app.runningArgs;
@@ -418,6 +425,22 @@ namespace writer
     {
         if (runner->busy() or args.empty())
             return;
+        if (const std::string question = instructionsQuestion(args); not question.empty())
+        {
+            confirm.reset();
+            instructions = Confirm{question, args};
+            if (auto ent = ecsRef->getEntity(noteField))
+            {
+                // The last instructions offered again, the cursor after them to add or change them
+                auto field = ent->get<TextEditorComponent>();
+                field->setText(app.article ? lastInstructions(args, *app.article) : "");
+                field->buffer.docEnd(false);
+                ent->get<PositionComponent>()->setVisible(true);
+            }
+            ecsRef->sendEvent(OnFocus{noteField});
+            needsLayout = true;
+            return;
+        }
         const std::string ask = not question.empty() ? question : (app.article ? confirmQuestion(args, *app.article) : "");
         if (not ask.empty())
         {
@@ -426,6 +449,26 @@ namespace writer
             return;
         }
         run(args);
+    }
+
+    void WriterSystem::startDraft()
+    {
+        if (not instructions)
+            return;
+        const auto args = withInstructions(instructions->args, fieldText(noteField));
+        closeInstructions();
+        run(args);
+    }
+
+    void WriterSystem::closeInstructions()
+    {
+        if (not instructions)
+            return;
+        instructions.reset();
+        if (auto ent = ecsRef->getEntity(noteField))
+            ent->get<PositionComponent>()->setVisible(false);
+        ecsRef->sendEvent(OnFocus{mode == Mode::Ideas ? directionField : editorId});
+        needsLayout = true;
     }
 
     void WriterSystem::run(const std::vector<std::string>& args)
@@ -528,6 +571,15 @@ namespace writer
         }
     }
 
+    void WriterSystem::onEvent(const OnFocus& event)
+    {
+        // Given back on the next frame: sent from here, it reaches the focus system before the
+        // window's own focus does
+        refocus = not (event.id == editorId or event.id == daysField or event.id == directionField or event.id == addField or event.id == noteField);
+        if (not refocus)
+            typingField = event.id;
+    }
+
     void WriterSystem::onEvent(const OnSDLMouseWheel& event)
     {
         if (mode == Mode::Ideas)
@@ -569,7 +621,9 @@ namespace writer
 
     void WriterSystem::onEvent(const TextEditorSubmitted& event)
     {
-        if (event.id == addField)
+        if (event.id == noteField)
+            startDraft();
+        else if (event.id == addField)
             addIdea();
         else if (event.id == directionField or event.id == daysField)
             scan(false);
@@ -649,6 +703,21 @@ namespace writer
         painter.rect("strip.bg", 0.0f, y, width, h, Panel, 1.0f);
         const float bh = 32.0f;
         const float by = y + 8.0f;
+
+        if (instructions)
+        {
+            // The question above, the field and the buttons under it
+            painter.rect("note.bg", 0.0f, y, width, h, AmberDark, 4.0f);
+            const float slh = painter.lineHeight("ui", Painter::SmallScale);
+            painter.text("note.question", 16.0f, y + 4.0f, painter.fit(instructions->question, width - 32.0f, "ui", Painter::SmallScale), Ink, 5.0f, "ui", Painter::SmallScale);
+            const float fy = y + 4.0f + slh + 4.0f;
+            const float fh = std::max(24.0f, y + h - 6.0f - fy);
+            const float buttonsW = 100.0f + 8.0f + 100.0f;
+            placeField(noteField, 16.0f, fy, width - 32.0f - buttonsW - 12.0f, fh);
+            button("note.draft", width - 16.0f - buttonsW, fy, 100.0f, fh, "Draft", true, [this]() { startDraft(); }, 5.0f);
+            button("note.cancel", width - 16.0f - 100.0f, fy, 100.0f, fh, "Cancel", true, [this]() { closeInstructions(); }, 5.0f);
+            return;
+        }
 
         if (confirm)
         {
@@ -936,6 +1005,7 @@ namespace writer
             return;
         if (next == Mode::Ideas and not save())
             return;
+        closeInstructions();
         mode = next;
         menuOpen = false;
         const bool ideasShown = mode == Mode::Ideas;

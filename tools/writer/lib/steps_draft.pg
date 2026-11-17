@@ -157,8 +157,38 @@ fun keptBefore(config, slug, plan, n)
     return join(parts, "\n\n")
 }
 
-// article draft <slug> <n> [--again]
-fun commandDraft(config, slug, n, again)
+// The options of `article draft <slug> <n>`: [--again] ["instructions"], in any order
+fun draftOptions(args)
+{
+    var options = {again: false, instructions: ""}
+    var i = 2
+    while (i < len(args))
+    {
+        var a = args[i]
+        if (a == "--again")
+        {
+            options.again = true
+        }
+        else if (startsWith(a, "--"))
+        {
+            fail("unknown option " + a + " (draft <slug> <n> [--again] [\"instructions\"])")
+        }
+        else if (options.instructions != "")
+        {
+            fail("one set of instructions at a time, in quotes: article draft <slug> <n> \"" + options.instructions + "\"")
+        }
+        else
+        {
+            options.instructions = trim(a)
+        }
+        i++
+    }
+    return options
+}
+
+// article draft <slug> <n> [--again] ["instructions"]: the instructions steer the drafts written
+// now, and the record keeps them (the Writer offers them again)
+fun commandDraft(config, slug, n, again, instructions)
 {
     var opened = openArticle(config, slug)
     var plan = opened.plan
@@ -181,6 +211,12 @@ fun commandDraft(config, slug, n, again)
     }
     var previous = keptBefore(config, slug, plan, n)
     var schema = {type: "object", properties: {text: {type: "string"}}, required: ["text"]}
+    var told = ""
+    if (instructions != "")
+    {
+        told = "The author's instructions for this draft (follow them; where they disagree with the voice or the plan, they win):\n\n" + instructions
+    }
+    entry.instructions = instructions
 
     for (var voice : voicesOf(config))
     {
@@ -191,7 +227,7 @@ fun commandDraft(config, slug, n, again)
         }
         else
         {
-            var values = {n: toString(n), title: chapter.title, answers: chapter.answers, core: chapter.core, visual: chapter.visual, facts: chapter.facts, plan: planText(plan), voice: voice.name, voiceText: voice.text, previous: previous, code: code}
+            var values = {n: toString(n), title: chapter.title, answers: chapter.answers, core: chapter.core, visual: chapter.visual, facts: chapter.facts, plan: planText(plan), voice: voice.name, voiceText: voice.text, previous: previous, code: code, instructions: told}
             var text = fill(prompt(config, "draft"), values)
             var answer = askClaude(config, "draft", text, schema, "", [])
             writeText(path, trim(answer.text) + "\n")

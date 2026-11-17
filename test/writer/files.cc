@@ -171,7 +171,6 @@ TEST(WriterFileRules, ConfirmQuestions)
     three.n = 3;
     state.chapters = {two, three};
 
-    EXPECT_EQ(confirmQuestion({"draft", "a-b", "2", "--again"}, state), "Redraft chapter 2? Its drafts are written anew.");
     EXPECT_EQ(confirmQuestion({"code", "a-b", "2"}, state), "Find the code again for chapter 2? code/02.md is written anew.");
     EXPECT_EQ(confirmQuestion({"code", "a-b", "3"}, state), "");
     EXPECT_EQ(confirmQuestion({"draft", "a-b", "2"}, state), "");
@@ -188,4 +187,29 @@ TEST_F(WriterFiles, WriteMyOwnNeverEmptiesAChapter)
     put("articles/a-b/chapters/02.md", "my text");
     writeMyOwn(writer.string(), "a-b", 2);
     EXPECT_EQ(readFile(path), std::optional<std::string>("my text"));
+}
+
+// A draft asks for the author's instructions first (Redraft says its drafts are written anew there);
+// the bar offers the instructions the chapter was last drafted with
+TEST(WriterFileRules, DraftInstructions)
+{
+    ArticleState state;
+    state.slug = "a-b";
+    Chapter two;
+    two.n = 2;
+    two.instructions = "Shorter";
+    state.chapters = {two};
+
+    EXPECT_EQ(instructionsQuestion({"draft", "a-b", "2"}), "Instructions for chapter 2's drafts (optional)");
+    EXPECT_EQ(instructionsQuestion({"draft", "a-b", "2", "--again"}), "Instructions for chapter 2's drafts (optional) · its drafts are written anew");
+    EXPECT_EQ(instructionsQuestion({"code", "a-b", "2"}), "");
+    EXPECT_EQ(instructionsQuestion({"pick", "a-b", "2", "guide"}), "");
+
+    EXPECT_EQ(lastInstructions({"draft", "a-b", "2", "--again"}, state), "Shorter");
+    EXPECT_EQ(lastInstructions({"draft", "a-b", "3"}, state), "");
+
+    EXPECT_EQ(withInstructions({"draft", "a-b", "2", "--again"}, "  Use a table  "), (std::vector<std::string>{"draft", "a-b", "2", "--again", "Use a table"}));
+    EXPECT_EQ(withInstructions({"draft", "a-b", "2"}, "   "), (std::vector<std::string>{"draft", "a-b", "2"}));
+    // Read as instructions whatever they start with
+    EXPECT_EQ(withInstructions({"draft", "a-b", "2"}, "--again"), (std::vector<std::string>{"draft", "a-b", "2", " --again"}));
 }

@@ -154,9 +154,6 @@ namespace writer
 
     std::string confirmQuestion(const std::vector<std::string>& args, const ArticleState& state)
     {
-        if (args.size() == 4 and args[0] == "draft" and args[3] == "--again")
-            return "Redraft chapter " + args[2] + "? Its drafts are written anew.";
-
         if (args.size() == 3 and args[0] == "code")
         {
             for (const auto& chapter : state.chapters)
@@ -164,6 +161,36 @@ namespace writer
                     return "Find the code again for chapter " + args[2] + "? code/" + twoDigits(chapter.n) + ".md is written anew.";
         }
         return "";
+    }
+
+    std::string instructionsQuestion(const std::vector<std::string>& args)
+    {
+        if (args.size() < 3 or args[0] != "draft")
+            return "";
+        const bool again = std::find(args.begin() + 3, args.end(), "--again") != args.end();
+        return "Instructions for chapter " + args[2] + "'s drafts (optional)" + (again ? " \u00b7 its drafts are written anew" : "");
+    }
+
+    std::string lastInstructions(const std::vector<std::string>& args, const ArticleState& state)
+    {
+        if (args.size() < 3 or args[0] != "draft")
+            return "";
+        for (const auto& chapter : state.chapters)
+            if (std::to_string(chapter.n) == args[2])
+                return chapter.instructions;
+        return "";
+    }
+
+    std::vector<std::string> withInstructions(std::vector<std::string> args, const std::string& instructions)
+    {
+        const size_t first = instructions.find_first_not_of(" \t\r\n");
+        if (first == std::string::npos)
+            return args;
+        std::string text = instructions.substr(first, instructions.find_last_not_of(" \t\r\n") - first + 1);
+        if (text.compare(0, 2, "--") == 0)
+            text = " " + text;
+        args.push_back(text);
+        return args;
     }
 
     std::string writeMyOwn(const std::string& writerDir, const std::string& slug, int n)

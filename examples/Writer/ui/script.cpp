@@ -48,15 +48,30 @@ namespace writer
     void ScriptSystem::execute()
     {
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        if (releaseAt >= 0.0 and seconds >= releaseAt)
+        {
+            releaseAt = -1.0;
+            SDL_Event up{};
+            up.type = SDL_MOUSEBUTTONUP;
+            up.button.button = SDL_BUTTON_LEFT;
+            SDL_PushEvent(&up);
+        }
         while (next < steps.size() and steps[next].at <= seconds)
         {
             const Step& step = steps[next++];
             if (step.action == "click" and step.args.size() == 2)
             {
-                const Point2D pos{std::stof(step.args[0]), std::stof(step.args[1])};
-                ecsRef->sendEvent(OnMouseMove{pos, nullptr});
-                ecsRef->sendEvent(OnMouseClick{pos, SDL_BUTTON_LEFT});
-                ecsRef->sendEvent(OnMouseRelease{pos, SDL_BUTTON_LEFT});
+                // Through SDL, as the mouse does, so the engine's click areas take it too
+                SDL_Event motion{};
+                motion.type = SDL_MOUSEMOTION;
+                motion.motion.x = std::stoi(step.args[0]);
+                motion.motion.y = std::stoi(step.args[1]);
+                SDL_PushEvent(&motion);
+                SDL_Event down{};
+                down.type = SDL_MOUSEBUTTONDOWN;
+                down.button.button = SDL_BUTTON_LEFT;
+                SDL_PushEvent(&down);
+                releaseAt = seconds + 0.15;
             }
             else if (step.action == "quit")
             {

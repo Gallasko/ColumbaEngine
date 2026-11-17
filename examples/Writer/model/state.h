@@ -29,6 +29,7 @@ namespace writer
         std::string kept;                         // "" (not kept), "mine" or the voice kept
         bool edited = false;
         int markers = 0;
+        std::string instructions;                 // the author's, for the last drafts ("" for none)
     };
 
     struct ArticleState

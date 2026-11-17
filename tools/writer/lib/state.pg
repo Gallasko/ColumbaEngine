@@ -42,12 +42,17 @@ fun chapterState(config, slug, chapter, entry)
     }
     var kept = none
     var edited = none
+    var instructions = ""
     if (typeOf(entry) == "table")
     {
         kept = entry.kept
         edited = entry.edited
+        if (typeOf(entry.instructions) == "string")
+        {
+            instructions = entry.instructions
+        }
     }
-    return {n: chapter.n, title: chapter.title, code: chapter.code, files: {kept: typeOf(keptText) == "string", drafts: drafts, code: fileExists(codeFile(config, slug, chapter.n))}, kept: kept, edited: edited, markers: markers}
+    return {n: chapter.n, title: chapter.title, code: chapter.code, files: {kept: typeOf(keptText) == "string", drafts: drafts, code: fileExists(codeFile(config, slug, chapter.n))}, kept: kept, edited: edited, markers: markers, instructions: instructions}
 }
 
 fun step(name, n, label, args, needsAuthor)
