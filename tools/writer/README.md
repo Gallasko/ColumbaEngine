@@ -67,6 +67,15 @@ are what the site's analytics see in `?from=`, so every visit can be traced to i
 article to how it was written. `writer/last-call.json` holds the last Claude call (prompt, answer),
 to see what went wrong.
 
+`writer/articles/<slug>/history.jsonl`: every change to the article, one JSON object a line,
+appended: who made it (`author`, `claude`, `tool`), what (`kind`), and the parts of the files that
+changed (`hunks`: `{file, at, before, after}`, by line). The tracked files are `plan.md`,
+`plan-new.md`, `chapters/NN.md` and `code/NN.md`; the first time the history sees one it writes
+a `baseline` with its whole text. `.history/` beside it keeps what the history last saw of each.
+`article edited <slug> <file>` records the author's change (the Writer runs it after every save;
+`--outside` when the change was made elsewhere). The writer-wide files (`guide.md`, `voices.md`,
+`questions.md`) have theirs in `writer/history.jsonl`: `article edited - guide.md`.
+
 ## Tests
 
 ```bash

@@ -1,0 +1,364 @@
+// history.pg - an article's history: every change to its files and every step, by the author,
+// Claude or the tool, one JSON object a line in <article>/history.jsonl, appended, never rewritten.
+// The writer-wide files (guide, voices, questions) have theirs in <writer>/history.jsonl (slug "-").
+//
+// What the history last saw of each tracked file is kept in .history/<file, "/" as "__">: a change
+// is the line diff from that snapshot. .history/last.json keeps, for each file, the last event
+// that touched it (an edit right after an accepted proposal follows it).
+
+import "string"
+import "algorithm"
+import "file"
+import "json" as json
+import "os" as os
+
+var WRITER_FILES = ["guide.md", "voices.md", "questions.md"]
+var historyCounter = 0
+
+fun historyRoot(config, slug)
+{
+    if (slug == "-")
+    {
+        return config.writer
+    }
+    return articleDir(config, slug)
+}
+
+fun twoDigitName(name)
+{
+    if (strlen(name) != 5 or not endsWith(name, ".md"))
+    {
+        return false
+    }
+    return indexOf("0123456789", charAt(name, 0)) >= 0 and indexOf("0123456789", charAt(name, 1)) >= 0
+}
+
+// Whether a file (relative to the article, or a writer-wide file for "-") is one the history keeps
+fun isTracked(slug, rel)
+{
+    if (slug == "-")
+    {
+        return has(WRITER_FILES, rel)
+    }
+    if (rel == "plan.md" or rel == "plan-new.md")
+    {
+        return true
+    }
+    if (startsWith(rel, "chapters/"))
+    {
+        return twoDigitName(substring(rel, 9, strlen(rel)))
+    }
+    if (startsWith(rel, "code/"))
+    {
+        return twoDigitName(substring(rel, 5, strlen(rel)))
+    }
+    return false
+}
+
+// The tracked files that exist
+fun trackedFiles(config, slug)
+{
+    var root = historyRoot(config, slug)
+    var out = []
+    var names = WRITER_FILES
+    if (slug != "-")
+    {
+        names = ["plan.md", "plan-new.md"]
+        for (var sub : ["chapters", "code"])
+        {
+            if (os.isDir(root + "/" + sub))
+            {
+                var listed = os.listDir(root + "/" + sub)
+                sort(listed)
+                for (var name : listed)
+                {
+                    if (twoDigitName(name))
+                    {
+                        push(names, sub + "/" + name)
+                    }
+                }
+            }
+        }
+    }
+    for (var rel : names)
+    {
+        if (fileExists(root + "/" + rel))
+        {
+            push(out, rel)
+        }
+    }
+    return out
+}
+
+fun snapshotPath(config, slug, rel)
+{
+    return historyRoot(config, slug) + "/.history/" + replace(rel, "/", "__")
+}
+
+// The hunks that make `before` into `after`, line by line: [{at, before, after}], `at` the 1-based
+// line of `before` where the hunk starts (an insertion: the line it goes before)
+fun lineDiff(before, after)
+{
+    var a = split(before, "\n")
+    var b = split(after, "\n")
+    // The common head and tail stay out of the table
+    var head = 0
+    while (head < len(a) and head < len(b) and a[head] == b[head])
+    {
+        head++
+    }
+    var tailA = len(a)
+    var tailB = len(b)
+    while (tailA > head and tailB > head and a[tailA - 1] == b[tailB - 1])
+    {
+        tailA--
+        tailB--
+    }
+    var n = tailA - head
+    var m = tailB - head
+    // lcs[i][j]: the longest common lines of a[head+i..] and b[head+j..]
+    var lcs = []
+    var i = 0
+    while (i <= n)
+    {
+        var row = []
+        var j = 0
+        while (j <= m)
+        {
+            push(row, 0)
+            j++
+        }
+        push(lcs, row)
+        i++
+    }
+    i = n - 1
+    while (i >= 0)
+    {
+        var j = m - 1
+        while (j >= 0)
+        {
+            if (a[head + i] == b[head + j])
+            {
+                lcs[i][j] = lcs[i + 1][j + 1] + 1
+            }
+            else if (lcs[i + 1][j] >= lcs[i][j + 1])
+            {
+                lcs[i][j] = lcs[i + 1][j]
+            }
+            else
+            {
+                lcs[i][j] = lcs[i][j + 1]
+            }
+            j--
+        }
+        i--
+    }
+
+    var hunks = []
+    var open = none
+    i = 0
+    var j = 0
+    while (i < n or j < m)
+    {
+        if (i < n and j < m and a[head + i] == b[head + j])
+        {
+            if (typeOf(open) != "none")
+            {
+                push(hunks, open)
+                open = none
+            }
+            i++
+            j++
+        }
+        else
+        {
+            if (typeOf(open) == "none")
+            {
+                open = {at: head + i + 1, before: [], after: []}
+            }
+            if (j >= m or (i < n and lcs[i + 1][j] >= lcs[i][j + 1]))
+            {
+                push(open.before, a[head + i])
+                i++
+            }
+            else
+            {
+                push(open.after, b[head + j])
+                j++
+            }
+        }
+    }
+    if (typeOf(open) != "none")
+    {
+        push(hunks, open)
+    }
+    var out = []
+    for (var h : hunks)
+    {
+        push(out, {at: h.at, before: join(h.before, "\n"), after: join(h.after, "\n")})
+    }
+    return out
+}
+
+// The event written as one line, with its time and id; the files it names remember it
+fun appendEvent(config, slug, event)
+{
+    var root = historyRoot(config, slug)
+    historyCounter++
+    event.time = nowMs()
+    event.id = toString(event.time) + "-" + toString(historyCounter)
+    os.makeDir(root)
+    appendFile(root + "/history.jsonl", json.stringify(event) + "\n")
+
+    var files = []
+    if (typeOf(event.file) == "string")
+    {
+        push(files, event.file)
+    }
+    if (typeOf(event.hunks) == "array")
+    {
+        for (var h : event.hunks)
+        {
+            if (not has(files, h.file))
+            {
+                push(files, h.file)
+            }
+        }
+    }
+    if (len(files) > 0)
+    {
+        var lastPath = root + "/.history/last.json"
+        var last = readJson(lastPath)
+        if (typeOf(last) != "table")
+        {
+            last = {}
+        }
+        for (var f : files)
+        {
+            last[f] = {kind: event.kind, proposal: event.proposal}
+        }
+        writeJson(lastPath, last)
+    }
+    return event
+}
+
+fun readEvents(config, slug)
+{
+    var out = []
+    var text = fileText(historyRoot(config, slug) + "/history.jsonl")
+    if (typeOf(text) == "none")
+    {
+        return out
+    }
+    for (var line : split(text, "\n"))
+    {
+        if (trim(line) != "")
+        {
+            push(out, json.parse(line))
+        }
+    }
+    return out
+}
+
+// The file against what the history last saw of it: a baseline the first time, an edit when it
+// changed (none when it did not, or the file does not exist)
+fun noteFile(config, slug, rel, by, outside)
+{
+    var text = fileText(historyRoot(config, slug) + "/" + rel)
+    if (typeOf(text) == "none")
+    {
+        return none
+    }
+    var snap = snapshotPath(config, slug, rel)
+    var seen = fileText(snap)
+    if (typeOf(seen) == "none")
+    {
+        writeText(snap, text)
+        return appendEvent(config, slug, {kind: "baseline", by: "tool", file: rel, text: text})
+    }
+    if (seen == text)
+    {
+        return none
+    }
+    var hunks = lineDiff(seen, text)
+    for (var h : hunks)
+    {
+        h.file = rel
+    }
+    var follows = none
+    var last = readJson(historyRoot(config, slug) + "/.history/last.json")
+    if (typeOf(last) == "table" and typeOf(last[rel]) == "table" and last[rel].kind == "accepted")
+    {
+        follows = last[rel].proposal
+    }
+    writeText(snap, text)
+    return appendEvent(config, slug, {kind: "edit", by: by, file: rel, outside: outside, follows: follows, hunks: hunks})
+}
+
+// The author's changes made since the history last looked, on every tracked file
+fun noteOutside(config, slug)
+{
+    for (var rel : trackedFiles(config, slug))
+    {
+        noteFile(config, slug, rel, "author", true)
+    }
+}
+
+// A step and what it wrote to tracked files (a file the history never saw counts from empty)
+fun recordStep(config, slug, kind, by, fields, rels)
+{
+    var hunks = []
+    for (var rel : rels)
+    {
+        var text = fileText(historyRoot(config, slug) + "/" + rel)
+        if (typeOf(text) == "none")
+        {
+            text = ""
+        }
+        var snap = snapshotPath(config, slug, rel)
+        var seen = fileText(snap)
+        if (typeOf(seen) == "none")
+        {
+            seen = ""
+        }
+        for (var h : lineDiff(seen, text))
+        {
+            h.file = rel
+            push(hunks, h)
+        }
+        writeText(snap, text)
+    }
+    var event = {}
+    for (var key : fields)
+    {
+        event[key] = fields[key]
+    }
+    event.kind = kind
+    event.by = by
+    event.hunks = hunks
+    return appendEvent(config, slug, event)
+}
+
+// article edited <slug|-> <file> [--outside]
+fun commandEdited(config, slug, rel, outside)
+{
+    if (not isTracked(slug, rel))
+    {
+        fail(rel + " is not a tracked file")
+    }
+    if (slug != "-")
+    {
+        needRecord(config, slug)
+    }
+    if (not fileExists(historyRoot(config, slug) + "/" + rel))
+    {
+        fail("no file " + rel)
+    }
+    var event = noteFile(config, slug, rel, "author", outside)
+    if (typeOf(event) == "none")
+    {
+        print("no change")
+        return
+    }
+    print("recorded " + event.kind)
+}

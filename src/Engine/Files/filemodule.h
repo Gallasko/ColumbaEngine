@@ -20,6 +20,7 @@ namespace pg
             // Add utility functions
             addNativeFunction("readFile", nativeReadFile);
             addNativeFunction("writeFile", nativeWriteFile);
+            addNativeFunction("appendFile", nativeAppendFile);
             addNativeFunction("fileExists", nativeFileExists);
         }
 
@@ -67,6 +68,34 @@ namespace pg
             if (!file)
             {
                 throw std::runtime_error("Failed to write file: " + filename);
+            }
+
+            file << content;
+            file.close();
+
+            return makeBoolValue(true);
+        }
+
+        // The text added at the end of the file, the file made when missing
+        static Value nativeAppendFile(VM* vm, int argCount, Value* args)
+        {
+            if (argCount != 2)
+            {
+                throw std::runtime_error("appendFile expects exactly 2 arguments (filename, content)");
+            }
+
+            if (not IS_STRING(args[0]) or not IS_STRING(args[1]))
+            {
+                throw std::runtime_error("appendFile expects two strings (filename, content)");
+            }
+
+            auto filename = vm->asString(args[0]);
+            auto content = vm->asString(args[1]);
+
+            std::ofstream file(filename, std::ios::app);
+            if (!file)
+            {
+                throw std::runtime_error("Failed to append to file: " + filename);
             }
 
             file << content;

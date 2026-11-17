@@ -1,0 +1,105 @@
+// t_history.pg - the "history" test group (run.pg imports it): the line diff, the events, the
+// snapshots and `article edited`.
+
+import "string"
+import "algorithm"
+import "file"
+import "os" as os
+
+// The events of a history file, parsed
+fun eventsIn(path)
+{
+    var out = []
+    if (not fileExists(path))
+    {
+        return out
+    }
+    for (var line : split(readFile(path), "\n"))
+    {
+        if (trim(line) != "")
+        {
+            push(out, json.parse(line))
+        }
+    }
+    return out
+}
+
+// The lines of a file as wc counts them (readFile drops a final newline)
+fun lineCount(path)
+{
+    var r = os.call(["wc", "-l", path])
+    return toInt(split(trim(r.out), " ")[0])
+}
+
+if (wants("history"))
+{
+    var one = lineDiff("a\nb\nc", "a\nB\nc")
+    checkEq("diff: one hunk", len(one), 1)
+    checkEq("diff: at", one[0].at, 2)
+    checkEq("diff: before", one[0].before, "b")
+    checkEq("diff: after", one[0].after, "B")
+    var ins = lineDiff("a\nc", "a\nb\nc")
+    checkEq("diff insert: one hunk", len(ins), 1)
+    checkEq("diff insert: at", ins[0].at, 2)
+    checkEq("diff insert: before", ins[0].before, "")
+    checkEq("diff insert: after", ins[0].after, "b")
+    var two = lineDiff("a\nb\nc\nd\ne", "A\nb\nc\nd\nE")
+    checkEq("diff: two hunks", len(two), 2)
+    checkEq("diff: second at", two[1].at, 5)
+    checkEq("diff: equal texts", len(lineDiff("a\nb", "a\nb")), 0)
+    var cut = lineDiff("a\nb\nc", "a")
+    checkEq("diff cut: before", cut[0].before, "b\nc")
+    checkEq("diff cut: after", cut[0].after, "")
+
+    var site = plannedSite()
+    var slug = PLANNED_SLUG
+    var dir = site + "/writer/articles/" + slug
+    var hist = dir + "/history.jsonl"
+
+    var first = runTool(site, ["edited", slug, "plan.md"], "")
+    checkEq("baseline first: exit 0", first.code, 0)
+    var events = eventsIn(hist)
+    checkEq("baseline first: one event", len(events), 1)
+    checkEq("baseline first: kind", events[0].kind, "baseline")
+    checkEq("baseline first: by", events[0].by, "tool")
+    checkEq("baseline first: text", events[0].text, readFile(dir + "/plan.md"))
+    check("baseline first: an id", typeOf(events[0].id) == "string" and events[0].id != "")
+
+    var plan = readFile(dir + "/plan.md")
+    var planLines = split(plan, "\n")
+    planLines[0] = replace(planLines[0], "# ", "# Changed: ")
+    writeFile(dir + "/plan.md", join(planLines, "\n"))
+    var edit = runTool(site, ["edited", slug, "plan.md"], "")
+    checkEq("edit: exit 0", edit.code, 0)
+    events = eventsIn(hist)
+    checkEq("edit: two events", len(events), 2)
+    checkEq("edit: kind", events[1].kind, "edit")
+    checkEq("edit: by", events[1].by, "author")
+    checkEq("edit: not outside", events[1].outside, false)
+    checkEq("edit: one hunk", len(events[1].hunks), 1)
+    check("edit: the hunk", startsWith(events[1].hunks[0].after, "# Changed: "))
+    checkEq("edit: hunk file", events[1].hunks[0].file, "plan.md")
+
+    var same = runTool(site, ["edited", slug, "plan.md"], "")
+    check("no change said", contains(same.out, "no change"))
+    checkEq("no change: no event", len(eventsIn(hist)), 2)
+
+    writeFile(dir + "/plan.md", plan + "\nA line\nwith a newline")
+    var outside = runTool(site, ["edited", slug, "plan.md", "--outside"], "")
+    checkEq("outside: exit 0", outside.code, 0)
+    events = eventsIn(hist)
+    checkEq("outside: flagged", events[2].outside, true)
+    checkEq("one line an event", lineCount(hist), 3)
+
+    var draftFile = runTool(site, ["edited", slug, "chapters/01-guide.md"], "")
+    checkEq("untracked: exit 1", draftFile.code, 1)
+    check("untracked: said", contains(draftFile.out, "not a tracked file"))
+    var away = runTool(site, ["edited", slug, "../record.json"], "")
+    checkEq("out of the article: exit 1", away.code, 1)
+
+    var guide = runTool(site, ["edited", "-", "guide.md"], "")
+    checkEq("writer-wide: exit 0", guide.code, 0)
+    var wide = eventsIn(site + "/writer/history.jsonl")
+    checkEq("writer-wide: baseline", wide[0].kind, "baseline")
+    checkEq("writer-wide: file", wide[0].file, "guide.md")
+}
