@@ -846,6 +846,41 @@ namespace pg
             EXPECT_EQ(catcher->submitted[0], field.entity.id);
         }
 
+        // A multi-line field that sends on Enter (a console input): Shift+Enter breaks the line
+        TEST(TextEditorWidget, SubmitOnEnterSends)
+        {
+            EditorFixture f;
+            auto* catcher = f.ecs.createSystem<SubmitCatcher>();
+            auto field = makeTextEditor(&f.ecs, 0.0f, 0.0f, 300.0f, 100.0f, "ask");
+            f.editorOf(field.entity.id)->submitOnEnter = true;
+            f.run(4);
+            f.ecs.sendEvent(OnFocus{field.entity.id});
+            f.run(2);
+
+            f.ecs.sendEvent(OnSDLScanCode{SDL_SCANCODE_RETURN, 0});
+            f.run(2);
+            EXPECT_EQ(f.editorOf(field.entity.id)->text(), "ask");
+            ASSERT_EQ(catcher->submitted.size(), 1u);
+            EXPECT_EQ(catcher->submitted[0], field.entity.id);
+        }
+
+        TEST(TextEditorWidget, SubmitOnEnterShiftEnterBreaksTheLine)
+        {
+            EditorFixture f;
+            auto* catcher = f.ecs.createSystem<SubmitCatcher>();
+            auto field = makeTextEditor(&f.ecs, 0.0f, 0.0f, 300.0f, 100.0f, "ask");
+            f.editorOf(field.entity.id)->submitOnEnter = true;
+            f.editorOf(field.entity.id)->buffer.setCursor({0, 3}, false);
+            f.run(4);
+            f.ecs.sendEvent(OnFocus{field.entity.id});
+            f.run(2);
+
+            f.ecs.sendEvent(OnSDLScanCode{SDL_SCANCODE_RETURN, KMOD_SHIFT});
+            f.run(2);
+            EXPECT_EQ(f.editorOf(field.entity.id)->text(), "ask\n");
+            EXPECT_TRUE(catcher->submitted.empty());
+        }
+
         TEST(TextEditorWidget, SingleLinePasteJoinsLines)
         {
             EditorFixture f;

@@ -72,6 +72,9 @@ namespace pg
         // A field: Enter sends TextEditorSubmitted and inserts nothing, pasted line breaks become
         // spaces, no line numbers
         bool singleLine = false;
+        // Several lines, but Enter sends TextEditorSubmitted as a single line does; Shift+Enter
+        // breaks the line
+        bool submitOnEnter = false;
 
         // The first visual line in view
         size_t topVisual = 0;

@@ -427,7 +427,7 @@ namespace pg
                 return;
             case SDL_SCANCODE_RETURN:
             case SDL_SCANCODE_KP_ENTER:
-                if (editor->singleLine)
+                if (editor->singleLine or (editor->submitOnEnter and not shift))
                     ecsRef->sendEvent(TextEditorSubmitted{editor->entityId});
                 else if (canEdit) { b.newLine(); edited(editor); }
                 return;
