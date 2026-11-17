@@ -5,6 +5,7 @@
 
 #include "filemanager.h"
 #include <fstream>
+#include <iterator>
 
 namespace pg
 {
@@ -21,6 +22,7 @@ namespace pg
             addNativeFunction("readFile", nativeReadFile);
             addNativeFunction("writeFile", nativeWriteFile);
             addNativeFunction("appendFile", nativeAppendFile);
+            addNativeFunction("readFileExact", nativeReadFileExact);
             addNativeFunction("fileExists", nativeFileExists);
         }
 
@@ -74,6 +76,25 @@ namespace pg
             file.close();
 
             return makeBoolValue(true);
+        }
+
+        // The file's bytes as they are (readFile drops a final newline)
+        static Value nativeReadFileExact(VM* vm, int argCount, Value* args)
+        {
+            if (argCount != 1 or not IS_STRING(args[0]))
+            {
+                throw std::runtime_error("readFileExact expects exactly 1 argument (filename)");
+            }
+
+            auto filename = vm->asString(args[0]);
+            std::ifstream file(filename, std::ios::binary);
+            if (!file)
+            {
+                throw std::runtime_error("Failed to read file: " + filename);
+            }
+
+            std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+            return vm->createString(content);
         }
 
         // The text added at the end of the file, the file made when missing

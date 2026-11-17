@@ -159,7 +159,7 @@ fun changeProblem(config, slug, change, changeable)
     {
         return "not a file the console may change"
     }
-    var text = fileText(articleDir(config, slug) + "/" + change.file)
+    var text = exactText(articleDir(config, slug) + "/" + change.file)
     var count = occurrences(text, change.before)
     if (count == 0)
     {
@@ -222,7 +222,7 @@ fun commandAsk(config, slug, request, options)
         {
             fail("ask: " + options.file + " is not a file of the article")
         }
-        var body = fileText(dir + "/" + options.file)
+        var body = exactText(dir + "/" + options.file)
         if (typeOf(body) == "none")
         {
             fail("ask: no file " + options.file)
@@ -246,14 +246,6 @@ fun commandAsk(config, slug, request, options)
         }
     }
 
-    // A proposal still pending is replaced by this turn's
-    var pending = pendingProposal(config, slug)
-    if (typeOf(pending) == "table")
-    {
-        appendEvent(config, slug, {kind: "superseded", by: "author", proposal: pending.id})
-        clearProposal(config, slug)
-    }
-
     var selected = "(none)"
     if (typeOf(selection) == "table")
     {
@@ -265,9 +257,18 @@ fun commandAsk(config, slug, request, options)
     {
         push(listed, "- " + rel)
     }
-    var values = {plan: fileText(dir + "/plan.md"), fileName: fileName, file: fileBody, selection: selected, conversation: conversationText(conversationTurns(config, slug)), changeable: join(listed, "\n"), request: request}
+    var values = {plan: exactText(dir + "/plan.md"), fileName: fileName, file: fileBody, selection: selected, conversation: conversationText(conversationTurns(config, slug)), changeable: join(listed, "\n"), request: request}
     var text = fill(prompt(config, "ask"), values)
     var answer = askClaude(config, "ask", text, askSchema(), "Read,Grep,Glob", [config.engine])
+
+    // A proposal still pending is replaced by this turn's (kept when the call failed: askClaude
+    // stopped the command)
+    var pending = pendingProposal(config, slug)
+    if (typeOf(pending) == "table")
+    {
+        appendEvent(config, slug, {kind: "superseded", by: "author", proposal: pending.id})
+        clearProposal(config, slug)
+    }
 
     var asked = appendEvent(config, slug, {kind: "ask", by: "author", request: request, file: options.file, selection: selection, prompt: text, model: modelFor(config, "ask"), reply: answer.reply})
     print("claude: " + answer.reply)
@@ -299,6 +300,8 @@ fun commandAsk(config, slug, request, options)
             {
                 c["from"] = selection["from"]
                 c.to = selection.to
+                // Found elsewhere too: only its place says which one it is
+                c.unique = occurrences(exactText(dir + "/" + change.file), change.before) == 1
             }
             push(kept, c)
         }
@@ -322,7 +325,8 @@ fun commandAsk(config, slug, request, options)
 }
 
 // Where a change goes in its file's text now: its pinned range when the text there is still
-// `before`, else the one place `before` occurs; -1 when neither
+// `before`, else the one place `before` occurs (never for a pinned text that was in the file more
+// than once: another copy is not the one selected); -1 when neither
 fun changePlace(text, change)
 {
     if (typeOf(change["from"]) == "string")
@@ -332,6 +336,10 @@ fun changePlace(text, change)
         if (a >= 0 and b >= a and substring(text, a, b) == change.before)
         {
             return a
+        }
+        if (change.unique == false)
+        {
+            return -1
         }
     }
     if (occurrences(text, change.before) == 1)
@@ -368,7 +376,7 @@ fun commandApply(config, slug, id)
     {
         if (typeOf(texts[change.file]) == "none")
         {
-            var text = fileText(dir + "/" + change.file)
+            var text = exactText(dir + "/" + change.file)
             if (typeOf(text) == "none")
             {
                 failApply(config, slug, id, change.file + " is gone")
@@ -392,6 +400,7 @@ fun commandApply(config, slug, id)
         }
         insert(list, i, item)
     }
+    // Every file checked before any is written: all or none
     for (var file : files)
     {
         var list = places[file]
@@ -404,6 +413,10 @@ fun commandApply(config, slug, id)
             }
             i++
         }
+    }
+    for (var file : files)
+    {
+        var list = places[file]
         var text = texts[file]
         var j = len(list) - 1
         while (j >= 0)

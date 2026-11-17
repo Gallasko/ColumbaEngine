@@ -78,7 +78,8 @@ fun dirOf(path)
     return ""
 }
 
-// The text of a file, none when it does not exist
+// The text of a file, none when it does not exist (readFile: a final newline dropped, so texts
+// compare the same whether or not they end in one)
 fun fileText(path)
 {
     if (not fileExists(path))
@@ -86,6 +87,17 @@ fun fileText(path)
         return none
     }
     return readFile(path)
+}
+
+// The file's bytes as they are, none when it does not exist: for the history and the proposals,
+// which must see and keep every byte
+fun exactText(path)
+{
+    if (not fileExists(path))
+    {
+        return none
+    }
+    return readFileExact(path)
 }
 
 // A JSON file's value, none when it does not exist

@@ -155,3 +155,54 @@ if (wants("console"))
     check("12 turns: not the 1st", not contains(last, "q01"))
     check("new conversation: earlier turns gone", not contains(last, "Tidy"))
 }
+
+// The review's findings: all or none across files, a pinned phrase found twice, final newlines,
+// a selection to the end, a failed turn
+if (wants("console2"))
+{
+    var site = plannedSite()
+    var slug = PLANNED_SLUG
+    var dir = site + "/writer/articles/" + slug
+    var hist = dir + "/history.jsonl"
+    runTool(site, ["draft", slug, "1"], "")
+    runTool(site, ["pick", slug, "1", "guide"], "")
+    var plan = readFile(dir + "/plan.md")
+    var chapter = readFile(dir + "/chapters/01.md")
+
+    // Overlapping changes in the second file: the first file is not written either
+    writeJson(dir + "/proposal.json", {id: "x-1", why: "", dropped: [], changes: [{file: "plan.md", before: "theme: vm-performance", after: "theme: other"}, {file: "chapters/01.md", before: "A table keeps its integer keys apart.", after: "a"}, {file: "chapters/01.md", before: "keeps its integer", after: "b"}]})
+    var overlap = runTool(site, ["apply", slug, "x-1"], "")
+    checkEq("overlap: exit 1", overlap.code, 1)
+    checkEq("overlap: plan.md untouched", readFile(dir + "/plan.md"), plan)
+    checkEq("overlap: chapter untouched", readFile(dir + "/chapters/01.md"), chapter)
+
+    // A pinned phrase that is in the file twice: never applied elsewhere
+    writeFile(dir + "/chapters/01.md", "The VM is fast.\nIn between.\nThe VM is slow.\n")
+    var pinned = jsonOut(runTool(site, ["ask", slug, "Rename", "--file", "chapters/01.md", "--from", "3:0", "--to", "3:6"], "FAKE_CLAUDE_VARIANT=vm")).proposal
+    writeFile(dir + "/chapters/01.md", "The VM is fast.\nIn between.\nIt is slow.\n")
+    var moved = runTool(site, ["apply", slug, pinned.id], "")
+    checkEq("pinned twice: exit 1", moved.code, 1)
+    checkEq("pinned twice: the other one untouched", readFileExact(dir + "/chapters/01.md"), "The VM is fast.\nIn between.\nIt is slow.\n")
+
+    // Final newlines: no false edits, kept by Accept
+    writeFile(dir + "/chapters/01.md", "A table keeps its integer keys apart.\nEnd.\n\n")
+    runTool(site, ["edited", slug, "chapters/01.md"], "")
+    var again = runTool(site, ["edited", slug, "chapters/01.md"], "")
+    check("final blank line: no change", contains(again.out, "no change"))
+    var p = jsonOut(runTool(site, ["ask", slug, "Shorter", "--file", "chapters/01.md"], "")).proposal
+    runTool(site, ["apply", slug, p.id], "")
+    checkEq("apply keeps the final newlines", os.call(["tail", "-c", "6", dir + "/chapters/01.md"]).out, "End.\n\n")
+
+    // A selection to the end of a file that ends in a newline (the editor's empty last line)
+    writeFile(dir + "/chapters/01.md", "One.\nTwo.\nThree.\nFour.\n")
+    var whole = runTool(site, ["ask", slug, "Rewrite", "--file", "chapters/01.md", "--from", "1:0", "--to", "5:0"], "FAKE_CLAUDE_VARIANT=none")
+    checkEq("selection to the end: exit 0", whole.code, 0)
+
+    // A failed turn keeps the pending proposal
+    writeFile(dir + "/chapters/01.md", chapter)
+    var kept = jsonOut(runTool(site, ["ask", slug, "Shorter", "--file", "chapters/01.md"], "")).proposal
+    var failedTurn = runTool(site, ["ask", slug, "Again"], "FAKE_CLAUDE_FAIL=1")
+    checkEq("failed turn: exit 1", failedTurn.code, 1)
+    checkEq("failed turn: proposal still pending", readJson(dir + "/proposal.json").id, kept.id)
+    checkEq("failed turn: not superseded", lastKind(hist), "proposal")
+}

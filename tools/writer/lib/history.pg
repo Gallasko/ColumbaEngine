@@ -243,7 +243,7 @@ fun appendEvent(config, slug, event)
 fun readEvents(config, slug)
 {
     var out = []
-    var text = fileText(historyRoot(config, slug) + "/history.jsonl")
+    var text = exactText(historyRoot(config, slug) + "/history.jsonl")
     if (typeOf(text) == "none")
     {
         return out
@@ -262,13 +262,13 @@ fun readEvents(config, slug)
 // changed (none when it did not, or the file does not exist)
 fun noteFile(config, slug, rel, by, outside)
 {
-    var text = fileText(historyRoot(config, slug) + "/" + rel)
+    var text = exactText(historyRoot(config, slug) + "/" + rel)
     if (typeOf(text) == "none")
     {
         return none
     }
     var snap = snapshotPath(config, slug, rel)
-    var seen = fileText(snap)
+    var seen = exactText(snap)
     if (typeOf(seen) == "none")
     {
         writeText(snap, text)
@@ -308,13 +308,13 @@ fun recordStep(config, slug, kind, by, fields, rels)
     var hunks = []
     for (var rel : rels)
     {
-        var text = fileText(historyRoot(config, slug) + "/" + rel)
+        var text = exactText(historyRoot(config, slug) + "/" + rel)
         if (typeOf(text) == "none")
         {
             text = ""
         }
         var snap = snapshotPath(config, slug, rel)
-        var seen = fileText(snap)
+        var seen = exactText(snap)
         if (typeOf(seen) == "none")
         {
             seen = ""

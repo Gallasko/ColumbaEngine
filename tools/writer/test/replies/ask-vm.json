@@ -1,0 +1,1 @@
+{"reply": "Renamed.", "why": "A clearer name.", "changes": [{"file": "chapters/01.md", "before": "The VM", "after": "The interpreter"}]}
