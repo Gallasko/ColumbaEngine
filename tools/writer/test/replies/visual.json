@@ -1,0 +1,5 @@
+{"fits": true, "why": "", "candidates": [
+ {"kind": "bar", "title": "Lookups", "caption": "Lookup time before and after", "alt": "Two bars", "categories": ["before", "after"], "series": [{"name": "map_numeric", "values": [1594, 117]}, {"name": "other", "values": [300, 412]}], "unit": "ms", "horizontal": false},
+ {"kind": "line", "title": "", "caption": "The same as a line", "alt": "A line", "x": {"label": "", "values": ["before", "after"]}, "series": [{"name": "map_numeric", "values": [1594, 117]}], "unit": "ms", "y": {"label": "", "log": false}},
+ {"kind": "flow", "caption": "Broken", "alt": "x", "direction": "right", "nodes": [{"id": "a", "label": "A"}], "edges": [{"from": "a", "to": "zz"}]}
+]}

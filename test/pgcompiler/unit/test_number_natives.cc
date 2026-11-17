@@ -48,6 +48,13 @@ namespace pg
             EXPECT_EQ(output, "1.500000,2,3\na,b,c\n");
         }
 
+        // The lexer read "1.json" in a string as the start of a number and refused it
+        TEST_F(NumberNatives, AStringMayStartWithADigitThenAPoint)
+        {
+            ASSERT_EQ(run("var s = \"1.json\"\n__dprint(s)\n__dprint(\"2.5 ms\")\n"), InterpretResult::OK);
+            EXPECT_EQ(output, "1.json\n2.5 ms\n");
+        }
+
         TEST_F(NumberNatives, SortRefusesMixedLists)
         {
             EXPECT_NE(run("sort([1, \"a\"])\n"), InterpretResult::OK);

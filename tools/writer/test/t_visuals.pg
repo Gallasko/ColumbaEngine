@@ -1,0 +1,118 @@
+// t_visuals.pg - the "visuals" test group (run.pg imports it): figures, rounds, picks, redraws.
+
+import "string"
+import "algorithm"
+import "file"
+import "os" as os
+
+fun figureOf(dir, id)
+{
+    return readJson(dir + "/visuals/" + id + "/figure.json")
+}
+
+if (wants("visuals"))
+{
+    var both = visualMarkers("a\n<!-- visual: lookup times before and after -->\nb\n<!--   visual: the passes\n  of the compiler -->\n<!-- number: x -->")
+    checkEq("markers: two", len(both), 2)
+    checkEq("markers: one line", both[0], "lookup times before and after")
+    checkEq("markers: over lines, spaces made one", both[1], "the passes of the compiler")
+
+    var site = plannedSite()
+    var slug = PLANNED_SLUG
+    var dir = site + "/writer/articles/" + slug
+    var log = site + "/fake.log"
+    var env = "FAKE_CLAUDE_LOG=" + shq(log)
+    writeText(dir + "/chapters/02.md", "Text before.\n<!-- visual: lookup times before and after -->\nMore text, 300 of them.\n<!-- visual: the passes\nof the compiler -->\nEnd.\n")
+
+    var r = runTool(site, ["visual", slug, "2"], env)
+    checkEq("round: exit 0", r.code, 0)
+    var f1 = figureOf(dir, "02-1")
+    checkEq("round: the first marker's figure", f1.marker, "lookup times before and after")
+    checkEq("round: round 1", f1.round, 1)
+    checkEq("round: two candidates kept", len(f1.candidates), 2)
+    checkEq("round: kinds", f1.candidates[0].kind + "," + f1.candidates[1].kind, "bar,line")
+    checkEq("round: drawn by PgScript", f1.candidates[0].source, "pgscript")
+    check("round: drawings", fileExists(dir + "/visuals/02-1/1.svg") and fileExists(dir + "/visuals/02-1/2.svg") and fileExists(dir + "/visuals/02-1/1.json"))
+    check("round: a number not in the chapter flagged", contains(join(f1.candidates[0].flags, " "), "412"))
+    checkEq("round: the facts' numbers not flagged", len(f1.candidates[1].flags), 0)
+    check("round: the second marker too", typeOf(figureOf(dir, "02-2")) == "table")
+    var logged = readFile(log)
+    check("round: the marker in the prompt", contains(logged, "lookup times before and after"))
+    check("round: the facts in the prompt", contains(logged, "1594 ms became 117 ms"))
+    var hist = eventsIn(dir + "/history.jsonl")
+    var round = none
+    for (var e : hist)
+    {
+        if (e.kind == "visual")
+        {
+            round = e
+        }
+    }
+    check("round: in the history", typeOf(round) == "table")
+    check("round: the refused one and why", len(round.refused) == 1 and contains(round.refused[0].why, "zz"))
+
+    var again = runTool(site, ["visual", slug, "2"], "")
+    check("a second run skips what has candidates", contains(again.out, "skipped"))
+    checkEq("a second run makes no round", figureOf(dir, "02-1").round, 1)
+
+    writeFile(log, "")
+    var note = runTool(site, ["visual", slug, "2", "--marker", "lookup times before and after", "--again", "as a line"], env)
+    checkEq("again: exit 0", note.code, 0)
+    check("again: the note in the prompt", contains(readFile(log), "as a line"))
+    checkEq("again: round 2", figureOf(dir, "02-1").round, 2)
+    checkEq("again: the other marker untouched", figureOf(dir, "02-2").round, 1)
+
+    var before = jsonOut(runTool(site, ["state", slug], ""))
+    checkEq("state: figures of chapter 2", len(before.chapters[1].figures), 2)
+    var markersBefore = before.chapters[1].markers
+    checkEq("pick: exit 0", runTool(site, ["visual-pick", slug, "02-1", "2"], "").code, 0)
+    checkEq("pick: chosen", figureOf(dir, "02-1").chosen, 2)
+    var after = jsonOut(runTool(site, ["state", slug], ""))
+    checkEq("state: the chosen one", after.chapters[1].figures[0].chosen, 2)
+    checkEq("state: one marker fewer", after.chapters[1].markers, markersBefore - 1)
+    checkEq("pick: a candidate that is not there", runTool(site, ["visual-pick", slug, "02-1", "9"], "").code, 1)
+
+    // A hand edit drawn again; a broken one keeps the old drawing
+    var described = readJson(dir + "/visuals/02-1/1.json")
+    described.series[0].values = [1594, 118]
+    writeJson(dir + "/visuals/02-1/1.json", described)
+    checkEq("draw: exit 0", runTool(site, ["visual-draw", slug, "02-1"], "").code, 0)
+    check("draw: the new value", contains(readFile(dir + "/visuals/02-1/1.svg"), ">118<"))
+    var kinds = []
+    for (var e : eventsIn(dir + "/history.jsonl"))
+    {
+        push(kinds, e.kind)
+    }
+    check("draw: the edit then the redraw", contains(join(kinds, ","), "edit,visual-draw"))
+    var drawn = readFile(dir + "/visuals/02-1/1.svg")
+    writeFile(dir + "/visuals/02-1/1.json", "{\"kind\": \"bar\",")
+    var broken = runTool(site, ["visual-draw", slug, "02-1"], "")
+    checkEq("draw broken: exit 1", broken.code, 1)
+    check("draw broken: says which", contains(broken.out, "1.json"))
+    checkEq("draw broken: the old drawing kept", readFile(dir + "/visuals/02-1/1.svg"), drawn)
+
+    // No kind fits: Claude's SVGs as the candidates
+    writeText(dir + "/chapters/02.md", readFileExact(dir + "/chapters/02.md") + "<!-- visual: a table of costs -->\n")
+    var none1 = runTool(site, ["visual", slug, "2", "--marker", "a table of costs"], "FAKE_CLAUDE_VARIANT=none")
+    checkEq("no kind fits: exit 0", none1.code, 0)
+    var f3 = figureOf(dir, "02-3")
+    checkEq("no kind fits: Claude's", f3.candidates[0].source, "claude")
+    check("no kind fits: an SVG", startsWith(readFile(dir + "/visuals/02-3/1.svg"), "<svg"))
+
+    // A reworded marker is no longer linked
+    writeText(dir + "/chapters/02.md", replace(readFileExact(dir + "/chapters/02.md"), "the passes\nof the compiler", "the passes, in order"))
+    var reworded = jsonOut(runTool(site, ["state", slug], ""))
+    var ids = []
+    for (var fig : reworded.chapters[1].figures)
+    {
+        push(ids, fig.id)
+    }
+    check("reworded marker: its figure gone from the state", not has(ids, "02-2"))
+    runTool(site, ["visual", slug, "2", "--marker", "the passes, in order"], "")
+    checkEq("reworded marker: a new figure", figureOf(dir, "02-4").marker, "the passes, in order")
+
+    var unwritten = runTool(site, ["visual", slug, "3"], "")
+    checkEq("no text of its own: exit 1", unwritten.code, 1)
+    var unknownMarker = runTool(site, ["visual", slug, "2", "--marker", "not there"], "")
+    checkEq("a marker that is not in the chapter: exit 1", unknownMarker.code, 1)
+}

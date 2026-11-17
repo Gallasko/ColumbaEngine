@@ -26,10 +26,14 @@ namespace pg
         {
             addNativeFunction("parse", nativeParse);
             addNativeFunction("stringify", nativeStringify);
+            addNativeFunction("check", nativeCheck);
         }
 
         // parse(text)
         static Value nativeParse(VM* vm, int argCount, Value* args);
+
+        // check(text): why the text is not JSON (as parse would say), none when it is
+        static Value nativeCheck(VM* vm, int argCount, Value* args);
 
         // stringify(value) compact, stringify(value, indent) with `indent` spaces a level
         static Value nativeStringify(VM* vm, int argCount, Value* args);

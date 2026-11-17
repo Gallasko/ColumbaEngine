@@ -206,6 +206,31 @@ namespace pg
         return toValue(vm, parsed);
     }
 
+    Value JsonModule::nativeCheck(VM* vm, int argCount, Value* args)
+    {
+        if (argCount != 1 or not IS_STRING(args[0]))
+            throw std::runtime_error("json.check expects one string");
+
+        const std::string text = vm->asString(args[0]);
+        try
+        {
+            (void)Json::parse(text, [](int depth, Json::parse_event_t, Json&) {
+                if (depth > MAX_DEPTH)
+                    throw TooDeep{};
+                return true;
+            });
+        }
+        catch (const TooDeep&)
+        {
+            return vm->createString("nested deeper than " + std::to_string(MAX_DEPTH));
+        }
+        catch (const Json::parse_error& e)
+        {
+            return vm->createString(whereIn(text, e.byte) + ": " + reasonOf(e.what()));
+        }
+        return makeNoneValue();
+    }
+
     Value JsonModule::nativeStringify(VM* vm, int argCount, Value* args)
     {
         if (argCount != 1 and argCount != 2)

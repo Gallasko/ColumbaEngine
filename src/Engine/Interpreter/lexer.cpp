@@ -342,7 +342,8 @@ namespace pg
                     //TODO check if temp is == to TokenType::POINT and current token parse is a number -> create a float
                     else
                     {
-                        if (temp == TokenType::POINT)
+                        // A point after digits starts a float, never inside a string ("1.json")
+                        if (temp == TokenType::POINT and not isTokenString)
                         {
                             if (token.length() != 0 && isNumber(token))
                             {

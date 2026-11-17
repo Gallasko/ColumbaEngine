@@ -91,6 +91,19 @@ change it proposes one as `{file, before, after}` changes to `plan.md` or `chapt
 is gone fails the whole proposal) or `article reject <slug> <id>`. A new turn replaces a pending
 proposal. `article conversation <slug> --json` gives the turns and their outcomes.
 
+## Figures
+
+A chapter asks for a figure with a marker in its own file (`chapters/NN.md`):
+`<!-- visual: what it shows -->`. `article visual <slug> <n>` asks Claude to describe 2 or 3
+candidates for each marker without one (`--marker "<text>"` for one marker, `--again ["note"]` for
+a new round); the tool draws them as SVG in PgScript (`lib/svg.pg`, `lib/charts.pg`: bar and line
+charts, `lib/flow.pg`: boxes and arrows). When no kind fits, Claude writes the SVGs itself. Each
+figure is a folder `visuals/NN-k/` (`figure.json`, `<n>.json` descriptions, `<n>.svg`
+drawings); a marker finds its figure by its text. `article visual-pick <slug> <id> <k>` keeps one;
+after editing a description, `article visual-draw <slug> <id>` draws it again. A chart number not
+found in the chapter's facts, text or code is flagged. Every round, pick and redraw is in the
+history.
+
 ## Tests
 
 ```bash

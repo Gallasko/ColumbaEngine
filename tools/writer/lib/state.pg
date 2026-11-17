@@ -44,6 +44,15 @@ fun chapterState(config, slug, chapter, entry)
     var edited = none
     var instructions = ""
     var planChanged = false
+    // A visual marker with a chosen figure is no longer a marker left
+    var figures = chapterFigures(config, slug, chapter.n, keptText)
+    for (var fig : figures)
+    {
+        if (typeOf(fig.chosen) != "none" and typeOf(keptText) == "string")
+        {
+            markers = markers - 1
+        }
+    }
     if (typeOf(entry) == "table")
     {
         kept = entry.kept
@@ -57,7 +66,7 @@ fun chapterState(config, slug, chapter, entry)
             instructions = entry.instructions
         }
     }
-    return {n: chapter.n, title: chapter.title, answers: chapter.answers, code: chapter.code, files: {kept: typeOf(keptText) == "string", drafts: drafts, code: fileExists(codeFile(config, slug, chapter.n))}, kept: kept, edited: edited, markers: markers, instructions: instructions, planChanged: planChanged}
+    return {n: chapter.n, title: chapter.title, answers: chapter.answers, code: chapter.code, files: {kept: typeOf(keptText) == "string", drafts: drafts, code: fileExists(codeFile(config, slug, chapter.n))}, kept: kept, edited: edited, markers: markers, instructions: instructions, planChanged: planChanged, figures: figures}
 }
 
 fun step(name, n, label, args, needsAuthor)

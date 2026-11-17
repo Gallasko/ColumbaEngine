@@ -1,0 +1,526 @@
+// visuals.pg - the figures of an article: for each `<!-- visual: what it shows -->` marker of a
+// chapter's own file (chapters/NN.md), candidates drawn as SVG in PgScript from Claude's
+// descriptions (bar, line, flow), or written by Claude when no kind fits, or a file; one picked.
+//
+//   writer/articles/<slug>/visuals/<id>/   id = NN-k (chapter NN, k-th figure made for it)
+//     figure.json   {id, chapter, marker, round, candidates: [{n, kind, source, caption, alt, flags, file}], chosen}
+//     <n>.json      a description (source pgscript), the author may edit it
+//     <n>.svg       the drawing; <n>.<ext> a raster file (source file)
+//
+// A marker is matched to its figure by its text, made one line with its spaces made one.
+
+import "string"
+import "algorithm"
+import "file"
+import "json" as json
+import "os" as os
+
+fun normalizeMarker(text)
+{
+    var t = replace(replace(replace(text, "\r", " "), "\n", " "), "\t", " ")
+    while (contains(t, "  "))
+    {
+        t = replace(t, "  ", " ")
+    }
+    return trim(t)
+}
+
+// The visual markers of a text, in order (an unclosed one ends at its line)
+fun visualMarkers(text)
+{
+    var out = []
+    var rest = text
+    while (true)
+    {
+        var at = indexOf(rest, "<!--")
+        if (at < 0)
+        {
+            return out
+        }
+        var body = substring(rest, at + 4, strlen(rest))
+        var end = indexOf(body, "-->")
+        var content = body
+        var skip = strlen(body)
+        if (end >= 0)
+        {
+            content = substring(body, 0, end)
+            skip = end + 3
+        }
+        else
+        {
+            var eol = indexOf(body, "\n")
+            if (eol >= 0)
+            {
+                content = substring(body, 0, eol)
+                skip = eol
+            }
+        }
+        var t = trim(content)
+        if (startsWith(t, "visual:"))
+        {
+            push(out, normalizeMarker(substring(t, 7, strlen(t))))
+        }
+        rest = substring(body, skip, strlen(body))
+    }
+    return out
+}
+
+fun visualsDir(config, slug)
+{
+    return articleDir(config, slug) + "/visuals"
+}
+
+fun figureDir(config, slug, id)
+{
+    return visualsDir(config, slug) + "/" + id
+}
+
+fun loadFigure(config, slug, id)
+{
+    return readJson(figureDir(config, slug, id) + "/figure.json")
+}
+
+fun saveFigure(config, slug, figure)
+{
+    writeJson(figureDir(config, slug, figure.id) + "/figure.json", figure)
+}
+
+fun allDigitsText(text)
+{
+    if (strlen(text) == 0)
+    {
+        return false
+    }
+    var i = 0
+    while (i < strlen(text))
+    {
+        if (indexOf("0123456789", charAt(text, i)) < 0)
+        {
+            return false
+        }
+        i++
+    }
+    return true
+}
+
+// "NN-k"
+fun isFigureId(text)
+{
+    var dash = indexOf(text, "-")
+    return dash == 2 and allDigitsText(substring(text, 0, 2)) and allDigitsText(substring(text, 3, strlen(text)))
+}
+
+// The figures made for chapter n, by id
+fun figureIds(config, slug, n)
+{
+    var out = []
+    var root = visualsDir(config, slug)
+    if (not os.isDir(root))
+    {
+        return out
+    }
+    var listed = os.listDir(root)
+    sort(listed)
+    for (var name : listed)
+    {
+        if (isFigureId(name) and startsWith(name, nn(n) + "-") and fileExists(root + "/" + name + "/figure.json"))
+        {
+            push(out, name)
+        }
+    }
+    return out
+}
+
+fun findFigure(config, slug, n, marker)
+{
+    for (var id : figureIds(config, slug, n))
+    {
+        var f = loadFigure(config, slug, id)
+        if (typeOf(f) == "table" and f.marker == marker)
+        {
+            return f
+        }
+    }
+    return none
+}
+
+fun newFigure(config, slug, n, marker)
+{
+    var k = 1
+    while (os.isDir(figureDir(config, slug, nn(n) + "-" + toString(k))))
+    {
+        k++
+    }
+    var id = nn(n) + "-" + toString(k)
+    os.makeDir(figureDir(config, slug, id))
+    var f = {id: id, chapter: n, marker: marker, round: 0, candidates: [], chosen: none}
+    saveFigure(config, slug, f)
+    return f
+}
+
+// A figure named by its id; the command stops when there is none
+fun needFigure(config, slug, id)
+{
+    if (not isFigureId(id))
+    {
+        fail("'" + id + "' is not a figure id (NN-k)")
+    }
+    var f = loadFigure(config, slug, id)
+    if (typeOf(f) != "table")
+    {
+        fail("no figure " + id + " in " + slug)
+    }
+    return f
+}
+
+// The chapter's own text; the command stops when it has none yet
+fun ownText(config, slug, n)
+{
+    var text = exactText(chapterFile(config, slug, n, ""))
+    if (typeOf(text) == "none")
+    {
+        fail("chapter " + toString(n) + " has no text of its own yet: keep a draft or write " + nn(n) + ".md first")
+    }
+    return text
+}
+
+// What the chapter's numbers may be checked against: its facts, its text, its code
+fun chapterHaystack(config, slug, chapter, text)
+{
+    var code = fileText(codeFile(config, slug, chapter.n))
+    if (typeOf(code) == "none")
+    {
+        code = ""
+    }
+    return toString(chapter.facts) + "\n" + text + "\n" + code
+}
+
+fun numberFlags(d, haystack)
+{
+    var missing = []
+    for (var v : numbersOf(d))
+    {
+        var shown = formatNumber(v, 2)
+        if (not contains(haystack, shown) and not has(missing, shown))
+        {
+            push(missing, shown)
+        }
+    }
+    if (len(missing) == 0)
+    {
+        return []
+    }
+    return ["numbers not in the chapter: " + join(missing, ", ")]
+}
+
+fun drawDescription(d)
+{
+    if (d.kind == "bar")
+    {
+        return drawBar(d)
+    }
+    if (d.kind == "line")
+    {
+        return drawLine(d)
+    }
+    return drawFlow(d)
+}
+
+fun visualSchema()
+{
+    return {type: "object", properties: {fits: {type: "boolean"}, why: {type: "string"}, candidates: {type: "array", items: {type: "object"}}}, required: ["fits", "why", "candidates"], allowEmpty: ["why"]}
+}
+
+// The files of a figure's candidates, removed before a new round
+fun removeCandidates(config, slug, figure)
+{
+    var dir = figureDir(config, slug, figure.id)
+    for (var c : figure.candidates)
+    {
+        var paths = [dir + "/" + toString(c.n) + ".svg", dir + "/" + toString(c.n) + ".json"]
+        if (typeOf(c.file) == "string")
+        {
+            push(paths, dir + "/" + c.file)
+        }
+        var args = ["rm", "-f"]
+        for (var p : paths)
+        {
+            push(args, p)
+        }
+        os.call(args)
+    }
+}
+
+// A round of candidates for one marker
+fun makeRound(config, slug, plan, chapter, text, figure, note)
+{
+    var code = fileText(codeFile(config, slug, chapter.n))
+    if (typeOf(code) == "none")
+    {
+        code = "(no code for this chapter)"
+    }
+    var told = ""
+    if (note != "")
+    {
+        told = "The author's note for this round (follow it): " + note
+    }
+    var values = {plan: planText(plan), n: toString(chapter.n), title: chapter.title, facts: toString(chapter.facts), text: text, code: code, marker: figure.marker, note: told}
+    var promptText = fill(prompt(config, "visual"), values)
+    var answer = askClaude(config, "visual", promptText, visualSchema(), "", [])
+
+    removeCandidates(config, slug, figure)
+    var dir = figureDir(config, slug, figure.id)
+    var haystack = chapterHaystack(config, slug, chapter, text)
+    var candidates = []
+    var refused = []
+    var rels = []
+    var k = 1
+    for (var d : answer.candidates)
+    {
+        if (answer.fits == true)
+        {
+            var why = checkDescription(d)
+            if (typeOf(why) == "string")
+            {
+                push(refused, {kind: toString(d.kind), why: why})
+            }
+            else
+            {
+                writeJson(dir + "/" + toString(k) + ".json", d)
+                writeText(dir + "/" + toString(k) + ".svg", drawDescription(d))
+                push(candidates, {n: k, kind: d.kind, source: "pgscript", caption: textOr(d.caption, ""), alt: textOr(d.alt, ""), flags: numberFlags(d, haystack)})
+                push(rels, "visuals/" + figure.id + "/" + toString(k) + ".json")
+                k++
+            }
+        }
+        else
+        {
+            var cleaned = cleanClaudeSvg(d.svg)
+            if (typeOf(cleaned.problem) == "string")
+            {
+                push(refused, {kind: "svg", why: cleaned.problem})
+            }
+            else
+            {
+                writeText(dir + "/" + toString(k) + ".svg", cleaned.svg)
+                push(candidates, {n: k, kind: "svg", source: "claude", caption: textOr(d.caption, ""), alt: textOr(d.alt, ""), flags: []})
+                k++
+            }
+        }
+    }
+    figure.round = figure.round + 1
+    figure.candidates = candidates
+    figure.chosen = none
+    saveFigure(config, slug, figure)
+    recordStep(config, slug, "visual", "claude", {id: figure.id, n: chapter.n, marker: figure.marker, round: figure.round, note: note, prompt: promptText, model: modelFor(config, "visual"), fits: answer.fits, why: answer.why, answer: answer.candidates, refused: refused}, rels)
+
+    var kinds = []
+    for (var c : candidates)
+    {
+        push(kinds, c.kind)
+    }
+    var line = figure.id + ": " + toString(len(candidates)) + " candidate(s) (" + join(kinds, ", ") + ")"
+    if (answer.fits != true)
+    {
+        line = line + ", no kind fits: " + toString(answer.why)
+    }
+    if (len(refused) > 0)
+    {
+        line = line + ", " + toString(len(refused)) + " refused"
+    }
+    print(line)
+    for (var r : refused)
+    {
+        print("  refused " + r.kind + ": " + r.why)
+    }
+}
+
+// Claude's SVG, until the fallbacks clean it: kept when it is one <svg> element
+fun cleanClaudeSvg(text)
+{
+    if (typeOf(text) != "string" or not startsWith(trim(text), "<svg") or not endsWith(trim(text), "</svg>"))
+    {
+        return {svg: none, problem: "not an <svg> element"}
+    }
+    return {svg: trim(text), problem: none}
+}
+
+// article visual <slug> <n> [--marker "<text>"] [--again "note"]
+fun commandVisual(config, slug, n, markerOpt, againSet, note)
+{
+    var opened = openToWrite(config, slug)
+    var chapter = planChapter(opened.plan, n)
+    var text = ownText(config, slug, n)
+    var markers = visualMarkers(text)
+    var targets = markers
+    if (markerOpt != "")
+    {
+        var wanted = normalizeMarker(markerOpt)
+        if (not has(markers, wanted))
+        {
+            fail("chapter " + toString(n) + " has no visual marker \"" + wanted + "\"")
+        }
+        targets = [wanted]
+    }
+    if (len(targets) == 0)
+    {
+        print("chapter " + toString(n) + " has no visual marker")
+        return
+    }
+    for (var m : targets)
+    {
+        var f = findFigure(config, slug, n, m)
+        if (typeOf(f) == "none")
+        {
+            f = newFigure(config, slug, n, m)
+        }
+        if (typeOf(f.chosen) != "none" and markerOpt == "" and not againSet)
+        {
+            print("skipped " + f.id + ": figure " + toString(f.chosen) + " is chosen")
+        }
+        else if (len(f.candidates) > 0 and not againSet)
+        {
+            print("skipped " + f.id + ": it has candidates (--again for a new round)")
+        }
+        else
+        {
+            makeRound(config, slug, opened.plan, chapter, text, f, note)
+        }
+    }
+}
+
+fun visualOptions(args)
+{
+    var options = {marker: "", again: false, note: ""}
+    var i = 2
+    while (i < len(args))
+    {
+        if (args[i] == "--marker" and i + 1 < len(args))
+        {
+            options.marker = args[i + 1]
+            i = i + 2
+        }
+        else if (args[i] == "--again")
+        {
+            options.again = true
+            if (i + 1 < len(args) and not startsWith(args[i + 1], "--"))
+            {
+                options.note = args[i + 1]
+                i = i + 2
+            }
+            else
+            {
+                i = i + 1
+            }
+        }
+        else
+        {
+            fail("visual: unknown option " + args[i])
+        }
+    }
+    return options
+}
+
+// article visual-pick <slug> <id> <k>
+fun commandVisualPick(config, slug, id, kText)
+{
+    needRecord(config, slug)
+    var f = needFigure(config, slug, id)
+    if (not allDigitsText(kText))
+    {
+        fail("'" + kText + "' is not a candidate number")
+    }
+    var k = toInt(kText)
+    var found = false
+    for (var c : f.candidates)
+    {
+        if (c.n == k)
+        {
+            found = true
+        }
+    }
+    if (not found)
+    {
+        fail(id + " has no candidate " + kText)
+    }
+    f.chosen = k
+    saveFigure(config, slug, f)
+    recordStep(config, slug, "visual-pick", "author", {id: id, chosen: k}, [])
+    print(id + ": candidate " + kText + " chosen")
+}
+
+// article visual-draw <slug> <id>: the descriptions drawn again (all or none)
+fun commandVisualDraw(config, slug, id)
+{
+    var opened = openToWrite(config, slug)
+    var f = needFigure(config, slug, id)
+    var chapter = planChapter(opened.plan, f.chapter)
+    var text = exactText(chapterFile(config, slug, f.chapter, ""))
+    if (typeOf(text) == "none")
+    {
+        text = ""
+    }
+    var haystack = chapterHaystack(config, slug, chapter, text)
+    var dir = figureDir(config, slug, id)
+    var drawn = []
+    for (var c : f.candidates)
+    {
+        if (c.source == "pgscript")
+        {
+            var name = id + "/" + toString(c.n) + ".json"
+            var source = exactText(dir + "/" + toString(c.n) + ".json")
+            if (typeOf(source) == "none")
+            {
+                fail(name + " is gone")
+            }
+            var bad = json.check(source)
+            if (typeOf(bad) == "string")
+            {
+                fail(name + " is not JSON: " + bad)
+            }
+            var d = json.parse(source)
+            var why = checkDescription(d)
+            if (typeOf(why) == "string")
+            {
+                fail(name + ": " + why)
+            }
+            push(drawn, {c: c, d: d})
+        }
+    }
+    for (var item : drawn)
+    {
+        writeText(dir + "/" + toString(item.c.n) + ".svg", drawDescription(item.d))
+        item.c.kind = item.d.kind
+        item.c.caption = textOr(item.d.caption, "")
+        item.c.alt = textOr(item.d.alt, "")
+        item.c.flags = numberFlags(item.d, haystack)
+    }
+    saveFigure(config, slug, f)
+    recordStep(config, slug, "visual-draw", "author", {id: id}, [])
+    print(id + ": " + toString(len(drawn)) + " drawn again")
+}
+
+// The figures of a chapter whose marker is in its text now (for the state)
+fun chapterFigures(config, slug, n, text)
+{
+    var out = []
+    if (typeOf(text) != "string")
+    {
+        return out
+    }
+    var markers = visualMarkers(text)
+    for (var id : figureIds(config, slug, n))
+    {
+        var f = loadFigure(config, slug, id)
+        if (typeOf(f) == "table" and has(markers, f.marker))
+        {
+            var candidates = []
+            for (var c : f.candidates)
+            {
+                push(candidates, {n: c.n, kind: c.kind, source: c.source, flags: c.flags})
+            }
+            push(out, {id: f.id, marker: f.marker, chosen: f.chosen, candidates: candidates})
+        }
+    }
+    return out
+}

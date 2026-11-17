@@ -52,6 +52,12 @@ fun isTracked(slug, rel)
     {
         return twoDigitName(substring(rel, 5, strlen(rel)))
     }
+    // A figure's description: visuals/NN-k/<n>.json
+    if (startsWith(rel, "visuals/") and endsWith(rel, ".json") and not endsWith(rel, "/figure.json"))
+    {
+        var parts = split(rel, "/")
+        return len(parts) == 3 and isFigureId(parts[1]) and allDigitsText(substring(parts[2], 0, strlen(parts[2]) - 5))
+    }
     return false
 }
 
@@ -83,6 +89,27 @@ fun trackedFiles(config, slug)
         if (fileExists(root + "/" + rel))
         {
             push(out, rel)
+        }
+    }
+    // The figures' descriptions
+    if (slug != "-" and os.isDir(root + "/visuals"))
+    {
+        var ids = os.listDir(root + "/visuals")
+        sort(ids)
+        for (var id : ids)
+        {
+            if (isFigureId(id) and os.isDir(root + "/visuals/" + id))
+            {
+                var files = os.listDir(root + "/visuals/" + id)
+                sort(files)
+                for (var name : files)
+                {
+                    if (isTracked(slug, "visuals/" + id + "/" + name))
+                    {
+                        push(out, "visuals/" + id + "/" + name)
+                    }
+                }
+            }
         }
     }
     return out

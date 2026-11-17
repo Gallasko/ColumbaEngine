@@ -61,6 +61,14 @@ namespace pg
             EXPECT_EQ(output, "int\ndouble\nstring\nbool\nnone\narray\n1\nx\n2\n");
         }
 
+        // json.check: why a text is not JSON, none when it is, never a runtime error (a tool reading
+        // a file the author edits says why instead of stopping)
+        TEST_F(JsonModuleTest, CheckSaysWhyOrNone)
+        {
+            ASSERT_EQ(run("__dprint(typeOf(json.check(\"{\\\"a\\\":1}\")))\nvar why = json.check(\"{\\\"a\\\":}\")\n__dprint(typeOf(why))\n__dprint(contains(why, \"line 1\"))\n"), InterpretResult::OK);
+            EXPECT_EQ(output, "none\nstring\ntrue\n");
+        }
+
         TEST_F(JsonModuleTest, WholeDoubleStaysDouble)
         {
             ASSERT_EQ(run("__dprint(typeOf(json.parse(\"2.0\")))\n__dprint(typeOf(json.parse(\"1e3\")))\n__dprint(typeOf(json.parse(\"7\")))\n"), InterpretResult::OK);
