@@ -131,6 +131,7 @@ namespace writer
             return;
         }
         readNotesDirty = false;
+        notesAutosave.saved();
         requestRun({"notes", std::to_string(readingId), ent->get<TextEditorComponent>()->text()}, "");
     }
 
@@ -230,7 +231,7 @@ namespace writer
         const float bw = 110.0f;
         int row = 0;
 
-        for (const auto& group : ideaGroups(ideas))
+        for (const auto& group : ideas.empty() ? std::vector<IdeaGroup>{} : ideaGroups(ideas))
         {
             if (visible(y, lh + 8.0f))
                 painter.text("ideas.heading." + group.status, 16.0f, y + 4.0f, group.heading + " (" + std::to_string(group.ideas.size()) + ")", Dim, 3.0f, "ui-bold");
@@ -258,6 +259,12 @@ namespace writer
                         button(key + ".b" + std::to_string(a), bx, y + 4.0f, bw, 28.0f, action.label, can, [this, action]() {
                             if (not action.opens.empty())
                                 openArticle(action.opens);
+                            else if (readingId != 0 and readNotesDirty)
+                            {
+                                // The notes typed first (a Plan reads them), then the command
+                                afterNotes = action.args;
+                                saveReadNotes();
+                            }
                             else
                                 requestRun(action.args, "");
                         });

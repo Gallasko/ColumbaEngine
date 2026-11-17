@@ -166,6 +166,8 @@ namespace writer
         pg::_unique_id titleField = 0, notesField = 0, readInfoField = 0, readNotesField = 0;
         int readingId = 0;                  // the idea read, 0 for My idea
         bool readNotesDirty = false;        // its notes changed and not sent yet
+        Autosave notesAutosave;             // they are sent 2 s after the last change
+        std::vector<std::string> afterNotes;    // a command waiting for the notes to be sent first
         float listW = 0.0f;                 // the Ideas list's width
         bool started = false;
         bool needsLayout = true;

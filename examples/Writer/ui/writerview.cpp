@@ -114,6 +114,12 @@ namespace writer
         const double now = nowMs();
         if (autosave.due(now) and not diskBar)
             save();
+        // The read idea's notes, sent when idle 2 s after the last change
+        if (notesAutosave.due(now) and not runner->busy())
+        {
+            notesAutosave.saved();
+            saveReadNotes();
+        }
         if (now - lastDiskCheck >= 1000.0)
         {
             lastDiskCheck = now;
@@ -135,6 +141,15 @@ namespace writer
 
     void WriterSystem::onShutdown()
     {
+        // The read idea's unsent notes, sent now (the window waits for it)
+        if (readingId != 0 and readNotesDirty)
+            if (auto ent = ecsRef->getEntity(readNotesField))
+            {
+                auto result = runner->query({"notes", std::to_string(readingId), ent->get<TextEditorComponent>()->text()});
+                if (commandFailed(result.code, result.out))
+                    std::cerr << "writer: the notes of idea " << readingId << " could not be saved: " << lastLineOf(result.out + result.err) << std::endl;
+            }
+
         auto e = editor();
         if (not e or not hasOpen or not open.editable or not e->dirty())
             return;
@@ -272,6 +287,17 @@ namespace writer
         // What the command wrote has been compared: later changes are other programs'
         savedDuringCommand = false;
         needsLayout = true;
+
+        // A command that waited for the notes to be sent: run now that they are
+        if (command == "notes" and not afterNotes.empty())
+        {
+            auto next = afterNotes;
+            afterNotes.clear();
+            if (event.failed)
+                addLog("not run: article " + joined(next) + " (the notes were not saved)", LogKind::Failed);
+            else
+                requestRun(next, "");
+        }
     }
 
     void WriterSystem::addLog(const std::string& text, LogKind kind)
@@ -360,6 +386,7 @@ namespace writer
         if (event.id == readNotesField)
         {
             readNotesDirty = true;      // Save notes lights up
+            notesAutosave.edited(nowMs());
             needsLayout = true;
             return;
         }
