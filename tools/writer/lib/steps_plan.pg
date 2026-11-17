@@ -39,7 +39,7 @@ fun commandPlan(config, idText, again)
 {
     var ideas = loadIdeas(config)
     var idea = ideaArg(ideas, idText)
-    if (idea.status != "new" and idea.status != "planned")
+    if (idea.status != "new" and idea.status != "accepted" and idea.status != "planned")
     {
         fail("idea " + idText + " is " + idea.status)
     }
@@ -64,7 +64,12 @@ fun commandPlan(config, idText, again)
         sources = join(idea.sources, "\n- ")
         sources = "- " + sources
     }
-    var values = {title: idea.title, question: idea.question, why: idea.why, sources: sources, themes: join(themeNames(config), ", "), engine: config.engine, notes: toString(config.notes)}
+    var ideaNotes = "(none)"
+    if (typeOf(idea.notes) == "string" and trim(idea.notes) != "")
+    {
+        ideaNotes = idea.notes
+    }
+    var values = {title: idea.title, question: idea.question, why: idea.why, ideaNotes: ideaNotes, sources: sources, themes: join(themeNames(config), ", "), engine: config.engine, notes: toString(config.notes)}
     var text = fill(prompt(config, "plan"), values)
 
     var dirs = [config.engine]

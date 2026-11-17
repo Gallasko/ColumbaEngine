@@ -4,6 +4,7 @@ The idea:
 - title: {{title}}
 - question: {{question}}
 - why it is worth reading: {{why}}
+- the author's notes: {{ideaNotes}}
 - sources:
 {{sources}}
 

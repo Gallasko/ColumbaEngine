@@ -53,7 +53,31 @@ if (wants("ideas"))
     {
         checkEq("own idea title", own.title, "My own")
         checkEq("own idea question", own.question, "")
+        checkEq("own idea accepted", own.status, "accepted")
+        checkEq("own idea no notes", own.notes, "")
     }
+
+    // The author's notes, kept intact through the command line
+    var noted = runTool(site, ["idea", "Inline caches", "Line one\n\"quoted\" é\n--not an option"], "")
+    checkEq("idea with notes exits 0", noted.code, 0)
+    var nIdea = findIdea(readJson(site + "/writer/ideas.json"), 6)
+    check("idea with notes id 6", typeOf(nIdea) == "table")
+    if (typeOf(nIdea) == "table")
+    {
+        checkEq("idea with notes accepted", nIdea.status, "accepted")
+        checkEq("notes kept intact", nIdea.notes, "Line one\n\"quoted\" é\n--not an option")
+    }
+    checkEq("notes replaced", runTool(site, ["notes", "6", "New notes"], "").code, 0)
+    checkEq("notes now", findIdea(readJson(site + "/writer/ideas.json"), 6).notes, "New notes")
+    checkEq("notes 99 fails", runTool(site, ["notes", "99", "x"], "").code, 1)
+
+    // Sorting: accept a new idea, once
+    checkEq("accept a new idea", runTool(site, ["accept", "3"], "").code, 0)
+    checkEq("accepted", findIdea(readJson(site + "/writer/ideas.json"), 3).status, "accepted")
+    checkEq("accept twice fails", runTool(site, ["accept", "3"], "").code, 1)
+    checkEq("accept 99 fails", runTool(site, ["accept", "99"], "").code, 1)
+    checkEq("restore a new idea fails", runTool(site, ["restore", "4"], "").code, 1)
+    check("list shows accepted", contains(runTool(site, ["ideas", "list"], "").out, "accepted"))
 
     var d = runTool(site, ["decline", "2"], "")
     checkEq("decline exits 0", d.code, 0)
@@ -63,6 +87,8 @@ if (wants("ideas"))
     check("list shows declined", contains(listed.out, "declined"))
     check("list shows new", contains(listed.out, "new"))
     checkEq("decline 99", runTool(site, ["decline", "99"], "").code, 1)
+    checkEq("restore declined", runTool(site, ["restore", "2"], "").code, 0)
+    checkEq("restored to new", findIdea(readJson(site + "/writer/ideas.json"), 2).status, "new")
 
     // Scanning again, a window of days, a direction for one run
     var steer = ideasSite()

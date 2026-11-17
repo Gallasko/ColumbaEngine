@@ -46,6 +46,20 @@ if (wants("plan"))
     checkEq("plan.md still kept", readFile(planFile), before)
 
     checkEq("plan 99 fails", runTool(site, ["plan", "99"], "").code, 1)
+    checkEq("notes of a planned idea fail", runTool(site, ["notes", "1", "late"], "").code, 1)
+
+    // The author's own idea: accepted, planned, its notes in the prompt
+    var mineSite = ideasSite()
+    var mineLog = mineSite + "/fake.log"
+    checkEq("own idea added", runTool(mineSite, ["idea", "Mine", "Start from the 13x lookup"], "").code, 0)
+    checkEq("plan an accepted idea", runTool(mineSite, ["plan", "1"], "FAKE_CLAUDE_LOG=" + shq(mineLog)).code, 0)
+    checkEq("accepted idea planned", findIdea(readJson(mineSite + "/writer/ideas.json"), 1).status, "planned")
+    check("notes in the plan prompt", contains(readFile(mineLog), "the author's notes: Start from the 13x lookup"))
+    var noneSite = ideasSite()
+    var noneLog = noneSite + "/fake.log"
+    var noneScan = runTool(noneSite, ["ideas"], "")
+    checkEq("plan without notes", runTool(noneSite, ["plan", "1"], "FAKE_CLAUDE_LOG=" + shq(noneLog)).code, 0)
+    check("no notes said in the prompt", contains(readFile(noneLog), "the author's notes: (none)"))
     var d = runTool(site, ["decline", "2"], "")
     checkEq("plan of a declined idea fails", runTool(site, ["plan", "2"], "").code, 1)
 

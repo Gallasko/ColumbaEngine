@@ -20,7 +20,7 @@ import "string"
 import "algorithm"
 import "os" as os
 
-var USAGE = "usage: article <command>\n  ideas [--again] [--days N] [\"a direction\"]\n                        new ideas from recent work (--again: the last 60 days again)\n  ideas list            the ideas by status\n  idea \"<title>\"        add an idea of your own\n  decline <id>          drop an idea\n  plan <id> [--again]   a teaching plan for an idea\n  code <slug> <n>       the engine code chapter n needs\n  draft <slug> <n> [--again] [\"instructions\"]\n                        chapter n in every voice (instructions: what this draft should do)\n  pick <slug> <n> <voice> [--replace]\n                        keep a draft\n  mine <slug> <n>       keep the chapter you wrote\n  stitch <slug>         the article written into the site\n  share <slug>          Reddit and X posts, printed to paste\n  status <slug>         where an article stands\n  state <slug>          the same as JSON, with the next step (for the Writer app)\n  articles --json       every article and its next step, as JSON\n  ideas list --json     the ideas as JSON"
+var USAGE = "usage: article <command>\n  ideas [--again] [--days N] [\"a direction\"]\n                        new ideas from recent work (--again: the last 60 days again)\n  ideas list            the ideas by status\n  idea \"<title>\" [\"notes\"]\n                        an idea of your own, accepted\n  accept <id>           keep a new idea for later\n  decline <id>          drop an idea\n  restore <id>          a declined idea back to sort\n  notes <id> \"<text>\"   your notes on an idea, until it is planned\n  plan <id> [--again]   a teaching plan for an idea\n  code <slug> <n>       the engine code chapter n needs\n  draft <slug> <n> [--again] [\"instructions\"]\n                        chapter n in every voice (instructions: what this draft should do)\n  pick <slug> <n> <voice> [--replace]\n                        keep a draft\n  mine <slug> <n>       keep the chapter you wrote\n  stitch <slug>         the article written into the site\n  share <slug>          Reddit and X posts, printed to paste\n  status <slug>         where an article stands\n  state <slug>          the same as JSON, with the next step (for the Writer app)\n  articles --json       every article and its next step, as JSON\n  ideas list --json     the ideas as JSON"
 
 // The arguments after the command
 fun commandArgs()
@@ -79,9 +79,29 @@ fun main()
         commandIdeas(config, ideasOptions(args))
         return
     }
-    if (command == "idea" and len(args) == 1)
+    if (command == "idea" and (len(args) == 1 or len(args) == 2))
     {
-        commandIdea(config, args[0])
+        var notes = ""
+        if (len(args) == 2)
+        {
+            notes = args[1]
+        }
+        commandIdea(config, args[0], notes)
+        return
+    }
+    if (command == "accept" and len(args) == 1)
+    {
+        commandAccept(config, args[0])
+        return
+    }
+    if (command == "restore" and len(args) == 1)
+    {
+        commandRestore(config, args[0])
+        return
+    }
+    if (command == "notes" and len(args) == 2)
+    {
+        commandNotes(config, args[0], args[1])
         return
     }
     if (command == "decline" and len(args) == 1)

@@ -1,4 +1,5 @@
-// ideas.pg - writer/ideas.json and the commands on it: ideas, ideas list, idea, decline.
+// ideas.pg - writer/ideas.json and the commands on it: ideas, ideas list, idea, decline, accept,
+// restore, notes.
 
 import "string"
 import "algorithm"
@@ -6,7 +7,7 @@ import "file"
 import "json" as json
 import "os" as os
 
-var IDEA_STATUSES = ["new", "planned", "written", "declined"]
+var IDEA_STATUSES = ["new", "accepted", "planned", "written", "declined"]
 
 fun loadIdeas(config)
 {
@@ -46,7 +47,7 @@ fun addIdea(ideas, fields)
             next = idea.id + 1
         }
     }
-    var idea = {id: next, title: fields.title, question: fields.question, why: fields.why, sources: fields.sources, theme: fields.theme, status: "new", created: nowMs(), slug: none, hint: fields.hint}
+    var idea = {id: next, title: fields.title, question: fields.question, why: fields.why, sources: fields.sources, theme: fields.theme, status: "new", created: nowMs(), slug: none, hint: fields.hint, notes: ""}
     push(ideas.ideas, idea)
     return idea
 }
@@ -377,7 +378,9 @@ fun commandIdeasList(config, asJson)
 }
 
 // article idea "<title>"
-fun commandIdea(config, title)
+// article idea "<title>" ["notes"]: the author's own idea, accepted (they would not write down
+// one they do not want), its notes given to Claude when it is planned
+fun commandIdea(config, title, notes)
 {
     if (trim(title) == "")
     {
@@ -385,6 +388,8 @@ fun commandIdea(config, title)
     }
     var ideas = loadIdeas(config)
     var idea = addIdea(ideas, {title: trim(title), question: "", why: "", sources: [], theme: "", hint: none})
+    idea.status = "accepted"
+    idea.notes = trim(notes)
     saveIdeas(config, ideas)
     print("added " + ideaLine(idea))
 }
@@ -412,4 +417,44 @@ fun commandDecline(config, text)
     idea.status = "declined"
     saveIdeas(config, ideas)
     print("declined " + ideaLine(idea))
+}
+
+// An idea moved from one status to another, refused from any other
+fun moveIdea(config, text, was, becomes, verb)
+{
+    var ideas = loadIdeas(config)
+    var idea = ideaArg(ideas, text)
+    if (idea.status != was)
+    {
+        fail("idea " + text + " is " + idea.status + ": only a " + was + " idea can be " + verb)
+    }
+    idea.status = becomes
+    saveIdeas(config, ideas)
+    print(verb + " " + ideaLine(idea))
+}
+
+// article accept <id>: a new idea kept for later, no Claude call
+fun commandAccept(config, text)
+{
+    moveIdea(config, text, "new", "accepted", "accepted")
+}
+
+// article restore <id>: a declined idea back to sort
+fun commandRestore(config, text)
+{
+    moveIdea(config, text, "declined", "new", "restored")
+}
+
+// article notes <id> "<text>": the author's notes on an idea, until it is planned
+fun commandNotes(config, text, notes)
+{
+    var ideas = loadIdeas(config)
+    var idea = ideaArg(ideas, text)
+    if (idea.status == "planned" or idea.status == "written")
+    {
+        fail("idea " + text + " is " + idea.status + ": its notes went into the plan; edit plan.md instead")
+    }
+    idea.notes = trim(notes)
+    saveIdeas(config, ideas)
+    print("notes saved for " + ideaLine(idea))
 }

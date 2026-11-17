@@ -29,8 +29,11 @@ defaults into `<site>/writer/`, never over a file you changed:
 article ideas                      # new ideas from your commits, notes, questions (Claude reads, read-only)
 article ideas --again              # the last 60 days again, whatever the last scan covered (--days N for another window)
 article ideas "about the VM"       # steer one run; it asks even when nothing changed
-article ideas list                 # by status: new, planned, written, declined
-article idea "My own idea"         # add one; article decline <id> drops one
+article ideas list                 # by status: new, accepted, planned, written, declined
+article accept 2                   # keep a new idea for later (no Claude call); article decline <id> drops one
+article restore 2                  # a declined idea back to sort
+article idea "My own idea" "notes" # add yours, accepted; the notes go to Claude when it is planned
+article notes 7 "what I have in mind"   # change an idea's notes, until it is planned
 article plan 3                     # writer/articles/<slug>/plan.md: edit it before drafting
 article code <slug> 2              # code/02.md, the engine code chapter 2 needs (draft runs it when missing)
 article draft <slug> 2             # chapters/02-<voice>.md in every voice (--again to redo)
