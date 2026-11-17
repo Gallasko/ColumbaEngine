@@ -182,11 +182,21 @@ fun commandArticles(config)
                 if (readable)
                 {
                     var state = articleState(config, slug)
-                    push(out, {slug: slug, title: state.title, next: state.next})
+                    // Kept: the kept file has text (an empty one is being written)
+                    var kept = 0
+                    for (var c : state.chapters)
+                    {
+                        var text = fileText(chapterFile(config, slug, c.n, ""))
+                        if (typeOf(text) == "string" and trim(text) != "")
+                        {
+                            kept++
+                        }
+                    }
+                    push(out, {slug: slug, title: state.title, next: state.next, chapters: len(state.chapters), kept: kept, published: typeOf(state.published) == "table"})
                 }
                 else
                 {
-                    push(out, {slug: slug, title: record.title, next: step("plan", none, "plan.md cannot be read", [], true)})
+                    push(out, {slug: slug, title: record.title, next: step("plan", none, "plan.md cannot be read", [], true), chapters: 0, kept: 0, published: typeOf(record.published) == "table"})
                 }
             }
         }
