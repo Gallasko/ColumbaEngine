@@ -52,7 +52,7 @@ Quick Reference
      - Propagates constant values assigned to variables
      - Arithmetic
      - Yes
-     - Yes
+     - No
    * - :ref:`Fuse Pop Operations Pass <fuse-pop-operations-pass>`
      - Combines multiple consecutive pop operations into single Pop...
      - Stack
@@ -69,7 +69,7 @@ Quick Reference
      - Yes
      - Yes
    * - :ref:`Loop Rotation Pass <loop-rotation-pass>`
-     - Rotates test-at-top loops (while / for-in) into test-at-bott...
+     - Rotates test-at-top loops (while / for) into test-at-bottom ...
      - Control Flow
      - Yes
      - Yes
@@ -141,7 +141,7 @@ After::
 Optimizes Add and Subtract operations on local variables.
 Also handles mixed local/constant patterns.
 
-**Source**: `basic_operator_local_indexing.h <https://github.com/Gallasko/ColumbaEngine/blob/main/Engine/Compiler/pass/basic_operator_local_indexing.h>`_
+**Source**: `basic_operator_local_indexing.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/pass/basic_operator_local_indexing.h>`_
 
 
 .. _comparison-local-indexing-pass:
@@ -175,7 +175,7 @@ After::
 * No transient pushes of local values onto the stack
 * Mirrors what BasicOperatorLocalIndexingPass already does for arithmetic
 
-**Source**: `comparison_local_indexing.h <https://github.com/Gallasko/ColumbaEngine/blob/main/Engine/Compiler/pass/comparison_local_indexing.h>`_
+**Source**: `comparison_local_indexing.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/pass/comparison_local_indexing.h>`_
 
 
 .. _constant-folding-pass:
@@ -223,7 +223,7 @@ Supported operations:
 Current limitation: Only folds to OP_Constant (not OP_LongConstant).
 This limits constant table to 254 entries during optimization.
 
-**Source**: `constant_folding.h <https://github.com/Gallasko/ColumbaEngine/blob/main/Engine/Compiler/pass/constant_folding.h>`_
+**Source**: `constant_folding.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/pass/constant_folding.h>`_
 
 
 .. _constant-variable-access-pass:
@@ -237,7 +237,7 @@ Constant Variable Access Pass
 
 * Class name: ``ConstantVarAccess``
 * Changes bytecode size: Yes
-* Requires multiple passes: Yes
+* Requires multiple passes: No
 
 **Transformation Example**
 
@@ -252,13 +252,15 @@ After::
     OP_Constant 42
     OP_Set_Local 0
     OP_Constant 42
+    (and a global read by a constant name, short or long, becomes a slot read resolved at decode:
+    OP_Get_Constant_Global, OP_Get_Long_Constant_Global)
 
 **Benefits**:
 
 * Eliminates variable loads for constants
 * Enables further constant folding
 
-**Source**: `constant_var_access.h <https://github.com/Gallasko/ColumbaEngine/blob/main/Engine/Compiler/pass/constant_var_access.h>`_
+**Source**: `constant_var_access.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/pass/constant_var_access.h>`_
 
 
 .. _increment-optimization-pass:
@@ -307,12 +309,15 @@ Recognizes the specific pattern of:
 The pass validates that the GET and SET target the same local variable
 to avoid incorrect transformations. This pattern is extremely common in
 for loops: for (var i = 0; i < n; i++)
+Also drops what `i++` and `i--` push when the statement pops it unread:
+OP_Get_Local 0, OP_Constant 0, OP_Post_Incr_Local, OP_Pop
+becomes
+OP_Short_Int 0, OP_Post_Incr_Local
 Could be extended to support:
 - Pre-increment (++i) pattern detection
-- Decrement patterns (i--)
 - Global variable increments
 
-**Source**: `increment_optimization_pass.h <https://github.com/Gallasko/ColumbaEngine/blob/main/Engine/Compiler/pass/increment_optimization_pass.h>`_
+**Source**: `increment_optimization_pass.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/pass/increment_optimization_pass.h>`_
 
 
 Control Flow
@@ -346,7 +351,7 @@ After::
 
 * Reduce bytecode size by using short jumps when possible
 
-**Source**: `long_jump_optimization_pass.h <https://github.com/Gallasko/ColumbaEngine/blob/main/Engine/Compiler/pass/long_jump_optimization_pass.h>`_
+**Source**: `long_jump_optimization_pass.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/pass/long_jump_optimization_pass.h>`_
 
 
 .. _loop-rotation-pass:
@@ -354,7 +359,7 @@ After::
 Loop Rotation Pass
 ^^^^^^^^^^^^^^^^^^
 
-**Purpose**: Rotates test-at-top loops (while / for-in) into test-at-bottom form,
+**Purpose**: Rotates test-at-top loops (while / for) into test-at-bottom form,
 
 **Properties**:
 
@@ -389,7 +394,7 @@ After::
 * One branch per iteration instead of two (guard + unconditional loop)
 * The bottom test doubles as the back-branch; the OP_Loop is removed
 
-**Source**: `loop_rotation_pass.h <https://github.com/Gallasko/ColumbaEngine/blob/main/Engine/Compiler/pass/loop_rotation_pass.h>`_
+**Source**: `loop_rotation_pass.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/pass/loop_rotation_pass.h>`_
 
 
 .. _popping-jump-optimization-pass:
@@ -425,7 +430,7 @@ After::
 * Reduce bytecode size by eliminating redundant pop instructions
 * Improve execution performance by combining jump and pop operations
 
-**Source**: `popping_jump_pass.h <https://github.com/Gallasko/ColumbaEngine/blob/main/Engine/Compiler/pass/popping_jump_pass.h>`_
+**Source**: `popping_jump_pass.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/pass/popping_jump_pass.h>`_
 
 
 .. _remove-useless-jump-pass:
@@ -457,7 +462,7 @@ After::
 * Reduce bytecode size by eliminating no-op jumps
 * Improve execution performance by removing unnecessary control flow
 
-**Source**: `remove_useless_jump_pass.h <https://github.com/Gallasko/ColumbaEngine/blob/main/Engine/Compiler/pass/remove_useless_jump_pass.h>`_
+**Source**: `remove_useless_jump_pass.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/pass/remove_useless_jump_pass.h>`_
 
 
 Memory
@@ -495,7 +500,7 @@ After::
 * Eliminates redundant global lookup
 * Value stays on stack
 
-**Source**: `remove_def_get_global_redunduncy.h <https://github.com/Gallasko/ColumbaEngine/blob/main/Engine/Compiler/pass/remove_def_get_global_redunduncy.h>`_
+**Source**: `remove_def_get_global_redunduncy.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/pass/remove_def_get_global_redunduncy.h>`_
 
 
 .. _simplify-constant-pass:
@@ -527,7 +532,7 @@ After::
 * Faster execution for small integers
 * Reduced constant pool pressure
 
-**Source**: `simplify_constant_pass.h <https://github.com/Gallasko/ColumbaEngine/blob/main/Engine/Compiler/pass/simplify_constant_pass.h>`_
+**Source**: `simplify_constant_pass.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/pass/simplify_constant_pass.h>`_
 
 
 Stack
@@ -571,7 +576,7 @@ After::
 Recognizes four patterns: Pop+Pop, Pop+PopN, PopN+Pop, PopN+PopN.
 Requires multiple passes for consecutive fusions.
 
-**Source**: `fuse_op_pop.h <https://github.com/Gallasko/ColumbaEngine/blob/main/Engine/Compiler/pass/fuse_op_pop.h>`_
+**Source**: `fuse_op_pop.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/pass/fuse_op_pop.h>`_
 
 
 .. _set-local-+-pop-fusion-pass:
@@ -604,7 +609,7 @@ After::
 * Set_Local_Pop pops once instead of peek-then-pop, saving one stack write
 * Especially impactful inside loops (every `i = i + 1` and `sum = sum + i`)
 
-**Source**: `set_local_pop_fusion.h <https://github.com/Gallasko/ColumbaEngine/blob/main/Engine/Compiler/pass/set_local_pop_fusion.h>`_
+**Source**: `set_local_pop_fusion.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/pass/set_local_pop_fusion.h>`_
 
 
 Source Code

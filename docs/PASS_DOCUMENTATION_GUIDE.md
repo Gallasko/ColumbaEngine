@@ -2,7 +2,7 @@
 
 ## Overview
 
-This project uses automatic documentation generation for bytecode optimization passes. When you add or modify a pass, the documentation is automatically extracted and regenerated during CI.
+This project uses automatic documentation generation for the compiler passes: the bytecode optimization passes (`src/Engine/Compiler/pass/`, documented in `docs/source/script/passes_reference.rst`) and the AST passes (`src/Engine/Compiler/ast/pass/`, documented in `docs/source/script/ast_passes_reference.rst`). When you add or modify a pass, the documentation is automatically extracted and regenerated during CI.
 
 ## Quick Start
 
@@ -113,6 +113,33 @@ Use one of these standard categories:
  */
 ```
 
+## AST Passes
+
+An AST pass (a class deriving from `AstPass`) needs no `@pass_doc` block: its header comment is its documentation.
+
+```cpp
+/**
+ * @file row_hoisting.h
+ * @brief AST pass: `t[k]` read over and over by a loop is read once, before it.
+ *
+ *     for (var j = 0; j < @len0; j++)
+ *     ...
+ *
+ * Safety rules, in a function only.
+ * - The names of the read are never assigned or declared in the loop.
+ */
+```
+
+- **Name**: the `getName()` return value
+- **Purpose**: the `@brief` paragraph, without its `AST pass:` prefix
+- **Description**: the rest of the comment. A paragraph indented by four spaces or more is a code example; `-` lines are a list; `` `code` `` becomes an inline literal
+- **Runs with optimizations off**: extracted from `required()`
+- **Order**: the order of the `addAstPass` calls in `src/Engine/ECS/entitysystem.cpp` (`--pipeline-file`); the page lists the passes in that order
+
+A `@pass_doc` block in an AST pass header is used instead of the comment when there is one.
+
+Helper files of `ast/pass/` that define no `AstPass` (analyses such as `effects.h`) are left out.
+
 ## Fallback Behavior
 
 If a pass file doesn't have a `@pass_doc` block, the script will:
@@ -138,21 +165,24 @@ python scripts/generate_pass_docs.py --verbose
 # Custom paths
 python scripts/generate_pass_docs.py \
   --passes-dir src/Engine/Compiler/pass \
-  --output docs/source/script/my_passes.rst
+  --output docs/source/script/my_passes.rst \
+  --ast-passes-dir src/Engine/Compiler/ast/pass \
+  --ast-output docs/source/script/my_ast_passes.rst
 ```
 
 ## CI Integration
 
 The documentation is automatically regenerated when:
 
-- Any file in `src/Engine/Compiler/pass/` changes
+- Any file in `src/Engine/Compiler/pass/` or `src/Engine/Compiler/ast/pass/` changes
+- `src/Engine/ECS/entitysystem.cpp` changes (the order of the AST passes)
 - The generator script changes
 - You manually trigger the workflow
 
 The workflow will:
 
 1. Extract documentation from all pass files
-2. Generate `docs/source/script/passes_reference.rst`
+2. Generate `docs/source/script/passes_reference.rst` and `docs/source/script/ast_passes_reference.rst`
 3. Update `docs/source/index.rst` if needed
 4. Commit changes back to the repository (with `[skip ci]` to avoid loops)
 

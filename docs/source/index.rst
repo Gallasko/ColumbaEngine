@@ -28,3 +28,4 @@ New here? Start with :doc:`getting_started`, then build your first game with :do
     script/vm_internals
     script/optimizer
     script/passes_reference
+    script/ast_passes_reference

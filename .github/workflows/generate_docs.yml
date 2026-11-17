@@ -5,12 +5,16 @@ on:
     branches: [ main, dev ]
     paths:
       - 'src/Engine/Compiler/pass/**'
+      - 'src/Engine/Compiler/ast/pass/**'
+      - 'src/Engine/ECS/entitysystem.cpp'
       - 'scripts/generate_pass_docs.py'
       - '.github/workflows/generate_docs.yml'
   pull_request:
     branches: [ main ]
     paths:
       - 'src/Engine/Compiler/pass/**'
+      - 'src/Engine/Compiler/ast/pass/**'
+      - 'src/Engine/ECS/entitysystem.cpp'
       - 'scripts/generate_pass_docs.py'
   workflow_dispatch:  # Allow manual trigger
 
@@ -42,22 +46,30 @@ jobs:
         python scripts/generate_pass_docs.py \
           --passes-dir src/Engine/Compiler/pass \
           --output docs/source/script/passes_reference.rst \
+          --ast-passes-dir src/Engine/Compiler/ast/pass \
+          --ast-output docs/source/script/ast_passes_reference.rst \
+          --pipeline-file src/Engine/ECS/entitysystem.cpp \
           --repo-url https://github.com/Gallasko/ColumbaEngine \
           --verbose
 
     - name: Check if documentation changed
       id: check_changes
       run: |
-        git diff --exit-code docs/source/script/passes_reference.rst || echo "changed=true" >> $GITHUB_OUTPUT
+        git add --intent-to-add docs/source/script/ast_passes_reference.rst
+        git diff --exit-code docs/source/script/passes_reference.rst docs/source/script/ast_passes_reference.rst || echo "changed=true" >> $GITHUB_OUTPUT
 
     - name: Update index.rst if new file was created
       if: steps.check_changes.outputs.changed == 'true'
       run: |
         # Check if passes_reference.rst is already in index.rst
-        if ! grep -q "passes_reference" docs/source/index.rst; then
+        if ! grep -q "script/passes_reference" docs/source/index.rst; then
           echo "Adding passes_reference to index.rst"
           # Add before the closing of Script Language section
           sed -i '/script\/optimizer/a\    script\/passes_reference' docs/source/index.rst
+        fi
+        if ! grep -q "script/ast_passes_reference" docs/source/index.rst; then
+          echo "Adding ast_passes_reference to index.rst"
+          sed -i '/script\/passes_reference/a\    script\/ast_passes_reference' docs/source/index.rst
         fi
 
     - name: Commit and push if changed
@@ -66,6 +78,7 @@ jobs:
         git config --local user.email "github-actions[bot]@users.noreply.github.com"
         git config --local user.name "github-actions[bot]"
         git add docs/source/script/passes_reference.rst
+        git add docs/source/script/ast_passes_reference.rst
         git add docs/source/index.rst
         git commit -m "docs: Auto-generate pass documentation [skip ci]" || exit 0
         git push
