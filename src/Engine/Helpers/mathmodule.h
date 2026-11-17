@@ -24,6 +24,7 @@ namespace pg
             addNativeFunction("pow", nativePow);
             addNativeFunction("floor", nativeFloor);
             addNativeFunction("ceil", nativeCeil);
+            addNativeFunction("log10", nativeLog10);
 
             // Add trigonometric functions
             addNativeFunction("sin", nativeSin);
@@ -36,6 +37,17 @@ namespace pg
         }
 
     private:
+        // Base-10 logarithm, a float
+        static Value nativeLog10(VM*, int argCount, Value* args)
+        {
+            if (argCount != 1 or not (IS_INT(args[0]) or IS_DOUBLE(args[0])))
+            {
+                throw std::runtime_error("log10 expects exactly 1 number");
+            }
+            const double x = IS_INT(args[0]) ? static_cast<double>(AS_INT(args[0])) : AS_DOUBLE(args[0]);
+            return makeDoubleValue(std::log10(x));
+        }
+
         // Square root
         static Value nativeSqrt(VM*, int argCount, Value* args)
         {

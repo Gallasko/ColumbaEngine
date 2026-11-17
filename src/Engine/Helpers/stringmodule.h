@@ -1,5 +1,8 @@
 #pragma once
 
+#include <algorithm>
+#include <cstdio>
+
 #include "Compiler/vm.h"
 #include "Compiler/native_module.h"
 #include <algorithm>
@@ -18,6 +21,7 @@ namespace pg
         {
             // Add utility functions
             addNativeFunction("toString", nativeToString);
+            addNativeFunction("formatNumber", nativeFormatNumber);
             addNativeFunction("strlen", nativeStrlen);
             addNativeFunction("split", nativeSplit);
             addNativeFunction("splitLines", nativeSplitLines);
@@ -39,6 +43,31 @@ namespace pg
         }
 
     private:
+        // A number with at most `decimals` digits after the point, its trailing zeros and a bare
+        // point removed ("2.5", "117", "0.33"); never "-0"
+        static Value nativeFormatNumber(VM* vm, int argCount, Value* args)
+        {
+            if (argCount != 2 or not (IS_INT(args[0]) or IS_DOUBLE(args[0])) or not IS_INT(args[1]))
+            {
+                throw std::runtime_error("formatNumber expects a number and a count of decimals");
+            }
+            const double x = IS_INT(args[0]) ? static_cast<double>(AS_INT(args[0])) : AS_DOUBLE(args[0]);
+            const int decimals = static_cast<int>(std::clamp<int64_t>(AS_INT(args[1]), 0, 17));
+            char buffer[64];
+            std::snprintf(buffer, sizeof(buffer), "%.*f", decimals, x);
+            std::string text = buffer;
+            if (text.find('.') != std::string::npos)
+            {
+                while (not text.empty() and text.back() == '0')
+                    text.pop_back();
+                if (not text.empty() and text.back() == '.')
+                    text.pop_back();
+            }
+            if (text == "-0")
+                text = "0";
+            return vm->createString(text);
+        }
+
         static Value nativeToString(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)

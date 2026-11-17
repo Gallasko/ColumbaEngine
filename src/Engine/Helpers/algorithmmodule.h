@@ -35,6 +35,7 @@ namespace pg
             addNativeFunction("push", nativePush);
             addNativeFunction("pop", nativePop);
             addNativeFunction("insert", nativeInsert);
+            addNativeFunction("sort", nativeSort);
             addNativeFunction("removeAt", nativeRemoveAt);
         }
 
@@ -703,6 +704,36 @@ namespace pg
          * Usage: insert(array, index, value)
          * Returns: the array (for chaining)
          */
+        // The list sorted in place, ascending: all numbers or all strings; returns it
+        static Value nativeSort(VM* vm, int argCount, Value* args)
+        {
+            if (argCount != 1 or not IS_VECTOR(args[0]))
+            {
+                throw std::runtime_error("sort expects exactly 1 array");
+            }
+            ObjVector* vec = vm->asVector(args[0]);
+            bool numbers = true, strings = true;
+            for (const Value& v : vec->fields)
+            {
+                numbers = numbers and (IS_INT(v) or IS_DOUBLE(v));
+                strings = strings and IS_STRING(v);
+            }
+            if (not numbers and not strings)
+            {
+                throw std::runtime_error("sort expects all numbers or all strings");
+            }
+            if (numbers)
+            {
+                auto valueOf = [](const Value& v) { return IS_INT(v) ? static_cast<double>(AS_INT(v)) : AS_DOUBLE(v); };
+                std::stable_sort(vec->fields.begin(), vec->fields.end(), [&](const Value& a, const Value& b) { return valueOf(a) < valueOf(b); });
+            }
+            else
+            {
+                std::stable_sort(vec->fields.begin(), vec->fields.end(), [&](const Value& a, const Value& b) { return std::string(vm->asString(a)) < std::string(vm->asString(b)); });
+            }
+            return vm->retainValue(args[0]);
+        }
+
         static Value nativeInsert(VM* vm, int argCount, Value* args)
         {
             if (argCount != 3)
