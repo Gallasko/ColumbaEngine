@@ -1,0 +1,157 @@
+// t_console.pg - the "console" test group (run.pg imports it): ask, apply, reject, converse,
+// conversation.
+
+import "string"
+import "algorithm"
+import "file"
+import "os" as os
+
+fun lastKind(path)
+{
+    var events = eventsIn(path)
+    return events[len(events) - 1].kind
+}
+
+if (wants("console"))
+{
+    var site = plannedSite()
+    var slug = PLANNED_SLUG
+    var dir = site + "/writer/articles/" + slug
+    var hist = dir + "/history.jsonl"
+    var log = site + "/fake.log"
+    var env = "FAKE_CLAUDE_LOG=" + shq(log)
+    runTool(site, ["draft", slug, "1"], "")
+    runTool(site, ["pick", slug, "1", "guide"], "")
+    var original = readFile(dir + "/chapters/01.md")
+
+    // A turn about the open file
+    var r = runTool(site, ["ask", slug, "Shorter", "--file", "chapters/01.md"], env)
+    checkEq("ask: exit 0", r.code, 0)
+    var out = jsonOut(r)
+    checkEq("ask: the reply", out.reply, "Shorter, as asked.")
+    checkEq("ask: one change", len(out.proposal.changes), 1)
+    var first = out.proposal.id
+    checkEq("ask: pending", readJson(dir + "/proposal.json").id, first)
+    var kinds = kindsOf(hist)
+    checkEq("ask: events", kinds[len(kinds) - 2] + "," + kinds[len(kinds) - 1], "ask,proposal")
+    var logged = readFile(log)
+    check("ask: the request in the prompt", contains(logged, "Shorter"))
+    check("ask: the plan in the prompt", contains(logged, "# Why integer keys"))
+    check("ask: the file in the prompt", contains(logged, "First it looks in the run."))
+    check("ask: the changeable files", contains(logged, "- chapters/01.md"))
+
+    // A selection; the first proposal is superseded
+    writeFile(log, "")
+    var sel = runTool(site, ["ask", slug, "Shorter", "--file", "chapters/01.md", "--from", "1:0", "--to", "1:37"], env)
+    checkEq("selection: exit 0", sel.code, 0)
+    check("selection: in the prompt", contains(readFile(log), "<<<\nA table keeps its integer keys apart.\n>>>"))
+    var second = jsonOut(sel).proposal
+    check("selection: the change is pinned", typeOf(second.changes[0]["from"]) == "string")
+    var superseded = false
+    for (var e : eventsIn(hist))
+    {
+        if (e.kind == "superseded" and e.proposal == first)
+        {
+            superseded = true
+        }
+    }
+    check("the first proposal superseded", superseded)
+
+    // Apply after the author added lines above the selection
+    writeFile(dir + "/chapters/01.md", "New top.\nAnother.\n" + original)
+    var applied = runTool(site, ["apply", slug, second.id], "")
+    checkEq("apply: exit 0", applied.code, 0)
+    var now = readFile(dir + "/chapters/01.md")
+    check("apply: the change", contains(now, "Integer keys live apart."))
+    check("apply: the author's lines kept", startsWith(now, "New top.\nAnother.\n"))
+    kinds = kindsOf(hist)
+    checkEq("apply: the author's edit first", kinds[len(kinds) - 2] + "," + kinds[len(kinds) - 1], "edit,accepted")
+    var acceptedEvent = eventsIn(hist)[len(kinds) - 1]
+    checkEq("apply: the proposal named", acceptedEvent.proposal, second.id)
+    checkEq("apply: a hunk", acceptedEvent.hunks[0].after, "Integer keys live apart.")
+    check("apply: none pending", typeOf(readJson(dir + "/proposal.json")) == "none")
+    checkEq("apply again: exit 1", runTool(site, ["apply", slug, second.id], "").code, 1)
+
+    // The author's edit right after follows the proposal
+    writeFile(dir + "/chapters/01.md", now + "\nA last word.")
+    runTool(site, ["edited", slug, "chapters/01.md"], "")
+    var follow = eventsIn(hist)
+    checkEq("the edit follows the proposal", follow[len(follow) - 1].follows, second.id)
+
+    // The selected text itself changed: nothing applied
+    writeFile(dir + "/chapters/01.md", original)
+    runTool(site, ["edited", slug, "chapters/01.md"], "")
+    var third = jsonOut(runTool(site, ["ask", slug, "Shorter", "--file", "chapters/01.md", "--from", "1:0", "--to", "1:37"], "")).proposal
+    var changedText = replace(original, "A table keeps its integer keys apart.", "A table keeps its keys apart.")
+    writeFile(dir + "/chapters/01.md", changedText)
+    var refused = runTool(site, ["apply", slug, third.id], "")
+    checkEq("apply on changed text: exit 1", refused.code, 1)
+    checkEq("apply on changed text: file kept", readFile(dir + "/chapters/01.md"), changedText)
+    checkEq("apply on changed text: failed", lastKind(hist), "failed")
+    writeFile(dir + "/chapters/01.md", original)
+
+    // A selection after non-ASCII text: byte columns
+    writeFile(dir + "/chapters/01.md", "«é» The VM first\n" + original)
+    writeFile(log, "")
+    var accented = runTool(site, ["ask", slug, "Rename", "--file", "chapters/01.md", "--from", "1:7", "--to", "1:13"], env)
+    checkEq("selection after é: exit 0", accented.code, 0)
+    check("selection after é: exactly the text", contains(readFile(log), "<<<\nThe VM\n>>>"))
+    var outside = runTool(site, ["ask", slug, "Rename", "--file", "chapters/01.md", "--from", "9:0", "--to", "9:3"], "")
+    checkEq("selection outside the file: exit 1", outside.code, 1)
+    writeFile(dir + "/chapters/01.md", original)
+
+    // No change asked
+    var none1 = runTool(site, ["ask", slug, "What is it about?"], "FAKE_CLAUDE_VARIANT=none")
+    checkEq("no change: exit 0", none1.code, 0)
+    check("no change: no proposal", typeOf(jsonOut(none1).proposal) == "none")
+    check("no change: none pending", typeOf(readJson(dir + "/proposal.json")) == "none")
+    checkEq("no change: an ask event", lastKind(hist), "ask")
+
+    // Reject
+    var toReject = jsonOut(runTool(site, ["ask", slug, "Shorter", "--file", "chapters/01.md"], "")).proposal
+    checkEq("reject: exit 0", runTool(site, ["reject", slug, toReject.id], "").code, 0)
+    checkEq("reject: recorded", lastKind(hist), "rejected")
+    check("reject: none pending", typeOf(readJson(dir + "/proposal.json")) == "none")
+
+    // Changes dropped with their reasons
+    var dropped = jsonOut(runTool(site, ["ask", slug, "Tidy"], "FAKE_CLAUDE_VARIANT=dropped")).proposal
+    checkEq("dropped: one kept", len(dropped.changes), 1)
+    checkEq("dropped: the kept one", dropped.changes[0].file, "plan.md")
+    checkEq("dropped: three", len(dropped.dropped), 3)
+    var reasons = []
+    for (var d : dropped.dropped)
+    {
+        push(reasons, d.why)
+    }
+    var whys = join(reasons, "|")
+    check("dropped: not in the file", contains(whys, "its text is not in chapters/01.md"))
+    check("dropped: a draft", contains(whys, "not a file the console may change"))
+    checkEq("dropped: path out", countOf(whys, "not a file the console may change"), 2)
+
+    // The conversation
+    var conv = jsonOut(runTool(site, ["conversation", slug, "--json"], ""))
+    var outcomes = []
+    for (var t : conv.turns)
+    {
+        push(outcomes, t.outcome)
+    }
+    checkEq("conversation: outcomes", join(outcomes, ","), "superseded,accepted,failed,superseded,,rejected,pending")
+    checkEq("conversation: pending", conv.proposal.id, dropped.id)
+    checkEq("conversation: selection", conv.turns[1].selection, "A table keeps its integer keys apart.")
+
+    runTool(site, ["converse", slug, "--new"], "")
+    checkEq("new conversation: no turns", len(jsonOut(runTool(site, ["conversation", slug, "--json"], "")).turns), 0)
+    var i = 1
+    while (i <= 13)
+    {
+        runTool(site, ["ask", slug, "q" + nn(i)], "FAKE_CLAUDE_VARIANT=none")
+        i++
+    }
+    writeFile(log, "")
+    runTool(site, ["ask", slug, "the last"], env + " FAKE_CLAUDE_VARIANT=none")
+    var last = readFile(log)
+    check("12 turns: the 13th", contains(last, "q13"))
+    check("12 turns: the 2nd", contains(last, "q02"))
+    check("12 turns: not the 1st", not contains(last, "q01"))
+    check("new conversation: earlier turns gone", not contains(last, "Tidy"))
+}

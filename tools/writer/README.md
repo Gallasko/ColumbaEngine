@@ -81,6 +81,16 @@ step writes, the changes you made since are recorded as yours. Keeping a chapter
 remembers its part of the plan (`planAtKeep`): when that part changes, `state` says
 `planChanged`, until the chapter is kept again or `article fits <slug> <n>` says it still fits.
 
+## The console
+
+`article ask <slug> "<request>" [--file F] [--from L:C --to L:C]` is one turn of the article's
+conversation with Claude (the Writer's console): it sees the plan, the open file, the selection
+and the last 12 turns (since `article converse <slug> --new`), and answers; when you asked for a
+change it proposes one as `{file, before, after}` changes to `plan.md` or `chapters/NN.md`, kept in
+`proposal.json` until `article apply <slug> <id>` writes them (all or none: a change whose text
+is gone fails the whole proposal) or `article reject <slug> <id>`. A new turn replaces a pending
+proposal. `article conversation <slug> --json` gives the turns and their outcomes.
+
 ## Tests
 
 ```bash

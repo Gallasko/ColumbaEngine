@@ -1,0 +1,449 @@
+// console.pg - the article's console: a turn of conversation with Claude about the plan, the open
+// file or a selection, and the proposals it makes (applied or rejected by the author). Every turn
+// and every outcome goes to the history; the past turns are replayed from it.
+//
+// A pending proposal is <article>/proposal.json; `null` there (or no file) means none.
+
+import "string"
+import "algorithm"
+import "file"
+import "json" as json
+import "os" as os
+
+var CONSOLE_TURNS = 12
+
+fun proposalPath(config, slug)
+{
+    return articleDir(config, slug) + "/proposal.json"
+}
+
+fun pendingProposal(config, slug)
+{
+    var p = readJson(proposalPath(config, slug))
+    if (typeOf(p) != "table")
+    {
+        return none
+    }
+    return p
+}
+
+fun clearProposal(config, slug)
+{
+    writeText(proposalPath(config, slug), "null\n")
+}
+
+// The files a proposal may change: the plan and the chapters (NN.md) that exist
+fun changeableFiles(config, slug)
+{
+    var out = []
+    for (var rel : trackedFiles(config, slug))
+    {
+        if (rel == "plan.md" or startsWith(rel, "chapters/"))
+        {
+            push(out, rel)
+        }
+    }
+    return out
+}
+
+// "L:C" (1-based line, 0-based byte column) as a byte offset in text; -1 when outside it
+fun offsetOf(text, where)
+{
+    var colon = indexOf(where, ":")
+    if (colon <= 0)
+    {
+        return -1
+    }
+    var line = toInt(substring(where, 0, colon))
+    var column = toInt(substring(where, colon + 1, strlen(where)))
+    var lines = split(text, "\n")
+    if (line < 1 or line > len(lines) or column < 0 or column > strlen(lines[line - 1]))
+    {
+        return -1
+    }
+    var offset = 0
+    var i = 0
+    while (i < line - 1)
+    {
+        offset = offset + strlen(lines[i]) + 1
+        i++
+    }
+    return offset + column
+}
+
+fun occurrences(text, piece)
+{
+    if (piece == "")
+    {
+        return 0
+    }
+    return len(split(text, piece)) - 1
+}
+
+// The turns of the conversation (since the last `conversation-new`), with their outcomes
+fun conversationTurns(config, slug)
+{
+    var turns = []
+    var byAsk = {}
+    var byProposal = {}
+    for (var e : readEvents(config, slug))
+    {
+        if (e.kind == "conversation-new")
+        {
+            turns = []
+            byAsk = {}
+            byProposal = {}
+        }
+        else if (e.kind == "ask")
+        {
+            var selected = ""
+            if (typeOf(e.selection) == "table")
+            {
+                selected = e.selection.text
+            }
+            var file = ""
+            if (typeOf(e.file) == "string")
+            {
+                file = e.file
+            }
+            var turn = {request: e.request, reply: e.reply, file: file, selection: selected, proposal: none, outcome: ""}
+            push(turns, turn)
+            byAsk[e.id] = turn
+        }
+        else if (e.kind == "proposal" and typeOf(byAsk[e.ask]) == "table")
+        {
+            var asked = byAsk[e.ask]
+            asked.proposal = e.id
+            asked.outcome = "pending"
+            byProposal[e.id] = asked
+        }
+        else if ((e.kind == "accepted" or e.kind == "rejected" or e.kind == "superseded" or e.kind == "failed") and typeOf(e.proposal) == "string" and typeOf(byProposal[e.proposal]) == "table")
+        {
+            byProposal[e.proposal].outcome = e.kind
+        }
+    }
+    return turns
+}
+
+fun conversationText(turns)
+{
+    if (len(turns) == 0)
+    {
+        return "(none: this is the first turn)"
+    }
+    var start = 0
+    if (len(turns) > CONSOLE_TURNS)
+    {
+        start = len(turns) - CONSOLE_TURNS
+    }
+    var parts = []
+    var i = start
+    while (i < len(turns))
+    {
+        var t = turns[i]
+        var part = "Author: " + t.request + "\nClaude: " + t.reply
+        if (t.outcome != "")
+        {
+            part = part + "\n(proposal: " + t.outcome + ")"
+        }
+        push(parts, part)
+        i++
+    }
+    return join(parts, "\n\n")
+}
+
+// A change of Claude's checked against the files: none when it stands, else why it is dropped
+fun changeProblem(config, slug, change, changeable)
+{
+    if (typeOf(change.file) != "string" or not has(changeable, change.file))
+    {
+        return "not a file the console may change"
+    }
+    var text = fileText(articleDir(config, slug) + "/" + change.file)
+    var count = occurrences(text, change.before)
+    if (count == 0)
+    {
+        return "its text is not in " + change.file
+    }
+    if (count > 1)
+    {
+        return "its text is in " + change.file + " " + toString(count) + " times"
+    }
+    return none
+}
+
+fun askOptions(args)
+{
+    var options = {file: "", fromAt: "", toAt: ""}
+    var i = 2
+    while (i < len(args))
+    {
+        if (args[i] == "--file" and i + 1 < len(args))
+        {
+            options.file = args[i + 1]
+            i = i + 2
+        }
+        else if (args[i] == "--from" and i + 1 < len(args))
+        {
+            options.fromAt = args[i + 1]
+            i = i + 2
+        }
+        else if (args[i] == "--to" and i + 1 < len(args))
+        {
+            options.toAt = args[i + 1]
+            i = i + 2
+        }
+        else
+        {
+            fail("ask: unknown option " + args[i])
+        }
+    }
+    return options
+}
+
+fun askSchema()
+{
+    var change = {type: "object", properties: {file: {type: "string"}, before: {type: "string"}, after: {type: "string"}}, required: ["file", "before", "after"]}
+    return {type: "object", properties: {reply: {type: "string"}, why: {type: "string"}, changes: {type: "array", items: change}}, required: ["reply", "why", "changes"], allowEmpty: ["why", "changes"]}
+}
+
+// article ask <slug> "<request>" [--file F] [--from L:C --to L:C]
+fun commandAsk(config, slug, request, options)
+{
+    var opened = openArticle(config, slug)
+    var dir = articleDir(config, slug)
+
+    var fileName = "(no file open)"
+    var fileBody = ""
+    var selection = none
+    if (options.file != "")
+    {
+        if (contains(options.file, "..") or startsWith(options.file, "/"))
+        {
+            fail("ask: " + options.file + " is not a file of the article")
+        }
+        var body = fileText(dir + "/" + options.file)
+        if (typeOf(body) == "none")
+        {
+            fail("ask: no file " + options.file)
+        }
+        fileName = options.file
+        fileBody = body
+        if (options.fromAt != "" or options.toAt != "")
+        {
+            var a = offsetOf(body, options.fromAt)
+            var b = offsetOf(body, options.toAt)
+            if (a < 0 or b < 0 or b < a)
+            {
+                fail("ask: the selection is outside " + options.file)
+            }
+            if (b > a)
+            {
+                selection = {text: substring(body, a, b)}
+                selection["from"] = options.fromAt
+                selection.to = options.toAt
+            }
+        }
+    }
+
+    // A proposal still pending is replaced by this turn's
+    var pending = pendingProposal(config, slug)
+    if (typeOf(pending) == "table")
+    {
+        appendEvent(config, slug, {kind: "superseded", by: "author", proposal: pending.id})
+        clearProposal(config, slug)
+    }
+
+    var selected = "(none)"
+    if (typeOf(selection) == "table")
+    {
+        selected = "In " + fileName + ", from " + selection["from"] + " to " + selection.to + " (line:byte):\n<<<\n" + selection.text + "\n>>>"
+    }
+    var changeable = changeableFiles(config, slug)
+    var listed = []
+    for (var rel : changeable)
+    {
+        push(listed, "- " + rel)
+    }
+    var values = {plan: fileText(dir + "/plan.md"), fileName: fileName, file: fileBody, selection: selected, conversation: conversationText(conversationTurns(config, slug)), changeable: join(listed, "\n"), request: request}
+    var text = fill(prompt(config, "ask"), values)
+    var answer = askClaude(config, "ask", text, askSchema(), "Read,Grep,Glob", [config.engine])
+
+    var asked = appendEvent(config, slug, {kind: "ask", by: "author", request: request, file: options.file, selection: selection, prompt: text, model: modelFor(config, "ask"), reply: answer.reply})
+    print("claude: " + answer.reply)
+
+    if (len(answer.changes) == 0)
+    {
+        print(json.stringify({reply: answer.reply, proposal: none}))
+        return
+    }
+
+    var kept = []
+    var dropped = []
+    for (var change : answer.changes)
+    {
+        var pinned = typeOf(selection) == "table" and change.file == options.file and change.before == selection.text
+        var problem = none
+        if (not pinned)
+        {
+            problem = changeProblem(config, slug, change, changeable)
+        }
+        else if (not has(changeable, change.file))
+        {
+            problem = "not a file the console may change"
+        }
+        if (typeOf(problem) == "none")
+        {
+            var c = {file: change.file, before: change.before, after: change.after}
+            if (pinned)
+            {
+                c["from"] = selection["from"]
+                c.to = selection.to
+            }
+            push(kept, c)
+        }
+        else
+        {
+            push(dropped, {file: toString(change.file), why: problem})
+            print("not proposed: " + toString(change.file) + ": " + problem)
+        }
+    }
+
+    var proposal = appendEvent(config, slug, {kind: "proposal", by: "claude", ask: asked.id, why: answer.why, changes: kept, dropped: dropped})
+    if (len(kept) == 0)
+    {
+        appendEvent(config, slug, {kind: "failed", by: "tool", proposal: proposal.id, why: "no change matched"})
+        print(json.stringify({reply: answer.reply, proposal: none, dropped: dropped}))
+        return
+    }
+    var pendingNow = {id: proposal.id, why: answer.why, changes: kept, dropped: dropped}
+    writeJson(proposalPath(config, slug), pendingNow)
+    print(json.stringify({reply: answer.reply, proposal: pendingNow}))
+}
+
+// Where a change goes in its file's text now: its pinned range when the text there is still
+// `before`, else the one place `before` occurs; -1 when neither
+fun changePlace(text, change)
+{
+    if (typeOf(change["from"]) == "string")
+    {
+        var a = offsetOf(text, change["from"])
+        var b = offsetOf(text, change.to)
+        if (a >= 0 and b >= a and substring(text, a, b) == change.before)
+        {
+            return a
+        }
+    }
+    if (occurrences(text, change.before) == 1)
+    {
+        return indexOf(text, change.before)
+    }
+    return -1
+}
+
+fun failApply(config, slug, id, why)
+{
+    appendEvent(config, slug, {kind: "failed", by: "tool", proposal: id, why: why})
+    clearProposal(config, slug)
+    fail("proposal not applied: " + why)
+}
+
+// article apply <slug> <id>: every change or none
+fun commandApply(config, slug, id)
+{
+    needRecord(config, slug)
+    var pending = pendingProposal(config, slug)
+    if (typeOf(pending) != "table" or pending.id != id)
+    {
+        fail("no pending proposal " + id)
+    }
+    noteOutside(config, slug)
+    var dir = articleDir(config, slug)
+
+    // Per file: its text and the places of its changes
+    var files = []
+    var texts = {}
+    var places = {}
+    for (var change : pending.changes)
+    {
+        if (typeOf(texts[change.file]) == "none")
+        {
+            var text = fileText(dir + "/" + change.file)
+            if (typeOf(text) == "none")
+            {
+                failApply(config, slug, id, change.file + " is gone")
+            }
+            texts[change.file] = text
+            places[change.file] = []
+            push(files, change.file)
+        }
+        var at = changePlace(texts[change.file], change)
+        if (at < 0)
+        {
+            failApply(config, slug, id, "the text it changes in " + change.file + " is not there any more")
+        }
+        // Kept in order of place (the last first when applied)
+        var list = places[change.file]
+        var item = {at: at, end: at + strlen(change.before), after: change.after}
+        var i = 0
+        while (i < len(list) and list[i].at < at)
+        {
+            i++
+        }
+        insert(list, i, item)
+    }
+    for (var file : files)
+    {
+        var list = places[file]
+        var i = 1
+        while (i < len(list))
+        {
+            if (list[i].at < list[i - 1].end)
+            {
+                failApply(config, slug, id, "two changes overlap in " + file)
+            }
+            i++
+        }
+        var text = texts[file]
+        var j = len(list) - 1
+        while (j >= 0)
+        {
+            var p = list[j]
+            text = substring(text, 0, p.at) + p.after + substring(text, p.end, strlen(text))
+            j--
+        }
+        writeText(dir + "/" + file, text)
+    }
+    recordStep(config, slug, "accepted", "author", {proposal: id}, files)
+    clearProposal(config, slug)
+    print("applied " + toString(len(pending.changes)) + " change(s) to " + join(files, ", "))
+}
+
+// article reject <slug> <id>
+fun commandReject(config, slug, id)
+{
+    needRecord(config, slug)
+    var pending = pendingProposal(config, slug)
+    if (typeOf(pending) != "table" or pending.id != id)
+    {
+        fail("no pending proposal " + id)
+    }
+    appendEvent(config, slug, {kind: "rejected", by: "author", proposal: id})
+    clearProposal(config, slug)
+    print("rejected")
+}
+
+// article converse <slug> --new
+fun commandConverseNew(config, slug)
+{
+    needRecord(config, slug)
+    appendEvent(config, slug, {kind: "conversation-new", by: "author"})
+    print("a new conversation")
+}
+
+// article conversation <slug> --json
+fun commandConversation(config, slug)
+{
+    needRecord(config, slug)
+    print(json.stringify({turns: conversationTurns(config, slug), proposal: pendingProposal(config, slug)}))
+}

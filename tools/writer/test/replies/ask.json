@@ -1,0 +1,1 @@
+{"reply": "Shorter, as asked.", "why": "The first sentence says it twice.", "changes": [{"file": "chapters/01.md", "before": "A table keeps its integer keys apart.", "after": "Integer keys live apart."}]}
