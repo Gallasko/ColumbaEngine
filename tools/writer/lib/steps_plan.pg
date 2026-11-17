@@ -58,6 +58,11 @@ fun commandPlan(config, idText, again)
         target = dir + "/plan-new.md"
     }
 
+    if (fileExists(dir + "/record.json"))
+    {
+        noteOutside(config, slug)
+    }
+
     var sources = "(none)"
     if (typeOf(idea.sources) == "array" and len(idea.sources) > 0)
     {
@@ -100,6 +105,13 @@ fun commandPlan(config, idText, again)
     }
     addStep(record, "plan", modelFor(config, "plan"))
     saveRecord(config, record)
+
+    var planRel = "plan.md"
+    if (target != planFile)
+    {
+        planRel = "plan-new.md"
+    }
+    recordStep(config, slug, "plan", "claude", {idea: idea.id, model: modelFor(config, "plan"), again: again}, [planRel])
 
     idea.status = "planned"
     idea.slug = slug

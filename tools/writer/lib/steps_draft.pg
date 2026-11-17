@@ -84,6 +84,14 @@ fun openArticle(config, slug)
     return {record: record, plan: plan}
 }
 
+// The article opened by a command that writes: the author's changes made since are recorded first
+fun openToWrite(config, slug)
+{
+    var opened = openArticle(config, slug)
+    noteOutside(config, slug)
+    return opened
+}
+
 fun fenceFor(file)
 {
     if (endsWith(file, ".pg"))
@@ -106,7 +114,7 @@ fun wantsCode(chapter)
 // article code <slug> <n>
 fun runCode(config, slug, n)
 {
-    var opened = openArticle(config, slug)
+    var opened = openToWrite(config, slug)
     var record = opened.record
     var plan = opened.plan
     var chapter = planChapter(plan, n)
@@ -129,6 +137,7 @@ fun runCode(config, slug, n)
     }
     var path = codeFile(config, slug, n)
     writeText(path, join(parts, "\n") + "\n")
+    recordStep(config, slug, "code", "claude", {n: n, model: modelFor(config, "code")}, ["code/" + nn(n) + ".md"])
 
     addStep(record, "code", modelFor(config, "code"))
     saveRecord(config, record)
@@ -190,7 +199,7 @@ fun draftOptions(args)
 // now, and the record keeps them (the Writer offers them again)
 fun commandDraft(config, slug, n, again, instructions)
 {
-    var opened = openArticle(config, slug)
+    var opened = openToWrite(config, slug)
     var plan = opened.plan
     var chapter = planChapter(plan, n)
 
@@ -218,6 +227,7 @@ fun commandDraft(config, slug, n, again, instructions)
     }
     entry.instructions = instructions
 
+    var written = []
     for (var voice : voicesOf(config))
     {
         var path = chapterFile(config, slug, n, voice.name)
@@ -231,6 +241,7 @@ fun commandDraft(config, slug, n, again, instructions)
             var text = fill(prompt(config, "draft"), values)
             var answer = askClaude(config, "draft", text, schema, "", [])
             writeText(path, trim(answer.text) + "\n")
+            push(written, voice.name)
             if (not has(entry.drafts, voice.name))
             {
                 push(entry.drafts, voice.name)
@@ -241,13 +252,17 @@ fun commandDraft(config, slug, n, again, instructions)
         }
     }
     saveRecord(config, record)
+    if (len(written) > 0)
+    {
+        recordStep(config, slug, "draft", "claude", {n: n, voices: written, instructions: instructions, again: again, model: modelFor(config, "draft")}, [])
+    }
     print("next: read the drafts, then `article pick " + slug + " " + toString(n) + " <voice>` (or write " + nn(n) + ".md and `article mine " + slug + " " + toString(n) + "`)")
 }
 
 // article pick <slug> <n> <voice> [--replace]
 fun commandPick(config, slug, n, voice, replaceOwn)
 {
-    var opened = openArticle(config, slug)
+    var opened = openToWrite(config, slug)
     var record = opened.record
     planChapter(opened.plan, n)
     if (not has(voiceNames(config), voice))
@@ -282,14 +297,16 @@ fun commandPick(config, slug, n, voice, replaceOwn)
     entry.keptTitle = planChapter(opened.plan, n).title
     entry.kept = voice
     entry.keptAt = nowMs()
+    entry.planAtKeep = planSection(fileText(articleDir(config, slug) + "/plan.md"), n)
     saveRecord(config, record)
+    recordStep(config, slug, "pick", "author", {n: n, voice: voice}, ["chapters/" + nn(n) + ".md"])
     print("kept " + voice + " as " + keptPath)
 }
 
 // article mine <slug> <n>
 fun commandMine(config, slug, n)
 {
-    var opened = openArticle(config, slug)
+    var opened = openToWrite(config, slug)
     var record = opened.record
     planChapter(opened.plan, n)
     var keptPath = chapterFile(config, slug, n, "")
@@ -301,6 +318,23 @@ fun commandMine(config, slug, n)
     entry.keptTitle = planChapter(opened.plan, n).title
     entry.kept = "mine"
     entry.keptAt = nowMs()
+    entry.planAtKeep = planSection(fileText(articleDir(config, slug) + "/plan.md"), n)
     saveRecord(config, record)
+    recordStep(config, slug, "mine", "author", {n: n}, [])
     print("chapter " + toString(n) + " is yours")
+}
+
+// article fits <slug> <n>: the plan's change does not matter to the kept chapter n
+fun commandFits(config, slug, n)
+{
+    var opened = openToWrite(config, slug)
+    var entry = recordChapter(opened.record, n)
+    if (typeOf(entry) != "table" or typeOf(entry.kept) == "none")
+    {
+        fail("chapter " + toString(n) + " is not kept")
+    }
+    entry.planAtKeep = planSection(fileText(articleDir(config, slug) + "/plan.md"), n)
+    saveRecord(config, opened.record)
+    recordStep(config, slug, "plan-fits", "author", {n: n}, [])
+    print("chapter " + toString(n) + " fits the plan")
 }

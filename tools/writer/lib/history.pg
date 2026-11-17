@@ -64,18 +64,16 @@ fun trackedFiles(config, slug)
     if (slug != "-")
     {
         names = ["plan.md", "plan-new.md"]
+        // By number, so the order is the same everywhere (99 chapters at most: NN.md)
         for (var sub : ["chapters", "code"])
         {
             if (os.isDir(root + "/" + sub))
             {
-                var listed = os.listDir(root + "/" + sub)
-                sort(listed)
-                for (var name : listed)
+                var n = 1
+                while (n < 100)
                 {
-                    if (twoDigitName(name))
-                    {
-                        push(names, sub + "/" + name)
-                    }
+                    push(names, sub + "/" + nn(n) + ".md")
+                    n++
                 }
             }
         }

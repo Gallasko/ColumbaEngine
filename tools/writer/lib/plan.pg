@@ -148,3 +148,39 @@ fun parsePlan(text)
     }
     return {ok: true, plan: plan, error: ""}
 }
+
+// A chapter's part of plan.md as written: from its "## N." line to the next "## " line ("" when
+// the plan has no chapter n)
+fun planSection(text, n)
+{
+    var head = "## " + toString(n) + "."
+    var out = []
+    var inside = false
+    for (var line : split(text, "\n"))
+    {
+        var t = trim(line)
+        if (startsWith(t, "## "))
+        {
+            if (inside)
+            {
+                return trimEnd(join(out, "\n"))
+            }
+            inside = startsWith(t, head)
+        }
+        if (inside)
+        {
+            push(out, line)
+        }
+    }
+    return trimEnd(join(out, "\n"))
+}
+
+fun trimEnd(text)
+{
+    var end = strlen(text)
+    while (end > 0 and indexOf(" \t\r\n", charAt(text, end - 1)) >= 0)
+    {
+        end--
+    }
+    return substring(text, 0, end)
+}

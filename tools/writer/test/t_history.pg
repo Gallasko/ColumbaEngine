@@ -55,6 +55,8 @@ if (wants("history"))
     var slug = PLANNED_SLUG
     var dir = site + "/writer/articles/" + slug
     var hist = dir + "/history.jsonl"
+    // As an article from before the history (plan records its step since)
+    os.call(["rm", "-rf", hist, dir + "/.history"])
 
     var first = runTool(site, ["edited", slug, "plan.md"], "")
     checkEq("baseline first: exit 0", first.code, 0)
@@ -102,4 +104,92 @@ if (wants("history"))
     var wide = eventsIn(site + "/writer/history.jsonl")
     checkEq("writer-wide: baseline", wide[0].kind, "baseline")
     checkEq("writer-wide: file", wide[0].file, "guide.md")
+}
+
+// The kinds of an article's events, in order
+fun kindsOf(path)
+{
+    var out = []
+    for (var e : eventsIn(path))
+    {
+        push(out, e.kind)
+    }
+    return out
+}
+
+if (wants("steps"))
+{
+    var planned = "# T\nreader: r\n## 1. A\nanswers: x\n\n## 2. B\nanswers: y\n"
+    checkEq("section 1", planSection(planned, 1), "## 1. A\nanswers: x")
+    checkEq("section 2", planSection(planned, 2), "## 2. B\nanswers: y")
+    checkEq("section 3", planSection(planned, 3), "")
+
+    var site = plannedSite()
+    var slug = PLANNED_SLUG
+    var dir = site + "/writer/articles/" + slug
+    var hist = dir + "/history.jsonl"
+    var events = eventsIn(hist)
+    checkEq("plan recorded", events[0].kind, "plan")
+    checkEq("plan by claude", events[0].by, "claude")
+    checkEq("plan's idea", events[0].idea, 1)
+    check("plan's hunk", contains(events[0].hunks[0].after, "# Why integer keys"))
+
+    runTool(site, ["draft", slug, "1"], "")
+    runTool(site, ["pick", slug, "1", "guide"], "")
+    var kinds = kindsOf(hist)
+    checkEq("steps in order", join(kinds, ","), "plan,draft,pick")
+    events = eventsIn(hist)
+    checkEq("draft's chapter", events[1].n, 1)
+    checkEq("pick by the author", events[2].by, "author")
+    check("pick's hunk", contains(events[2].hunks[0].after, "A table keeps its integer keys apart."))
+    var rec = readJson(dir + "/record.json")
+    checkEq("plan kept with the chapter", rec.chapters[0].planAtKeep, planSection(readFile(dir + "/plan.md"), 1))
+
+    var kept = readFile(dir + "/chapters/01.md")
+    writeFile(dir + "/chapters/01.md", kept + "\nMy own last line.")
+    runTool(site, ["mine", slug, "1"], "")
+    kinds = kindsOf(hist)
+    checkEq("mine after an edit", join(kinds, ","), "plan,draft,pick,edit,mine")
+    checkEq("the edit is the author's", eventsIn(hist)[3].by, "author")
+
+    // The plan changed under a kept chapter
+    var planText1 = readFile(dir + "/plan.md")
+    var lines = split(planText1, "\n")
+    var i = 0
+    var seenFirst = false
+    while (i < len(lines))
+    {
+        if (startsWith(lines[i], "answers:") and not seenFirst)
+        {
+            lines[i] = "answers: something else now"
+            seenFirst = true
+        }
+        i++
+    }
+    writeFile(dir + "/plan.md", join(lines, "\n"))
+    var st = jsonOut(runTool(site, ["state", slug], ""))
+    checkEq("plan changed: 1", st.chapters[0].planChanged, true)
+    checkEq("plan changed: 2 not kept", st.chapters[1].planChanged, false)
+    var fits = runTool(site, ["fits", slug, "1"], "")
+    checkEq("fits: exit 0", fits.code, 0)
+    st = jsonOut(runTool(site, ["state", slug], ""))
+    checkEq("fits clears it", st.chapters[0].planChanged, false)
+    checkEq("fits recorded", kindsOf(hist)[len(kindsOf(hist)) - 1], "plan-fits")
+    writeFile(dir + "/plan.md", replace(readFile(dir + "/plan.md"), "reader: ", "reader: someone, "))
+    st = jsonOut(runTool(site, ["state", slug], ""))
+    checkEq("the article's lines do not count", st.chapters[0].planChanged, false)
+    var unkept = runTool(site, ["fits", slug, "2"], "")
+    checkEq("fits on an unkept chapter", unkept.code, 1)
+
+    // An article from before the history: baselines first, never an edit
+    var old = plannedSite()
+    var oldDir = old + "/writer/articles/" + slug
+    runTool(old, ["draft", slug, "1"], "")
+    runTool(old, ["pick", slug, "1", "guide"], "")
+    os.call(["rm", "-rf", oldDir + "/history.jsonl", oldDir + "/.history"])
+    var again = runTool(old, ["pick", slug, "1", "story"], "")
+    checkEq("old article: pick exit 0", again.code, 0)
+    var oldKinds = kindsOf(oldDir + "/history.jsonl")
+    check("old article: no edit", not has(oldKinds, "edit"))
+    checkEq("old article: baselines then pick", join(oldKinds, ","), "baseline,baseline,pick")
 }

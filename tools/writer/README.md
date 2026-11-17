@@ -76,6 +76,11 @@ a `baseline` with its whole text. `.history/` beside it keeps what the history l
 `--outside` when the change was made elsewhere). The writer-wide files (`guide.md`, `voices.md`,
 `questions.md`) have theirs in `writer/history.jsonl`: `article edited - guide.md`.
 
+Every step is in it too (`plan`, `code`, `draft`, `pick`, `mine`, `stitch`, `share`), and before a
+step writes, the changes you made since are recorded as yours. Keeping a chapter (`pick`, `mine`)
+remembers its part of the plan (`planAtKeep`): when that part changes, `state` says
+`planChanged`, until the chapter is kept again or `article fits <slug> <n>` says it still fits.
+
 ## Tests
 
 ```bash

@@ -55,7 +55,7 @@ fun blogPath(slug)
 // article stitch <slug>
 fun commandStitch(config, slug)
 {
-    var opened = openArticle(config, slug)
+    var opened = openToWrite(config, slug)
     var record = opened.record
     var plan = opened.plan
 
@@ -168,6 +168,7 @@ fun commandStitch(config, slug)
     push(record.checks, {time: nowMs(), findings: findings})
     addStep(record, "stitch", modelFor(config, "stitch"))
     saveRecord(config, record)
+    recordStep(config, slug, "stitch", "claude", {model: modelFor(config, "stitch"), path: relative}, [])
 
     var ideas = loadIdeas(config)
     var idea = findIdea(ideas, record.idea)
@@ -299,6 +300,7 @@ fun commandShare(config, slug)
 
     addStep(record, "share", modelFor(config, "share"))
     saveRecord(config, record)
+    recordStep(config, slug, "share", "claude", {model: modelFor(config, "share")}, [])
 
     for (var post : made)
     {
