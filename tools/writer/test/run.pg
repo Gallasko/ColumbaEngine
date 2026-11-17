@@ -39,6 +39,7 @@ import "t_charts"
 import "t_flow"
 import "t_visuals"
 import "t_fallbacks"
+import "t_stitchfig"
 import "string"
 import "os" as os
 

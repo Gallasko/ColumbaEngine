@@ -514,3 +514,114 @@ fun chapterFigures(config, slug, n, text)
     }
     return out
 }
+
+// The chosen figure as the article shows it: <figure> with the SVG (or an <img> of the file,
+// copied to the site's public/blog/<slug>/), its caption; no empty line (it is one HTML block)
+fun figureHtml(config, slug, figure)
+{
+    var chosen = none
+    for (var c : figure.candidates)
+    {
+        if (c.n == figure.chosen)
+        {
+            chosen = c
+        }
+    }
+    if (typeOf(chosen) == "none")
+    {
+        return none
+    }
+    var caption = textOr(chosen.caption, "")
+    if (caption == "")
+    {
+        caption = figure.marker
+    }
+    caption = normalizeMarker(caption)
+    var dir = figureDir(config, slug, figure.id)
+    var body = ""
+    if (typeOf(chosen.file) == "string")
+    {
+        var ext = extensionOf(chosen.file)
+        var publicDir = config.site + "/public/blog/" + slug
+        os.makeDir(publicDir)
+        os.call(["cp", dir + "/" + chosen.file, publicDir + "/" + figure.id + "." + ext])
+        var alt = textOr(chosen.alt, "")
+        if (alt == "")
+        {
+            alt = figure.marker
+        }
+        body = "<img src=\"/blog/" + slug + "/" + figure.id + "." + ext + "\" alt=\"" + svgEscape(alt) + "\">"
+    }
+    else
+    {
+        var svg = exactText(dir + "/" + toString(chosen.n) + ".svg")
+        if (typeOf(svg) == "none")
+        {
+            return none
+        }
+        var lines = []
+        for (var line : split(trim(svg), "\n"))
+        {
+            if (trim(line) != "")
+            {
+                push(lines, line)
+            }
+        }
+        body = join(lines, "\n")
+    }
+    return "<figure class=\"article-figure\">\n" + body + "\n<figcaption>" + svgEscape(caption) + "</figcaption>\n</figure>"
+}
+
+// A chapter's text with each visual marker that has a chosen figure replaced by it: {text, left}
+// (left: the markers without one, kept as they are)
+fun figuresInto(config, slug, n, text)
+{
+    var out = ""
+    var left = []
+    var rest = text
+    while (true)
+    {
+        var at = indexOf(rest, "<!--")
+        if (at < 0)
+        {
+            out = out + rest
+            return {text: out, left: left}
+        }
+        out = out + substring(rest, 0, at)
+        var body = substring(rest, at + 4, strlen(rest))
+        var end = indexOf(body, "-->")
+        if (end < 0)
+        {
+            out = out + substring(rest, at, strlen(rest))
+            return {text: out, left: left}
+        }
+        var raw = "<!--" + substring(body, 0, end + 3)
+        var content = trim(substring(body, 0, end))
+        var replaced = false
+        if (startsWith(content, "visual:"))
+        {
+            var marker = normalizeMarker(substring(content, 7, strlen(content)))
+            var f = findFigure(config, slug, n, marker)
+            if (typeOf(f) == "table" and typeOf(f.chosen) != "none")
+            {
+                var html = figureHtml(config, slug, f)
+                if (typeOf(html) == "string")
+                {
+                    // Blank lines around: the figure is an HTML block of its own
+                    out = out + "\n" + html + "\n"
+                    replaced = true
+                }
+            }
+            if (not replaced)
+            {
+                push(left, marker)
+            }
+        }
+        if (not replaced)
+        {
+            out = out + raw
+        }
+        rest = substring(body, end + 3, strlen(body))
+    }
+    return {text: out, left: left}
+}

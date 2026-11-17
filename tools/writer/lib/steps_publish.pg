@@ -71,7 +71,9 @@ fun commandStitch(config, slug)
         }
         else
         {
-            push(chapters, {chapter: chapter, entry: entry, text: trim(text)})
+            // The chosen figures in place of their markers
+            var placed = figuresInto(config, slug, chapter.n, trim(text))
+            push(chapters, {chapter: chapter, entry: entry, text: placed.text, left: placed.left, own: trim(text)})
         }
     }
     if (len(missing) > 0)
@@ -84,6 +86,10 @@ fun commandStitch(config, slug)
     var warnings = []
     for (var c : chapters)
     {
+        for (var marker : c.left)
+        {
+            push(warnings, "chapter " + toString(c.chapter.n) + ": no figure chosen for \"" + marker + "\" (article visual " + slug + " " + toString(c.chapter.n) + ")")
+        }
         var keptTitle = c.entry.keptTitle
         if (typeOf(keptTitle) == "string" and keptTitle != c.chapter.title)
         {
@@ -94,7 +100,7 @@ fun commandStitch(config, slug)
     var parts = []
     for (var c : chapters)
     {
-        push(parts, "## " + toString(c.chapter.n) + ". " + c.chapter.title + "\n\n" + c.text)
+        push(parts, "## " + toString(c.chapter.n) + ". " + c.chapter.title + "\n\n" + c.own)
     }
     var values = {plan: planText(plan), article: join(parts, "\n\n")}
     var schema = {type: "object", properties: {description: {type: "string"}, excerpt: {type: "string"}, tags: {type: "array", items: {type: "string"}}, findings: {type: "array", items: {type: "string"}}}, required: ["description", "excerpt", "tags", "findings"], allowEmpty: ["tags", "findings"]}
@@ -142,7 +148,7 @@ fun commandStitch(config, slug)
             }
             else
             {
-                c.entry.edited = editedShare(c.text, draft)
+                c.entry.edited = editedShare(c.own, draft)
             }
         }
     }
@@ -153,7 +159,7 @@ fun commandStitch(config, slug)
     var texts = []
     for (var c : chapters)
     {
-        push(texts, {n: c.chapter.n, title: c.chapter.title, text: c.text})
+        push(texts, {n: c.chapter.n, title: c.chapter.title, text: c.own})
     }
     record.published = {path: relative, time: publishedTime, date: pubDate, description: answer.description, excerpt: answer.excerpt, title: plan.title, texts: texts}
     var findings = []

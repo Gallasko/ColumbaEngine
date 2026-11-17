@@ -155,13 +155,21 @@ fun cleanTag(tag, isRoot)
         {
             push(own, a.value)
         }
-        else if ((lname == "fill" or lname == "stroke") and has(BLACKS, lvalue))
+        else if (lname == "fill" and has(BLACKS, lvalue))
         {
             push(classes, "fig-ink")
         }
-        else if ((lname == "fill" or lname == "stroke") and has(WHITES, lvalue))
+        else if (lname == "stroke" and has(BLACKS, lvalue))
+        {
+            push(classes, "fig-ink-line")
+        }
+        else if (lname == "fill" and has(WHITES, lvalue))
         {
             push(classes, "fig-paper")
+        }
+        else if (lname == "stroke" and has(WHITES, lvalue))
+        {
+            push(classes, "fig-paper-line")
         }
         else if (isRoot and lname == "width")
         {

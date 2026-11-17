@@ -1,0 +1,31 @@
+// t_stitchfig.pg - the "stitchfig" test group (run.pg imports it): chosen figures in the article.
+
+import "string"
+import "algorithm"
+import "file"
+import "os" as os
+
+if (wants("stitchfig"))
+{
+    var site = keptSite()
+    var slug = PLANNED_SLUG
+    var dir = site + "/writer/articles/" + slug
+    writeText(dir + "/chapters/03.md", "Chapter three.\n\n<!-- visual: lookup times before and after -->\n\nAfter the chart.\n\n<!-- visual: not made yet -->\n\n<!-- visual: a raster -->\n")
+    runTool(site, ["visual", slug, "3", "--marker", "lookup times before and after"], "")
+    checkEq("pick the bar", runTool(site, ["visual-pick", slug, "03-1", "1"], "").code, 0)
+    writeFile(site + "/shot.png", "PNG not really")
+    runTool(site, ["visual-file", slug, "3", "--marker", "a raster", site + "/shot.png"], "")
+    checkEq("pick the file", runTool(site, ["visual-pick", slug, "03-2", "1"], "").code, 0)
+
+    var r = runTool(site, ["stitch", slug], "")
+    checkEq("stitch: exit 0", r.code, 0)
+    var post = readFile(site + "/" + blogPath(slug))
+    check("stitch: the figure", contains(post, "<figure class=\"article-figure\">") and contains(post, "<svg"))
+    check("stitch: its caption", contains(post, "<figcaption>Lookup time before and after</figcaption>"))
+    check("stitch: the marker replaced", not contains(post, "<!-- visual: lookup times"))
+    check("stitch: no empty line inside the figure", not contains(substring(post, indexOf(post, "<figure"), indexOf(post, "</figure>")), "\n\n"))
+    check("stitch leaves an unlinked marker", contains(post, "<!-- visual: not made yet -->"))
+    check("stitch: says so", contains(r.out, "no figure chosen") and contains(r.out, "not made yet"))
+    check("stitch: the raster copied", fileExists(site + "/public/blog/" + slug + "/03-2.png"))
+    check("stitch: the raster shown", contains(post, "<img src=\"/blog/" + slug + "/03-2.png\""))
+}
