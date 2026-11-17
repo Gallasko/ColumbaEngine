@@ -1814,6 +1814,14 @@ TEST_F(UselessStatements, RemovesComparisonsReadsAndLiteralsOfLocals)
         "    not (a == b);\n"
         "    (a == b) and (b != none);\n"
         "    a == 1 or not true;\n"
+        "    a + 1;\n"
+        "    a * 2 - a / 3 % 4;\n"
+        "    a < 2;\n"
+        "    b >= \"s\";\n"
+        "    -a;\n"
+        "    -b;\n"
+        "    not a;\n"
+        "    not b;\n"
         "}\n", changed);
 
     EXPECT_TRUE(changed);
@@ -1836,10 +1844,9 @@ TEST_F(UselessStatements, KeepsWhatMayStopTheScriptOrRunCode)
         "    var t = [1];\n"
         "    g;\n"
         "    g == a;\n"
-        "    a + 1;\n"
-        "    a < 2;\n"
-        "    -a;\n"
-        "    not a;\n"
+        "    a + g;\n"
+        "    -g;\n"
+        "    a < f();\n"
         "    f();\n"
         "    t[0];\n"
         "    t.x;\n"
@@ -1850,7 +1857,37 @@ TEST_F(UselessStatements, KeepsWhatMayStopTheScriptOrRunCode)
         "}\n", changed);
 
     EXPECT_FALSE(changed);
-    EXPECT_EQ(statementsLeft(printed), 12u) << printed;
+    EXPECT_EQ(statementsLeft(printed), 11u) << printed;
+}
+
+TEST_F(UselessStatements, TheErrorOfADroppedValueIsNotKept)
+{
+    MockLogger<TerminalSink> logger;
+
+    // Unoptimized, `-s` stops the script; optimized, the statement is gone and the script goes on
+    const std::string source =
+        "fun f(s)\n"
+        "{\n"
+        "    __dprint(\"before\");\n"
+        "    -s;\n"
+        "    __dprint(\"after\");\n"
+        "}\n"
+        "f(\"str\");\n";
+
+    for (auto level : {VmOptimizationLevel::O0, VmOptimizationLevel::O2, VmOptimizationLevel::O3})
+    {
+        EntitySystem ecs;
+        ecs.setVMOptimizationLevel(level);
+        ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+        VM vm;
+        ecs.setupVm(vm);
+
+        const bool optimized = level != VmOptimizationLevel::O0;
+
+        EXPECT_EQ(vm.interpretFromText(source), optimized ? InterpretResult::OK : InterpretResult::RUNTIME_ERROR);
+        EXPECT_EQ(vm.testOutput, optimized ? "before\nafter\n" : "before\n");
+    }
 }
 
 TEST_F(UselessStatements, NamesOfTheTopLevelAreGlobals)

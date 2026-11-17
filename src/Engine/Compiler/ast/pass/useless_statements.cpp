@@ -35,35 +35,23 @@ namespace pg
             }
         };
 
-        // Surely a bool or none, when it does not stop the script
-        bool givesBoolOrNone(const ExprPtr& e)
+        // An operator that runs no code: it gives a value or stops the script
+        bool computes(TokenType type)
         {
-            switch (e->kind())
+            switch (type)
             {
-                case AstKind::NoneAtom: return true;
-                case AstKind::Atom: return std::static_pointer_cast<Atom>(e)->value.isBool();
-                case AstKind::CompoundAtom: return givesBoolOrNone(std::static_pointer_cast<CompoundAtom>(e)->expr);
-
-                case AstKind::UnaryExpression: return std::static_pointer_cast<UnaryExpression>(e)->op.type == TokenType::NOT;
-
-                case AstKind::BinaryExpression:
-                {
-                    const auto type = std::static_pointer_cast<BinaryExpression>(e)->op.type;
-                    return type == TokenType::EQUALEQUAL or type == TokenType::NOTEQUAL;
-                }
-
-                // `and` / `or` give one of their operands
-                case AstKind::LogicExpression:
-                {
-                    auto l = std::static_pointer_cast<LogicExpression>(e);
-                    return givesBoolOrNone(l->leftExpr) and givesBoolOrNone(l->rightExpr);
-                }
+                case TokenType::EQUALEQUAL: case TokenType::NOTEQUAL:
+                case TokenType::INF: case TokenType::INFEQUAL: case TokenType::SUP: case TokenType::SUPEQUAL:
+                case TokenType::PLUS: case TokenType::MINUS: case TokenType::STAR: case TokenType::SLASH: case TokenType::MOD:
+                case TokenType::NOT:
+                    return true;
 
                 default: return false;
             }
         }
 
-        // Evaluated, it can neither run code nor stop the script
+        // Evaluated, it runs no code and reads no global: what it may do else is stop the script, an
+        // error not kept for a value nobody reads
         bool inert(const ExprPtr& e, const Scopes& scopes)
         {
             if (not e)
@@ -82,14 +70,13 @@ namespace pg
                 case AstKind::UnaryExpression:
                 {
                     auto u = std::static_pointer_cast<UnaryExpression>(e);
-                    return u->op.type == TokenType::NOT and inert(u->expr, scopes) and givesBoolOrNone(u->expr);
+                    return computes(u->op.type) and inert(u->expr, scopes);
                 }
 
                 case AstKind::BinaryExpression:
                 {
                     auto b = std::static_pointer_cast<BinaryExpression>(e);
-                    const bool compares = b->op.type == TokenType::EQUALEQUAL or b->op.type == TokenType::NOTEQUAL;
-                    return compares and inert(b->leftExpr, scopes) and inert(b->rightExpr, scopes);
+                    return computes(b->op.type) and inert(b->leftExpr, scopes) and inert(b->rightExpr, scopes);
                 }
 
                 case AstKind::LogicExpression:

@@ -5,6 +5,9 @@
 # an optimizer or fast-path bug.
 #
 #   scripts/semantics/*.pg  — deterministic output, diffed byte-for-byte
+#   scripts/semantics/drop_*.pg — the error of a value nobody reads is not
+#                             kept: --no-opt may stop where O3 goes on, so
+#                             what --no-opt printed must open O3's output
 #   scripts/*.pg            — bench scenarios; they print timings, so they are
 #                             only smoke-run (must exit 0 in both modes)
 #
@@ -39,7 +42,15 @@ for script in "$HERE"/scripts/semantics/*.pg; do
     strip_stack_dump "$TMP/opt.out";   mv "$TMP/opt.out.flt" "$TMP/opt.out"
     strip_stack_dump "$TMP/noopt.out"; mv "$TMP/noopt.out.flt" "$TMP/noopt.out"
 
-    if [[ "$opt_rc" -ne "$noopt_rc" ]]; then
+    if [[ "$name" == drop_* && "$noopt_rc" -ne 0 && "$opt_rc" -eq 0 ]]; then
+        if head -n "$(wc -l < "$TMP/noopt.out")" "$TMP/opt.out" | diff -q - "$TMP/noopt.out" >/dev/null; then
+            echo "ok    $name  (no-opt stopped at exit $noopt_rc, O3 went on: $(wc -l < "$TMP/opt.out") lines)"
+        else
+            echo "FAIL  $name  what --no-opt printed does not open O3's output:"
+            diff "$TMP/noopt.out" "$TMP/opt.out" | head -20
+            fail=1
+        fi
+    elif [[ "$opt_rc" -ne "$noopt_rc" ]]; then
         echo "FAIL  $name  exit codes differ: opt=$opt_rc no-opt=$noopt_rc"
         fail=1
     elif ! diff -q "$TMP/opt.out" "$TMP/noopt.out" >/dev/null; then

@@ -9,16 +9,17 @@
  *     1;
  *
  * are gone. A statement kept would read its operands and drop what it made: removed, it cannot be
- * told apart, provided it can neither run code nor stop the script. Only these are taken:
+ * told apart, provided it runs no code. The language does not keep the error of a value nobody
+ * reads: `a + 1;` may overflow, `-s;` refuse a string, and optimized they do not stop the script.
+ * Only these are taken:
  * - literals, none included;
  * - a local in scope (a parameter, a `var` of an enclosing block or function, read before or as an
- *   upvalue): a global may be undefined, and reading one stops the script;
- * - `==` and `!=`, which compare any two values and run no metamethod;
+ *   upvalue);
+ * - the operators: `==`, `!=`, `<` and the like, `+ - * / %`, negation and `not`;
  * - `and` / `or`, which only test what their operands are;
- * - `not`, of what is surely a bool or none (anything else stops the script);
  * - parentheses around any of these.
- * Arithmetic (it may overflow), `<` and the like (they refuse some types), negation, calls, field
- * and index reads (metamethods), assignments and steps stay.
+ * A global stays, alone or as an operand: an undefined one is most likely a misspelled name, an
+ * error worth keeping. Calls, field and index reads (metamethods), assignments and steps stay.
  *
  * A body of an `if` or a loop that was such a statement becomes an empty block. Anonymous
  * functions are left as they are.

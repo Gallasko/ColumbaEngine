@@ -1,0 +1,16 @@
+// A statement whose value nobody reads: its error is not kept. Without opts the first one stops
+// the script; with them they may be gone and the script goes on. What both print must agree.
+import "algorithm"
+fun f(s, n, big)
+{
+    print("before");
+    -s;
+    not s;
+    s < 1;
+    s * 2;
+    n / 0;
+    n % 0;
+    big + 1;
+    print("after");
+}
+f("str", 5, toInt("70368744177663"));
