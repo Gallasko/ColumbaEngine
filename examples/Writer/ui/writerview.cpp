@@ -49,7 +49,7 @@ namespace writer
         editorId = made.entity.id;
 
         // The Ideas screen's fields and the draft instructions: one line each, hidden until shown
-        for (_unique_id* field : {&daysField, &directionField, &addField, &noteField})
+        for (_unique_id* field : {&daysField, &directionField, &titleField, &noteField})
         {
             auto f = makeTextEditor(ecsRef, 0.0f, 0.0f, 100.0f, 30.0f, "");
             f.get<PositionComponent>()->setZ(10.0f);
@@ -58,6 +58,17 @@ namespace writer
             f.get<TextEditorComponent>()->showLineNumbers = false;
             *field = f.entity.id;
         }
+        // The notes boxes and the idea read: several lines, wrapped
+        for (_unique_id* field : {&notesField, &readInfoField, &readNotesField})
+        {
+            auto f = makeTextEditor(ecsRef, 0.0f, 0.0f, 100.0f, 100.0f, "");
+            f.get<PositionComponent>()->setZ(10.0f);
+            f.get<PositionComponent>()->setVisible(false);
+            f.get<TextEditorComponent>()->showLineNumbers = false;
+            *field = f.entity.id;
+        }
+        if (auto ent = ecsRef->getEntity(readInfoField))
+            ent->get<TextEditorComponent>()->readOnly = true;
 
         addLog("engine " + paths.engine + " · site " + paths.site, LogKind::Plain);
     }
@@ -141,8 +152,13 @@ namespace writer
 
     void WriterSystem::requestRun(const std::vector<std::string>& args, const std::string& question)
     {
-        if (runner->busy() or args.empty())
+        if (args.empty())
             return;
+        if (runner->busy())
+        {
+            addLog("wait: article " + joined(app.runningArgs) + " is running", LogKind::Err);
+            return;
+        }
         if (const std::string question = instructionsQuestion(args); not question.empty())
         {
             confirm.reset();
@@ -217,6 +233,14 @@ namespace writer
             addLog("done: article " + joined(event.args), LogKind::Done);
 
         const std::string& command = event.args.empty() ? std::string() : event.args[0];
+        // My idea saved: its boxes emptied (kept when it failed, to try again)
+        if (command == "idea" and not event.failed)
+            for (_unique_id field : {titleField, notesField})
+                if (auto ent = ecsRef->getEntity(field))
+                    ent->get<TextEditorComponent>()->setText("");
+        // Notes refused: kept in the box, unsaved, rather than replaced by the old ones
+        if (command == "notes" and event.failed and event.args.size() >= 2 and std::to_string(readingId) == event.args[1])
+            readNotesDirty = true;
         if (command == "ideas" or command == "idea" or command == "decline" or command == "plan" or command == "accept" or command == "restore" or command == "notes")
         {
             loadIdeas();
@@ -292,7 +316,7 @@ namespace writer
     {
         // Given back on the next frame: sent from here, it reaches the focus system before the
         // window's own focus does
-        refocus = not (event.id == editorId or event.id == daysField or event.id == directionField or event.id == addField or event.id == noteField);
+        refocus = not isTextField(event.id);
         if (not refocus)
             typingField = event.id;
     }
@@ -304,6 +328,8 @@ namespace writer
             const float step = static_cast<float>(event.y) * 40.0f;
             if (tab == Tab::Ideas)
             {
+                if (mouseX >= listW)
+                    return;     // the right column's boxes scroll themselves
                 const float visible = height - TopH - LogH - 56.0f;
                 ideasScroll = std::clamp(ideasScroll - step, 0.0f, std::max(0.0f, ideasContent - visible + 16.0f));
             }
@@ -331,6 +357,12 @@ namespace writer
 
     void WriterSystem::onEvent(const TextEditorChanged& event)
     {
+        if (event.id == readNotesField)
+        {
+            readNotesDirty = true;      // Save notes lights up
+            needsLayout = true;
+            return;
+        }
         if (event.id != editorId)
             return;
         autosave.edited(nowMs());
@@ -343,14 +375,18 @@ namespace writer
     {
         if (event.id == editorId)
             save();
+        else if (event.id == readNotesField)
+            saveReadNotes();
+        else if (event.id == titleField or event.id == notesField)
+            addIdea();
     }
 
     void WriterSystem::onEvent(const TextEditorSubmitted& event)
     {
         if (event.id == noteField)
             startDraft();
-        else if (event.id == addField)
-            addIdea();
+        else if (event.id == titleField)
+            ecsRef->sendEvent(OnFocus{notesField});     // the title, then its notes
         else if (event.id == directionField or event.id == daysField)
             scan(false);
     }
@@ -477,6 +513,9 @@ namespace writer
     {
         if (not save())
             return false;
+        // Leaving the Ideas tab sends the notes of the idea read
+        if (mode == Mode::Home and tab == Tab::Ideas and not (next == Mode::Home and nextTab == Tab::Ideas) and not leaveReadNotes())
+            return false;
         closeInstructions();
         mode = next;
         tab = nextTab;
@@ -484,11 +523,9 @@ namespace writer
         const bool ideasTab = mode == Mode::Home and tab == Tab::Ideas;
         if (auto ent = ecsRef->getEntity(editorId))
             ent->get<PositionComponent>()->setVisible(article);
-        for (_unique_id field : {daysField, directionField, addField})
-            if (auto ent = ecsRef->getEntity(field))
-                ent->get<PositionComponent>()->setVisible(ideasTab);
+        showIdeaFields(ideasTab);
         // A hidden editor still takes the keys it is given: on the Articles tab nothing does
-        typingField = article ? editorId : (ideasTab ? directionField : 0);
+        typingField = article ? editorId : (ideasTab ? (readingId == 0 ? titleField : readNotesField) : 0);
         ecsRef->sendEvent(OnFocus{typingField});
         if (ideasTab)
             loadIdeas();

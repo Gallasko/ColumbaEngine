@@ -89,6 +89,16 @@ namespace writer
         std::string fieldText(pg::_unique_id id);
         void placeField(pg::_unique_id id, float x, float y, float w, float h);
         void layoutIdeas(float y0, float y1);
+        void layoutIdeaPanel(float x, float y0, float y1);
+        // The idea read in the right column (0: back to My idea); false when its unsaved notes
+        // cannot be sent now (a command runs), and nothing changes
+        bool readIdea(int id);
+        // Sends the read idea's notes when changed; false when they cannot be sent now
+        bool leaveReadNotes();
+        void saveReadNotes();
+        void refreshReading();
+        void showIdeaFields(bool ideasTab);
+        bool isTextField(pg::_unique_id id) const;
 
         // Commands
         void requestRun(const std::vector<std::string>& args, const std::string& question);
@@ -151,7 +161,12 @@ namespace writer
         float articlesScroll = 0.0f, articlesContent = 0.0f;
         std::vector<Idea> ideas;
         float ideasScroll = 0.0f, ideasContent = 0.0f;
-        pg::_unique_id daysField = 0, directionField = 0, addField = 0, noteField = 0;
+        pg::_unique_id daysField = 0, directionField = 0, noteField = 0;
+        // The Ideas tab's right column: My idea (a title, notes), or the idea read (its text, its notes)
+        pg::_unique_id titleField = 0, notesField = 0, readInfoField = 0, readNotesField = 0;
+        int readingId = 0;                  // the idea read, 0 for My idea
+        bool readNotesDirty = false;        // its notes changed and not sent yet
+        float listW = 0.0f;                 // the Ideas list's width
         bool started = false;
         bool needsLayout = true;
         std::string lastStateError;

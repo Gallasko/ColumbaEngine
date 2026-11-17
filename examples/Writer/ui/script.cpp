@@ -73,6 +73,13 @@ namespace writer
                 SDL_PushEvent(&down);
                 releaseAt = seconds + 0.15;
             }
+            else if (step.action == "wheel" and step.args.size() == 1)
+            {
+                SDL_Event wheel{};
+                wheel.type = SDL_MOUSEWHEEL;
+                wheel.wheel.y = std::stoi(step.args[0]);
+                SDL_PushEvent(&wheel);
+            }
             else if (step.action == "quit")
             {
                 // Closes the window as its close button does, so the app's destructors run
