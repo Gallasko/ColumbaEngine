@@ -159,3 +159,26 @@ TEST(WriterState, ParsesPlanChanged)
     EXPECT_FALSE(state->chapters[1].planChanged);
     EXPECT_EQ(state->chapters[0].answers, "what we saw");
 }
+
+// A chapter's figures: by marker, their candidates and the one chosen (none: 0)
+TEST(WriterState, ParsesFigures)
+{
+    auto json = Json::parse(readData("state-real.json"));
+    json["chapters"][0]["figures"] = Json::parse(R"([{"id": "01-1", "marker": "lookup times", "chosen": 2,
+        "candidates": [{"n": 1, "kind": "bar", "source": "pgscript", "flags": ["numbers not in the chapter: 412"]},
+                       {"n": 2, "kind": "svg", "source": "claude", "flags": []}]},
+        {"id": "01-2", "marker": "the passes", "chosen": null, "candidates": []}])");
+    auto state = parseState(json);
+    ASSERT_TRUE(state.has_value());
+    ASSERT_EQ(state->chapters[0].figures.size(), 2u);
+    const Figure& f = state->chapters[0].figures[0];
+    EXPECT_EQ(f.id, "01-1");
+    EXPECT_EQ(f.marker, "lookup times");
+    EXPECT_EQ(f.chosen, 2);
+    ASSERT_EQ(f.candidates.size(), 2u);
+    EXPECT_EQ(f.candidates[0].kind, "bar");
+    EXPECT_EQ(f.candidates[0].flags, std::vector<std::string>{"numbers not in the chapter: 412"});
+    EXPECT_EQ(f.candidates[1].source, "claude");
+    EXPECT_EQ(state->chapters[0].figures[1].chosen, 0);
+    EXPECT_TRUE(state->chapters[1].figures.empty());
+}

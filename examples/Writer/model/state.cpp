@@ -74,6 +74,33 @@ namespace writer
             c.planChanged = json.value("planChanged", false);
             if (json.contains("answers") and json["answers"].is_string())
                 c.answers = json["answers"].get<std::string>();
+            if (json.contains("figures") and json["figures"].is_array())
+                for (const auto& f : json["figures"])
+                {
+                    if (not f.is_object())
+                        continue;
+                    Figure figure;
+                    figure.id = f.value("id", std::string());
+                    figure.marker = f.value("marker", std::string());
+                    if (f.contains("chosen") and f["chosen"].is_number_integer())
+                        figure.chosen = f["chosen"].get<int>();
+                    if (f.contains("candidates") and f["candidates"].is_array())
+                        for (const auto& c : f["candidates"])
+                        {
+                            if (not c.is_object())
+                                continue;
+                            FigureCandidate candidate;
+                            candidate.n = c.value("n", 0);
+                            candidate.kind = c.value("kind", std::string());
+                            candidate.source = c.value("source", std::string());
+                            if (c.contains("flags") and c["flags"].is_array())
+                                for (const auto& flag : c["flags"])
+                                    if (flag.is_string())
+                                        candidate.flags.push_back(flag.get<std::string>());
+                            figure.candidates.push_back(candidate);
+                        }
+                    c.figures.push_back(figure);
+                }
             return c;
         }
     }

@@ -84,7 +84,7 @@ namespace writer
 
     bool WriterSystem::isTextField(_unique_id id) const
     {
-        for (_unique_id field : {editorId, daysField, directionField, noteField, titleField, notesField, readInfoField, readNotesField, conversationField, proposalField, consoleInput})
+        for (_unique_id field : {editorId, daysField, directionField, noteField, titleField, notesField, readInfoField, readNotesField, conversationField, proposalField, consoleInput, figurePathField})
             if (id != 0 and id == field)
                 return true;
         return false;

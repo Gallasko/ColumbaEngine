@@ -1,5 +1,6 @@
 #include "gtest/gtest.h"
 
+#include "model/console.h"
 #include "model/files.h"
 
 #include <filesystem>
@@ -248,4 +249,31 @@ TEST(WriterFileRules, AutosaveWithAShorterDelay)
     live.edited(1000.0);
     EXPECT_FALSE(live.due(1299.0));
     EXPECT_TRUE(live.due(1300.0));
+}
+
+// A figure's descriptions are listed under its chapter, to edit (drawn again when saved)
+TEST_F(WriterFiles, ListsFigureDescriptions)
+{
+    ArticleState state = twoChapters();
+    Figure f;
+    f.id = "01-1";
+    f.marker = "m";
+    f.candidates = {{1, "bar", "pgscript", {}}, {2, "svg", "claude", {}}};
+    state.chapters[0].figures.push_back(f);
+    put("articles/a-b/chapters/01.md", "x");
+    fs::create_directories(writer / "articles" / "a-b" / "visuals" / "01-1");
+    put("articles/a-b/visuals/01-1/1.json", "{}");
+    put("articles/a-b/visuals/01-1/2.svg", "<svg/>");
+    auto files = articleFiles(writer.string(), state);
+    int figures = 0;
+    for (const auto& e : files)
+        if (e.kind == FileKind::Figure)
+        {
+            ++figures;
+            EXPECT_EQ(e.rel, "visuals/01-1/1.json");
+            EXPECT_EQ(e.chapter, 1);
+            EXPECT_TRUE(e.editable);
+            EXPECT_EQ(editedArgs("a-b", e, false), (std::vector<std::string>{"edited", "a-b", "visuals/01-1/1.json"}));
+        }
+    EXPECT_EQ(figures, 1);
 }

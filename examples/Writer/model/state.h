@@ -20,6 +20,21 @@ namespace writer
         bool needsAuthor = false;
     };
 
+    // A figure for a visual marker (the tool's visuals/<id>/), its candidates and the one chosen
+    struct FigureCandidate
+    {
+        int n = 0;
+        std::string kind, source;               // bar, line, flow, svg, image; pgscript, claude, file
+        std::vector<std::string> flags;
+    };
+
+    struct Figure
+    {
+        std::string id, marker;
+        int chosen = 0;                         // 0: none
+        std::vector<FigureCandidate> candidates;
+    };
+
     struct Chapter
     {
         int n = 0;
@@ -32,6 +47,7 @@ namespace writer
         int markers = 0;
         std::string instructions;                 // the author's, for the last drafts ("" for none)
         bool planChanged = false;                 // its part of the plan changed since it was kept
+        std::vector<Figure> figures;              // those whose marker is in its text now
     };
 
     struct ArticleState

@@ -81,6 +81,15 @@ namespace writer
             const std::string code = "code/" + nn + ".md";
             if (isFile(dir / code))
                 files.push_back(entry(dir / code, code, code, FileKind::Code, chapter.n));
+
+            // The figures' descriptions drawn by the tool, to edit by hand
+            for (const auto& figure : chapter.figures)
+                for (const auto& candidate : figure.candidates)
+                {
+                    const std::string rel = "visuals/" + figure.id + "/" + std::to_string(candidate.n) + ".json";
+                    if (candidate.source == "pgscript" and isFile(dir / rel))
+                        files.push_back(entry(dir / rel, rel, "figure " + figure.id + "/" + std::to_string(candidate.n) + ".json", FileKind::Figure, chapter.n));
+                }
         }
 
         for (const char* name : {"guide.md", "voices.md", "questions.md"})
@@ -92,7 +101,7 @@ namespace writer
 
     bool isEditable(FileKind kind)
     {
-        return kind == FileKind::Plan or kind == FileKind::Kept or kind == FileKind::Code or kind == FileKind::Writer;
+        return kind == FileKind::Plan or kind == FileKind::Kept or kind == FileKind::Code or kind == FileKind::Writer or kind == FileKind::Figure;
     }
 
     std::string draftParam(const FileEntry& file)

@@ -72,6 +72,16 @@ namespace writer
         if (auto ent = ecsRef->getEntity(readInfoField))
             ent->get<TextEditorComponent>()->readOnly = true;
 
+        // The Figures card's path, one line
+        {
+            auto f = makeTextEditor(ecsRef, 0.0f, 0.0f, 100.0f, 30.0f, "");
+            f.get<PositionComponent>()->setZ(10.0f);
+            f.get<PositionComponent>()->setVisible(false);
+            f.get<TextEditorComponent>()->singleLine = true;
+            f.get<TextEditorComponent>()->showLineNumbers = false;
+            figurePathField = f.entity.id;
+        }
+
         // The console: the conversation and the proposal read-only, the request sent by Enter
         for (_unique_id* field : {&conversationField, &proposalField, &consoleInput})
         {
@@ -131,6 +141,13 @@ namespace writer
         const double now = nowMs();
         if (autosave.due(now) and not diskBar)
             save();
+        // A figure's description saved: drawn again (never from inside save, which runs before commands)
+        if (not drawAfterSave.empty() and not runner->busy())
+        {
+            const std::string id = drawAfterSave;
+            drawAfterSave.clear();
+            requestRun({"visual-draw", slug, id}, "");
+        }
         // The preview shows what the author types, before it is saved
         if (liveMirror.due(now))
         {
@@ -295,6 +312,10 @@ namespace writer
         // goes back to the input to try again
         if (command == "ask" or command == "apply" or command == "reject" or command == "converse" or command == "fits")
             loadConversation();
+        // A file taken as a figure: its path box emptied
+        if (command == "visual-file" and not event.failed)
+            if (auto ent = ecsRef->getEntity(figurePathField))
+                ent->get<TextEditorComponent>()->setText("");
         if (command == "ask" and event.failed and fieldText(consoleInput).find_first_not_of(" \t\r\n") == std::string::npos)
             if (auto ent = ecsRef->getEntity(consoleInput))
                 ent->get<TextEditorComponent>()->setText(lastRequest);

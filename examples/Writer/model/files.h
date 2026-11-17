@@ -9,7 +9,7 @@
 // An article's files as the window lists them, what may be edited, the disk check and the autosave
 namespace writer
 {
-    enum class FileKind { Plan, Kept, Draft, Code, Published, Posts, Writer };   // Writer: guide, voices, questions
+    enum class FileKind { Plan, Kept, Draft, Code, Published, Posts, Writer, Figure };   // Writer: guide, voices, questions; Figure: a figure's description
 
     struct FileEntry
     {

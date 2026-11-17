@@ -356,7 +356,11 @@ namespace writer
 
         float convBottom = ly - 6.0f;
         setShown(ecsRef, proposalField, mode == Mode::Article and conversation.pending.has_value());
-        if (conversation.pending)
+        const auto here = conversation.pending ? std::nullopt : figureHere();
+        setShown(ecsRef, figurePathField, mode == Mode::Article and here.has_value());
+        if (here)
+            convBottom = layoutFigureCard(*here, x0, w, convBottom) - 8.0f;
+        else if (conversation.pending)
         {
             const Proposal& p = *conversation.pending;
             const float bh = 28.0f;
@@ -429,6 +433,116 @@ namespace writer
             }
         setBoxText(ecsRef, conversationField, text, shownConversation, true);
         placeField(conversationField, x0, y, w, std::max(40.0f, convBottom - y));
+    }
+
+    std::optional<WriterSystem::FigureHere> WriterSystem::figureHere()
+    {
+        auto e = editor();
+        if (not e or mode != Mode::Article or not hasOpen or open.kind != FileKind::Kept or not app.article or showingDiff)
+            return std::nullopt;
+        const auto marker = markerAt(e->buffer.lines(), e->buffer.cursor().line);
+        if (not marker)
+            return std::nullopt;
+        for (const auto& c : app.article->chapters)
+            if (c.n == open.chapter)
+                return FigureHere{c.n, *marker, figureFor(c, *marker)};
+        return std::nullopt;
+    }
+
+    float WriterSystem::layoutFigureCard(const FigureHere& here, float x0, float w, float bottom)
+    {
+        const float slh = painter.lineHeight("ui", Painter::SmallScale);
+        const float bh = 26.0f;
+        const bool idle = not app.busy;
+        const Figure* f = here.figure;
+        const bool hasCandidates = f and not f->candidates.empty();
+        // The note for Again and Claude's SVG: what the request box holds
+        auto withNote = [this](std::vector<std::string> args) {
+            const std::string note = fieldText(consoleInput);
+            if (note.find_first_not_of(" \t\r\n") != std::string::npos)
+                args.push_back(note);
+            return args;
+        };
+        auto target = [this, &here, f]() {
+            if (f)
+                return std::vector<std::string>{f->id};
+            return std::vector<std::string>{std::to_string(here.chapter), "--marker", here.marker};
+        };
+        auto runAndClear = [this](const std::vector<std::string>& args, bool usedNote) {
+            requestRun(args, "");
+            if (usedNote and app.busy and app.runningArgs == args)
+                if (auto ent = ecsRef->getEntity(consoleInput))
+                    ent->get<TextEditorComponent>()->setText("");
+        };
+
+        // From the bottom: the file's path and Use a file; Make or Again and Claude's SVG; Pick
+        float y = bottom - bh;
+        placeField(figurePathField, x0, y, w - 100.0f, bh);
+        button("figure.file", x0 + w - 92.0f, y, 92.0f, bh, "Use a file", idle, [this, target]() {
+            const std::string path = fieldText(figurePathField);
+            if (path.empty())
+            {
+                addLog("Use a file: type the file's path first", LogKind::Failed);
+                return;
+            }
+            std::vector<std::string> args{"visual-file", slug};
+            for (const auto& a : target())
+                args.push_back(a);
+            args.push_back(path);
+            requestRun(args, "");
+        }, 3.0f);
+        y -= bh + 6.0f;
+        if (not hasCandidates)
+            button("figure.make", x0, y, 76.0f, bh, "Make", idle, [this, here, runAndClear]() {
+                runAndClear({"visual", slug, std::to_string(here.chapter), "--marker", here.marker}, false);
+            }, 3.0f);
+        else
+            button("figure.again", x0, y, 76.0f, bh, "Again", idle, [this, here, withNote, runAndClear]() {
+                auto args = withNote({"visual", slug, std::to_string(here.chapter), "--marker", here.marker, "--again"});
+                runAndClear(args, args.size() > 7);
+            }, 3.0f);
+        button("figure.claude", x0 + 84.0f, y, 140.0f, bh, "Claude's SVG", idle, [this, target, withNote, runAndClear]() {
+            std::vector<std::string> args{"visual-claude", slug};
+            for (const auto& a : target())
+                args.push_back(a);
+            const size_t before = args.size();
+            args = withNote(args);
+            runAndClear(args, args.size() > before);
+        }, 3.0f);
+        if (hasCandidates)
+        {
+            y -= bh + 6.0f;
+            painter.text("figure.pick", x0, y + (bh - slh) * 0.5f, "Pick", Dim, 3.0f, "ui", Painter::SmallScale);
+            float px = x0 + painter.width("Pick", "ui", Painter::SmallScale) + 8.0f;
+            for (const auto& c : f->candidates)
+            {
+                const std::string label = std::to_string(c.n);
+                button("figure.pick." + label, px, y, 30.0f, bh, label, idle and c.n != f->chosen, [this, id = f->id, label]() {
+                    requestRun({"visual-pick", slug, id, label}, "");
+                }, 3.0f);
+                px += 36.0f;
+            }
+        }
+        // The candidates, one a line (as the preview numbers them), then the heading
+        if (f)
+            for (auto it = f->candidates.rbegin(); it != f->candidates.rend(); ++it)
+            {
+                y -= slh + 3.0f;
+                std::string line = std::to_string(it->n) + " · " + it->kind + " · " + it->source;
+                if (it->n == f->chosen)
+                    line += " · chosen";
+                for (const auto& flag : it->flags)
+                    line += " · " + flag;
+                painter.text("figure.c." + std::to_string(it->n), x0, y, painter.fit(line, w, "ui", Painter::SmallScale), it->n == f->chosen ? Green : (it->flags.empty() ? Dim : Amber), 3.0f, "ui", Painter::SmallScale);
+            }
+        else
+        {
+            y -= slh + 3.0f;
+            painter.text("figure.none", x0, y, "No figure for this marker yet: Make one, or Claude's SVG, or a file.", Dim, 3.0f, "ui", Painter::SmallScale);
+        }
+        y -= slh + 6.0f;
+        painter.text("figure.heading", x0, y, painter.fit("Figure · " + here.marker, w, "ui", Painter::SmallScale), Amber, 3.0f, "ui", Painter::SmallScale);
+        return y;
     }
 
     void WriterSystem::onEvent(const OnSDLScanCode& event)

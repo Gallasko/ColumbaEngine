@@ -220,6 +220,9 @@ namespace writer
         known = text;
         e->markSaved();
         autosave.saved();
+        // A figure's description: drawn again once saved
+        if (open.kind == FileKind::Figure and open.rel.size() > 8)
+            drawAfterSave = open.rel.substr(8, open.rel.find('/', 8) - 8);
         // Saved: the preview reads the file again
         liveMirror.saved();
         if (not liveRel(open).empty())
@@ -433,7 +436,7 @@ namespace writer
             y += slh + 8.0f;
 
             for (const auto& f : files)
-                if (f.chapter == c.n and (f.kind == FileKind::Kept or f.kind == FileKind::Draft or f.kind == FileKind::Code))
+                if (f.chapter == c.n and (f.kind == FileKind::Kept or f.kind == FileKind::Draft or f.kind == FileKind::Code or f.kind == FileKind::Figure))
                     fileRow(f, 12.0f);
         }
 
@@ -510,8 +513,17 @@ namespace writer
                 status += "read-only";
             else
                 status += dirty ? "unsaved" : "saved";
-            if (markers > 0)
-                status += " · " + std::to_string(markers) + (markers == 1 ? " marker left" : " markers left");
+            // A visual marker with a chosen figure is no longer a marker left
+            int left = markers;
+            if (open.kind == FileKind::Kept and app.article)
+                for (const auto& c : app.article->chapters)
+                    if (c.n == open.chapter)
+                        for (const auto& f : c.figures)
+                            if (f.chosen != 0)
+                                --left;
+            left = std::max(0, left);
+            if (left > 0)
+                status += " · " + std::to_string(left) + (left == 1 ? " marker left" : " markers left");
             status += " · line " + std::to_string(cursorLine + 1);
         }
         painter.text("status.text", FilesW + 12.0f, sy + (StatusH - slh) * 0.5f, painter.fit(status, editorW * 0.6f, "ui", Painter::SmallScale), Dim, 3.0f, "ui", Painter::SmallScale);

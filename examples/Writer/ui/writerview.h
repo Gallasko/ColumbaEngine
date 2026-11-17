@@ -121,6 +121,11 @@ namespace writer
         // The author's change to a saved or opened file, recorded in the history (never while a
         // command runs: the command records it first)
         void recordEdit(bool outside);
+        // The figure of the visual marker the editor's cursor is in (a chapter's own file only)
+        struct FigureHere { int chapter = 0; std::string marker; const Figure* figure = nullptr; };
+        std::optional<FigureHere> figureHere();
+        // The Figures card above the request, from `bottom` up; returns its top
+        float layoutFigureCard(const FigureHere& here, float x0, float w, float bottom);
         void layoutOutline(float x, float y0, float y1);
         void layoutConsole(float x, float y0, float y1);
 
@@ -196,6 +201,8 @@ namespace writer
         float listW = 0.0f;                 // the Ideas list's width
         // The console: the conversation shown, the proposal's box, the request typed
         pg::_unique_id conversationField = 0, proposalField = 0, consoleInput = 0;
+        pg::_unique_id figurePathField = 0;     // the file "Use a file" takes
+        std::string drawAfterSave;          // a figure's description saved: drawn again when idle
         Conversation conversation;
         std::optional<ProposalView> proposalView;
         bool diffShown = true;              // the author's choice: the proposal shown in the editor

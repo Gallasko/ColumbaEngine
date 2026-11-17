@@ -228,10 +228,68 @@ namespace writer
         return where + ": «" + shown + "»";
     }
 
+    std::optional<std::string> markerAt(const std::vector<std::string>& lines, size_t line)
+    {
+        if (line >= lines.size())
+            return std::nullopt;
+        // The text and where the asked line starts and ends in it
+        std::string text;
+        size_t from = 0, to = 0;
+        for (size_t i = 0; i < lines.size(); ++i)
+        {
+            if (i == line)
+                from = text.size();
+            text += lines[i];
+            if (i == line)
+                to = text.size();
+            text += "\n";
+        }
+        size_t at = 0;
+        while ((at = text.find("<!--", at)) != std::string::npos)
+        {
+            size_t end = text.find("-->", at + 4);
+            size_t stop = end == std::string::npos ? text.find('\n', at) : end + 3;
+            if (stop == std::string::npos)
+                stop = text.size();
+            const std::string content = text.substr(at + 4, (end == std::string::npos ? stop : end) - at - 4);
+            if (at <= to and stop >= from)
+            {
+                // One line, spaces made one, as the tool's normalizeMarker
+                std::string flat;
+                for (char ch : content)
+                {
+                    const bool space = ch == ' ' or ch == '\t' or ch == '\r' or ch == '\n';
+                    if (space and (flat.empty() or flat.back() == ' '))
+                        continue;
+                    flat += space ? ' ' : ch;
+                }
+                while (not flat.empty() and flat.back() == ' ')
+                    flat.pop_back();
+                if (flat.rfind("visual:", 0) == 0)
+                {
+                    std::string marker = flat.substr(7);
+                    while (not marker.empty() and marker.front() == ' ')
+                        marker.erase(marker.begin());
+                    return marker;
+                }
+            }
+            at = stop;
+        }
+        return std::nullopt;
+    }
+
+    const Figure* figureFor(const Chapter& chapter, const std::string& marker)
+    {
+        for (const auto& f : chapter.figures)
+            if (f.marker == marker)
+                return &f;
+        return nullptr;
+    }
+
     std::vector<std::string> editedArgs(const std::string& slug, const FileEntry& file, bool outside)
     {
         std::vector<std::string> args;
-        if (file.kind == FileKind::Plan or file.kind == FileKind::Kept or file.kind == FileKind::Code)
+        if (file.kind == FileKind::Plan or file.kind == FileKind::Kept or file.kind == FileKind::Code or file.kind == FileKind::Figure)
             args = {"edited", slug, file.rel};
         else if (file.kind == FileKind::Writer)
             args = {"edited", "-", file.path.substr(file.path.find_last_of('/') + 1)};

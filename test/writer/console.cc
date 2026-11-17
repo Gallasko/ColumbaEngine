@@ -194,3 +194,27 @@ TEST(WriterConsole, ParsesProposalView)
 
     EXPECT_FALSE(parseProposalView(Json::parse(R"({"proposal": null})")).has_value());
 }
+
+// The visual marker the cursor's line is in, made one line as the tool makes it
+TEST(WriterConsole, MarkerAtFindsTheMarkerAroundTheLine)
+{
+    const std::vector<std::string> lines{"Text.", "<!-- visual: lookup   times -->", "More.", "<!--  visual: the passes", "  of the compiler -->", "<!-- number: x -->", "End."};
+    EXPECT_EQ(markerAt(lines, 1), std::optional<std::string>("lookup times"));
+    EXPECT_EQ(markerAt(lines, 3), std::optional<std::string>("the passes of the compiler"));
+    EXPECT_EQ(markerAt(lines, 4), std::optional<std::string>("the passes of the compiler"));
+    EXPECT_FALSE(markerAt(lines, 0).has_value());
+    EXPECT_FALSE(markerAt(lines, 5).has_value());
+    EXPECT_FALSE(markerAt(lines, 9).has_value());
+}
+
+TEST(WriterConsole, FigureForMatchesByText)
+{
+    Chapter c;
+    Figure a;
+    a.id = "01-1";
+    a.marker = "lookup times";
+    c.figures.push_back(a);
+    ASSERT_NE(figureFor(c, "lookup times"), nullptr);
+    EXPECT_EQ(figureFor(c, "lookup times")->id, "01-1");
+    EXPECT_EQ(figureFor(c, "lookup time"), nullptr);
+}

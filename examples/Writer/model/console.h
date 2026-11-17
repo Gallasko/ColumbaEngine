@@ -79,6 +79,12 @@ namespace writer
     // "About lines 12–15: «first 40 bytes…»" (one line: "About line 3: …")
     std::string selectionLabel(const Selection& selection);
 
+    // The visual marker (its text made one line, as the tool makes it) that line `line` is in;
+    // none when it is in none
+    std::optional<std::string> markerAt(const std::vector<std::string>& lines, size_t line);
+    // The chapter's figure for a marker, by its text; null when it has none
+    const Figure* figureFor(const Chapter& chapter, const std::string& marker);
+
     // `edited` for a file the history keeps (plan, chapters, code; the writer's own under "-");
     // empty for the others
     std::vector<std::string> editedArgs(const std::string& slug, const FileEntry& file, bool outside);
