@@ -1,0 +1,61 @@
+#pragma once
+
+#include "files.h"
+#include "state.h"
+
+#include <optional>
+#include <string>
+#include <vector>
+
+// The article's console: the conversation with Claude, the proposal waiting for the author, the
+// selection a request is about, and the `article` commands that carry them
+namespace writer
+{
+    struct Change { std::string file, before, after; };
+    struct Dropped { std::string file, why; };
+
+    struct Proposal
+    {
+        std::string id, why;
+        std::vector<Change> changes;
+        std::vector<Dropped> dropped;      // what Claude asked that the tool did not keep, and why
+    };
+
+    // outcome: accepted, rejected, superseded, failed, pending, or "" (no proposal)
+    struct Turn { std::string request, reply, file, selection, outcome; };
+
+    struct Conversation
+    {
+        std::vector<Turn> turns;
+        std::optional<Proposal> pending;
+    };
+
+    // Text selected in the editor: 0-based lines, byte columns (as TextBuffer has them)
+    struct Selection
+    {
+        std::string file;
+        size_t fromLine = 0, fromColumn = 0, toLine = 0, toColumn = 0;
+        std::string text;
+    };
+
+    // `conversation --json`
+    std::optional<Conversation> parseConversation(const Json& json);
+    // A proposal object; none for null or anything else
+    std::optional<Proposal> parseProposal(const Json& json);
+    // The reply of `ask`'s last line
+    std::optional<std::string> askReply(const Json& json);
+
+    // {"ask", slug, request} [--file F] [--from L:C --to L:C], L 1-based
+    std::vector<std::string> askArgs(const std::string& slug, const std::string& request, const std::string& file, const std::optional<Selection>& selection);
+
+    // Markdown: per turn "**You:** …", the selection quoted, "**Claude:** …", the outcome in italics
+    std::string conversationText(const Conversation& conversation);
+    // Per change its file, "- " old lines, "+ " new lines; then "not proposed: file: why"
+    std::string proposalText(const Proposal& proposal);
+    // "About lines 12–15: «first 40 bytes…»" (one line: "About line 3: …")
+    std::string selectionLabel(const Selection& selection);
+
+    // `edited` for a file the history keeps (plan, chapters, code; the writer's own under "-");
+    // empty for the others
+    std::vector<std::string> editedArgs(const std::string& slug, const FileEntry& file, bool outside);
+}

@@ -71,6 +71,7 @@ namespace writer
                 c.markers = json["markers"].get<int>();
             if (json.contains("instructions") and json["instructions"].is_string())
                 c.instructions = json["instructions"].get<std::string>();
+            c.planChanged = json.value("planChanged", false);
             return c;
         }
     }

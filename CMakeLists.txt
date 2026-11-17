@@ -1796,6 +1796,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             examples/Writer/model/runner.cpp
             examples/Writer/model/preview.cpp
             examples/Writer/model/home.cpp
+            examples/Writer/model/console.cpp
             src/Engine/Helpers/process.cpp
         )
         target_link_libraries(Writer PRIVATE ColumbaEngine)
@@ -1808,6 +1809,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             examples/Writer/model/runner.cpp
             examples/Writer/model/preview.cpp
             examples/Writer/model/home.cpp
+            examples/Writer/model/console.cpp
             src/Engine/Helpers/process.cpp
         )
         add_executable(test_writer
@@ -1818,6 +1820,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/writer/runner.cc
             test/writer/preview.cc
             test/writer/home.cc
+            test/writer/console.cc
         )
         target_include_directories(test_writer PRIVATE examples/Writer ${CMAKE_SOURCE_DIR}/src/Engine)
         target_compile_definitions(test_writer PRIVATE WRITER_TEST_DATA="${CMAKE_SOURCE_DIR}/test/writer/data")

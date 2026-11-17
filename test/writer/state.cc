@@ -145,3 +145,14 @@ TEST(WriterState, ArticleNumbers)
     EXPECT_EQ((*articles)[1].kept, 0);
     EXPECT_FALSE((*articles)[1].published);
 }
+
+// Whether the chapter's part of the plan changed since it was kept; false from a tool before it
+TEST(WriterState, ParsesPlanChanged)
+{
+    auto json = Json::parse(readData("state-real.json"));
+    json["chapters"][0]["planChanged"] = true;
+    auto state = parseState(json);
+    ASSERT_TRUE(state.has_value());
+    EXPECT_TRUE(state->chapters[0].planChanged);
+    EXPECT_FALSE(state->chapters[1].planChanged);
+}

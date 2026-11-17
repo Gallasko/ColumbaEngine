@@ -30,6 +30,7 @@ namespace writer
         bool edited = false;
         int markers = 0;
         std::string instructions;                 // the author's, for the last drafts ("" for none)
+        bool planChanged = false;                 // its part of the plan changed since it was kept
     };
 
     struct ArticleState
