@@ -213,3 +213,39 @@ TEST(WriterFileRules, DraftInstructions)
     // Read as instructions whatever they start with
     EXPECT_EQ(withInstructions({"draft", "a-b", "2"}, "--again"), (std::vector<std::string>{"draft", "a-b", "2", " --again"}));
 }
+
+// The preview follows the author's typing through a live copy of the plan or of a chapter
+TEST(WriterFileRules, LiveRelOnlyForThePlanAndChapters)
+{
+    auto entry = [](FileKind kind, const std::string& rel) {
+        FileEntry e;
+        e.kind = kind;
+        e.rel = rel;
+        return e;
+    };
+    EXPECT_EQ(liveRel(entry(FileKind::Plan, "plan.md")), "plan.md");
+    EXPECT_EQ(liveRel(entry(FileKind::Plan, "plan-new.md")), "");
+    EXPECT_EQ(liveRel(entry(FileKind::Kept, "chapters/01.md")), "chapters/01.md");
+    EXPECT_EQ(liveRel(entry(FileKind::Draft, "chapters/01-guide.md")), "");
+    EXPECT_EQ(liveRel(entry(FileKind::Code, "code/01.md")), "");
+    EXPECT_EQ(liveRel(entry(FileKind::Writer, "")), "");
+}
+
+TEST_F(WriterFiles, LiveCopyWrittenAndRemoved)
+{
+    const std::string dir = (writer / "articles" / "a-b").string();
+    ASSERT_TRUE(writeLive(dir, "chapters/01.md", "typed"));
+    EXPECT_EQ(readFile(dir + "/.live/chapters/01.md"), std::optional<std::string>("typed"));
+    removeLive(dir, "chapters/01.md");
+    EXPECT_FALSE(fs::exists(dir + "/.live/chapters/01.md"));
+    removeLive(dir, "chapters/01.md");      // nothing there: nothing happens
+}
+
+TEST(WriterFileRules, AutosaveWithAShorterDelay)
+{
+    Autosave live;
+    live.delayMs = 300.0;
+    live.edited(1000.0);
+    EXPECT_FALSE(live.due(1299.0));
+    EXPECT_TRUE(live.due(1300.0));
+}

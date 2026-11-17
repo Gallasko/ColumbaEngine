@@ -165,6 +165,7 @@ namespace writer
         pg::_unique_id typingField = 0;     // the text field the keyboard goes to
         bool refocus = false;               // the window took the focus: give it back
         Autosave autosave;
+        Autosave liveMirror;                // the unsaved text copied for the preview, 0.3 s after a change
         double lastDiskCheck = 0.0;
         bool diskBar = false;
         bool savedDuringCommand = false;    // the open file saved while a command ran

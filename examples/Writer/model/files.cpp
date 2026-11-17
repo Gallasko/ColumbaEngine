@@ -143,6 +143,29 @@ namespace writer
         return true;
     }
 
+    std::string liveRel(const FileEntry& file)
+    {
+        if (file.kind == FileKind::Plan and file.rel == "plan.md")
+            return file.rel;
+        if (file.kind == FileKind::Kept)
+            return file.rel;
+        return "";
+    }
+
+    bool writeLive(const std::string& articleDir, const std::string& rel, const std::string& text)
+    {
+        const fs::path path = fs::path(articleDir) / ".live" / rel;
+        std::error_code error;
+        fs::create_directories(path.parent_path(), error);
+        return writeFile(path.string(), text);
+    }
+
+    void removeLive(const std::string& articleDir, const std::string& rel)
+    {
+        std::error_code error;
+        fs::remove(fs::path(articleDir) / ".live" / rel, error);
+    }
+
     DiskVerdict diskVerdict(const std::string& known, const std::optional<std::string>& onDisk, bool dirty, bool savedDuringCommand)
     {
         if (not onDisk)

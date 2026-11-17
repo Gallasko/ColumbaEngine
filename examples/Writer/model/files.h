@@ -43,16 +43,24 @@ namespace writer
     // the author saved it while a command ran, so a change now may be the command writing over it
     DiskVerdict diskVerdict(const std::string& known, const std::optional<std::string>& onDisk, bool dirty, bool savedDuringCommand = false);
 
-    // Due 2 s after the last edit
+    // Due 2 s after the last edit (delayMs: another delay)
     struct Autosave
     {
         void edited(double ms) { last = ms; }
-        bool due(double ms) const { return last >= 0.0 and ms - last >= DelayMs; }
+        bool due(double ms) const { return last >= 0.0 and ms - last >= delayMs; }
         void saved() { last = -1.0; }
 
         static constexpr double DelayMs = 2000.0;
+        double delayMs = DelayMs;
         double last = -1.0;
     };
+
+    // The preview follows the author's typing: the unsaved text of the plan or of a chapter is
+    // copied to <article>/.live/<rel>, which the preview shows while it is newer than the file.
+    // liveRel: plan.md or chapters/NN.md, "" for the files the preview does not show
+    std::string liveRel(const FileEntry& file);
+    bool writeLive(const std::string& articleDir, const std::string& rel, const std::string& text);
+    void removeLive(const std::string& articleDir, const std::string& rel);
 
     // The question to ask before running args, "" for none (the pick over the author's text is
     // asked by the Keep this draft button itself)

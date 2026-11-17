@@ -215,6 +215,10 @@ namespace writer
         known = text;
         e->markSaved();
         autosave.saved();
+        // Saved: the preview reads the file again
+        liveMirror.saved();
+        if (not liveRel(open).empty())
+            removeLive(articleDir(), liveRel(open));
         if (app.busy)
             savedDuringCommand = true;
         recordEdit(false);

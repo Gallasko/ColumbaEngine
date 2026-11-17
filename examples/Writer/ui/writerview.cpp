@@ -44,6 +44,8 @@ namespace writer
             std::vector<std::pair<std::string, std::string>>{{"ARTICLE_SITE", paths.site}});
         preview = std::make_unique<PreviewLauncher>(paths.site);
 
+        liveMirror.delayMs = 300.0;
+
         auto made = makeTextEditor(ecsRef, FilesW, TopH + StripH, width - FilesW, height - TopH - StripH - StatusH - LogH, "");
         made.get<PositionComponent>()->setZ(10.0f);
         editorId = made.entity.id;
@@ -129,6 +131,13 @@ namespace writer
         const double now = nowMs();
         if (autosave.due(now) and not diskBar)
             save();
+        // The preview shows what the author types, before it is saved
+        if (liveMirror.due(now))
+        {
+            liveMirror.saved();
+            if (auto e = editor(); e and hasOpen and e->dirty() and not liveRel(open).empty())
+                writeLive(articleDir(), liveRel(open), e->text());
+        }
         // The read idea's notes, sent when idle 2 s after the last change
         if (notesAutosave.due(now) and not runner->busy())
         {
@@ -176,6 +185,9 @@ namespace writer
         auto e = editor();
         if (not e or not hasOpen or not open.editable or not e->dirty())
             return;
+        // The preview's copy of the unsaved text goes with the window: saved now, or kept beside
+        if (not liveRel(open).empty())
+            removeLive(articleDir(), liveRel(open));
         if (save())
             return;
         // Changed on disk while it was edited: the author's text kept beside it
@@ -429,6 +441,8 @@ namespace writer
         if (event.id != editorId)
             return;
         autosave.edited(nowMs());
+        if (hasOpen and not liveRel(open).empty())
+            liveMirror.edited(nowMs());
         if (auto e = editor())
             markers = countMarkers(e->text());
         needsLayout = true;
