@@ -119,3 +119,29 @@ TEST(WriterState, ChapterInstructions)
     EXPECT_EQ(state->chapters[0].instructions, "Shorter");
     EXPECT_EQ(state->chapters[1].instructions, "");
 }
+
+TEST(WriterState, IdeaNotesAndSources)
+{
+    auto json = Json::parse(R"({"ideas":[{"id":1,"title":"A","status":"accepted","notes":"line one\nline two","sources":["a.cpp","b.md"]},{"id":2,"title":"B","status":"new"}]})");
+    auto ideas = parseIdeas(json);
+    ASSERT_TRUE(ideas.has_value());
+    ASSERT_EQ(ideas->size(), 2u);
+    EXPECT_EQ((*ideas)[0].notes, "line one\nline two");
+    EXPECT_EQ((*ideas)[0].sources, (std::vector<std::string>{"a.cpp", "b.md"}));
+    EXPECT_EQ((*ideas)[1].notes, "");
+    EXPECT_TRUE((*ideas)[1].sources.empty());
+}
+
+TEST(WriterState, ArticleNumbers)
+{
+    auto json = Json::parse(R"([{"slug":"a-b","title":"A b","chapters":6,"kept":3,"published":true},{"slug":"c-d","title":"C d"}])");
+    auto articles = parseArticles(json);
+    ASSERT_TRUE(articles.has_value());
+    ASSERT_EQ(articles->size(), 2u);
+    EXPECT_EQ((*articles)[0].chapters, 6);
+    EXPECT_EQ((*articles)[0].kept, 3);
+    EXPECT_TRUE((*articles)[0].published);
+    EXPECT_EQ((*articles)[1].chapters, 0);
+    EXPECT_EQ((*articles)[1].kept, 0);
+    EXPECT_FALSE((*articles)[1].published);
+}

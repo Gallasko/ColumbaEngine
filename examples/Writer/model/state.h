@@ -46,12 +46,16 @@ namespace writer
     {
         std::string slug, title;
         NextStep next;
+        int chapters = 0, kept = 0;     // the plan's chapters, those whose kept file has text
+        bool published = false;
     };
 
     struct Idea
     {
         int id = 0;
         std::string title, question, why, theme, status, slug;
+        std::string notes;                  // the author's
+        std::vector<std::string> sources;
     };
 
     // Colour codes (ESC [ ... m) taken out of a line the engine printed

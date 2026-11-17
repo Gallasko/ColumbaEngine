@@ -180,6 +180,11 @@ namespace writer
             if (a.contains("next"))
                 if (auto next = parseNext(a["next"]))
                     entry.next = *next;
+            if (a.contains("chapters") and a["chapters"].is_number_integer())
+                entry.chapters = a["chapters"].get<int>();
+            if (a.contains("kept") and a["kept"].is_number_integer())
+                entry.kept = a["kept"].get<int>();
+            entry.published = a.contains("published") and a["published"].is_boolean() and a["published"].get<bool>();
             entries.push_back(entry);
         }
         return entries;
@@ -202,6 +207,11 @@ namespace writer
             idea.theme = textOrNull(i.value("theme", Json())).value_or("");
             idea.status = textOrNull(i.value("status", Json())).value_or("");
             idea.slug = textOrNull(i.value("slug", Json())).value_or("");
+            idea.notes = textOrNull(i.value("notes", Json())).value_or("");
+            if (i.contains("sources") and i["sources"].is_array())
+                for (const auto& source : i["sources"])
+                    if (source.is_string())
+                        idea.sources.push_back(source.get<std::string>());
             ideas.push_back(idea);
         }
         return ideas;
