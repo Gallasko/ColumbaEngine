@@ -85,6 +85,17 @@ namespace writer
             }
             box->needsRefresh = true;
         }
+
+        // A new text in the editor seen where the old one was (setText scrolls to the top), with
+        // the line `at` brought into view
+        void setTextAt(TextEditorComponent* e, const std::string& text, size_t at)
+        {
+            const size_t top = e->topVisual;
+            e->setText(text);
+            e->topVisual = top;
+            e->buffer.setCursor({std::min(at, e->buffer.lines().size() - 1), 0}, false);
+            e->followCursor = true;
+        }
     }
 
     void WriterSystem::loadProposalView()
@@ -134,7 +145,12 @@ namespace writer
             }
             if (not showingDiff or e->text() != text)
             {
-                e->setText(text);
+                // The diff opens on the common head: its first change is on the same line in the
+                // diff, the file and the file applied
+                diffAt = 0;
+                while (diffAt < kinds.size() and kinds[diffAt] == DiffKind::Same)
+                    ++diffAt;
+                setTextAt(e, text, diffAt);
                 e->readOnly = true;
                 colourDiff(e, kinds);
                 showingDiff = true;
@@ -150,7 +166,7 @@ namespace writer
             e->lineBackgrounds.clear();
             if (auto onDisk = readFile(open.path))
                 known = *onDisk;
-            e->setText(known);
+            setTextAt(e, known, diffAt);
             e->readOnly = not open.editable;
             e->needsRefresh = true;
             markers = countMarkers(known);

@@ -200,6 +200,7 @@ namespace writer
         std::optional<ProposalView> proposalView;
         bool diffShown = true;              // the author's choice: the proposal shown in the editor
         bool showingDiff = false;           // the editor holds the diff now, not the file
+        size_t diffAt = 0;                  // the diff's first changed line, kept in view
         std::string shownConversation, shownProposal;
         std::string lastRequest;            // put back in the input when its turn failed
         std::pair<pg::texteditor::TextPos, pg::texteditor::TextPos> lastSelection;
