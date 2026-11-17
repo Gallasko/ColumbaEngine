@@ -71,7 +71,12 @@ namespace writer
             started = true;
             loadArticles();
             loadIdeas();
-            ecsRef->sendEvent(OnFocus{editorId});
+            showScreen(Mode::Home, Tab::Articles);
+            // WRITER_ARTICLE=<slug> opens that article at once (for checks by script)
+            if (const char* chosen = std::getenv("WRITER_ARTICLE"))
+                for (const auto& a : articles)
+                    if (a.slug == chosen)
+                        openArticle(a.slug);
         }
 
         if (refocus and typingField != 0)
@@ -180,7 +185,7 @@ namespace writer
         instructions.reset();
         if (auto ent = ecsRef->getEntity(noteField))
             ent->get<PositionComponent>()->setVisible(false);
-        ecsRef->sendEvent(OnFocus{mode == Mode::Ideas ? directionField : editorId});
+        ecsRef->sendEvent(OnFocus{editorId});
         needsLayout = true;
     }
 
@@ -212,7 +217,7 @@ namespace writer
             addLog("done: article " + joined(event.args), LogKind::Done);
 
         const std::string& command = event.args.empty() ? std::string() : event.args[0];
-        if (command == "ideas" or command == "idea" or command == "decline" or command == "plan")
+        if (command == "ideas" or command == "idea" or command == "decline" or command == "plan" or command == "accept" or command == "restore" or command == "notes")
         {
             loadIdeas();
             reloadArticles();
@@ -220,7 +225,6 @@ namespace writer
                 for (const auto& idea : ideas)
                     if (std::to_string(idea.id) == event.args[1] and not idea.slug.empty())
                     {
-                        showMode(Mode::Article);
                         openArticle(idea.slug);
                         return;
                     }
@@ -295,10 +299,19 @@ namespace writer
 
     void WriterSystem::onEvent(const OnSDLMouseWheel& event)
     {
-        if (mode == Mode::Ideas)
+        if (mode == Mode::Home)
         {
-            const float visible = height - TopH - StripH - LogH - 56.0f;
-            ideasScroll = std::clamp(ideasScroll - static_cast<float>(event.y) * 40.0f, 0.0f, std::max(0.0f, ideasContent - visible + 16.0f));
+            const float step = static_cast<float>(event.y) * 40.0f;
+            if (tab == Tab::Ideas)
+            {
+                const float visible = height - TopH - LogH - 56.0f;
+                ideasScroll = std::clamp(ideasScroll - step, 0.0f, std::max(0.0f, ideasContent - visible + 16.0f));
+            }
+            else
+            {
+                const float visible = height - TopH - LogH;
+                articlesScroll = std::clamp(articlesScroll - step, 0.0f, std::max(0.0f, articlesContent - visible + 16.0f));
+            }
             needsLayout = true;
             return;
         }
@@ -372,23 +385,20 @@ namespace writer
 
         painter.rect("window", 0.0f, 0.0f, width, height, Background, 0.0f);
         layoutTop(0.0f, TopH);
-        layoutStrip(TopH, StripH);
-        const float y0 = TopH + StripH;
-        const float y1 = std::max(y0 + 80.0f, height - LogH);
         if (mode == Mode::Article)
         {
+            layoutStrip(TopH, StripH);
+            const float y0 = TopH + StripH;
+            const float y1 = std::max(y0 + 80.0f, height - LogH);
             layoutFiles(y0, y1);
             layoutEditor(y0, y1);
+            layoutLog(y1, height);
         }
         else
-            layoutIdeas(y0, y1);
-        layoutLog(y1, height);
-
-        // The menu over everything, and a click outside it closes it
-        if (menuOpen)
         {
-            hit(0.0f, 0.0f, width, height, [this]() { menuOpen = false; });
-            layoutMenu();
+            const float y1 = std::max(TopH + 80.0f, height - LogH);
+            layoutHome(TopH, y1);
+            layoutLog(y1, height);
         }
 
         if (not painter.end())
@@ -399,22 +409,40 @@ namespace writer
     {
         painter.rect("top.bg", 0.0f, y, width, h, Bar, 1.0f);
         const float lh = painter.lineHeight("ui-bold");
-        const std::string title = app.article ? app.article->title : (slug.empty() ? "Writer" : slug);
-        const std::string shown = painter.fit(title, width * 0.5f - 32.0f, "ui-bold");
-        painter.text("top.title", 16.0f, y + (h - lh) * 0.5f, shown, Ink, 3.0f, "ui-bold");
-        hit(0.0f, y, 16.0f + painter.width(shown, "ui-bold") + 16.0f, h, [this]() { menuOpen = not menuOpen; });
+        const float bw = 110.0f, bh = 28.0f, by = y + (h - bh) * 0.5f;
 
-        const float bw = 110.0f, bh = 28.0f;
-        button("top.ideas", width - 16.0f - bw, y + (h - bh) * 0.5f, bw, bh, mode == Mode::Ideas ? "Article" : "Ideas", true,
-               [this]() { showMode(mode == Mode::Ideas ? Mode::Article : Mode::Ideas); });
-        button("top.preview", width - 16.0f - 2.0f * bw - 8.0f, y + (h - bh) * 0.5f, bw, bh, "Preview", app.article.has_value(),
-               [this]() { openPreview(); });
+        if (mode == Mode::Home)
+        {
+            // The app's name, then the two tabs (the open one lit)
+            painter.text("top.title", 16.0f, y + (h - lh) * 0.5f, "Writer", Ink, 3.0f, "ui-bold");
+            float x = 16.0f + painter.width("Writer", "ui-bold") + 32.0f;
+            for (const auto& [which, label] : {std::pair{Tab::Articles, "Articles"}, std::pair{Tab::Ideas, "Ideas"}})
+            {
+                const bool lit = tab == which;
+                const std::string key = std::string("top.tab.") + label;
+                painter.rect(key + ".bg", x, by, bw, bh, lit ? Selected : Bar, 2.0f);
+                if (lit)
+                    painter.rect(key + ".line", x, by + bh - 2.0f, bw, 2.0f, Blue, 3.0f);
+                const float tlh = painter.lineHeight();
+                painter.text(key + ".label", x + (bw - painter.width(label)) * 0.5f, by + (bh - tlh) * 0.5f, label, lit ? Ink : Dim, 3.0f);
+                hit(x, by, bw, bh, [this, which = which]() { showScreen(Mode::Home, which); });
+                x += bw + 8.0f;
+            }
+            return;
+        }
+
+        // An article: Home, its title (the engine and the site in the status line while hovered), Preview
+        button("top.home", 16.0f, by, 80.0f, bh, "Home", true, [this]() { showScreen(Mode::Home, Tab::Articles); });
+        const float tx = 16.0f + 80.0f + 16.0f;
+        const std::string title = app.article ? app.article->title : slug;
+        painter.text("top.title", tx, y + (h - lh) * 0.5f, painter.fit(title, width - tx - bw - 32.0f, "ui-bold"), Ink, 3.0f, "ui-bold");
+        button("top.preview", width - 16.0f - bw, by, bw, bh, "Preview", app.article.has_value(), [this]() { openPreview(); });
     }
 
     void WriterSystem::layoutLog(float y0, float y1)
     {
         painter.rect("log.bg", 0.0f, y0, width, y1 - y0, Background, 1.0f);
-        painter.rect("log.edge", 0.0f, y0, width, 1.0f, Grey, 1.5f);
+        painter.rect("log.edge", 0.0f, y0, width, 1.0f, Grey, 2.0f);
         const float lh = painter.lineHeight("ui", Painter::SmallScale) + 3.0f;
         const size_t shown = std::min(LogShown, log.size());
         float y = y0 + 8.0f;
@@ -445,25 +473,29 @@ namespace writer
         needsLayout = true;
     }
 
-    void WriterSystem::showMode(Mode next)
+    bool WriterSystem::showScreen(Mode next, Tab nextTab)
     {
-        if (next == mode)
-            return;
-        if (next == Mode::Ideas and not save())
-            return;
+        if (not save())
+            return false;
         closeInstructions();
         mode = next;
-        menuOpen = false;
-        const bool ideasShown = mode == Mode::Ideas;
+        tab = nextTab;
+        const bool article = mode == Mode::Article;
+        const bool ideasTab = mode == Mode::Home and tab == Tab::Ideas;
         if (auto ent = ecsRef->getEntity(editorId))
-            ent->get<PositionComponent>()->setVisible(not ideasShown);
+            ent->get<PositionComponent>()->setVisible(article);
         for (_unique_id field : {daysField, directionField, addField})
             if (auto ent = ecsRef->getEntity(field))
-                ent->get<PositionComponent>()->setVisible(ideasShown);
-        ecsRef->sendEvent(OnFocus{ideasShown ? directionField : editorId});
-        if (ideasShown)
+                ent->get<PositionComponent>()->setVisible(ideasTab);
+        // A hidden editor still takes the keys it is given: on the Articles tab nothing does
+        typingField = article ? editorId : (ideasTab ? directionField : 0);
+        ecsRef->sendEvent(OnFocus{typingField});
+        if (ideasTab)
             loadIdeas();
+        else if (not article)
+            reloadArticles();
         needsLayout = true;
+        return true;
     }
 
     std::string WriterSystem::fieldText(_unique_id id)

@@ -1788,6 +1788,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             examples/Writer/ui/writerview.cpp
             examples/Writer/ui/articleview.cpp
             examples/Writer/ui/ideasview.cpp
+            examples/Writer/ui/homeview.cpp
             examples/Writer/ui/script.cpp
             examples/Writer/model/state.cpp
             examples/Writer/model/screen.cpp

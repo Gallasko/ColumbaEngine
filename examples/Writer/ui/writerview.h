@@ -71,19 +71,24 @@ namespace writer
         bool save();
         void checkDisk();
 
-        // The Ideas screen, the articles menu, the preview
-        enum class Mode { Article, Ideas };
+        // The screens: the home (its Articles and Ideas tabs) and an article. showScreen saves the
+        // open file first (refused: nothing changes), shows the editor or the tab's fields, and
+        // sends the keyboard to the screen's text field (none on the Articles tab)
+        enum class Mode { Home, Article };
+        enum class Tab { Articles, Ideas };
+        bool showScreen(Mode next, Tab nextTab);
+        void layoutHome(float y0, float y1);
+        void layoutArticles(float y0, float y1);
+
+        // The Ideas tab, the preview
         void loadIdeas();
         void reloadArticles();
-        void showMode(Mode mode);
         void scan(bool again);
         void addIdea();
         void openPreview();
         std::string fieldText(pg::_unique_id id);
         void placeField(pg::_unique_id id, float x, float y, float w, float h);
         void layoutIdeas(float y0, float y1);
-        void layoutMenu();
-        const Idea* ideaOfArticle() const;
 
         // Commands
         void requestRun(const std::vector<std::string>& args, const std::string& question);
@@ -141,8 +146,9 @@ namespace writer
         float filesScroll = 0.0f, filesContent = 0.0f;
         float mouseX = 0.0f, mouseY = 0.0f;
         bool hoverTitle = false;
-        Mode mode = Mode::Article;
-        bool menuOpen = false;
+        Mode mode = Mode::Home;
+        Tab tab = Tab::Articles;
+        float articlesScroll = 0.0f, articlesContent = 0.0f;
         std::vector<Idea> ideas;
         float ideasScroll = 0.0f, ideasContent = 0.0f;
         pg::_unique_id daysField = 0, directionField = 0, addField = 0, noteField = 0;

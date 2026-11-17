@@ -28,6 +28,7 @@ namespace writer
         // ECS runs exists from the next pass): lay out again next frame
         bool end();
 
+        // z: whole numbers only; the renderer sorts by an int depth, so 2 and 2.5 tie and draw in any order
         void rect(const std::string& key, float x, float y, float w, float h, const Colour& colour, float z, pg::_unique_id clip = 0);
         void text(const std::string& key, float x, float y, const std::string& text, const Colour& colour, float z,
                   const std::string& font = "ui", float scale = UiScale, pg::_unique_id clip = 0);

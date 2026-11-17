@@ -35,23 +35,12 @@ namespace writer
             return;
         }
         articles = *parsed;
-        if (articles.empty())
-        {
-            addLog("no article yet: plan one from the Ideas screen", LogKind::Plain);
-            return;
-        }
-
-        std::string wanted = articles.front().slug;
-        if (const char* chosen = std::getenv("WRITER_ARTICLE"))
-            for (const auto& a : articles)
-                if (a.slug == chosen)
-                    wanted = a.slug;
-        openArticle(wanted);
+        needsLayout = true;
     }
 
     void WriterSystem::openArticle(const std::string& wanted)
     {
-        if (not save())
+        if (not showScreen(Mode::Article, tab))
             return;
         slug = wanted;
         closeInstructions();
@@ -332,11 +321,11 @@ namespace writer
             if (chip.kind == ChipKind::Author)
             {
                 painter.rect(key + ".edge", x, by, chipW, bh, Amber, 2.0f);
-                painter.rect(key + ".bg", x + 2.0f, by + 2.0f, chipW - 4.0f, bh - 4.0f, fill, 2.5f);
+                painter.rect(key + ".bg", x + 2.0f, by + 2.0f, chipW - 4.0f, bh - 4.0f, fill, 3.0f);
             }
             else
                 painter.rect(key + ".bg", x, by, chipW, bh, fill, 2.0f);
-            painter.text(key + ".label", x + 6.0f, by + (bh - lh) * 0.5f, painter.fit(chip.label, chipW - 12.0f, "ui", Painter::SmallScale), ink, 3.0f, "ui", Painter::SmallScale);
+            painter.text(key + ".label", x + 6.0f, by + (bh - lh) * 0.5f, painter.fit(chip.label, chipW - 12.0f, "ui", Painter::SmallScale), ink, 4.0f, "ui", Painter::SmallScale);
             if (not chip.opens.empty())
                 hit(x, by, chipW, bh, [this, rel = chip.opens]() { openRel(rel); });
         }

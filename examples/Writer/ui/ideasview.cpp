@@ -1,4 +1,4 @@
-// The Ideas screen and the articles menu
+// The home screen's Ideas tab
 #include "writerview.h"
 #include "common.h"
 
@@ -22,7 +22,7 @@ namespace writer
 {
     using namespace view;
 
-    // ------------------------------------------------------------------------------- ideas, menu, preview
+    // ------------------------------------------------------------------------------- ideas
 
     void WriterSystem::loadIdeas()
     {
@@ -77,14 +77,6 @@ namespace writer
             ent->get<TextEditorComponent>()->setText("");
     }
 
-    const Idea* WriterSystem::ideaOfArticle() const
-    {
-        for (const auto& idea : ideas)
-            if (not slug.empty() and idea.slug == slug)
-                return &idea;
-        return nullptr;
-    }
-
     void WriterSystem::layoutIdeas(float y0, float y1)
     {
         painter.rect("ideas.bg", 0.0f, y0, width, y1 - y0, Panel, 1.0f);
@@ -115,7 +107,7 @@ namespace writer
 
         // The ideas by status
         const float listTop = y0 + 56.0f;
-        painter.rect("ideas.edge", 0.0f, listTop - 6.0f, width, 1.0f, Grey, 1.5f);
+        painter.rect("ideas.edge", 0.0f, listTop - 6.0f, width, 1.0f, Grey, 2.0f);
         float y = listTop - ideasScroll;
         auto visible = [&](float top, float h) { return top >= listTop and top + h <= y1; };
         const float rowH = lh + slh + 14.0f;
@@ -152,10 +144,7 @@ namespace writer
                         button(key + ".decline", bx, y + 4.0f, 90.0f, 28.0f, "Decline", idle, [this, id]() { requestRun({"decline", id}, ""); });
                     }
                     else if (not idea->slug.empty())
-                        button(key + ".open", bx, y + 4.0f, 90.0f, 28.0f, "Open", true, [this, target = idea->slug]() {
-                            showMode(Mode::Article);
-                            openArticle(target);
-                        });
+                        button(key + ".open", bx, y + 4.0f, 90.0f, 28.0f, "Open", true, [this, target = idea->slug]() { openArticle(target); });
                 }
                 y += rowH;
             }
@@ -164,44 +153,5 @@ namespace writer
         if (ideas.empty() and visible(y, lh))
             painter.text("ideas.none", 16.0f, y + 4.0f, "No idea yet: Scan reads your recent work, or add your own.", Dim, 3.0f);
         ideasContent = y + ideasScroll - listTop;
-    }
-
-    void WriterSystem::layoutMenu()
-    {
-        const float x = 8.0f, w = std::min(620.0f, width - 16.0f);
-        const float lh = painter.lineHeight();
-        const float slh = painter.lineHeight("ui", Painter::SmallScale);
-        const float rowH = lh + slh + 14.0f;
-        float y = TopH;
-        const float total = rowH * static_cast<float>(articles.size() + 1) + 8.0f;
-        painter.rect("menu.edge", x - 1.0f, y - 1.0f, w + 2.0f, total + 2.0f, Grey, 30.0f);
-        painter.rect("menu.bg", x, y, w, total, Bar, 30.5f);
-        hit(x, y, w, total, []() {});   // a click between the rows keeps the menu open
-        y += 4.0f;
-
-        int row = 0;
-        for (const auto& a : articles)
-        {
-            const std::string key = "menu.row." + std::to_string(row++);
-            if (a.slug == slug)
-                painter.rect(key + ".sel", x, y, w, rowH, Selected, 30.8f);
-            painter.text(key + ".title", x + 12.0f, y + 4.0f, painter.fit(a.title, w - 24.0f), a.slug == slug ? Ink : Dim, 31.0f);
-            painter.text(key + ".next", x + 12.0f, y + lh + 8.0f, painter.fit("next: " + a.next.label, w - 24.0f, "ui", Painter::SmallScale), Faint, 31.0f, "ui", Painter::SmallScale);
-            hit(x, y, w, rowH, [this, target = a.slug]() {
-                menuOpen = false;
-                showMode(Mode::Article);
-                openArticle(target);
-            });
-            y += rowH;
-        }
-
-        const Idea* idea = ideaOfArticle();
-        const bool can = idea and not app.busy;
-        painter.text("menu.again", x + 12.0f, y + (rowH - lh) * 0.5f, "A new plan beside this one (plan-new.md)", can ? Blue : Faint, 31.0f);
-        if (can)
-            hit(x, y, w, rowH, [this, id = std::to_string(idea->id)]() {
-                menuOpen = false;
-                requestRun({"plan", id, "--again"}, "");
-            });
     }
 }
