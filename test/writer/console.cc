@@ -143,3 +143,54 @@ TEST(WriterConsole, ConversationLinesDimAllButTheLastTurn)
     ASSERT_FALSE(empty.empty());
     EXPECT_EQ(empty[0].kind, ConsoleLineKind::Hint);
 }
+
+// The proposal shown in the editor as a git diff: removed lines "- ", added "+ ", the others "  "
+TEST(WriterConsole, DiffLinesLikeGit)
+{
+    auto lines = diffLines("a\nb\nc", "a\nB\nc");
+    ASSERT_EQ(lines.size(), 4u);
+    EXPECT_EQ(lines[0].text, "  a");
+    EXPECT_EQ(lines[0].kind, DiffKind::Same);
+    EXPECT_EQ(lines[1].text, "- b");
+    EXPECT_EQ(lines[1].kind, DiffKind::Removed);
+    EXPECT_EQ(lines[2].text, "+ B");
+    EXPECT_EQ(lines[2].kind, DiffKind::Added);
+    EXPECT_EQ(lines[3].text, "  c");
+
+    auto added = diffLines("a\nc", "a\nb\nc");
+    ASSERT_EQ(added.size(), 3u);
+    EXPECT_EQ(added[1].text, "+ b");
+
+    auto cut = diffLines("a\nb\nc", "a\nc");
+    ASSERT_EQ(cut.size(), 3u);
+    EXPECT_EQ(cut[1].text, "- b");
+
+    // A moved line: cut in one place, added in the other
+    auto moved = diffLines("one\ntwo\nthree", "two\nthree\none");
+    int removed = 0, put = 0;
+    for (const auto& l : moved)
+    {
+        removed += l.kind == DiffKind::Removed;
+        put += l.kind == DiffKind::Added;
+    }
+    EXPECT_EQ(removed, 1);
+    EXPECT_EQ(put, 1);
+}
+
+TEST(WriterConsole, ParsesProposalView)
+{
+    auto view = parseProposalView(Json::parse(R"({"proposal": {"id": "1-2", "why": "Shorter.", "problem": null,
+        "files": [{"file": "chapters/01.md", "current": "a\n", "applied": "b\n"}]}})"));
+    ASSERT_TRUE(view.has_value());
+    EXPECT_EQ(view->id, "1-2");
+    EXPECT_EQ(view->problem, "");
+    ASSERT_EQ(view->files.size(), 1u);
+    EXPECT_EQ(view->files[0].file, "chapters/01.md");
+    EXPECT_EQ(view->files[0].applied, "b\n");
+
+    auto stale = parseProposalView(Json::parse(R"({"proposal": {"id": "1-2", "why": "", "problem": "gone", "files": []}})"));
+    ASSERT_TRUE(stale.has_value());
+    EXPECT_EQ(stale->problem, "gone");
+
+    EXPECT_FALSE(parseProposalView(Json::parse(R"({"proposal": null})")).has_value());
+}

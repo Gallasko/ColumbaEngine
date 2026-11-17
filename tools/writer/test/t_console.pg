@@ -206,3 +206,32 @@ if (wants("console2"))
     checkEq("failed turn: proposal still pending", readJson(dir + "/proposal.json").id, kept.id)
     checkEq("failed turn: not superseded", lastKind(hist), "proposal")
 }
+
+// What the pending proposal would make of each file, nothing written (the Writer shows it as a diff)
+if (wants("console3"))
+{
+    var site = plannedSite()
+    var slug = PLANNED_SLUG
+    var dir = site + "/writer/articles/" + slug
+    runTool(site, ["draft", slug, "1"], "")
+    runTool(site, ["pick", slug, "1", "guide"], "")
+    var before = readFileExact(dir + "/chapters/01.md")
+
+    var none1 = jsonOut(runTool(site, ["proposal", slug, "--json"], ""))
+    check("no proposal: null", typeOf(none1.proposal) == "none")
+
+    var asked = jsonOut(runTool(site, ["ask", slug, "Shorter", "--file", "chapters/01.md"], "")).proposal
+    var shown = jsonOut(runTool(site, ["proposal", slug, "--json"], "")).proposal
+    checkEq("shown: its id", shown.id, asked.id)
+    checkEq("shown: one file", len(shown.files), 1)
+    checkEq("shown: the file", shown.files[0].file, "chapters/01.md")
+    checkEq("shown: as it is", shown.files[0].current, before)
+    check("shown: as it would be", startsWith(shown.files[0].applied, "Integer keys live apart.\n"))
+    check("shown: no problem", typeOf(shown.problem) == "none")
+    checkEq("shown: nothing written", readFileExact(dir + "/chapters/01.md"), before)
+
+    writeFile(dir + "/chapters/01.md", "Something else entirely.\n")
+    var stale = jsonOut(runTool(site, ["proposal", slug, "--json"], "")).proposal
+    check("stale: says why", typeOf(stale.problem) == "string" and contains(stale.problem, "not there any more"))
+    checkEq("stale: no file", len(stale.files), 0)
+}

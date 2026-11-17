@@ -38,6 +38,22 @@ namespace writer
         std::string text;
     };
 
+    // `proposal --json`: the pending proposal and what it makes of each file (problem: why it
+    // cannot be applied now, "" when it can)
+    struct ProposalFile { std::string file, current, applied; };
+    struct ProposalView
+    {
+        std::string id, why, problem;
+        std::vector<ProposalFile> files;
+    };
+    std::optional<ProposalView> parseProposalView(const Json& json);
+
+    // A file and what a proposal makes of it as a git diff, line by line: "- " removed, "+ " added,
+    // "  " the same
+    enum class DiffKind { Same, Removed, Added };
+    struct DiffLine { std::string text; DiffKind kind; };
+    std::vector<DiffLine> diffLines(const std::string& current, const std::string& applied);
+
     // `conversation --json`
     std::optional<Conversation> parseConversation(const Json& json);
     // A proposal object; none for null or anything else

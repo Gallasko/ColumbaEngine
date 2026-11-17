@@ -746,6 +746,33 @@ namespace pg
             }
         }
 
+        // Line backgrounds: a band behind each visual line in view whose line has one
+        {
+            struct Band { float y; constant::Vector4D colour; };
+            std::vector<Band> bands;
+            for (size_t i = 0; i <= g.visibleLines; ++i)
+            {
+                const size_t vi = editor->topVisual + i;
+                if (vi >= visual.size())
+                    break;
+                const size_t line = visual[vi].line;
+                if (line < editor->lineBackgrounds.size() and editor->lineBackgrounds[line])
+                {
+                    const auto c = *editor->lineBackgrounds[line];
+                    bands.push_back({g.textY + static_cast<float>(i) * g.lineHeight, constant::Vector4D{float(c.r), float(c.g), float(c.b), float(c.a)}});
+                }
+            }
+            while (editor->lineBackgroundRects.size() < bands.size())
+                editor->lineBackgroundRects.push_back(makeRect(self, z + 1, BackgroundColour));
+            for (size_t i = 0; i < editor->lineBackgroundRects.size(); ++i)
+            {
+                if (i < bands.size())
+                    all &= placeRect(editor->lineBackgroundRects[i], g.textX - Padding * 0.5f, bands[i].y, g.textWidth + Padding, g.lineHeight, true, &bands[i].colour);
+                else
+                    all &= placeRect(editor->lineBackgroundRects[i], 0, 0, 0, 0, false);
+            }
+        }
+
         // Highlights: the selection, then the matches, on the visual lines in view
         struct Box { float x, y, w, h; const constant::Vector4D* colour; };
         std::vector<Box> boxes;
@@ -821,6 +848,8 @@ namespace pg
         for (size_t i = 0; i < editor->numberTexts.size(); ++i)
             all &= placeText(editor->numberTexts[i], 0, 0, "", &editor->numberMarkups[i], false);
         for (_unique_id id : editor->highlightRects)
+            all &= placeRect(id, 0, 0, 0, 0, false);
+        for (_unique_id id : editor->lineBackgroundRects)
             all &= placeRect(id, 0, 0, 0, 0, false);
         return all;
     }

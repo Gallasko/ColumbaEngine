@@ -45,6 +45,7 @@ namespace pg
             ids.insert(ids.end(), lineTexts.begin(), lineTexts.end());
             ids.insert(ids.end(), numberTexts.begin(), numberTexts.end());
             ids.insert(ids.end(), highlightRects.begin(), highlightRects.end());
+            ids.insert(ids.end(), lineBackgroundRects.begin(), lineBackgroundRects.end());
             ecsRef->sendEvent(TextEditorPartsRemoved{ids});
         }
 
@@ -80,6 +81,9 @@ namespace pg
         // A colour per line (by the text's line) that wins over its Markdown; none: drawn as usual.
         // Set needsRefresh after changing it
         std::vector<std::optional<texteditor::Rgba>> lineColours;
+        // A band of colour behind a line (by the text's line), across the text's width; none: no band.
+        // Set needsRefresh after changing it
+        std::vector<std::optional<texteditor::Rgba>> lineBackgrounds;
 
         // The first visual line in view
         size_t topVisual = 0;
@@ -109,6 +113,7 @@ namespace pg
         std::vector<_unique_id> numberTexts;
         std::vector<std::string> numberMarkups;
         std::vector<_unique_id> highlightRects;
+        std::vector<_unique_id> lineBackgroundRects;
 
         // Drawn while hidden as nothing; the geometry last drawn, to redraw when it moves
         bool blanked = false;

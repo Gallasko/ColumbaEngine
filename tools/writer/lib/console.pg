@@ -356,39 +356,32 @@ fun failApply(config, slug, id, why)
     fail("proposal not applied: " + why)
 }
 
-// article apply <slug> <id>: every change or none
-fun commandApply(config, slug, id)
+// What the pending proposal makes of each file, nothing written: {files, current, applied, problem}
+// (problem: why it cannot be applied now, none when it can; current/applied by file)
+fun proposalResult(config, slug, pending)
 {
-    needRecord(config, slug)
-    var pending = pendingProposal(config, slug)
-    if (typeOf(pending) != "table" or pending.id != id)
-    {
-        fail("no pending proposal " + id)
-    }
-    noteOutside(config, slug)
     var dir = articleDir(config, slug)
-
-    // Per file: its text and the places of its changes
-    var files = []
-    var texts = {}
+    var result = {files: [], current: {}, applied: {}, problem: none}
     var places = {}
     for (var change : pending.changes)
     {
-        if (typeOf(texts[change.file]) == "none")
+        if (typeOf(result.current[change.file]) == "none")
         {
             var text = exactText(dir + "/" + change.file)
             if (typeOf(text) == "none")
             {
-                failApply(config, slug, id, change.file + " is gone")
+                result.problem = change.file + " is gone"
+                return result
             }
-            texts[change.file] = text
+            result.current[change.file] = text
             places[change.file] = []
-            push(files, change.file)
+            push(result.files, change.file)
         }
-        var at = changePlace(texts[change.file], change)
+        var at = changePlace(result.current[change.file], change)
         if (at < 0)
         {
-            failApply(config, slug, id, "the text it changes in " + change.file + " is not there any more")
+            result.problem = "the text it changes in " + change.file + " is not there any more"
+            return result
         }
         // Kept in order of place (the last first when applied)
         var list = places[change.file]
@@ -400,8 +393,8 @@ fun commandApply(config, slug, id)
         }
         insert(list, i, item)
     }
-    // Every file checked before any is written: all or none
-    for (var file : files)
+    // Every file checked before any is made: all or none
+    for (var file : result.files)
     {
         var list = places[file]
         var i = 1
@@ -409,15 +402,16 @@ fun commandApply(config, slug, id)
         {
             if (list[i].at < list[i - 1].end)
             {
-                failApply(config, slug, id, "two changes overlap in " + file)
+                result.problem = "two changes overlap in " + file
+                return result
             }
             i++
         }
     }
-    for (var file : files)
+    for (var file : result.files)
     {
         var list = places[file]
-        var text = texts[file]
+        var text = result.current[file]
         var j = len(list) - 1
         while (j >= 0)
         {
@@ -425,11 +419,57 @@ fun commandApply(config, slug, id)
             text = substring(text, 0, p.at) + p.after + substring(text, p.end, strlen(text))
             j--
         }
-        writeText(dir + "/" + file, text)
+        result.applied[file] = text
     }
-    recordStep(config, slug, "accepted", "author", {proposal: id}, files)
+    return result
+}
+
+// article apply <slug> <id>: every change or none
+fun commandApply(config, slug, id)
+{
+    needRecord(config, slug)
+    var pending = pendingProposal(config, slug)
+    if (typeOf(pending) != "table" or pending.id != id)
+    {
+        fail("no pending proposal " + id)
+    }
+    noteOutside(config, slug)
+    var dir = articleDir(config, slug)
+    var result = proposalResult(config, slug, pending)
+    if (typeOf(result.problem) == "string")
+    {
+        failApply(config, slug, id, result.problem)
+    }
+    for (var file : result.files)
+    {
+        writeText(dir + "/" + file, result.applied[file])
+    }
+    recordStep(config, slug, "accepted", "author", {proposal: id}, result.files)
     clearProposal(config, slug)
-    print("applied " + toString(len(pending.changes)) + " change(s) to " + join(files, ", "))
+    print("applied " + toString(len(pending.changes)) + " change(s) to " + join(result.files, ", "))
+}
+
+// article proposal <slug> --json: the pending proposal and what it makes of each file, for the
+// Writer to show as a diff; nothing written
+fun commandProposalView(config, slug)
+{
+    needRecord(config, slug)
+    var pending = pendingProposal(config, slug)
+    if (typeOf(pending) != "table")
+    {
+        print(json.stringify({proposal: none}))
+        return
+    }
+    var result = proposalResult(config, slug, pending)
+    var files = []
+    if (typeOf(result.problem) == "none")
+    {
+        for (var file : result.files)
+        {
+            push(files, {file: file, current: result.current[file], applied: result.applied[file]})
+        }
+    }
+    print(json.stringify({proposal: {id: pending.id, why: pending.why, problem: result.problem, files: files}}))
 }
 
 // article reject <slug> <id>

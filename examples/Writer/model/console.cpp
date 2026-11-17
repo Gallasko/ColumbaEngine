@@ -1,5 +1,7 @@
 #include "console.h"
 
+#include <algorithm>
+
 namespace writer
 {
     namespace
@@ -53,6 +55,67 @@ namespace writer
                 if (d.is_object())
                     p.dropped.push_back({textOf(d, "file"), textOf(d, "why")});
         return p;
+    }
+
+    std::optional<ProposalView> parseProposalView(const Json& json)
+    {
+        if (not json.is_object() or not json.contains("proposal") or not json["proposal"].is_object())
+            return std::nullopt;
+        const Json& p = json["proposal"];
+        if (not p.contains("id") or not p["id"].is_string())
+            return std::nullopt;
+        ProposalView view;
+        view.id = p["id"].get<std::string>();
+        view.why = textOf(p, "why");
+        view.problem = textOf(p, "problem");
+        if (p.contains("files") and p["files"].is_array())
+            for (const auto& f : p["files"])
+                if (f.is_object())
+                    view.files.push_back({textOf(f, "file"), textOf(f, "current"), textOf(f, "applied")});
+        return view;
+    }
+
+    std::vector<DiffLine> diffLines(const std::string& current, const std::string& applied)
+    {
+        const auto a = linesOf(current);
+        const auto b = linesOf(applied);
+        // The common head and tail stay out of the table
+        size_t head = 0;
+        while (head < a.size() and head < b.size() and a[head] == b[head])
+            ++head;
+        size_t tailA = a.size(), tailB = b.size();
+        while (tailA > head and tailB > head and a[tailA - 1] == b[tailB - 1])
+        {
+            --tailA;
+            --tailB;
+        }
+        const size_t n = tailA - head, m = tailB - head;
+        // lcs[i][j]: the longest common lines of a[head+i..] and b[head+j..]
+        std::vector<std::vector<size_t>> lcs(n + 1, std::vector<size_t>(m + 1, 0));
+        for (size_t i = n; i-- > 0;)
+            for (size_t j = m; j-- > 0;)
+                lcs[i][j] = a[head + i] == b[head + j] ? lcs[i + 1][j + 1] + 1 : std::max(lcs[i + 1][j], lcs[i][j + 1]);
+
+        std::vector<DiffLine> out;
+        for (size_t i = 0; i < head; ++i)
+            out.push_back({"  " + a[i], DiffKind::Same});
+        size_t i = 0, j = 0;
+        while (i < n or j < m)
+        {
+            if (i < n and j < m and a[head + i] == b[head + j])
+            {
+                out.push_back({"  " + a[head + i], DiffKind::Same});
+                ++i;
+                ++j;
+            }
+            else if (j >= m or (i < n and lcs[i + 1][j] >= lcs[i][j + 1]))
+                out.push_back({"- " + a[head + i++], DiffKind::Removed});
+            else
+                out.push_back({"+ " + b[head + j++], DiffKind::Added});
+        }
+        for (size_t k = tailA; k < a.size(); ++k)
+            out.push_back({"  " + a[k], DiffKind::Same});
+        return out;
     }
 
     std::optional<Conversation> parseConversation(const Json& json)

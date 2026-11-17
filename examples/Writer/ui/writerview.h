@@ -108,6 +108,10 @@ namespace writer
         // The article's right column: the outline (its chapters, what each answers, plan changed)
         // and the console (the conversation with Claude, the proposal, the request)
         void loadConversation();
+        // The pending proposal as it would make each file (asked of the tool), and the editor
+        // showing the open file as a diff of it, read-only, while it is pending and shown
+        void loadProposalView();
+        void refreshEditorView();
         void sendAsk();
         // The editor's selection when it is in a file of the article, for a request about it
         std::optional<Selection> currentSelection();
@@ -193,6 +197,9 @@ namespace writer
         // The console: the conversation shown, the proposal's box, the request typed
         pg::_unique_id conversationField = 0, proposalField = 0, consoleInput = 0;
         Conversation conversation;
+        std::optional<ProposalView> proposalView;
+        bool diffShown = true;              // the author's choice: the proposal shown in the editor
+        bool showingDiff = false;           // the editor holds the diff now, not the file
         std::string shownConversation, shownProposal;
         std::string lastRequest;            // put back in the input when its turn failed
         std::pair<pg::texteditor::TextPos, pg::texteditor::TextPos> lastSelection;

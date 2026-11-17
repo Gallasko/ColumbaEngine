@@ -59,6 +59,105 @@ namespace writer
         }
     }
 
+    namespace
+    {
+        // The git diff's colours: removed in red, added in green, each on a band of its colour
+        const texteditor::Rgba RemovedInk{240, 128, 128, 255}, RemovedBand{74, 32, 36, 255};
+        const texteditor::Rgba AddedInk{132, 214, 142, 255}, AddedBand{30, 64, 40, 255};
+
+        // Colours of lines given as "- …" and "+ …" (the proposal box) or by kind (the editor's diff)
+        void colourDiff(TextEditorComponent* box, const std::vector<DiffKind>& kinds)
+        {
+            box->lineColours.assign(kinds.size(), std::nullopt);
+            box->lineBackgrounds.assign(kinds.size(), std::nullopt);
+            for (size_t i = 0; i < kinds.size(); ++i)
+            {
+                if (kinds[i] == DiffKind::Removed)
+                {
+                    box->lineColours[i] = RemovedInk;
+                    box->lineBackgrounds[i] = RemovedBand;
+                }
+                else if (kinds[i] == DiffKind::Added)
+                {
+                    box->lineColours[i] = AddedInk;
+                    box->lineBackgrounds[i] = AddedBand;
+                }
+            }
+            box->needsRefresh = true;
+        }
+    }
+
+    void WriterSystem::loadProposalView()
+    {
+        proposalView.reset();
+        if (slug.empty() or not conversation.pending)
+            return;
+        auto result = runner->query({"proposal", slug, "--json"});
+        auto json = commandFailed(result.code, result.out) ? std::nullopt : lastJsonLine(result.out);
+        if (json)
+            proposalView = parseProposalView(*json);
+        else
+            addLog("proposal of " + slug + ": " + lastLineOf(result.out + result.err), LogKind::Failed);
+    }
+
+    void WriterSystem::refreshEditorView()
+    {
+        auto e = editor();
+        if (not e)
+            return;
+        auto fileOfOpen = [this]() -> const ProposalFile* {
+            if (mode != Mode::Article or not diffShown or not proposalView or not proposalView->problem.empty() or not hasOpen)
+                return nullptr;
+            for (const auto& f : proposalView->files)
+                if (f.file == open.rel)
+                    return &f;
+            return nullptr;
+        };
+        const ProposalFile* shown = fileOfOpen();
+        // The author's unsaved text is saved first, and the diff made from it
+        if (shown and not showingDiff and e->dirty())
+        {
+            if (not save())
+                return;
+            loadProposalView();
+            shown = fileOfOpen();
+        }
+        if (shown)
+        {
+            const auto lines = diffLines(shown->current, shown->applied);
+            std::string text;
+            std::vector<DiffKind> kinds;
+            for (const auto& line : lines)
+            {
+                text += (kinds.empty() ? "" : "\n") + line.text;
+                kinds.push_back(line.kind);
+            }
+            if (not showingDiff or e->text() != text)
+            {
+                e->setText(text);
+                e->readOnly = true;
+                colourDiff(e, kinds);
+                showingDiff = true;
+                needsLayout = true;
+            }
+            return;
+        }
+        if (showingDiff)
+        {
+            // Back to the file, as it is on disk now (Accept may have changed it)
+            showingDiff = false;
+            e->lineColours.clear();
+            e->lineBackgrounds.clear();
+            if (auto onDisk = readFile(open.path))
+                known = *onDisk;
+            e->setText(known);
+            e->readOnly = not open.editable;
+            e->needsRefresh = true;
+            markers = countMarkers(known);
+            needsLayout = true;
+        }
+    }
+
     void WriterSystem::loadConversation()
     {
         conversation = Conversation();
@@ -71,6 +170,8 @@ namespace writer
             conversation = *parsed;
         else
             addLog("conversation of " + slug + ": " + lastLineOf(result.out + result.err), LogKind::Failed);
+        loadProposalView();
+        refreshEditorView();
         needsLayout = true;
     }
 
@@ -246,7 +347,9 @@ namespace writer
             const float by = convBottom - bh;
             button("proposal.accept", x0 + w - 200.0f, by, 96.0f, bh, "Accept", idle, [this, id = p.id]() { requestRun({"apply", slug, id}, ""); });
             button("proposal.reject", x0 + w - 96.0f, by, 96.0f, bh, "Reject", idle, [this, id = p.id]() { requestRun({"reject", slug, id}, ""); });
-            const std::string shown = (p.why.empty() ? "" : p.why + "\n\n") + proposalText(p);
+            std::string shown = (p.why.empty() ? "" : p.why + "\n\n") + proposalText(p);
+            if (proposalView and not proposalView->problem.empty())
+                shown += "\n\nCannot be applied now: " + proposalView->problem;
             // As tall as its lines need (long lines wrap: a little more), at most 65% of the room:
             // the proposal is what the author reads now, the conversation scrolls
             const float lines = static_cast<float>(std::count(shown.begin(), shown.end(), '\n') + 2);
@@ -254,6 +357,26 @@ namespace writer
             const float py = by - 6.0f - ph;
             placeField(proposalField, x0, py, w, ph);
             painter.text("proposal.heading", x0, py - slh - 4.0f, "Proposal", Amber, 3.0f, "ui", Painter::SmallScale);
+            // Shown in the editor as a diff (for the files it changes), or not
+            const std::string toggle = diffShown ? "Hide in the editor" : "Show in the editor";
+            link("proposal.toggle", x0 + w - painter.width(toggle, "ui", Painter::SmallScale), py - slh - 4.0f, toggle, true, [this]() {
+                diffShown = not diffShown;
+                refreshEditorView();
+            }, nullptr);
+            if (shown != shownProposal)
+                if (auto ent = ecsRef->getEntity(proposalField))
+                {
+                    std::vector<DiffKind> kinds;
+                    size_t start = 0;
+                    while (start <= shown.size())
+                    {
+                        const size_t end = std::min(shown.find('\n', start), shown.size());
+                        const std::string line = shown.substr(start, end - start);
+                        kinds.push_back(line.rfind("- ", 0) == 0 ? DiffKind::Removed : line.rfind("+ ", 0) == 0 ? DiffKind::Added : DiffKind::Same);
+                        start = end + 1;
+                    }
+                    colourDiff(ent->get<TextEditorComponent>(), kinds);
+                }
             setBoxText(ecsRef, proposalField, shown, shownProposal, false);
             convBottom = py - slh - 10.0f;
         }

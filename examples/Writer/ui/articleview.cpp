@@ -146,7 +146,10 @@ namespace writer
 
         e->setText(text);
         e->readOnly = not entry.editable;
+        e->lineColours.clear();
+        e->lineBackgrounds.clear();
         e->needsRefresh = true;
+        showingDiff = false;
         open = entry;
         hasOpen = true;
         known = text;
@@ -158,6 +161,8 @@ namespace writer
         needsLayout = true;
         // Changes made to it elsewhere since the history last saw it
         recordEdit(true);
+        // A proposal pending on it: shown as a diff
+        refreshEditorView();
     }
 
     // The posts the tool prepared, from record.json, as a page to read
@@ -235,6 +240,17 @@ namespace writer
         if (not e or not hasOpen or open.kind == FileKind::Posts or diskBar)
             return;
         auto onDisk = readFile(open.path);
+        // The editor shows the proposal's diff: a change on disk makes the diff again
+        if (showingDiff)
+        {
+            if (onDisk and *onDisk != known)
+            {
+                known = *onDisk;
+                loadProposalView();
+                refreshEditorView();
+            }
+            return;
+        }
         switch (diskVerdict(known, onDisk, e->dirty(), savedDuringCommand))
         {
             case DiskVerdict::Same:
@@ -486,7 +502,9 @@ namespace writer
             auto e = editor();
             const bool dirty = e and e->dirty();
             status = open.label + " · ";
-            if (open.kind == FileKind::Draft)
+            if (showingDiff)
+                status += "the proposal, as a diff (read-only)";
+            else if (open.kind == FileKind::Draft)
                 status += "read-only: keep this draft to edit it";
             else if (not open.editable)
                 status += "read-only";

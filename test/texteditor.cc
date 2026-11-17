@@ -805,6 +805,40 @@ namespace pg
             EXPECT_EQ(f.lineText(editor.entity.id, 1), "\\c{1,2,3,255}new");
         }
 
+        // A line given a background is drawn on a band of that colour across the text's width
+        TEST(TextEditorWidget, LineBackgroundsDrawABandBehindTheLine)
+        {
+            EditorFixture f;
+            auto editor = makeTextEditor(&f.ecs, 0.0f, 0.0f, 400.0f, 300.0f, "same\nadded\nsame");
+            f.editorOf(editor.entity.id)->lineBackgrounds = {std::nullopt, texteditor::Rgba{10, 60, 20, 255}};
+            f.run(6);
+            auto e = f.editorOf(editor.entity.id);
+            std::vector<std::pair<float, float>> shown;     // y, width of the bands drawn
+            for (auto id : e->lineBackgroundRects)
+            {
+                auto ent = f.ecs.getEntity(id);
+                ASSERT_TRUE(ent);
+                auto pos = ent->get<PositionComponent>();
+                if (pos->width > 0.0f)
+                {
+                    shown.push_back({pos->y, pos->width});
+                    const auto c = ent->get<Simple2DObject>()->getColors();
+                    EXPECT_EQ(c.x, 10.0f);
+                    EXPECT_EQ(c.y, 60.0f);
+                }
+            }
+            ASSERT_EQ(shown.size(), 1u);
+            EXPECT_FLOAT_EQ(shown[0].first, f.ecs.getEntity(e->lineTexts[1])->get<PositionComponent>()->y);
+            EXPECT_GT(shown[0].second, 300.0f);
+
+            // Taken away: no band left
+            e->lineBackgrounds.clear();
+            e->needsRefresh = true;
+            f.run(4);
+            for (auto id : e->lineBackgroundRects)
+                EXPECT_EQ(f.ecs.getEntity(id)->get<PositionComponent>()->width, 0.0f);
+        }
+
         TEST(TextEditorWidget, DeletingTheEditorRemovesItsParts)
         {
             EditorFixture f;
