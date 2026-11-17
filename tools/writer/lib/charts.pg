@@ -1,0 +1,553 @@
+// charts.pg - bar and line charts as SVG, from a figure's description (see the visuals design):
+//   bar:  {categories: [string], series: [{name, values: [number]}], unit, horizontal}
+//   line: {x: {label, values: [number or string]}, series: [{name, values: [number]}], unit, y: {label, log}}
+// Classes: fig-heading, fig-axis, fig-grid, fig-label, fig-value, fig-bar sN, fig-line sN,
+// fig-dot sN, fig-swatch sN, fig-legend (N: the series, 1 to 4, then again).
+
+import "string"
+import "algorithm"
+import "math"
+
+var CHART_W = 640
+var CHART_H = 360
+
+fun isNumber(v)
+{
+    return typeOf(v) == "int" or typeOf(v) == "double"
+}
+
+fun textOr(value, otherwise)
+{
+    if (typeOf(value) == "string")
+    {
+        return value
+    }
+    return otherwise
+}
+
+// The series' values all numbers, as many as wanted; a reason when not
+fun checkSeries(series, count, what)
+{
+    if (typeOf(series) != "array" or len(series) == 0)
+    {
+        return "it needs series: [{name, values}]"
+    }
+    for (var s : series)
+    {
+        if (typeOf(s) != "table" or typeOf(s.values) != "array")
+        {
+            return "each series needs values"
+        }
+        if (len(s.values) != count)
+        {
+            return "series " + toString(textOr(s.name, "?")) + " has " + toString(len(s.values)) + " values for " + toString(count) + " " + what
+        }
+        for (var v : s.values)
+        {
+            if (not isNumber(v))
+            {
+                return "series " + toString(textOr(s.name, "?")) + " has a value that is not a number: " + toString(v)
+            }
+        }
+    }
+    return none
+}
+
+// Why a description does not fit its kind; none when it does (flow: checkFlow, in flow.pg)
+fun checkDescription(d)
+{
+    if (typeOf(d) != "table")
+    {
+        return "a description is an object"
+    }
+    if (d.kind == "bar")
+    {
+        if (typeOf(d.categories) != "array" or len(d.categories) == 0)
+        {
+            return "a bar chart needs categories"
+        }
+        return checkSeries(d.series, len(d.categories), "categories")
+    }
+    if (d.kind == "line")
+    {
+        if (typeOf(d.x) != "table" or typeOf(d.x.values) != "array" or len(d.x.values) < 2)
+        {
+            return "a line chart needs x.values (2 at least)"
+        }
+        var bad = checkSeries(d.series, len(d.x.values), "x values")
+        if (typeOf(bad) == "string")
+        {
+            return bad
+        }
+        if (typeOf(d.y) == "table" and d.y.log == true)
+        {
+            for (var s : d.series)
+            {
+                for (var v : s.values)
+                {
+                    if (v <= 0)
+                    {
+                        return "a log axis needs values above 0 (" + toString(v) + ")"
+                    }
+                }
+            }
+        }
+        return none
+    }
+    if (d.kind == "flow")
+    {
+        return checkFlow(d)
+    }
+    return "kind " + toString(d.kind) + " is not bar, line or flow"
+}
+
+// Every number of a chart's data, in order (the facts check)
+fun numbersOf(d)
+{
+    var out = []
+    if (d.kind == "line" and typeOf(d.x) == "table")
+    {
+        for (var x : d.x.values)
+        {
+            if (isNumber(x))
+            {
+                push(out, x)
+            }
+        }
+    }
+    if (typeOf(d.series) == "array")
+    {
+        for (var s : d.series)
+        {
+            for (var v : s.values)
+            {
+                push(out, v)
+            }
+        }
+    }
+    return out
+}
+
+// A round step near raw: 1, 2 or 5 times a power of ten
+fun niceStep(raw)
+{
+    if (raw <= 0)
+    {
+        return 1
+    }
+    var mag = pow(10, floor(log10(raw)))
+    var norm = raw / mag
+    var step = 10 * mag
+    if (norm <= 1)
+    {
+        step = mag
+    }
+    else if (norm <= 2)
+    {
+        step = 2 * mag
+    }
+    else if (norm <= 5)
+    {
+        step = 5 * mag
+    }
+    if (step >= 1)
+    {
+        return toInt(step + 0.5)
+    }
+    return step
+}
+
+// Round tick values covering lo..hi, about `count` of them
+fun niceTicks(lo, hi, count)
+{
+    if (hi < lo)
+    {
+        var t = lo
+        lo = hi
+        hi = t
+    }
+    if (hi == lo)
+    {
+        if (lo == 0)
+        {
+            hi = 1
+        }
+        else
+        {
+            var spread = abs(lo) * 0.1
+            lo = lo - spread
+            hi = hi + spread
+        }
+    }
+    var step = niceStep((hi - lo) * 1.0 / (count - 1))
+    var first = floor(lo * 1.0 / step)
+    var last = ceil(hi * 1.0 / step)
+    var out = []
+    var i = first
+    while (i <= last)
+    {
+        push(out, i * step)
+        i++
+    }
+    return out
+}
+
+fun seriesClass(i)
+{
+    return "s" + toString(i % 4 + 1)
+}
+
+fun valueText(v)
+{
+    return formatNumber(v, 2)
+}
+
+// The legend, a row at the top: a swatch and the name of each series
+fun legendRow(series, x, y, out)
+{
+    var i = 0
+    for (var s : series)
+    {
+        push(out, svgRect(x, y - 9, 10, 10, "fig-swatch " + seriesClass(i)))
+        push(out, svgText(x + 14, y, textOr(s.name, ""), "fig-legend", "start"))
+        x = x + 14 + textWidth(textOr(s.name, ""), SVG_SMALL) + 18
+        i++
+    }
+}
+
+// The heading at the top left, and the space it takes
+fun headingRow(d, out)
+{
+    var heading = textOr(d.title, "")
+    if (heading == "")
+    {
+        return 0
+    }
+    push(out, svgText(8, 18, heading, "fig-heading", "start"))
+    return 24
+}
+
+fun minMax(series, withZero)
+{
+    var lo = none
+    var hi = none
+    for (var s : series)
+    {
+        for (var v : s.values)
+        {
+            if (typeOf(lo) == "none" or v < lo)
+            {
+                lo = v
+            }
+            if (typeOf(hi) == "none" or v > hi)
+            {
+                hi = v
+            }
+        }
+    }
+    if (withZero)
+    {
+        if (lo > 0)
+        {
+            lo = 0
+        }
+        if (hi < 0)
+        {
+            hi = 0
+        }
+    }
+    return {lo: lo, hi: hi}
+}
+
+fun drawBar(d)
+{
+    var out = [svgOpen(CHART_W, CHART_H, textOr(d.alt, textOr(d.title, "a bar chart")))]
+    var top = 12 + headingRow(d, out)
+    var series = d.series
+    if (len(series) > 1)
+    {
+        legendRow(series, 12, top + 8, out)
+        top = top + 22
+    }
+    var range = minMax(series, true)
+    var ticks = niceTicks(range.lo, range.hi, 5)
+    var tmin = ticks[0]
+    var tmax = ticks[len(ticks) - 1]
+    var unit = textOr(d.unit, "")
+    var n = len(d.categories)
+
+    if (d.horizontal == true)
+    {
+        var labelW = 0
+        for (var c : d.categories)
+        {
+            labelW = max2(labelW, textWidth(c, SVG_SMALL))
+        }
+        var left = min2(labelW, CHART_W * 0.35) + 16
+        var right = CHART_W - 24
+        var bottom = CHART_H - 28
+        var plotW = right - left
+        var band = (bottom - top) * 1.0 / n
+        var px = fun (v) {
+            return left + plotW * (v - tmin) * 1.0 / (tmax - tmin)
+        }
+        for (var t : ticks)
+        {
+            push(out, svgLine(px(t), top, px(t), bottom, "fig-grid"))
+            push(out, svgText(px(t), bottom + 16, valueText(t), "fig-label", "middle"))
+        }
+        if (unit != "")
+        {
+            push(out, svgText(right, bottom + 16, unit, "fig-label", "end"))
+        }
+        push(out, svgLine(px(0), top, px(0), bottom, "fig-axis"))
+        var i = 0
+        for (var c : d.categories)
+        {
+            var y0 = top + band * i
+            push(out, svgText(left - 8, y0 + band / 2 + 4, fitText(c, left - 12, SVG_SMALL), "fig-label", "end"))
+            var barH = band * 0.7 / len(series)
+            var k = 0
+            for (var s : series)
+            {
+                var v = s.values[i]
+                var a = min2(px(0), px(v))
+                var w = abs(px(v) - px(0))
+                var y = y0 + band * 0.15 + barH * k
+                push(out, svgRect(a, y, w, barH, "fig-bar " + seriesClass(k)))
+                var tx = px(v) + 4
+                var anchor = "start"
+                if (v < 0)
+                {
+                    tx = px(v) - 4
+                    anchor = "end"
+                }
+                push(out, svgText(tx, y + barH / 2 + 4, valueText(v), "fig-value", anchor))
+                k++
+            }
+            i++
+        }
+        push(out, svgClose())
+        return join(out, "\n")
+    }
+
+    var tickW = 0
+    for (var t : ticks)
+    {
+        tickW = max2(tickW, textWidth(valueText(t), SVG_SMALL))
+    }
+    var left = tickW + 16
+    var right = CHART_W - 12
+    var bottom = CHART_H - 30
+    if (unit != "")
+    {
+        push(out, svgText(left - 8, top + 4, unit, "fig-label", "end"))
+        top = top + 14
+    }
+    var plotH = bottom - top
+    var band = (right - left) * 1.0 / n
+    var py = fun (v) {
+        return bottom - plotH * (v - tmin) * 1.0 / (tmax - tmin)
+    }
+    for (var t : ticks)
+    {
+        push(out, svgLine(left, py(t), right, py(t), "fig-grid"))
+        push(out, svgText(left - 6, py(t) + 4, valueText(t), "fig-label", "end"))
+    }
+    push(out, svgLine(left, py(0), right, py(0), "fig-axis"))
+    var i = 0
+    for (var c : d.categories)
+    {
+        var x0 = left + band * i
+        push(out, svgText(x0 + band / 2, bottom + 18, fitText(c, band - 6, SVG_SMALL), "fig-label", "middle"))
+        var barW = band * 0.7 / len(series)
+        var k = 0
+        for (var s : series)
+        {
+            var v = s.values[i]
+            var x = x0 + band * 0.15 + barW * k
+            var a = min2(py(0), py(v))
+            var h = abs(py(v) - py(0))
+            push(out, svgRect(x, a, barW, h, "fig-bar " + seriesClass(k)))
+            var ty = py(v) - 5
+            if (v < 0)
+            {
+                ty = py(v) + 14
+            }
+            push(out, svgText(x + barW / 2, ty, valueText(v), "fig-value", "middle"))
+            k++
+        }
+        i++
+    }
+    push(out, svgClose())
+    return join(out, "\n")
+}
+
+fun min2(a, b)
+{
+    if (a < b)
+    {
+        return a
+    }
+    return b
+}
+
+fun max2(a, b)
+{
+    if (a > b)
+    {
+        return a
+    }
+    return b
+}
+
+fun drawLine(d)
+{
+    var out = [svgOpen(CHART_W, CHART_H, textOr(d.alt, textOr(d.title, "a line chart")))]
+    var top = 12 + headingRow(d, out)
+    var series = d.series
+    if (len(series) > 1)
+    {
+        legendRow(series, 12, top + 8, out)
+        top = top + 22
+    }
+    var logY = typeOf(d.y) == "table" and d.y.log == true
+    var range = minMax(series, false)
+    var ticks = []
+    if (logY)
+    {
+        var p = floor(log10(range.lo))
+        var q = ceil(log10(range.hi))
+        if (q == p)
+        {
+            q = p + 1
+        }
+        while (p <= q)
+        {
+            push(ticks, pow(10, p))
+            p++
+        }
+    }
+    else
+    {
+        ticks = niceTicks(range.lo, range.hi, 5)
+    }
+    var tmin = ticks[0]
+    var tmax = ticks[len(ticks) - 1]
+    var unit = textOr(d.unit, "")
+
+    var tickW = 0
+    for (var t : ticks)
+    {
+        tickW = max2(tickW, textWidth(valueText(t), SVG_SMALL))
+    }
+    var left = tickW + 16
+    var right = CHART_W - 16
+    var bottom = CHART_H - 40
+    if (unit != "")
+    {
+        push(out, svgText(left - 8, top + 4, unit, "fig-label", "end"))
+        top = top + 14
+    }
+    var plotH = bottom - top
+    var py = fun (v) {
+        if (logY)
+        {
+            return bottom - plotH * (log10(v) - log10(tmin)) / (log10(tmax) - log10(tmin))
+        }
+        return bottom - plotH * (v - tmin) * 1.0 / (tmax - tmin)
+    }
+    for (var t : ticks)
+    {
+        push(out, svgLine(left, py(t), right, py(t), "fig-grid"))
+        push(out, svgText(left - 6, py(t) + 4, valueText(t), "fig-label", "end"))
+    }
+    push(out, svgLine(left, bottom, right, bottom, "fig-axis"))
+
+    // x: numbers on a scale of their own, words evenly spaced
+    var xs = d.x.values
+    var count = len(xs)
+    var numeric = true
+    for (var x : xs)
+    {
+        if (not isNumber(x))
+        {
+            numeric = false
+        }
+    }
+    var xlo = 0
+    var xhi = count - 1
+    if (numeric)
+    {
+        var xr = minMax([{values: xs}], false)
+        xlo = xr.lo
+        xhi = xr.hi
+        if (xhi == xlo)
+        {
+            xhi = xlo + 1
+        }
+    }
+    var pad = 16
+    var pxAt = fun (i) {
+        if (numeric)
+        {
+            return left + pad + (right - left - 2 * pad) * (xs[i] - xlo) * 1.0 / (xhi - xlo)
+        }
+        if (count == 1)
+        {
+            return (left + right) / 2
+        }
+        return left + pad + (right - left - 2 * pad) * i * 1.0 / (count - 1)
+    }
+    var i = 0
+    while (i < count)
+    {
+        push(out, svgText(pxAt(i), bottom + 18, valueOrText(xs[i]), "fig-label", "middle"))
+        i++
+    }
+    var xlabel = ""
+    if (typeOf(d.x.label) == "string")
+    {
+        xlabel = d.x.label
+    }
+    if (xlabel != "")
+    {
+        push(out, svgText((left + right) / 2, bottom + 34, xlabel, "fig-label", "middle"))
+    }
+
+    var k = 0
+    for (var s : series)
+    {
+        var path = []
+        var j = 0
+        while (j < count)
+        {
+            var cmd = "L"
+            if (j == 0)
+            {
+                cmd = "M"
+            }
+            push(path, cmd + svgNum(pxAt(j)) + " " + svgNum(py(s.values[j])))
+            j++
+        }
+        push(out, svgPath(join(path, " "), "fig-line " + seriesClass(k)))
+        j = 0
+        while (j < count)
+        {
+            push(out, svgCircle(pxAt(j), py(s.values[j]), 3, "fig-dot " + seriesClass(k)))
+            j++
+        }
+        k++
+    }
+    push(out, svgClose())
+    return join(out, "\n")
+}
+
+fun valueOrText(v)
+{
+    if (isNumber(v))
+    {
+        return valueText(v)
+    }
+    return toString(v)
+}

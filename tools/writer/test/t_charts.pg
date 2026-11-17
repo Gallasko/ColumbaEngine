@@ -1,0 +1,105 @@
+// t_charts.pg - the "charts" test group (run.pg imports it): SVG writing, ticks, bar and line charts.
+
+import "string"
+import "algorithm"
+import "math"
+
+fun barDescription()
+{
+    return {kind: "bar", title: "Lookups", caption: "Before and after", alt: "Two bars per benchmark",
+        categories: ["map_numeric", "fib"], series: [{name: "before", values: [1594, 300]}, {name: "after", values: [117, 280]}], unit: "ms", horizontal: false}
+}
+
+fun lineDescription()
+{
+    return {kind: "line", title: "Scaling", caption: "Time by size", alt: "Two lines",
+        x: {label: "size", values: ["1k", "10k", "100k"]}, series: [{name: "O0", values: [1, 10, 100]}, {name: "O3", values: [1, 5, 40]}],
+        unit: "ms", y: {label: "time", log: false}}
+}
+
+fun wellFormed(svg)
+{
+    return startsWith(svg, "<svg") and endsWith(svg, "</svg>") and not contains(svg, "\n\n") and not contains(svg, "fill=") and not contains(svg, "stroke=")
+}
+
+if (wants("charts"))
+{
+    checkEq("ticks 0..1594", join(niceTicks(0, 1594, 5), ","), "0,500,1000,1500,2000")
+    var flat = niceTicks(117, 117, 5)
+    check("ticks of one value hold it", len(flat) >= 2 and flat[0] <= 117 and flat[len(flat) - 1] >= 117)
+    var negative = niceTicks(-30, 80, 5)
+    check("ticks cross zero", has(negative, 0) and negative[0] <= -30 and negative[len(negative) - 1] >= 80)
+    var zeros = niceTicks(0, 0, 5)
+    check("ticks of nothing", len(zeros) >= 2 and zeros[0] == 0)
+
+    checkEq("escape", svgEscape("a<b & \"c\" é"), "a&lt;b &amp; &quot;c&quot; é")
+
+    var bar = drawBar(barDescription())
+    check("bar: well formed", wellFormed(bar))
+    check("bar: viewBox", contains(bar, "viewBox=\""))
+    check("bar: role", contains(bar, "role=\"img\""))
+    check("bar: title is the alt", contains(bar, "<title>Two bars per benchmark</title>"))
+    checkEq("bar: four bars", countOf(bar, "class=\"fig-bar"), 4)
+    check("bar: categories", contains(bar, ">map_numeric<") and contains(bar, ">fib<"))
+    check("bar: legend", contains(bar, ">before<") and contains(bar, ">after<"))
+    check("bar: a value printed", contains(bar, ">1594<"))
+    check("bar: no width attribute on the root", not contains(substring(bar, 0, indexOf(bar, ">")), "width="))
+
+    var sideways = barDescription()
+    sideways.horizontal = true
+    var side = drawBar(sideways)
+    check("horizontal: well formed", wellFormed(side))
+    checkEq("horizontal: four bars", countOf(side, "class=\"fig-bar"), 4)
+
+    var tricky = barDescription()
+    tricky.categories = ["a<b & \"c\" é", "x"]
+    check("escapes labels", contains(drawBar(tricky), "a&lt;b &amp; &quot;c&quot; é"))
+
+    var line = drawLine(lineDescription())
+    check("line: well formed", wellFormed(line))
+    checkEq("line: two lines", countOf(line, "class=\"fig-line"), 2)
+    check("line: x labels", contains(line, ">10k<"))
+    var logged = lineDescription()
+    logged.y.log = true
+    check("line: log axis drawn", wellFormed(drawLine(logged)))
+    var numeric = lineDescription()
+    numeric.x.values = [1, 10, 100]
+    check("line: numeric x", wellFormed(drawLine(numeric)))
+
+    // Edge data: drawn, never a division by zero
+    var allZero = barDescription()
+    allZero.series = [{name: "a", values: [0, 0]}]
+    check("edge data: all zero", wellFormed(drawBar(allZero)))
+    var below = barDescription()
+    below.series = [{name: "a", values: [-20, 50]}]
+    check("edge data: negative", wellFormed(drawBar(below)))
+    var single = barDescription()
+    single.categories = ["one"]
+    single.series = [{name: "a", values: [5]}]
+    check("edge data: one category", wellFormed(drawBar(single)))
+    var same = lineDescription()
+    same.series = [{name: "a", values: [3, 3, 3]}]
+    check("edge data: all equal", wellFormed(drawLine(same)))
+
+    // What does not fit its kind, and why
+    checkEq("check: a good bar", typeOf(checkDescription(barDescription())), "none")
+    checkEq("check: a good line", typeOf(checkDescription(lineDescription())), "none")
+    var uneven = barDescription()
+    uneven.series = [{name: "a", values: [1]}]
+    check("check: uneven series", contains(checkDescription(uneven), "values"))
+    var missing = barDescription()
+    missing.categories = none
+    check("check: missing categories", contains(checkDescription(missing), "categories"))
+    var logZero = lineDescription()
+    logZero.y.log = true
+    logZero.series = [{name: "a", values: [0, 1, 2]}]
+    check("check: log with a 0", contains(checkDescription(logZero), "log"))
+    var strange = barDescription()
+    strange.kind = "pie"
+    check("check: unknown kind", contains(checkDescription(strange), "pie"))
+    var words = barDescription()
+    words.series = [{name: "a", values: ["x", 2]}]
+    check("check: values must be numbers", contains(checkDescription(words), "number"))
+
+    checkEq("numbers of a bar", join(numbersOf(barDescription()), ","), "1594,300,117,280")
+}

@@ -18,6 +18,8 @@ import "lib/steps_publish"
 import "lib/state"
 import "lib/history"
 import "lib/console"
+import "lib/svg"
+import "lib/charts"
 import "string"
 import "algorithm"
 import "os" as os

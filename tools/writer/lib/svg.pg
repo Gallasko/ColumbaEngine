@@ -1,0 +1,124 @@
+// svg.pg - writing SVG for the article's figures: elements with classes only (the site's CSS
+// gives colours and fonts, so a figure follows the light and dark themes), text escaped, numbers
+// printed short, one element a line and never an empty line (a blank line would end the figure's
+// HTML block in the article's Markdown).
+
+import "string"
+import "algorithm"
+import "math"
+
+var SVG_FONT = 13
+var SVG_SMALL = 11
+
+fun svgEscape(text)
+{
+    if (typeOf(text) != "string")
+    {
+        text = toString(text)
+    }
+    return replace(replace(replace(replace(text, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"), "\"", "&quot;")
+}
+
+// A coordinate as the SVG gets it: one decimal at most
+fun svgNum(x)
+{
+    return formatNumber(x, 1)
+}
+
+// The root: a viewBox and no size (the figure scales to the column), its words for screen readers
+fun svgOpen(width, height, alt)
+{
+    return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + svgNum(width) + " " + svgNum(height) + "\" role=\"img\" class=\"fig\">\n<title>" + svgEscape(alt) + "</title>"
+}
+
+fun svgClose()
+{
+    return "</svg>"
+}
+
+// anchor: "start", "middle" or "end"
+fun svgText(x, y, text, cls, anchor)
+{
+    return "<text x=\"" + svgNum(x) + "\" y=\"" + svgNum(y) + "\" class=\"" + cls + "\" text-anchor=\"" + anchor + "\">" + svgEscape(text) + "</text>"
+}
+
+fun svgRect(x, y, w, h, cls)
+{
+    return "<rect x=\"" + svgNum(x) + "\" y=\"" + svgNum(y) + "\" width=\"" + svgNum(w) + "\" height=\"" + svgNum(h) + "\" class=\"" + cls + "\"/>"
+}
+
+fun svgRoundRect(x, y, w, h, r, cls)
+{
+    return "<rect x=\"" + svgNum(x) + "\" y=\"" + svgNum(y) + "\" width=\"" + svgNum(w) + "\" height=\"" + svgNum(h) + "\" rx=\"" + svgNum(r) + "\" class=\"" + cls + "\"/>"
+}
+
+fun svgLine(x1, y1, x2, y2, cls)
+{
+    return "<line x1=\"" + svgNum(x1) + "\" y1=\"" + svgNum(y1) + "\" x2=\"" + svgNum(x2) + "\" y2=\"" + svgNum(y2) + "\" class=\"" + cls + "\"/>"
+}
+
+fun svgPath(d, cls)
+{
+    return "<path d=\"" + d + "\" class=\"" + cls + "\"/>"
+}
+
+fun svgCircle(cx, cy, r, cls)
+{
+    return "<circle cx=\"" + svgNum(cx) + "\" cy=\"" + svgNum(cy) + "\" r=\"" + svgNum(r) + "\" class=\"" + cls + "\"/>"
+}
+
+var ASCII = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+
+// The width a text takes at a font size, estimated per character (no font metrics here); a byte
+// outside ASCII counts as part of a character of about 0.56 em (é, «: two bytes)
+fun textWidth(text, size)
+{
+    if (typeOf(text) != "string")
+    {
+        text = toString(text)
+    }
+    var em = 0.0
+    var i = 0
+    while (i < strlen(text))
+    {
+        var c = charAt(text, i)
+        if (indexOf(ASCII, c) < 0)
+        {
+            em = em + 0.28
+        }
+        else if (indexOf("il.,:;|!'", c) >= 0)
+        {
+            em = em + 0.3
+        }
+        else if (indexOf("MW@%", c) >= 0)
+        {
+            em = em + 0.9
+        }
+        else if (indexOf("ABCDEFGHIJKLMNOPQRSTUVXYZmw", c) >= 0)
+        {
+            em = em + 0.68
+        }
+        else
+        {
+            em = em + 0.56
+        }
+        i++
+    }
+    return em * size
+}
+
+// The text cut to a width, "…" at its end when cut; cut only after an ASCII byte, so a UTF-8
+// character is never split
+fun fitText(text, width, size)
+{
+    if (textWidth(text, size) <= width)
+    {
+        return text
+    }
+    var out = text
+    while (strlen(out) > 1 and (textWidth(out + "…", size) > width or indexOf(ASCII, charAt(out, strlen(out) - 1)) < 0))
+    {
+        out = substring(out, 0, strlen(out) - 1)
+    }
+    return out + "…"
+}
