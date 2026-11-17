@@ -1,0 +1,1 @@
+{"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"80\" onload=\"steal()\">\n\n<script>alert(1)</script>\n<rect x=\"1\" y=\"1\" width=\"50\" height=\"20\" fill=\"black\" onclick=\"x()\"/>\n<a href=\"https://evil.example\"><text x=\"4\" y=\"40\" fill=\"#fff\">cost</text></a>\n</svg>", "caption": "Costs by hand", "alt": "A table of costs"}

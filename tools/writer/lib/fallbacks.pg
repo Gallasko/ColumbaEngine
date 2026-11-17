@@ -1,0 +1,171 @@
+// fallbacks.pg - a figure's candidates from elsewhere than the PgScript drawing: an SVG Claude
+// writes (`visual-claude`), or a file the author gives (`visual-file`).
+
+import "string"
+import "algorithm"
+import "file"
+import "os" as os
+
+var IMAGE_KINDS = ["png", "jpg", "jpeg", "webp"]
+
+// The figure a fallback is for: args[1] an id (NN-k), or a chapter n with `--marker "<text>"`
+// (the figure made when the marker has none); the other words are `rest`
+fun figureTarget(config, slug, args)
+{
+    var marker = ""
+    var rest = []
+    var i = 2
+    while (i < len(args))
+    {
+        if (args[i] == "--marker" and i + 1 < len(args))
+        {
+            marker = args[i + 1]
+            i = i + 2
+        }
+        else
+        {
+            push(rest, args[i])
+            i++
+        }
+    }
+    if (isFigureId(args[1]))
+    {
+        return {figure: needFigure(config, slug, args[1]), rest: rest}
+    }
+    var n = chapterArg(args[1])
+    if (marker == "")
+    {
+        fail("name the figure by its id (NN-k), or give the chapter and --marker \"<text>\"")
+    }
+    var wanted = normalizeMarker(marker)
+    if (not has(visualMarkers(ownText(config, slug, n)), wanted))
+    {
+        fail("chapter " + toString(n) + " has no visual marker \"" + wanted + "\"")
+    }
+    var f = findFigure(config, slug, n, wanted)
+    if (typeOf(f) == "none")
+    {
+        f = newFigure(config, slug, n, wanted)
+    }
+    return {figure: f, rest: rest}
+}
+
+fun nextCandidate(figure)
+{
+    var k = 1
+    for (var c : figure.candidates)
+    {
+        if (c.n >= k)
+        {
+            k = c.n + 1
+        }
+    }
+    return k
+}
+
+// article visual-claude <slug> <id | n --marker "<text>"> ["note"]
+fun commandVisualClaude(config, slug, args)
+{
+    var opened = openToWrite(config, slug)
+    var target = figureTarget(config, slug, args)
+    var f = target.figure
+    var note = ""
+    if (len(target.rest) > 0)
+    {
+        note = target.rest[0]
+    }
+    var chapter = planChapter(opened.plan, f.chapter)
+    var text = ownText(config, slug, f.chapter)
+    var told = ""
+    if (note != "")
+    {
+        told = "The author's note (follow it): " + note
+    }
+    var values = {marker: f.marker, n: toString(f.chapter), title: chapter.title, facts: toString(chapter.facts), text: text, note: told}
+    var promptText = fill(prompt(config, "visualsvg"), values)
+    var schema = {type: "object", properties: {svg: {type: "string"}, caption: {type: "string"}, alt: {type: "string"}}, required: ["svg", "caption", "alt"]}
+    var answer = askClaude(config, "visualsvg", promptText, schema, "", [])
+    var cleaned = cleanSvg(answer.svg)
+    if (typeOf(cleaned.problem) == "string")
+    {
+        recordStep(config, slug, "visual-claude", "claude", {id: f.id, note: note, prompt: promptText, model: modelFor(config, "visualsvg"), svg: answer.svg, refused: cleaned.problem}, [])
+        fail("Claude's SVG cannot be used: " + cleaned.problem)
+    }
+    var k = nextCandidate(f)
+    writeText(figureDir(config, slug, f.id) + "/" + toString(k) + ".svg", cleaned.svg)
+    push(f.candidates, {n: k, kind: "svg", source: "claude", caption: answer.caption, alt: answer.alt, flags: []})
+    saveFigure(config, slug, f)
+    recordStep(config, slug, "visual-claude", "claude", {id: f.id, n: k, note: note, prompt: promptText, model: modelFor(config, "visualsvg"), svg: answer.svg}, [])
+    print(f.id + ": Claude's SVG is candidate " + toString(k))
+}
+
+fun extensionOf(path)
+{
+    var dot = -1
+    var i = 0
+    while (i < strlen(path))
+    {
+        if (charAt(path, i) == ".")
+        {
+            dot = i
+        }
+        if (charAt(path, i) == "/")
+        {
+            dot = -1
+        }
+        i++
+    }
+    if (dot < 0)
+    {
+        return ""
+    }
+    return toLowerCase(substring(path, dot + 1, strlen(path)))
+}
+
+// article visual-file <slug> <id | n --marker "<text>"> <path>
+fun commandVisualFile(config, slug, args)
+{
+    openToWrite(config, slug)
+    var target = figureTarget(config, slug, args)
+    var f = target.figure
+    if (len(target.rest) != 1)
+    {
+        fail("visual-file: give the file's path")
+    }
+    var path = target.rest[0]
+    if (not fileExists(path))
+    {
+        fail("no file " + path)
+    }
+    var ext = extensionOf(path)
+    var k = nextCandidate(f)
+    var dir = figureDir(config, slug, f.id)
+    var candidate = {n: k, kind: "image", source: "file", caption: "", alt: "", flags: []}
+    if (ext == "svg")
+    {
+        var cleaned = cleanSvg(exactText(path))
+        if (typeOf(cleaned.problem) == "string")
+        {
+            fail(path + ": " + cleaned.problem)
+        }
+        writeText(dir + "/" + toString(k) + ".svg", cleaned.svg)
+        candidate.kind = "svg"
+    }
+    else if (has(IMAGE_KINDS, ext))
+    {
+        var copied = os.call(["cp", path, dir + "/" + toString(k) + "." + ext])
+        if (copied.code != 0)
+        {
+            fail("could not copy " + path + ": " + trim(copied.err))
+        }
+        candidate.file = toString(k) + "." + ext
+    }
+    else
+    {
+        fail(path + ": a figure is an .svg, .png, .jpg, .jpeg or .webp file")
+    }
+    push(f.candidates, candidate)
+    saveFigure(config, slug, f)
+    recordStep(config, slug, "visual-file", "author", {id: f.id, n: k, path: path}, [])
+    print(f.id + ": " + path + " is candidate " + toString(k))
+}

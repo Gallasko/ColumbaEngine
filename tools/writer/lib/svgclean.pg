@@ -1,0 +1,282 @@
+// svgclean.pg - an SVG from outside (Claude's, or a file) made fit for the article: one <svg>
+// element kept, nothing that runs or reaches out (scripts, foreignObject, on* attributes, links
+// that are not #…), black and white made the site's ink and paper classes (so it reads in the
+// dark theme too), the root's size made its viewBox, no empty line.
+
+import "string"
+import "algorithm"
+
+var BLACKS = ["black", "#000", "#000000", "rgb(0,0,0)", "rgb(0, 0, 0)"]
+var WHITES = ["white", "#fff", "#ffffff", "rgb(255,255,255)", "rgb(255, 255, 255)"]
+
+// The text without every <name …>…</name> (or <name …/>)
+fun removeElement(text, name)
+{
+    while (true)
+    {
+        var at = indexOf(text, "<" + name)
+        if (at < 0)
+        {
+            return text
+        }
+        var after = substring(text, at, strlen(text))
+        var close = indexOf(after, "</" + name + ">")
+        var stop = 0
+        var tagEnd = indexOf(after, ">")
+        if (tagEnd > 0 and charAt(after, tagEnd - 1) == "/")
+        {
+            stop = tagEnd + 1
+        }
+        else if (close >= 0)
+        {
+            stop = close + strlen(name) + 3
+        }
+        else
+        {
+            return substring(text, 0, at)
+        }
+        text = substring(text, 0, at) + substring(after, stop, strlen(after))
+    }
+    return text
+}
+
+// A tag's attributes, in order: [{name, value}] (a value-less attribute has value none)
+fun tagAttributes(body)
+{
+    var out = []
+    var i = 0
+    var n = strlen(body)
+    while (i < n)
+    {
+        while (i < n and indexOf(" \t\r\n/", charAt(body, i)) >= 0)
+        {
+            i++
+        }
+        if (i >= n)
+        {
+            return out
+        }
+        var start = i
+        while (i < n and indexOf(" \t\r\n=/", charAt(body, i)) < 0)
+        {
+            i++
+        }
+        var name = substring(body, start, i)
+        while (i < n and indexOf(" \t\r\n", charAt(body, i)) >= 0)
+        {
+            i++
+        }
+        var value = none
+        if (i < n and charAt(body, i) == "=")
+        {
+            i++
+            while (i < n and indexOf(" \t\r\n", charAt(body, i)) >= 0)
+            {
+                i++
+            }
+            var quote = charAt(body, i)
+            if (quote == "\"" or quote == "'")
+            {
+                i++
+                var vstart = i
+                while (i < n and charAt(body, i) != quote)
+                {
+                    i++
+                }
+                value = substring(body, vstart, i)
+                i++
+            }
+            else
+            {
+                var vstart = i
+                while (i < n and indexOf(" \t\r\n", charAt(body, i)) < 0)
+                {
+                    i++
+                }
+                value = substring(body, vstart, i)
+            }
+        }
+        if (name != "")
+        {
+            push(out, {name: name, value: value})
+        }
+    }
+    return out
+}
+
+fun numberOfSize(value)
+{
+    if (typeOf(value) != "string")
+    {
+        return none
+    }
+    var v = trim(replace(value, "px", ""))
+    if (v == "" or not allDigitsText(replace(v, ".", "")))
+    {
+        return none
+    }
+    return v
+}
+
+// One opening tag (its text between < and >) made safe
+fun cleanTag(tag, isRoot)
+{
+    var selfClosing = endsWith(trim(tag), "/")
+    var space = 0
+    while (space < strlen(tag) and indexOf(" \t\r\n/", charAt(tag, space)) < 0)
+    {
+        space++
+    }
+    var name = substring(tag, 0, space)
+    var attrs = tagAttributes(substring(tag, space, strlen(tag)))
+    var own = []
+    var classes = []
+    var kept = []
+    var width = none
+    var height = none
+    var hasViewBox = false
+    for (var a : attrs)
+    {
+        var lname = toLowerCase(a.name)
+        var lvalue = ""
+        if (typeOf(a.value) == "string")
+        {
+            lvalue = trim(toLowerCase(a.value))
+        }
+        if (startsWith(lname, "on"))
+        {
+            // runs code: dropped
+        }
+        else if ((lname == "href" or lname == "xlink:href") and not startsWith(lvalue, "#"))
+        {
+            // reaches out: dropped
+        }
+        else if (lname == "class" and typeOf(a.value) == "string")
+        {
+            push(own, a.value)
+        }
+        else if ((lname == "fill" or lname == "stroke") and has(BLACKS, lvalue))
+        {
+            push(classes, "fig-ink")
+        }
+        else if ((lname == "fill" or lname == "stroke") and has(WHITES, lvalue))
+        {
+            push(classes, "fig-paper")
+        }
+        else if (isRoot and lname == "width")
+        {
+            width = numberOfSize(a.value)
+        }
+        else if (isRoot and lname == "height")
+        {
+            height = numberOfSize(a.value)
+        }
+        else
+        {
+            if (lname == "viewbox")
+            {
+                hasViewBox = true
+            }
+            push(kept, a)
+        }
+    }
+    if (isRoot)
+    {
+        if (not hasViewBox and typeOf(width) == "string" and typeOf(height) == "string")
+        {
+            push(kept, {name: "viewBox", value: "0 0 " + width + " " + height})
+        }
+        push(classes, "fig")
+        push(kept, {name: "role", value: "img"})
+    }
+    var out = "<" + name
+    for (var a : kept)
+    {
+        if (typeOf(a.value) == "none")
+        {
+            out = out + " " + a.name
+        }
+        else
+        {
+            out = out + " " + a.name + "=\"" + replace(a.value, "\"", "&quot;") + "\""
+        }
+    }
+    // The element's own classes first, then those that stand for its colours
+    for (var c : classes)
+    {
+        push(own, c)
+    }
+    if (len(own) > 0)
+    {
+        out = out + " class=\"" + join(own, " ") + "\""
+    }
+    if (selfClosing)
+    {
+        out = out + "/"
+    }
+    return out + ">"
+}
+
+// {svg, problem}: the cleaned SVG, or why there is none
+fun cleanSvg(text)
+{
+    if (typeOf(text) != "string")
+    {
+        return {svg: none, problem: "no SVG given"}
+    }
+    var start = indexOf(text, "<svg")
+    if (start < 0)
+    {
+        return {svg: none, problem: "no <svg> element"}
+    }
+    var rest = substring(text, start, strlen(text))
+    var end = indexOf(rest, "</svg>")
+    if (end < 0)
+    {
+        return {svg: none, problem: "the <svg> element is not closed"}
+    }
+    var svg = substring(rest, 0, end + 6)
+    svg = removeElement(svg, "script")
+    svg = removeElement(svg, "foreignObject")
+
+    // Every opening tag rebuilt; closing tags, comments and text as they are
+    var out = ""
+    var root = true
+    while (true)
+    {
+        var lt = indexOf(svg, "<")
+        if (lt < 0)
+        {
+            out = out + svg
+            break
+        }
+        out = out + substring(svg, 0, lt)
+        var after = substring(svg, lt + 1, strlen(svg))
+        var gt = indexOf(after, ">")
+        if (gt < 0)
+        {
+            break
+        }
+        var tag = substring(after, 0, gt)
+        if (startsWith(tag, "/") or startsWith(tag, "!") or startsWith(tag, "?"))
+        {
+            out = out + "<" + tag + ">"
+        }
+        else
+        {
+            out = out + cleanTag(tag, root)
+            root = false
+        }
+        svg = substring(after, gt + 1, strlen(after))
+    }
+
+    var lines = []
+    for (var line : split(out, "\n"))
+    {
+        if (trim(line) != "")
+        {
+            push(lines, line)
+        }
+    }
+    return {svg: join(lines, "\n"), problem: none}
+}

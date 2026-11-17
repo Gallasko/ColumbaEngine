@@ -295,7 +295,7 @@ fun makeRound(config, slug, plan, chapter, text, figure, note)
         }
         else
         {
-            var cleaned = cleanClaudeSvg(d.svg)
+            var cleaned = cleanSvg(d.svg)
             if (typeOf(cleaned.problem) == "string")
             {
                 push(refused, {kind: "svg", why: cleaned.problem})
@@ -333,16 +333,6 @@ fun makeRound(config, slug, plan, chapter, text, figure, note)
     {
         print("  refused " + r.kind + ": " + r.why)
     }
-}
-
-// Claude's SVG, until the fallbacks clean it: kept when it is one <svg> element
-fun cleanClaudeSvg(text)
-{
-    if (typeOf(text) != "string" or not startsWith(trim(text), "<svg") or not endsWith(trim(text), "</svg>"))
-    {
-        return {svg: none, problem: "not an <svg> element"}
-    }
-    return {svg: trim(text), problem: none}
 }
 
 // article visual <slug> <n> [--marker "<text>"] [--again "note"]

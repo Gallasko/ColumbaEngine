@@ -22,11 +22,13 @@ import "lib/svg"
 import "lib/charts"
 import "lib/flow"
 import "lib/visuals"
+import "lib/svgclean"
+import "lib/fallbacks"
 import "string"
 import "algorithm"
 import "os" as os
 
-var USAGE = "usage: article <command>\n  ideas [--again] [--days N] [\"a direction\"]\n                        new ideas from recent work (--again: the last 60 days again)\n  ideas list            the ideas by status\n  idea \"<title>\" [\"notes\"]\n                        an idea of your own, accepted\n  accept <id>           keep a new idea for later\n  decline <id>          drop an idea\n  restore <id>          a declined idea back to sort\n  notes <id> \"<text>\"   your notes on an idea, until it is planned\n  plan <id> [--again]   a teaching plan for an idea\n  code <slug> <n>       the engine code chapter n needs\n  draft <slug> <n> [--again] [\"instructions\"]\n                        chapter n in every voice (instructions: what this draft should do)\n  pick <slug> <n> <voice> [--replace]\n                        keep a draft\n  mine <slug> <n>       keep the chapter you wrote\n  stitch <slug>         the article written into the site\n  share <slug>          Reddit and X posts, printed to paste\n  status <slug>         where an article stands\n  state <slug>          the same as JSON, with the next step (for the Writer app)\n  ask <slug> \"<request>\" [--file F] [--from L:C --to L:C]\n                        a turn of the article's console (L 1-based, C a byte column)\n  apply <slug> <id>     the pending proposal written into the files\n  reject <slug> <id>    the pending proposal dropped\n  proposal <slug> --json\n                        what the pending proposal makes of each file, nothing written\n  converse <slug> --new a new conversation (Claude forgets the turns before)\n  conversation <slug> --json\n                        the conversation and the pending proposal, as JSON\n  fits <slug> <n>       chapter n still fits its changed plan\n  visual <slug> <n> [--marker \"<text>\"] [--again [\"note\"]]\n                        candidate figures for the visual markers of chapter n\n  visual-pick <slug> <id> <k>\n                        figure id's candidate k is the one\n  visual-draw <slug> <id>\n                        a figure's descriptions drawn again (after a hand edit)\n  edited <slug|-> <file> [--outside]\n                        record the author's change to a file in the history (-: guide, voices, questions)\n  articles --json       every article and its next step, as JSON\n  ideas list --json     the ideas as JSON"
+var USAGE = "usage: article <command>\n  ideas [--again] [--days N] [\"a direction\"]\n                        new ideas from recent work (--again: the last 60 days again)\n  ideas list            the ideas by status\n  idea \"<title>\" [\"notes\"]\n                        an idea of your own, accepted\n  accept <id>           keep a new idea for later\n  decline <id>          drop an idea\n  restore <id>          a declined idea back to sort\n  notes <id> \"<text>\"   your notes on an idea, until it is planned\n  plan <id> [--again]   a teaching plan for an idea\n  code <slug> <n>       the engine code chapter n needs\n  draft <slug> <n> [--again] [\"instructions\"]\n                        chapter n in every voice (instructions: what this draft should do)\n  pick <slug> <n> <voice> [--replace]\n                        keep a draft\n  mine <slug> <n>       keep the chapter you wrote\n  stitch <slug>         the article written into the site\n  share <slug>          Reddit and X posts, printed to paste\n  status <slug>         where an article stands\n  state <slug>          the same as JSON, with the next step (for the Writer app)\n  ask <slug> \"<request>\" [--file F] [--from L:C --to L:C]\n                        a turn of the article's console (L 1-based, C a byte column)\n  apply <slug> <id>     the pending proposal written into the files\n  reject <slug> <id>    the pending proposal dropped\n  proposal <slug> --json\n                        what the pending proposal makes of each file, nothing written\n  converse <slug> --new a new conversation (Claude forgets the turns before)\n  conversation <slug> --json\n                        the conversation and the pending proposal, as JSON\n  fits <slug> <n>       chapter n still fits its changed plan\n  visual <slug> <n> [--marker \"<text>\"] [--again [\"note\"]]\n                        candidate figures for the visual markers of chapter n\n  visual-pick <slug> <id> <k>\n                        figure id's candidate k is the one\n  visual-claude <slug> <id | n --marker \"<text>\"> [\"note\"]\n                        Claude draws the figure as SVG itself: one more candidate\n  visual-file <slug> <id | n --marker \"<text>\"> <path>\n                        an .svg, .png, .jpg or .webp of yours as one more candidate\n  visual-draw <slug> <id>\n                        a figure's descriptions drawn again (after a hand edit)\n  edited <slug|-> <file> [--outside]\n                        record the author's change to a file in the history (-: guide, voices, questions)\n  articles --json       every article and its next step, as JSON\n  ideas list --json     the ideas as JSON"
 
 // The arguments after the command
 fun commandArgs()
@@ -169,6 +171,16 @@ fun main()
     if (command == "visual-pick" and len(args) == 3)
     {
         commandVisualPick(config, args[0], args[1], args[2])
+        return
+    }
+    if (command == "visual-claude" and len(args) >= 2)
+    {
+        commandVisualClaude(config, args[0], args)
+        return
+    }
+    if (command == "visual-file" and len(args) >= 3)
+    {
+        commandVisualFile(config, args[0], args)
         return
     }
     if (command == "visual-draw" and len(args) == 2)

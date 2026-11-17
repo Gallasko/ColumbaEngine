@@ -104,6 +104,12 @@ after editing a description, `article visual-draw <slug> <id>` draws it again. A
 found in the chapter's facts, text or code is flagged. Every round, pick and redraw is in the
 history.
 
+Fallbacks, each one more candidate (name the figure by its id, or by `<n> --marker "<text>"` when
+it has none yet): `article visual-claude <slug> <id> ["note"]` has Claude write the SVG;
+`article visual-file <slug> <id> <path>` takes an `.svg`, `.png`, `.jpg`, `.jpeg` or `.webp`.
+Every outside SVG is cleaned (`lib/svgclean.pg`): no script, foreignObject, `on*` attribute or
+outside link; black and white become the site's ink and paper.
+
 ## Tests
 
 ```bash
