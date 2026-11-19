@@ -61,8 +61,9 @@ namespace writer
     // The reply of `ask`'s last line
     std::optional<std::string> askReply(const Json& json);
 
-    // {"ask", slug, request} [--file F] [--from L:C --to L:C], L 1-based
-    std::vector<std::string> askArgs(const std::string& slug, const std::string& request, const std::string& file, const std::optional<Selection>& selection);
+    // {"ask", slug, request} [--file F] [--from L:C --to L:C] [--figure NN-k], L 1-based; the
+    // figure: the one whose marker the cursor is on, for Claude to see and fix
+    std::vector<std::string> askArgs(const std::string& slug, const std::string& request, const std::string& file, const std::optional<Selection>& selection, const std::string& figure = "");
 
     // Plain text (the box shows Markdown's markers): per turn "You: …", "   about «selection»",
     // "Claude: …", "   (outcome)"; turns apart by a blank line

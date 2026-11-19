@@ -1,0 +1,1 @@
+{"reply": "The second bar now reads 118.", "why": "A value fixed.", "changes": [{"file": "visuals/02-1/1.json", "before": "117", "after": "118"}]}

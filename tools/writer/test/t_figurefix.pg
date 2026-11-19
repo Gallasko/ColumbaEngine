@@ -1,0 +1,53 @@
+// t_figurefix.pg - the "figurefix" test group (run.pg imports it): Claude fixing a figure from the console.
+
+import "string"
+import "algorithm"
+import "file"
+import "os" as os
+
+if (wants("figurefix"))
+{
+    var site = plannedSite()
+    var slug = PLANNED_SLUG
+    var dir = site + "/writer/articles/" + slug
+    var config = readJson(site + "/writer/config.json")
+    config.chrome = tool + "/test/fake-chrome.sh"
+    writeJson(site + "/writer/config.json", config)
+    var log = site + "/fake.log"
+    var env = "FAKE_CLAUDE_LOG=" + shq(log)
+    writeText(dir + "/chapters/02.md", "Text, 300 of them.\n<!-- visual: lookup times before and after -->\nEnd.\n")
+    runTool(site, ["visual", slug, "2"], "")
+    runTool(site, ["visual-pick", slug, "02-1", "1"], "")
+
+    var r = runTool(site, ["ask", slug, "The labels overlap", "--file", "chapters/02.md", "--figure", "02-1"], env + " FAKE_CLAUDE_VARIANT=figure")
+    checkEq("ask with a figure: exit 0", r.code, 0)
+    var logged = readFile(log)
+    check("the figure's description in the prompt", contains(logged, "\"categories\""))
+    check("the figure's file named", contains(logged, "visuals/02-1/1.json"))
+    check("the picture rendered", fileExists(dir + "/visuals/02-1/render/1.png"))
+    check("the picture's path in the prompt", contains(logged, "/visuals/02-1/render/1.png"))
+    check("no site CSS: the built-in figure styles", contains(readFile(dir + "/visuals/02-1/render/1.html"), "--fig-1"))
+    check("Claude may read the picture", contains(logged, "arg: " + dir + "/visuals/02-1/render"))
+    var p = jsonOut(r).proposal
+    checkEq("a proposal on the description", p.changes[0].file, "visuals/02-1/1.json")
+
+    checkEq("apply: exit 0", runTool(site, ["apply", slug, p.id], "").code, 0)
+    check("apply: the description changed", contains(readFile(dir + "/visuals/02-1/1.json"), "118"))
+    check("apply: drawn again", contains(readFile(dir + "/visuals/02-1/1.svg"), ">118<"))
+
+    var drawn = readFile(dir + "/visuals/02-1/1.svg")
+    var bad = jsonOut(runTool(site, ["ask", slug, "Break it", "--file", "chapters/02.md", "--figure", "02-1"], "FAKE_CLAUDE_VARIANT=figure-broken")).proposal
+    var refused = runTool(site, ["apply", slug, bad.id], "")
+    checkEq("apply of a broken description: exit 1", refused.code, 1)
+    check("apply of a broken description: says why", contains(refused.out, "pie"))
+    check("apply of a broken description: nothing written", not contains(readFile(dir + "/visuals/02-1/1.json"), "pie"))
+    checkEq("apply of a broken description: the drawing kept", readFile(dir + "/visuals/02-1/1.svg"), drawn)
+
+    var noChrome = readJson(site + "/writer/config.json")
+    noChrome.chrome = site + "/no-such-chrome"
+    writeJson(site + "/writer/config.json", noChrome)
+    writeFile(log, "")
+    checkEq("no chrome: still asks", runTool(site, ["ask", slug, "Look", "--file", "chapters/02.md", "--figure", "02-1"], env + " FAKE_CLAUDE_VARIANT=none").code, 0)
+    check("no chrome: says there is no picture", contains(readFile(log), "no picture"))
+    checkEq("an unknown figure: exit 1", runTool(site, ["ask", slug, "Look", "--figure", "09-9"], "").code, 1)
+}

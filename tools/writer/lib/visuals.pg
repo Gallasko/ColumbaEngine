@@ -131,13 +131,41 @@ fun figureIds(config, slug, n)
     return out
 }
 
+// Every figure of the article, by id
+fun allFigureIds(config, slug)
+{
+    var out = []
+    var root = visualsDir(config, slug)
+    if (not os.isDir(root))
+    {
+        return out
+    }
+    var listed = os.listDir(root)
+    sort(listed)
+    for (var name : listed)
+    {
+        if (isFigureId(name) and fileExists(root + "/" + name + "/figure.json"))
+        {
+            push(out, name)
+        }
+    }
+    return out
+}
+
+// The figure of a marker in chapter n: by its text, whichever chapter it was made in (a marker
+// moved to another chapter keeps its figure, which follows it there)
 fun findFigure(config, slug, n, marker)
 {
-    for (var id : figureIds(config, slug, n))
+    for (var id : allFigureIds(config, slug))
     {
         var f = loadFigure(config, slug, id)
         if (typeOf(f) == "table" and f.marker == marker)
         {
+            if (f.chapter != n)
+            {
+                f.chapter = n
+                saveFigure(config, slug, f)
+            }
             return f
         }
     }
@@ -554,7 +582,7 @@ fun chapterFigures(config, slug, n, text)
         return out
     }
     var markers = visualMarkers(text)
-    for (var id : figureIds(config, slug, n))
+    for (var id : allFigureIds(config, slug))
     {
         var f = loadFigure(config, slug, id)
         if (typeOf(f) == "table" and has(markers, f.marker))

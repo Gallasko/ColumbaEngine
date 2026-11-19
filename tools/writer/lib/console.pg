@@ -174,7 +174,7 @@ fun changeProblem(config, slug, change, changeable)
 
 fun askOptions(args)
 {
-    var options = {file: "", fromAt: "", toAt: ""}
+    var options = {file: "", fromAt: "", toAt: "", figure: ""}
     var i = 2
     while (i < len(args))
     {
@@ -191,6 +191,11 @@ fun askOptions(args)
         else if (args[i] == "--to" and i + 1 < len(args))
         {
             options.toAt = args[i + 1]
+            i = i + 2
+        }
+        else if (args[i] == "--figure" and i + 1 < len(args))
+        {
+            options.figure = args[i + 1]
             i = i + 2
         }
         else
@@ -252,14 +257,30 @@ fun commandAsk(config, slug, request, options)
         selected = "In " + fileName + ", from " + selection["from"] + " to " + selection.to + " (line:byte):\n<<<\n" + selection.text + "\n>>>"
     }
     var changeable = changeableFiles(config, slug)
+    // A figure asked about: its source and a picture of it; its source files changeable
+    var figureText = "(none)"
+    var dirs = [config.engine]
+    if (options.figure != "")
+    {
+        var context = figureContext(config, slug, needFigure(config, slug, options.figure))
+        figureText = context.text
+        for (var rel : context.files)
+        {
+            push(changeable, rel)
+        }
+        for (var d : context.dirs)
+        {
+            push(dirs, d)
+        }
+    }
     var listed = []
     for (var rel : changeable)
     {
         push(listed, "- " + rel)
     }
-    var values = {plan: exactText(dir + "/plan.md"), fileName: fileName, file: fileBody, selection: selected, conversation: conversationText(conversationTurns(config, slug)), changeable: join(listed, "\n"), request: request}
+    var values = {plan: exactText(dir + "/plan.md"), fileName: fileName, file: fileBody, selection: selected, conversation: conversationText(conversationTurns(config, slug)), changeable: join(listed, "\n"), request: request, figure: figureText}
     var text = fill(prompt(config, "ask"), values)
-    var answer = askClaude(config, "ask", text, askSchema(), "Read,Grep,Glob", [config.engine])
+    var answer = askClaude(config, "ask", text, askSchema(), "Read,Grep,Glob", dirs)
 
     // A proposal still pending is replaced by this turn's (kept when the call failed: askClaude
     // stopped the command)
@@ -419,6 +440,17 @@ fun proposalResult(config, slug, pending)
             text = substring(text, 0, p.at) + p.after + substring(text, p.end, strlen(text))
             j--
         }
+        // A figure's file must still be one: a description that fits its kind, a clean SVG
+        if (startsWith(file, "visuals/"))
+        {
+            var checked = checkFigureFile(file, text)
+            if (typeOf(checked.problem) == "string")
+            {
+                result.problem = checked.problem
+                return result
+            }
+            text = checked.text
+        }
         result.applied[file] = text
     }
     return result
@@ -444,6 +476,7 @@ fun commandApply(config, slug, id)
     {
         writeText(dir + "/" + file, result.applied[file])
     }
+    redrawChanged(config, slug, result.files)
     recordStep(config, slug, "accepted", "author", {proposal: id}, result.files)
     clearProposal(config, slug)
     print("applied " + toString(len(pending.changes)) + " change(s) to " + join(result.files, ", "))

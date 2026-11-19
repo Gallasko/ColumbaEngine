@@ -218,3 +218,12 @@ TEST(WriterConsole, FigureForMatchesByText)
     EXPECT_EQ(figureFor(c, "lookup times")->id, "01-1");
     EXPECT_EQ(figureFor(c, "lookup time"), nullptr);
 }
+
+// A request about a figure (the cursor on its marker) names it, for the console's Claude to fix it
+TEST(WriterConsole, AskArgsWithAFigure)
+{
+    EXPECT_EQ(askArgs("a-b", "Labels overlap", "chapters/01.md", std::nullopt, "01-1"),
+              (std::vector<std::string>{"ask", "a-b", "Labels overlap", "--file", "chapters/01.md", "--figure", "01-1"}));
+    EXPECT_EQ(askArgs("a-b", "Why?", "chapters/01.md", std::nullopt, ""),
+              (std::vector<std::string>{"ask", "a-b", "Why?", "--file", "chapters/01.md"}));
+}

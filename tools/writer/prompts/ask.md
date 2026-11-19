@@ -18,6 +18,12 @@ The conversation so far:
 
 {{conversation}}
 
+The figure the author is asking about, if any (to fix it, change its source file: a
+description is drawn again by the tool, an SVG is used as it is; Read its picture first to see
+what is wrong):
+
+{{figure}}
+
 The files a change may name (paths relative to the article; nothing else, never a draft):
 
 {{changeable}}

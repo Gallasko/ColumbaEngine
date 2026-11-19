@@ -1,0 +1,222 @@
+// figurefix.pg - a figure shown to the console's Claude so it can fix it: its source (the
+// description, or the SVG) and a picture of it as the site shows it (headless Chrome with the
+// site's CSS), which Claude may Read; the source files may be changed by a proposal, checked
+// before anything is written, a description drawn again once applied.
+
+import "string"
+import "algorithm"
+import "file"
+import "os" as os
+
+// The figure styles of the site (light theme), for a site whose CSS is not found
+var FIGURE_CSS = ":root{--bg-primary:#fff;--bg-card:#fff;--text-primary:#1a1a1a;--text-secondary:#6c757d;--text-muted:#adb5bd;--border:#e9ecef;--accent:#6366f1;--fig-1:#6366f1;--fig-2:#10b981;--fig-3:#f59e0b;--fig-4:#ef4444}body{font-family:sans-serif}svg.fig{display:block;width:100%;height:auto}.fig text{fill:var(--text-primary);font-size:13px}.fig .fig-label,.fig .fig-legend,.fig .fig-value,.fig .fig-note,.fig .fig-edge-label{fill:var(--text-secondary);font-size:11px}.fig .fig-heading{font-weight:600}.fig .fig-grid{stroke:var(--border)}.fig .fig-axis{stroke:var(--text-muted)}.fig .s1{fill:var(--fig-1)}.fig .s2{fill:var(--fig-2)}.fig .s3{fill:var(--fig-3)}.fig .s4{fill:var(--fig-4)}.fig .fig-line{fill:none;stroke-width:2}.fig .fig-line.s1{stroke:var(--fig-1)}.fig .fig-line.s2{stroke:var(--fig-2)}.fig .fig-line.s3{stroke:var(--fig-3)}.fig .fig-line.s4{stroke:var(--fig-4)}.fig .fig-node{fill:var(--bg-card);stroke:var(--accent);stroke-width:1.5}.fig .fig-edge{fill:none;stroke:var(--text-secondary);stroke-width:1.5}.fig .fig-arrowhead{fill:var(--text-secondary)}.fig .fig-edge-label-bg{fill:var(--bg-primary)}.fig .fig-ink{fill:var(--text-primary)}.fig .fig-ink-line{stroke:var(--text-primary)}.fig .fig-muted{fill:var(--text-secondary)}.fig .fig-accent{fill:var(--accent)}.fig .fig-paper{fill:var(--bg-primary)}.fig .fig-paper-line{stroke:var(--bg-primary)}"
+
+// The candidates shown: the chosen one, or every one while none is chosen
+fun shownCandidates(figure)
+{
+    var out = []
+    for (var c : figure.candidates)
+    {
+        if (typeOf(figure.chosen) == "none" or c.n == figure.chosen)
+        {
+            push(out, c)
+        }
+    }
+    return out
+}
+
+// The file of a candidate a proposal may change (none for a raster image)
+fun candidateSource(figure, c)
+{
+    if (typeOf(c.file) == "string")
+    {
+        return none
+    }
+    if (c.source == "pgscript")
+    {
+        return "visuals/" + figure.id + "/" + toString(c.n) + ".json"
+    }
+    return "visuals/" + figure.id + "/" + toString(c.n) + ".svg"
+}
+
+fun chromeOf(config)
+{
+    var chrome = "google-chrome"
+    if (typeOf(config.chrome) == "string" and config.chrome != "")
+    {
+        chrome = config.chrome
+    }
+    if (startsWith(chrome, "/"))
+    {
+        if (fileExists(chrome))
+        {
+            return chrome
+        }
+        return none
+    }
+    if (os.call(["which", chrome]).code != 0)
+    {
+        return none
+    }
+    return chrome
+}
+
+// The viewBox's height for a width of 760, or 480
+fun renderHeight(svg)
+{
+    var at = indexOf(svg, "viewBox=\"")
+    if (at < 0)
+    {
+        return 480
+    }
+    var rest = substring(svg, at + 9, strlen(svg))
+    var parts = split(substring(rest, 0, indexOf(rest, "\"")), " ")
+    if (len(parts) != 4)
+    {
+        return 480
+    }
+    var w = toFloat(parts[2])
+    var h = toFloat(parts[3])
+    if (w <= 0)
+    {
+        return 480
+    }
+    return min2(2000, toInt(760.0 * h / w) + 80)
+}
+
+// The candidate drawn as a PNG the way the site shows it; its path, or none (no Chrome, a raster)
+fun renderCandidate(config, slug, figure, c)
+{
+    var dir = figureDir(config, slug, figure.id)
+    if (typeOf(c.file) == "string")
+    {
+        return dir + "/" + c.file
+    }
+    var svg = exactText(dir + "/" + toString(c.n) + ".svg")
+    var chrome = chromeOf(config)
+    if (typeOf(svg) == "none" or typeOf(chrome) == "none")
+    {
+        return none
+    }
+    var renderDir = dir + "/render"
+    os.makeDir(renderDir)
+    var css = ""
+    for (var name : ["global.css", "prose.css"])
+    {
+        var text = fileText(config.site + "/src/styles/" + name)
+        if (typeOf(text) == "string")
+        {
+            css = css + text + "\n"
+        }
+    }
+    if (css == "")
+    {
+        css = FIGURE_CSS
+    }
+    var html = renderDir + "/" + toString(c.n) + ".html"
+    writeText(html, "<!doctype html><html><head><meta charset=\"utf-8\"><style>" + css + "body{margin:16px;background:var(--bg-primary)}</style></head><body><div class=\"prose\"><figure class=\"article-figure\">" + svg + "</figure></div></body></html>")
+    var png = renderDir + "/" + toString(c.n) + ".png"
+    os.call(["rm", "-f", png])
+    os.call([chrome, "--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars", "--user-data-dir=" + renderDir + "/chrome", "--screenshot=" + png, "--window-size=820," + toString(renderHeight(svg)), "file://" + html])
+    if (not fileExists(png))
+    {
+        return none
+    }
+    return png
+}
+
+// What the console's prompt says of a figure: {text, files, dirs}
+fun figureContext(config, slug, figure)
+{
+    var parts = ["The figure for the marker \"" + figure.marker + "\" (" + figure.id + "):"]
+    var files = []
+    var dirs = []
+    for (var c : shownCandidates(figure))
+    {
+        var head = "- candidate " + toString(c.n) + ", a " + toString(c.kind) + " (" + toString(c.source) + ")"
+        if (c.n == figure.chosen)
+        {
+            head = head + ", the one chosen"
+        }
+        push(parts, head)
+        var rel = candidateSource(figure, c)
+        if (typeOf(rel) == "string")
+        {
+            push(files, rel)
+            push(parts, "  its source, " + rel + " (a change to it is drawn again):\n<<<\n" + toString(exactText(articleDir(config, slug) + "/" + rel)) + "\n>>>")
+        }
+        else
+        {
+            push(parts, "  an image file: it cannot be changed, only replaced")
+        }
+        var picture = renderCandidate(config, slug, figure, c)
+        if (typeOf(picture) == "string")
+        {
+            push(parts, "  how it looks on the site: " + picture + " (Read it to see it)")
+            push(dirs, dirOf(picture))
+        }
+        else
+        {
+            push(parts, "  no picture of it (Chrome was not found): judge from the source")
+        }
+    }
+    return {text: join(parts, "\n"), files: files, dirs: dirs}
+}
+
+// The applied text of a figure's file checked: {text, problem} (an SVG cleaned)
+fun checkFigureFile(rel, text)
+{
+    if (endsWith(rel, ".json"))
+    {
+        var bad = json.check(text)
+        if (typeOf(bad) == "string")
+        {
+            return {text: text, problem: rel + " would not be JSON: " + bad}
+        }
+        var why = checkDescription(json.parse(text))
+        if (typeOf(why) == "string")
+        {
+            return {text: text, problem: rel + ": " + why}
+        }
+        return {text: text, problem: none}
+    }
+    var cleaned = cleanSvg(text)
+    if (typeOf(cleaned.problem) == "string")
+    {
+        return {text: text, problem: rel + ": " + cleaned.problem}
+    }
+    return {text: cleaned.svg, problem: none}
+}
+
+// After a proposal changed figure descriptions: each drawn again, its flags too
+fun redrawChanged(config, slug, rels)
+{
+    for (var rel : rels)
+    {
+        if (startsWith(rel, "visuals/") and endsWith(rel, ".json"))
+        {
+            var parts = split(rel, "/")
+            var f = loadFigure(config, slug, parts[1])
+            var n = toInt(substring(parts[2], 0, strlen(parts[2]) - 5))
+            var d = json.parse(exactText(articleDir(config, slug) + "/" + rel))
+            var text = exactText(chapterFile(config, slug, f.chapter, ""))
+            if (typeOf(text) == "none")
+            {
+                text = ""
+            }
+            var chapter = planChapter(loadPlan(config, slug), f.chapter)
+            writeText(figureDir(config, slug, f.id) + "/" + toString(n) + ".svg", drawDescription(d))
+            for (var c : f.candidates)
+            {
+                if (c.n == n)
+                {
+                    c.kind = d.kind
+                    c.caption = textOr(d.caption, "")
+                    c.alt = textOr(d.alt, "")
+                    c.flags = numberFlags(d, chapterHaystack(config, slug, chapter, text))
+                }
+            }
+            saveFigure(config, slug, f)
+        }
+    }
+}

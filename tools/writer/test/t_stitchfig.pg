@@ -44,3 +44,24 @@ if (wants("stitchfig2"))
     runTool(site, ["visual-pick", slug, "03-1", "2"], "")
     checkEq("another pick: due again", jsonOut(runTool(site, ["state", slug], "")).next.step, "stitch")
 }
+
+// A marker moved to another chapter keeps its figure
+if (wants("stitchfig3"))
+{
+    var site = keptSite()
+    var slug = PLANNED_SLUG
+    var dir = site + "/writer/articles/" + slug
+    writeText(dir + "/chapters/02.md", "Two.\n\n<!-- visual: lookup times before and after -->\n")
+    runTool(site, ["visual", slug, "2"], "")
+    runTool(site, ["visual-pick", slug, "02-1", "1"], "")
+    writeText(dir + "/chapters/02.md", "Two, no figure now.\n")
+    writeText(dir + "/chapters/03.md", "Three.\n\n<!-- visual: lookup times before and after -->\n")
+    var st = jsonOut(runTool(site, ["state", slug], ""))
+    checkEq("moved: no figure left in chapter 2", len(st.chapters[1].figures), 0)
+    checkEq("moved: the figure in chapter 3", st.chapters[2].figures[0].id, "02-1")
+    var again = runTool(site, ["visual", slug, "3"], "")
+    check("moved: no new round for it", contains(again.out, "skipped 02-1"))
+    runTool(site, ["stitch", slug], "")
+    var post = readFile(site + "/" + blogPath(slug))
+    check("moved: stitched in chapter 3", contains(post, "<figure class=\"article-figure\">") and not contains(post, "<!-- visual: lookup"))
+}

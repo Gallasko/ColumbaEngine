@@ -223,7 +223,10 @@ namespace writer
         const std::string request = trimmed(fieldText(consoleInput));
         if (request.empty())
             return;
-        const auto args = askArgs(slug, request, consoleFile(), currentSelection());
+        // The cursor on a marker that has a figure: Claude sees it (its source, a picture) to fix it
+        const auto here = figureHere();
+        const std::string figure = here and here->figure ? here->figure->id : "";
+        const auto args = askArgs(slug, request, consoleFile(), currentSelection(), figure);
         requestRun(args, "");
         // Emptied once it runs; kept when it could not start (a command running)
         if (app.busy and app.runningArgs == args)
@@ -346,8 +349,11 @@ namespace writer
         button("console.send", x0 + w - sendW, iy, sendW, 30.0f, "Send", idle, [this]() { sendAsk(); });
 
         const auto selection = currentSelection();
+        const auto figureHereNow = figureHere();
         std::string about;
-        if (selection)
+        if (figureHereNow and figureHereNow->figure and not selection)
+            about = "About figure " + figureHereNow->figure->id + " · Claude sees it and can fix it";
+        else if (selection)
             about = selectionLabel(*selection);
         else
             about = consoleFile().empty() ? "About the article" : "About " + consoleFile() + " · Ctrl+L: ask about a selection";

@@ -141,17 +141,20 @@ namespace writer
         return json["reply"].get<std::string>();
     }
 
-    std::vector<std::string> askArgs(const std::string& slug, const std::string& request, const std::string& file, const std::optional<Selection>& selection)
+    std::vector<std::string> askArgs(const std::string& slug, const std::string& request, const std::string& file, const std::optional<Selection>& selection, const std::string& figure)
     {
         std::vector<std::string> args{"ask", slug, request};
-        if (file.empty())
-            return args;
-        args.insert(args.end(), {"--file", file});
-        if (selection)
+        if (not file.empty())
         {
-            args.insert(args.end(), {"--from", std::to_string(selection->fromLine + 1) + ":" + std::to_string(selection->fromColumn),
-                                     "--to", std::to_string(selection->toLine + 1) + ":" + std::to_string(selection->toColumn)});
+            args.insert(args.end(), {"--file", file});
+            if (selection)
+            {
+                args.insert(args.end(), {"--from", std::to_string(selection->fromLine + 1) + ":" + std::to_string(selection->fromColumn),
+                                         "--to", std::to_string(selection->toLine + 1) + ":" + std::to_string(selection->toColumn)});
+            }
         }
+        if (not figure.empty())
+            args.insert(args.end(), {"--figure", figure});
         return args;
     }
 
