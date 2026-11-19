@@ -177,6 +177,10 @@ fun cleanTag(tag, isRoot)
         {
             push(classes, "fig-paper-line")
         }
+        else if (isRoot and lname == "role")
+        {
+            // the root's role is set below, once
+        }
         else if (isRoot and lname == "width")
         {
             width = numberOfSize(a.value)
@@ -215,14 +219,29 @@ fun cleanTag(tag, isRoot)
             out = out + " " + a.name + "=\"" + replace(a.value, "\"", "&quot;") + "\""
         }
     }
-    // The element's own classes first, then those that stand for its colours
+    // The element's own classes first, then those that stand for its colours, each once (a figure
+    // cleaned again stays the same)
+    var names = []
+    for (var c : own)
+    {
+        for (var word : split(c, " "))
+        {
+            if (word != "" and not has(names, word))
+            {
+                push(names, word)
+            }
+        }
+    }
     for (var c : classes)
     {
-        push(own, c)
+        if (not has(names, c))
+        {
+            push(names, c)
+        }
     }
-    if (len(own) > 0)
+    if (len(names) > 0)
     {
-        out = out + " class=\"" + join(own, " ") + "\""
+        out = out + " class=\"" + join(names, " ") + "\""
     }
     if (selfClosing)
     {

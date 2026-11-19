@@ -209,13 +209,14 @@ fun askOptions(args)
 fun askSchema()
 {
     var change = {type: "object", properties: {file: {type: "string"}, before: {type: "string"}, after: {type: "string"}}, required: ["file", "before", "after"]}
-    return {type: "object", properties: {reply: {type: "string"}, why: {type: "string"}, changes: {type: "array", items: change}}, required: ["reply", "why", "changes"], allowEmpty: ["why", "changes"]}
+    return {type: "object", properties: {reply: {type: "string"}, why: {type: "string"}, changes: {type: "array", items: change}, revert: {type: "integer"}}, required: ["reply", "why", "changes"], allowEmpty: ["why", "changes"]}
 }
 
 // article ask <slug> "<request>" [--file F] [--from L:C --to L:C]
 fun commandAsk(config, slug, request, options)
 {
     var opened = openArticle(config, slug)
+    reattachFigures(config, slug)
     var dir = articleDir(config, slug)
 
     var fileName = "(no file open)"
@@ -278,7 +279,8 @@ fun commandAsk(config, slug, request, options)
     {
         push(listed, "- " + rel)
     }
-    var values = {plan: exactText(dir + "/plan.md"), fileName: fileName, file: fileBody, selection: selected, conversation: conversationText(conversationTurns(config, slug)), changeable: join(listed, "\n"), request: request, figure: figureText}
+    var accepted = acceptedProposals(config, slug)
+    var values = {plan: exactText(dir + "/plan.md"), fileName: fileName, file: fileBody, selection: selected, conversation: conversationText(conversationTurns(config, slug)), changeable: join(listed, "\n"), request: request, figure: figureText, accepted: acceptedText(accepted)}
     var text = fill(prompt(config, "ask"), values)
     var answer = askClaude(config, "ask", text, askSchema(), "Read,Grep,Glob", dirs)
 
@@ -291,12 +293,52 @@ fun commandAsk(config, slug, request, options)
         clearProposal(config, slug)
     }
 
-    var asked = appendEvent(config, slug, {kind: "ask", by: "author", request: request, file: options.file, selection: selection, prompt: text, model: modelFor(config, "ask"), reply: answer.reply})
-    print("claude: " + answer.reply)
+    // An accepted change Claude undoes: the tool makes the changes back from the texts it kept
+    var reverting = none
+    var reply = answer.reply
+    var revert = 0
+    if (typeOf(answer.revert) == "int" or typeOf(answer.revert) == "double")
+    {
+        revert = toInt(answer.revert)
+    }
+    if (revert != 0)
+    {
+        var refused = none
+        if (revert < 1 or revert > len(accepted))
+        {
+            refused = "there is no accepted change " + toString(revert) + " in the list"
+        }
+        else
+        {
+            reverting = accepted[revert - 1]
+            var built = revertChanges(config, slug, reverting)
+            refused = built.problem
+            answer.changes = built.changes
+            answer.why = "Undoes: " + textOr(reverting.why, "(no reason given)")
+        }
+        if (typeOf(refused) == "string")
+        {
+            reply = reply + "\n\n(The tool could not undo it: " + refused + ".)"
+            reverting = none
+            answer.changes = []
+        }
+    }
+
+    var asked = appendEvent(config, slug, {kind: "ask", by: "author", request: request, file: options.file, selection: selection, prompt: text, model: modelFor(config, "ask"), reply: reply, revert: revert})
+    print("claude: " + reply)
+
+    if (typeOf(reverting) == "table")
+    {
+        var undoing = appendEvent(config, slug, {kind: "proposal", by: "claude", ask: asked.id, why: answer.why, changes: answer.changes, dropped: [], reverts: reverting.id})
+        var pendingUndo = {id: undoing.id, why: answer.why, changes: answer.changes, dropped: []}
+        writeJson(proposalPath(config, slug), pendingUndo)
+        print(json.stringify({reply: reply, proposal: pendingUndo}))
+        return
+    }
 
     if (len(answer.changes) == 0)
     {
-        print(json.stringify({reply: answer.reply, proposal: none}))
+        print(json.stringify({reply: reply, proposal: none}))
         return
     }
 
@@ -337,12 +379,12 @@ fun commandAsk(config, slug, request, options)
     if (len(kept) == 0)
     {
         appendEvent(config, slug, {kind: "failed", by: "tool", proposal: proposal.id, why: "no change matched"})
-        print(json.stringify({reply: answer.reply, proposal: none, dropped: dropped}))
+        print(json.stringify({reply: reply, proposal: none, dropped: dropped}))
         return
     }
     var pendingNow = {id: proposal.id, why: answer.why, changes: kept, dropped: dropped}
     writeJson(proposalPath(config, slug), pendingNow)
-    print(json.stringify({reply: answer.reply, proposal: pendingNow}))
+    print(json.stringify({reply: reply, proposal: pendingNow}))
 }
 
 // Where a change goes in its file's text now: its pinned range when the text there is still
@@ -456,6 +498,221 @@ fun proposalResult(config, slug, pending)
     return result
 }
 
+// Where the texts of an accepted proposal's files are kept, before and after it, for its undo
+fun undoDir(config, slug, id)
+{
+    return historyRoot(config, slug) + "/.history/undo/" + id
+}
+
+fun undoPath(config, slug, id, file, side)
+{
+    return undoDir(config, slug, id) + "/" + replace(file, "/", "__") + "." + side
+}
+
+var ACCEPTED_SHOWN = 6
+var UNDO_CONTEXT = 3
+
+// The proposals accepted lately, the newest first: [{id, why, changes}]
+fun acceptedProposals(config, slug)
+{
+    var proposals = {}
+    var accepted = []
+    for (var e : readEvents(config, slug))
+    {
+        if (e.kind == "proposal")
+        {
+            proposals[e.id] = e
+        }
+        else if (e.kind == "accepted" and typeOf(e.proposal) == "string" and typeOf(proposals[e.proposal]) == "table")
+        {
+            var p = proposals[e.proposal]
+            insert(accepted, 0, {id: p.id, why: textOr(p.why, ""), changes: p.changes})
+        }
+    }
+    var out = []
+    var i = 0
+    while (i < len(accepted) and i < ACCEPTED_SHOWN)
+    {
+        push(out, accepted[i])
+        i++
+    }
+    return out
+}
+
+fun proposalFiles(p)
+{
+    var files = []
+    for (var c : p.changes)
+    {
+        if (not has(files, c.file))
+        {
+            push(files, c.file)
+        }
+    }
+    return files
+}
+
+fun acceptedText(list)
+{
+    if (len(list) == 0)
+    {
+        return "(none)"
+    }
+    var lines = []
+    var i = 0
+    while (i < len(list))
+    {
+        var why = list[i].why
+        if (why == "")
+        {
+            why = "(no reason given)"
+        }
+        push(lines, toString(i + 1) + ". " + why + " (" + join(proposalFiles(list[i]), ", ") + ")")
+        i++
+    }
+    return join(lines, "\n")
+}
+
+fun linesFrom(lines, start, end)
+{
+    var out = []
+    var i = start
+    while (i < end)
+    {
+        push(out, lines[i])
+        i++
+    }
+    return out
+}
+
+fun joinedLines(a, b, c)
+{
+    var out = []
+    for (var part : [a, b, c])
+    {
+        for (var line : part)
+        {
+            push(out, line)
+        }
+    }
+    return join(out, "\n")
+}
+
+// The changes that make `now` what `post` was before the proposal (`pre`), where `now` still
+// holds what the proposal wrote: each hunk with up to UNDO_CONTEXT whole lines around it, found
+// once in `now`; {changes, problem}
+fun undoHunks(file, now, post, pre)
+{
+    var postLines = split(post, "\n")
+    // Hunks too close for their context lines to stay apart are made one
+    var hunks = []
+    for (var h : lineHunkLists(post, pre))
+    {
+        if (len(hunks) > 0)
+        {
+            var prev = hunks[len(hunks) - 1]
+            var prevEnd = prev.at - 1 + len(prev.before)
+            if (h.at - 1 - prevEnd <= 2 * UNDO_CONTEXT)
+            {
+                var gap = linesFrom(postLines, prevEnd, h.at - 1)
+                for (var line : gap)
+                {
+                    push(prev.before, line)
+                    push(prev.after, line)
+                }
+                for (var line : h.before)
+                {
+                    push(prev.before, line)
+                }
+                for (var line : h.after)
+                {
+                    push(prev.after, line)
+                }
+                continue
+            }
+        }
+        push(hunks, h)
+    }
+    var wrapped = "\n" + now + "\n"
+    var changes = []
+    for (var h : hunks)
+    {
+        var start = h.at - 1
+        var end = start + len(h.before)
+        var placed = none
+        var context = 1
+        while (context <= UNDO_CONTEXT and typeOf(placed) == "none")
+        {
+            var head = linesFrom(postLines, max2(0, start - context), start)
+            var tail = linesFrom(postLines, end, min2(len(postLines), end + context))
+            var before = joinedLines(head, h.before, tail)
+            if (before != "" and occurrences(now, before) == 1 and occurrences(wrapped, "\n" + before + "\n") == 1)
+            {
+                placed = {file: file, before: before, after: joinedLines(head, h.after, tail)}
+            }
+            context++
+        }
+        if (typeOf(placed) == "none")
+        {
+            return {changes: none, problem: "what it changed in " + file + " was changed since"}
+        }
+        push(changes, placed)
+    }
+    return {changes: changes, problem: none}
+}
+
+// The changes that undo an accepted proposal, from the texts kept when it was applied (or, for one
+// applied before they were kept, its own changes turned around); {changes, problem}
+fun revertChanges(config, slug, p)
+{
+    var dir = articleDir(config, slug)
+    var changes = []
+    for (var file : proposalFiles(p))
+    {
+        var now = exactText(dir + "/" + file)
+        if (typeOf(now) == "none")
+        {
+            return {changes: none, problem: file + " is gone"}
+        }
+        var pre = exactText(undoPath(config, slug, p.id, file, "before"))
+        var post = exactText(undoPath(config, slug, p.id, file, "after"))
+        if (typeOf(pre) == "string" and typeOf(post) == "string")
+        {
+            if (now != pre)
+            {
+                var built = undoHunks(file, now, post, pre)
+                if (typeOf(built.problem) == "string")
+                {
+                    return built
+                }
+                for (var c : built.changes)
+                {
+                    push(changes, c)
+                }
+            }
+        }
+        else
+        {
+            for (var c : p.changes)
+            {
+                if (c.file == file)
+                {
+                    if (c.after == "" or occurrences(now, c.after) != 1)
+                    {
+                        return {changes: none, problem: "what it changed in " + file + " is not there once as it wrote it"}
+                    }
+                    push(changes, {file: file, before: c.after, after: c.before})
+                }
+            }
+        }
+    }
+    if (len(changes) == 0)
+    {
+        return {changes: none, problem: "the files are already as they were before it"}
+    }
+    return {changes: changes, problem: none}
+}
+
 // article apply <slug> <id>: every change or none
 fun commandApply(config, slug, id)
 {
@@ -474,6 +731,9 @@ fun commandApply(config, slug, id)
     }
     for (var file : result.files)
     {
+        // Kept, so the console can undo it exactly
+        writeText(undoPath(config, slug, id, file, "before"), result.current[file])
+        writeText(undoPath(config, slug, id, file, "after"), result.applied[file])
         writeText(dir + "/" + file, result.applied[file])
     }
     redrawChanged(config, slug, result.files)

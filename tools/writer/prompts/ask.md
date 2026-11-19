@@ -24,6 +24,10 @@ what is wrong):
 
 {{figure}}
 
+The changes the author accepted lately, numbered, the newest first (any of them can be undone):
+
+{{accepted}}
+
 The files a change may name (paths relative to the article; nothing else, never a draft):
 
 {{changeable}}
@@ -36,6 +40,9 @@ How to propose:
   it in `after`. To move, cut it in one change and add it in another.
 - `why` says in one sentence what the proposal does. With no change, `changes` is empty.
 - Change only what was asked: the author's own words elsewhere stay as they are.
+- To undo a change the author accepted (they ask to revert, undo or go back), set `revert` to its
+  number in the list above and leave `changes` empty: the tool puts the files back as they were
+  and shows it as a proposal. Say in `reply` which change you undo. Otherwise `revert` is 0.
 
 The author's request:
 

@@ -1,0 +1,196 @@
+// t_undo.pg - the "follow", "revert" and "svgroot" test groups (run.pg imports them): a figure that
+// follows its marker's edited text, the console undoing an accepted change, an SVG cleaned twice.
+
+import "string"
+import "algorithm"
+import "file"
+import "os" as os
+
+fun hasEvent(path, kind)
+{
+    for (var e : eventsIn(path))
+    {
+        if (e.kind == kind)
+        {
+            return true
+        }
+    }
+    return false
+}
+
+if (wants("follow"))
+{
+    var site = plannedSite()
+    var slug = PLANNED_SLUG
+    var dir = site + "/writer/articles/" + slug
+    var hist = dir + "/history.jsonl"
+    var two = dir + "/chapters/02.md"
+    writeText(two, "Text, 300 of them.\n<!-- visual: lookup times before and after the change -->\nMiddle.\n<!-- visual: the passes of the compiler in order -->\nEnd.\n")
+    runTool(site, ["edited", slug, "chapters/02.md"], "")
+    runTool(site, ["visual", slug, "2", "--marker", "lookup times before and after the change"], "")
+    runTool(site, ["visual-pick", slug, "02-1", "1"], "")
+    runTool(site, ["visual", slug, "2", "--marker", "the passes of the compiler in order"], "")
+
+    // The author edits a marker's words: its figure follows, its choice kept
+    writeText(two, "Text, 300 of them.\n<!-- visual: lookup times before and after the big change, in ms -->\nMiddle.\n<!-- visual: the passes of the compiler in order -->\nEnd.\n")
+    checkEq("edited: exit 0", runTool(site, ["edited", slug, "chapters/02.md"], "").code, 0)
+    var f = readJson(dir + "/visuals/02-1/figure.json")
+    checkEq("an edited marker keeps its figure", f.marker, "lookup times before and after the big change, in ms")
+    checkEq("its choice kept", f.chosen, 1)
+    checkEq("the other figure untouched", readJson(dir + "/visuals/02-2/figure.json").marker, "the passes of the compiler in order")
+    check("the follow recorded", hasEvent(hist, "figure-followed"))
+    var followed = none
+    for (var e : eventsIn(hist))
+    {
+        if (e.kind == "figure-followed")
+        {
+            followed = e
+        }
+    }
+    checkEq("the follow names its figure", followed.figure, "02-1")
+
+    // A marker replaced by an unrelated one starts empty
+    writeText(two, "Text, 300 of them.\n<!-- visual: a map of the heap -->\nMiddle.\n<!-- visual: the passes of the compiler in order -->\nEnd.\n")
+    runTool(site, ["edited", slug, "chapters/02.md"], "")
+    checkEq("an unrelated marker takes no figure", readJson(dir + "/visuals/02-1/figure.json").marker, "lookup times before and after the big change, in ms")
+
+    // Put back: found by its text again; then a proposal edits it: the figure follows
+    writeText(two, "Text, 300 of them.\n<!-- visual: lookup times before and after the big change, in ms -->\nMiddle.\n<!-- visual: the passes of the compiler in order -->\nEnd.\n")
+    runTool(site, ["edited", slug, "chapters/02.md"], "")
+    writeJson(dir + "/proposal.json", {id: "x-1", why: "", dropped: [], changes: [{file: "chapters/02.md", before: "the big change, in ms", after: "the big change"}]})
+    checkEq("apply: exit 0", runTool(site, ["apply", slug, "x-1"], "").code, 0)
+    checkEq("a proposal's marker edit keeps the figure", readJson(dir + "/visuals/02-1/figure.json").marker, "lookup times before and after the big change")
+
+    // Two markers edited at once: each to its own
+    writeText(two, "Text, 300 of them.\n<!-- visual: lookup times before and after the big change, both runs -->\nMiddle.\n<!-- visual: the passes of the compiler in their order -->\nEnd.\n")
+    runTool(site, ["edited", slug, "chapters/02.md"], "")
+    checkEq("two edited: the first", readJson(dir + "/visuals/02-1/figure.json").marker, "lookup times before and after the big change, both runs")
+    checkEq("two edited: the second", readJson(dir + "/visuals/02-2/figure.json").marker, "the passes of the compiler in their order")
+
+    // A figure left behind before figures followed: taken back by the marker nearly the same
+    var lost = readJson(dir + "/visuals/02-1/figure.json")
+    lost.marker = "lookup times before and after the big change, both runs, again"
+    writeJson(dir + "/visuals/02-1/figure.json", lost)
+    var far = readJson(dir + "/visuals/02-2/figure.json")
+    far.marker = "the passes of the old compiler drawn in some order"
+    writeJson(dir + "/visuals/02-2/figure.json", far)
+    runTool(site, ["edited", slug, "chapters/02.md"], "")
+    checkEq("a lost figure taken back", readJson(dir + "/visuals/02-1/figure.json").marker, "lookup times before and after the big change, both runs")
+    checkEq("its choice kept", readJson(dir + "/visuals/02-1/figure.json").chosen, 1)
+    checkEq("a figure only somewhat alike stays apart", readJson(dir + "/visuals/02-2/figure.json").marker, "the passes of the old compiler drawn in some order")
+    far.marker = "the passes of the compiler in their order"
+    writeJson(dir + "/visuals/02-2/figure.json", far)
+
+    // And before a console turn, so Claude is shown the figure
+    lost.marker = "lookup times before and after the big change, both runs, again"
+    writeJson(dir + "/visuals/02-1/figure.json", lost)
+    runTool(site, ["ask", slug, "What is it about?"], "FAKE_CLAUDE_VARIANT=none")
+    checkEq("taken back before an ask", readJson(dir + "/visuals/02-1/figure.json").marker, "lookup times before and after the big change, both runs")
+}
+
+if (wants("revert"))
+{
+    var site = plannedSite()
+    var slug = PLANNED_SLUG
+    var dir = site + "/writer/articles/" + slug
+    var hist = dir + "/history.jsonl"
+    var log = site + "/fake.log"
+    var env = "FAKE_CLAUDE_LOG=" + shq(log)
+    var one = dir + "/chapters/01.md"
+    runTool(site, ["draft", slug, "1"], "")
+    runTool(site, ["pick", slug, "1", "guide"], "")
+    var original = readFileExact(one)
+
+    var p = jsonOut(runTool(site, ["ask", slug, "Shorter", "--file", "chapters/01.md"], "")).proposal
+    runTool(site, ["apply", slug, p.id], "")
+    var changed = readFileExact(one)
+    check("the change applied", contains(changed, "Integer keys live apart."))
+
+    // Claude sees what was accepted and names it; the tool proposes the way back
+    var r = runTool(site, ["ask", slug, "Undo that", "--file", "chapters/01.md"], env + " FAKE_CLAUDE_VARIANT=revert")
+    checkEq("revert: exit 0", r.code, 0)
+    var logged = readFile(log)
+    check("revert: the accepted changes in the prompt", contains(logged, "1. The first sentence says it twice."))
+    var back = jsonOut(r).proposal
+    check("revert: a proposal", typeOf(back) == "table")
+    checkEq("revert: it says what it undoes", back.why, "Undoes: The first sentence says it twice.")
+    checkEq("revert: apply exit 0", runTool(site, ["apply", slug, back.id], "").code, 0)
+    checkEq("revert: the text as it was", readFileExact(one), original)
+    var reverts = ""
+    for (var e : eventsIn(hist))
+    {
+        if (e.kind == "proposal" and typeOf(e.reverts) == "string")
+        {
+            reverts = e.reverts
+        }
+    }
+    checkEq("revert: the proposal names what it undoes", reverts, p.id)
+
+    // The author wrote elsewhere since: the way back keeps it
+    p = jsonOut(runTool(site, ["ask", slug, "Shorter", "--file", "chapters/01.md"], "")).proposal
+    runTool(site, ["apply", slug, p.id], "")
+    writeText(one, readFileExact(one) + "A line of the author's.\n")
+    back = jsonOut(runTool(site, ["ask", slug, "Undo", "--file", "chapters/01.md"], "FAKE_CLAUDE_VARIANT=revert")).proposal
+    runTool(site, ["apply", slug, back.id], "")
+    checkEq("revert after an edit elsewhere: both", readFileExact(one), original + "A line of the author's.\n")
+
+    // The changed text itself was rewritten since: nothing proposed, and the reply says why
+    writeText(one, original)
+    runTool(site, ["edited", slug, "chapters/01.md"], "")
+    p = jsonOut(runTool(site, ["ask", slug, "Shorter", "--file", "chapters/01.md"], "")).proposal
+    runTool(site, ["apply", slug, p.id], "")
+    writeText(one, replace(readFileExact(one), "Integer keys live apart.", "Integer keys stay apart."))
+    var stale = runTool(site, ["ask", slug, "Undo", "--file", "chapters/01.md"], "FAKE_CLAUDE_VARIANT=revert")
+    checkEq("revert of rewritten text: exit 0", stale.code, 0)
+    check("revert of rewritten text: no proposal", typeOf(jsonOut(stale).proposal) == "none")
+    check("revert of rewritten text: the reply says why", contains(jsonOut(stale).reply, "could not undo"))
+
+    // A change accepted before the texts were kept: the change itself turned around
+    writeText(one, original)
+    runTool(site, ["edited", slug, "chapters/01.md"], "")
+    p = jsonOut(runTool(site, ["ask", slug, "Shorter", "--file", "chapters/01.md"], "")).proposal
+    runTool(site, ["apply", slug, p.id], "")
+    os.call(["rm", "-rf", dir + "/.history/undo"])
+    back = jsonOut(runTool(site, ["ask", slug, "Undo", "--file", "chapters/01.md"], "FAKE_CLAUDE_VARIANT=revert")).proposal
+    check("no kept texts: still a proposal", typeOf(back) == "table")
+    runTool(site, ["apply", slug, back.id], "")
+    checkEq("no kept texts: the text as it was", readFileExact(one), original)
+
+    // A number not in the list
+    var far = runTool(site, ["ask", slug, "Undo the old one"], "FAKE_CLAUDE_VARIANT=revertfar")
+    checkEq("revert out of the list: exit 0", far.code, 0)
+    check("revert out of the list: no proposal", typeOf(jsonOut(far).proposal) == "none")
+    check("revert out of the list: says why", contains(jsonOut(far).reply, "could not undo"))
+
+    // A figure's description put back, and drawn again
+    var config = readJson(site + "/writer/config.json")
+    config.chrome = tool + "/test/fake-chrome.sh"
+    writeJson(site + "/writer/config.json", config)
+    writeText(dir + "/chapters/02.md", "Text, 300 of them.\n<!-- visual: lookup times before and after -->\nEnd.\n")
+    runTool(site, ["visual", slug, "2"], "")
+    runTool(site, ["visual-pick", slug, "02-1", "1"], "")
+    var description = readFileExact(dir + "/visuals/02-1/1.json")
+    os.makeDir(dir + "/visuals/02-1/render/chrome/Default")
+    var fix = jsonOut(runTool(site, ["ask", slug, "Fix it", "--file", "chapters/02.md", "--figure", "02-1"], "FAKE_CLAUDE_VARIANT=figure")).proposal
+    runTool(site, ["apply", slug, fix.id], "")
+    check("the figure changed", contains(readFile(dir + "/visuals/02-1/1.svg"), ">118<"))
+    back = jsonOut(runTool(site, ["ask", slug, "Undo", "--file", "chapters/02.md"], "FAKE_CLAUDE_VARIANT=revert")).proposal
+    check("a figure's revert: a proposal", typeOf(back) == "table")
+    checkEq("a figure's revert: apply exit 0", runTool(site, ["apply", slug, back.id], "").code, 0)
+    checkEq("a figure's revert: the description as it was", readFileExact(dir + "/visuals/02-1/1.json"), description)
+    check("a figure's revert: drawn again", contains(readFile(dir + "/visuals/02-1/1.svg"), ">117<"))
+    check("render: no Chrome profile left", not os.isDir(dir + "/visuals/02-1/render/chrome"))
+}
+
+if (wants("svgroot"))
+{
+    var once = cleanSvg("<svg viewBox=\"0 0 10 10\" class=\"x\"><rect/></svg>").svg
+    var twice = cleanSvg(once).svg
+    checkEq("cleaned twice: the same", twice, once)
+    checkEq("cleaned twice: one role", countOf(twice, "role="), 1)
+    var folded = cleanSvg("<svg viewBox=\"0 0 1 1\" role=\"img\" role=\"img\" class=\"fig fig fig\"><rect/></svg>").svg
+    checkEq("duplicates folded: one role", countOf(folded, "role="), 1)
+    check("duplicates folded: one fig", contains(folded, "class=\"fig\""))
+    var inner = cleanSvg("<svg viewBox=\"0 0 1 1\"><rect class=\"a a\" fill=\"black\"/></svg>").svg
+    check("an inner tag's classes folded too", contains(inner, "class=\"a fig-ink\""))
+}

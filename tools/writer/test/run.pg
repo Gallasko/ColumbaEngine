@@ -42,6 +42,7 @@ import "t_visuals"
 import "t_fallbacks"
 import "t_stitchfig"
 import "t_figurefix"
+import "t_undo"
 import "string"
 import "os" as os
 

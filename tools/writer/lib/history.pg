@@ -121,8 +121,9 @@ fun snapshotPath(config, slug, rel)
 }
 
 // The hunks that make `before` into `after`, line by line: [{at, before, after}], `at` the 1-based
-// line of `before` where the hunk starts (an insertion: the line it goes before)
-fun lineDiff(before, after)
+// line of `before` where the hunk starts (an insertion: the line it goes before), `before` and
+// `after` the lists of lines
+fun lineHunkLists(before, after)
 {
     var a = split(before, "\n")
     var b = split(after, "\n")
@@ -217,8 +218,14 @@ fun lineDiff(before, after)
     {
         push(hunks, open)
     }
+    return hunks
+}
+
+// The same hunks, their lines joined: [{at, before, after}] with `before` and `after` texts
+fun lineDiff(before, after)
+{
     var out = []
-    for (var h : hunks)
+    for (var h : lineHunkLists(before, after))
     {
         push(out, {at: h.at, before: join(h.before, "\n"), after: join(h.after, "\n")})
     }
@@ -316,8 +323,18 @@ fun noteFile(config, slug, rel, by, outside)
     {
         follows = last[rel].proposal
     }
+    chapterChanged(config, slug, rel, seen, text)
     writeText(snap, text)
     return appendEvent(config, slug, {kind: "edit", by: by, file: rel, outside: outside, follows: follows, hunks: hunks})
+}
+
+// A chapter's own text seen to change: its edited markers keep their figures
+fun chapterChanged(config, slug, rel, before, after)
+{
+    if (slug != "-" and startsWith(rel, "chapters/") and twoDigitName(substring(rel, 9, strlen(rel))))
+    {
+        followMarkers(config, slug, toInt(substring(rel, 9, 11)), before, after)
+    }
 }
 
 // The author's changes made since the history last looked, on every tracked file
@@ -351,6 +368,10 @@ fun recordStep(config, slug, kind, by, fields, rels)
             h.file = rel
             push(hunks, h)
         }
+        if (seen != text)
+        {
+            chapterChanged(config, slug, rel, seen, text)
+        }
         writeText(snap, text)
     }
     var event = {}
@@ -380,6 +401,10 @@ fun commandEdited(config, slug, rel, outside)
         fail("no file " + rel)
     }
     var event = noteFile(config, slug, rel, "author", outside)
+    if (slug != "-")
+    {
+        reattachFigures(config, slug)
+    }
     if (typeOf(event) == "none")
     {
         print("no change")

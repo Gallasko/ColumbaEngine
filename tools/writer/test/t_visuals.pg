@@ -99,17 +99,17 @@ if (wants("visuals"))
     checkEq("no kind fits: Claude's", f3.candidates[0].source, "claude")
     check("no kind fits: an SVG", startsWith(readFile(dir + "/visuals/02-3/1.svg"), "<svg"))
 
-    // A reworded marker is no longer linked
+    // A reworded marker keeps its figure once the edit is seen (t_undo has the cases)
     writeText(dir + "/chapters/02.md", replace(readFileExact(dir + "/chapters/02.md"), "the passes\nof the compiler", "the passes, in order"))
+    runTool(site, ["edited", slug, "chapters/02.md"], "")
     var reworded = jsonOut(runTool(site, ["state", slug], ""))
     var ids = []
     for (var fig : reworded.chapters[1].figures)
     {
         push(ids, fig.id)
     }
-    check("reworded marker: its figure gone from the state", not has(ids, "02-2"))
-    runTool(site, ["visual", slug, "2", "--marker", "the passes, in order"], "")
-    checkEq("reworded marker: a new figure", figureOf(dir, "02-4").marker, "the passes, in order")
+    check("reworded marker: its figure still in the state", has(ids, "02-2"))
+    checkEq("reworded marker: the figure takes the new words", figureOf(dir, "02-2").marker, "the passes, in order")
 
     var unwritten = runTool(site, ["visual", slug, "3"], "")
     checkEq("no text of its own: exit 1", unwritten.code, 1)

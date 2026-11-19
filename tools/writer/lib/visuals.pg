@@ -172,6 +172,216 @@ fun findFigure(config, slug, n, marker)
     return none
 }
 
+// The figure whose marker is this text, wherever it was made; none when there is none
+fun figureWithMarker(config, slug, marker)
+{
+    for (var id : allFigureIds(config, slug))
+    {
+        var f = loadFigure(config, slug, id)
+        if (typeOf(f) == "table" and f.marker == marker)
+        {
+            return f
+        }
+    }
+    return none
+}
+
+// The words of a marker, each once, in lower case, without the punctuation around them
+fun markerWords(marker)
+{
+    var t = toLowerCase(marker)
+    for (var p : [",", ".", ";", ":", "(", ")", "'", "\"", "!", "?"])
+    {
+        t = replace(t, p, " ")
+    }
+    var out = []
+    for (var w : split(t, " "))
+    {
+        if (w != "" and not has(out, w))
+        {
+            push(out, w)
+        }
+    }
+    return out
+}
+
+// How alike two markers are: the share of the longer one's words that both hold, 0 to 1
+fun markerLikeness(a, b)
+{
+    var wa = markerWords(a)
+    var wb = markerWords(b)
+    var common = 0
+    for (var w : wa)
+    {
+        if (has(wb, w))
+        {
+            common++
+        }
+    }
+    var most = max2(len(wa), len(wb))
+    if (most == 0)
+    {
+        return 0.0
+    }
+    return toFloat(common) / toFloat(most)
+}
+
+var FOLLOW_LIKENESS = 0.5
+
+// Chapter n's own text changed from `before` to `after`: a marker whose words were edited keeps
+// its figure, which takes the new text, when the two share at least half their words (a marker
+// written anew starts with none); the most alike first, each follow recorded
+fun followMarkers(config, slug, n, before, after)
+{
+    var old = visualMarkers(before)
+    var now = visualMarkers(after)
+    var gone = []
+    for (var m : old)
+    {
+        if (not has(now, m))
+        {
+            var f = figureWithMarker(config, slug, m)
+            if (typeOf(f) == "table")
+            {
+                push(gone, f)
+            }
+        }
+    }
+    if (len(gone) == 0)
+    {
+        return
+    }
+    var fresh = []
+    for (var m : now)
+    {
+        if (not has(old, m) and not has(fresh, m) and typeOf(figureWithMarker(config, slug, m)) == "none")
+        {
+            push(fresh, m)
+        }
+    }
+    var chapters = []
+    for (var m : fresh)
+    {
+        push(chapters, n)
+    }
+    pairFigures(config, slug, gone, fresh, chapters, FOLLOW_LIKENESS, "figure-followed")
+}
+
+// Each figure given the marker most like it, the most alike first, while they share at least
+// `threshold` of their words: the figure takes the marker's text (chapters[k] is markers[k]'s
+// chapter), recorded as an event of `kind`
+fun pairFigures(config, slug, figures, markers, chapters, threshold, kind)
+{
+    var figureUsed = []
+    for (var f : figures)
+    {
+        push(figureUsed, false)
+    }
+    var markerUsed = []
+    for (var m : markers)
+    {
+        push(markerUsed, false)
+    }
+    while (true)
+    {
+        var bestG = -1
+        var bestF = -1
+        var bestScore = -1.0
+        var g = 0
+        while (g < len(figures))
+        {
+            var k = 0
+            while (k < len(markers))
+            {
+                if (not figureUsed[g] and not markerUsed[k])
+                {
+                    var score = markerLikeness(figures[g].marker, markers[k])
+                    if (score > bestScore)
+                    {
+                        bestScore = score
+                        bestG = g
+                        bestF = k
+                    }
+                }
+                k++
+            }
+            g++
+        }
+        if (bestG < 0 or bestScore < threshold)
+        {
+            return
+        }
+        figureUsed[bestG] = true
+        markerUsed[bestF] = true
+        var figure = figures[bestG]
+        var was = figure.marker
+        figure.marker = markers[bestF]
+        figure.chapter = chapters[bestF]
+        saveFigure(config, slug, figure)
+        appendEvent(config, slug, {kind: kind, by: "tool", figure: figure.id, before: was, after: figure.marker})
+    }
+}
+
+var REATTACH_LIKENESS = 0.85
+
+// Figures whose marker is in no chapter any more (left behind by an edit made before figures
+// followed their markers, or while the tool did not look): each taken back by a marker without a
+// figure that holds nearly all its words
+fun reattachFigures(config, slug)
+{
+    var markers = []
+    var chapters = []
+    for (var rel : trackedFiles(config, slug))
+    {
+        if (startsWith(rel, "chapters/") and twoDigitName(substring(rel, 9, strlen(rel))))
+        {
+            var n = toInt(substring(rel, 9, 11))
+            for (var m : visualMarkers(exactText(articleDir(config, slug) + "/" + rel)))
+            {
+                if (not has(markers, m))
+                {
+                    push(markers, m)
+                    push(chapters, n)
+                }
+            }
+        }
+    }
+    var detached = []
+    var taken = []
+    for (var id : allFigureIds(config, slug))
+    {
+        var f = loadFigure(config, slug, id)
+        if (typeOf(f) == "table")
+        {
+            if (has(markers, f.marker))
+            {
+                push(taken, f.marker)
+            }
+            else
+            {
+                push(detached, f)
+            }
+        }
+    }
+    if (len(detached) == 0)
+    {
+        return
+    }
+    var free = []
+    var freeChapters = []
+    var i = 0
+    while (i < len(markers))
+    {
+        if (not has(taken, markers[i]))
+        {
+            push(free, markers[i])
+            push(freeChapters, chapters[i])
+        }
+        i++
+    }
+    pairFigures(config, slug, detached, free, freeChapters, REATTACH_LIKENESS, "figure-reattached")
+}
+
 fun newFigure(config, slug, n, marker)
 {
     var k = 1

@@ -117,7 +117,14 @@ fun renderCandidate(config, slug, figure, c)
     writeText(html, "<!doctype html><html><head><meta charset=\"utf-8\"><style>" + css + "body{margin:16px;background:var(--bg-primary)}</style></head><body><div class=\"prose\"><figure class=\"article-figure\">" + svg + "</figure></div></body></html>")
     var png = renderDir + "/" + toString(c.n) + ".png"
     os.call(["rm", "-f", png])
-    os.call([chrome, "--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars", "--user-data-dir=" + renderDir + "/chrome", "--screenshot=" + png, "--window-size=820," + toString(renderHeight(svg)), "file://" + html])
+    // Chrome's profile in a folder of its own, removed after (and the one renders once left here)
+    os.call(["rm", "-rf", renderDir + "/chrome"])
+    var profile = trim(os.call(["mktemp", "-d", "/tmp/writer-chrome-XXXXXX"]).out)
+    os.call([chrome, "--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars", "--user-data-dir=" + profile, "--screenshot=" + png, "--window-size=820," + toString(renderHeight(svg)), "file://" + html])
+    if (startsWith(profile, "/tmp/writer-chrome-"))
+    {
+        os.call(["rm", "-rf", profile])
+    }
     if (not fileExists(png))
     {
         return none
