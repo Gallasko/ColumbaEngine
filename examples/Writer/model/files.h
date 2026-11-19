@@ -22,9 +22,9 @@ namespace writer
         bool editable = false;
     };
 
-    // Listed from disk: plan.md, plan-new.md; for each chapter of the plan its NN.md, its drafts
-    // NN-<voice>.md (whatever the voice), code/NN.md; then the writer's guide.md, voices.md,
-    // questions.md. A file that does not exist is not listed
+    // Listed from disk: plan.md, plan-new.md, rules.md (the article's own writing rules); for each
+    // chapter of the plan its NN.md, its drafts NN-<voice>.md (whatever the voice), code/NN.md; then
+    // the writer's guide.md, voices.md, questions.md. A file that does not exist is not listed
     std::vector<FileEntry> articleFiles(const std::string& writerDir, const ArticleState& state);
 
     bool isEditable(FileKind kind);

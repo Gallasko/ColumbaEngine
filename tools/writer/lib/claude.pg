@@ -96,6 +96,15 @@ fun askClaude(config, step, promptText, schema, tools, dirs)
         guide = ""
     }
     var system = "You are the " + step + " step of a writing tool for the ColumbaEngine blog. Answer only in the given JSON shape.\n\n" + guide
+    // The article's own rules, when the command is about one
+    if (typeOf(config.article) == "string")
+    {
+        var rules = articleRules(config, config.article)
+        if (rules != "")
+        {
+            system = system + "\n\nThis article's own rules (the author's, in its rules.md: follow them; where they disagree with the guide, they win):\n\n" + rules
+        }
+    }
     var schemaText = json.stringify(schema)
 
     var args = [config.claude, "-p", "--output-format", "json", "--no-session-persistence", "--model", modelFor(config, step), "--system-prompt", system, "--json-schema", schemaText, "--tools", tools]

@@ -178,6 +178,11 @@ fun articleState(config, slug)
 // article state <slug>
 fun commandState(config, slug)
 {
+    // The Writer lists the article's files from here: its rules.md is there to write in
+    if (typeOf(loadRecord(config, slug)) == "table")
+    {
+        ensureRules(config, slug)
+    }
     var state = articleState(config, slug)
     print(json.stringify(state))
 }

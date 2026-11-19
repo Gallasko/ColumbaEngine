@@ -43,6 +43,7 @@ import "t_fallbacks"
 import "t_stitchfig"
 import "t_figurefix"
 import "t_undo"
+import "t_rules"
 import "string"
 import "os" as os
 

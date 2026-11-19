@@ -50,7 +50,7 @@ namespace writer
         std::vector<FileEntry> files;
         const fs::path dir = fs::path(writerDir) / "articles" / state.slug;
 
-        for (const char* name : {"plan.md", "plan-new.md"})
+        for (const char* name : {"plan.md", "plan-new.md", "rules.md"})
             if (isFile(dir / name))
                 files.push_back(entry(dir / name, name, name, FileKind::Plan));
 

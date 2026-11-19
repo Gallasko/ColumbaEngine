@@ -30,6 +30,30 @@ fun needRecord(config, slug)
     return record
 }
 
+// An article's own writing rules, rules.md: the author's, followed by every step with the guide
+var RULES_START = "# Rules for this article\n\nThe rules for writing this article: every step follows them, with the writer's guide.md. A\nrule, a habit to keep, an anti-habit to avoid: a \"## heading\" each, as long as it needs.\n"
+
+// rules.md made when the article has none
+fun ensureRules(config, slug)
+{
+    var path = articleDir(config, slug) + "/rules.md"
+    if (not fileExists(path))
+    {
+        writeText(path, RULES_START)
+    }
+}
+
+// The rules the steps are given: "" for none, or rules.md as it was made
+fun articleRules(config, slug)
+{
+    var text = fileText(articleDir(config, slug) + "/rules.md")
+    if (typeOf(text) == "none" or trim(text) == trim(RULES_START))
+    {
+        return ""
+    }
+    return trim(text)
+}
+
 fun newChapterEntry(n, title)
 {
     return {n: n, title: title, drafts: [], kept: none, edited: none, draftedAt: 0, keptAt: 0}

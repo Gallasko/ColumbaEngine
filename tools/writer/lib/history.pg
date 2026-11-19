@@ -40,7 +40,7 @@ fun isTracked(slug, rel)
     {
         return has(WRITER_FILES, rel)
     }
-    if (rel == "plan.md" or rel == "plan-new.md")
+    if (rel == "plan.md" or rel == "plan-new.md" or rel == "rules.md")
     {
         return true
     }
@@ -69,7 +69,7 @@ fun trackedFiles(config, slug)
     var names = WRITER_FILES
     if (slug != "-")
     {
-        names = ["plan.md", "plan-new.md"]
+        names = ["plan.md", "plan-new.md", "rules.md"]
         // By number, so the order is the same everywhere (99 chapters at most: NN.md)
         for (var sub : ["chapters", "code"])
         {

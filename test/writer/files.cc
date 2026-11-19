@@ -94,6 +94,21 @@ TEST_F(WriterFiles, ANewPlanBesideIsListed)
     EXPECT_EQ(files[1].kind, FileKind::Plan);
 }
 
+TEST_F(WriterFiles, TheArticlesRulesAfterThePlan)
+{
+    put("articles/a-b/plan.md", "# A b\n");
+    put("articles/a-b/plan-new.md", "# A b again\n");
+    put("articles/a-b/rules.md", "# Rules for this article\n");
+    auto files = articleFiles(writer.string(), twoChapters());
+    ASSERT_GE(files.size(), 3u);
+    EXPECT_EQ(files[2].rel, "rules.md");
+    EXPECT_EQ(files[2].label, "rules.md");
+    EXPECT_EQ(files[2].kind, FileKind::Plan);
+    EXPECT_TRUE(files[2].editable);
+    EXPECT_EQ(liveRel(files[2]), "");
+    EXPECT_EQ(editedArgs("a-b", files[2], false), (std::vector<std::string>{"edited", "a-b", "rules.md"}));
+}
+
 TEST(WriterFileRules, EditableKinds)
 {
     EXPECT_TRUE(isEditable(FileKind::Plan));

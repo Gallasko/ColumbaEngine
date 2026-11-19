@@ -1,0 +1,52 @@
+// t_rules.pg - the "rules" test group (run.pg imports it): an article's own writing rules in
+// rules.md, made by the tool, followed by every step, changed by the author or the console.
+
+import "string"
+import "algorithm"
+import "file"
+import "os" as os
+
+if (wants("rules"))
+{
+    var site = plannedSite()
+    var slug = PLANNED_SLUG
+    var dir = site + "/writer/articles/" + slug
+    var rules = dir + "/rules.md"
+    var log = site + "/fake.log"
+    var env = "FAKE_CLAUDE_LOG=" + shq(log)
+
+    // Made when the article is looked at, the author's text never written over
+    check("no rules before", not fileExists(rules))
+    checkEq("state: exit 0", runTool(site, ["state", slug], "").code, 0)
+    check("state makes rules.md", fileExists(rules))
+    check("it starts as a heading", startsWith(readFile(rules), "# Rules for this article"))
+
+    // Only the starting text: not sent
+    runTool(site, ["ask", slug, "Anything?"], env)
+    check("a bare rules.md is not sent", not contains(readFile(log), "This article's own rules"))
+
+    writeText(rules, "# Rules for this article\n\n## Anti-habit: don't announce what comes next\n\nThe heading that follows already says it.\n")
+    runTool(site, ["state", slug], "")
+    check("state keeps the author's rules", contains(readFile(rules), "Anti-habit"))
+    checkEq("rules.md is tracked", runTool(site, ["edited", slug, "rules.md"], "").code, 0)
+
+    // Every step follows them: the console and a draft
+    writeText(log, "")
+    checkEq("ask: exit 0", runTool(site, ["ask", slug, "Anything?"], env).code, 0)
+    var logged = readFile(log)
+    check("ask: the rules with the guide", contains(logged, "This article's own rules") and contains(logged, "Anti-habit: don't announce what comes next"))
+    check("ask: rules.md may change", contains(logged, "- rules.md"))
+    writeText(log, "")
+    runTool(site, ["draft", slug, "1"], env)
+    check("draft: the rules sent", contains(readFile(log), "Anti-habit: don't announce what comes next"))
+
+    // Another article's rules are not this one's
+    writeText(log, "")
+    runTool(site, ["ideas", "list"], env)
+    check("no article: no rules", not contains(readFile(log), "Anti-habit"))
+
+    // A proposal adds a rule
+    writeJson(dir + "/proposal.json", {id: "r-1", why: "", dropped: [], changes: [{file: "rules.md", before: "The heading that follows already says it.\n", after: "The heading that follows already says it.\n\n## Anti-habit: no table of contents\n"}]})
+    checkEq("apply to rules.md: exit 0", runTool(site, ["apply", slug, "r-1"], "").code, 0)
+    check("the rule added", contains(readFile(rules), "no table of contents"))
+}

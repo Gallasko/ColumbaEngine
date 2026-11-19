@@ -59,6 +59,11 @@ fun main()
     }
     var command = getArg(2)
     var args = commandArgs()
+    // A command about an article: its rules go to every call to Claude
+    if (len(args) >= 1 and typeOf(loadRecord(config, args[0])) == "table")
+    {
+        config.article = args[0]
+    }
 
     if (command == "_ask")
     {
