@@ -60,6 +60,22 @@ fun bareSite()
     return trim(r.out)
 }
 
+// The tool compiled once for the whole run: each command then starts from its bytecode instead of
+// compiling the tool again (the compile was most of a command's time)
+fun compileTool()
+{
+    var out = bareSite() + "/article.pgc"
+    var r = os.call([repo + "/release/PgCompilerBootstrap", "-c", "-o", out, tool + "/article.pg"])
+    if (not fileExists(out))
+    {
+        print("the tool does not compile:\n" + r.out + r.err)
+        os.exit(1)
+    }
+    return out
+}
+
+var compiledTool = compileTool()
+
 // A temporary site whose config points `claude` at the fake
 fun tempSite()
 {
@@ -84,7 +100,7 @@ fun runTool(site, args, env)
     {
         push(quoted, shq(a))
     }
-    var line = env + " ARTICLE_SITE=" + shq(site) + " " + repo + "/release/PgCompilerBootstrap " + tool + "/article.pg " + join(quoted, " ")
+    var line = env + " ARTICLE_SITE=" + shq(site) + " ARTICLE_TOOL=" + shq(tool) + " " + repo + "/release/PgCompilerBootstrap " + shq(compiledTool) + " " + join(quoted, " ")
     var r = os.call(line)
     return r
 }

@@ -156,9 +156,15 @@ fun has(list, item)
     return false
 }
 
-// The tool's folder (tools/writer), from the script being run: article.pg or test/run.pg
+// The tool's folder (tools/writer): $ARTICLE_TOOL, else from the script being run, article.pg or
+// test/run.pg (a compiled article.pgc may be anywhere, so whoever runs one says where the tool is)
 fun toolDir()
 {
+    var given = os.env("ARTICLE_TOOL")
+    if (typeOf(given) != "none" and given != "")
+    {
+        return given
+    }
     var dir = dirOf(getArg(1))
     if (endsWith(dir, "/test"))
     {
