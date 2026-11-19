@@ -43,6 +43,27 @@ if (wants("figurefix"))
     check("apply of a broken description: nothing written", not contains(readFile(dir + "/visuals/02-1/1.json"), "pie"))
     checkEq("apply of a broken description: the drawing kept", readFile(dir + "/visuals/02-1/1.svg"), drawn)
 
+    // An SVG's caption: in figure.json, which a proposal may change only there
+    writeText(dir + "/chapters/02.md", "Text, 300 of them.\n<!-- visual: lookup times before and after -->\nEnd.\n<!-- visual: a table of costs -->\n")
+    runTool(site, ["visual-claude", slug, "2", "--marker", "a table of costs"], "")
+    runTool(site, ["visual-pick", slug, "02-2", "1"], "")
+    writeFile(log, "")
+    var cr = runTool(site, ["ask", slug, "A better caption", "--file", "chapters/02.md", "--figure", "02-2"], env + " FAKE_CLAUDE_VARIANT=figure-caption")
+    checkEq("ask about an SVG: exit 0", cr.code, 0)
+    check("the SVG's caption in the prompt", contains(readFile(log), "its caption, under the figure: \"Costs by hand\""))
+    check("its record named", contains(readFile(log), "visuals/02-2/figure.json"))
+    var cp = jsonOut(cr).proposal
+    checkEq("caption: apply exit 0", runTool(site, ["apply", slug, cp.id], "").code, 0)
+    var rec = readJson(dir + "/visuals/02-2/figure.json")
+    checkEq("caption: changed", rec.candidates[0].caption, "What each lookup costs")
+    checkEq("caption: the figure still chosen", rec.chosen, 1)
+    var recordText = readFile(dir + "/visuals/02-2/figure.json")
+    var other = jsonOut(runTool(site, ["ask", slug, "Change more", "--file", "chapters/02.md", "--figure", "02-2"], "FAKE_CLAUDE_VARIANT=figure-record")).proposal
+    var otherApply = runTool(site, ["apply", slug, other.id], "")
+    checkEq("record beyond the caption: exit 1", otherApply.code, 1)
+    check("record beyond the caption: says why", contains(otherApply.out, "only a candidate's caption and alt"))
+    checkEq("record beyond the caption: nothing written", readFile(dir + "/visuals/02-2/figure.json"), recordText)
+
     var noChrome = readJson(site + "/writer/config.json")
     noChrome.chrome = site + "/no-such-chrome"
     writeJson(site + "/writer/config.json", noChrome)

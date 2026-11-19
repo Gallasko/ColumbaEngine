@@ -485,7 +485,7 @@ fun proposalResult(config, slug, pending)
         // A figure's file must still be one: a description that fits its kind, a clean SVG
         if (startsWith(file, "visuals/"))
         {
-            var checked = checkFigureFile(file, text)
+            var checked = checkFigureFile(file, result.current[file], text)
             if (typeOf(checked.problem) == "string")
             {
                 result.problem = checked.problem

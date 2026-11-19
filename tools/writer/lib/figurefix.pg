@@ -156,6 +156,16 @@ fun figureContext(config, slug, figure)
         {
             push(parts, "  an image file: it cannot be changed, only replaced")
         }
+        // A description holds its own caption; an SVG's or an image's is in figure.json
+        if (c.source != "pgscript")
+        {
+            var record = "visuals/" + figure.id + "/figure.json"
+            if (not has(files, record))
+            {
+                push(files, record)
+            }
+            push(parts, "  its caption, under the figure: " + json.stringify(textOr(c.caption, "")) + "\n  its alt: " + json.stringify(textOr(c.alt, "")) + "\n  (both in " + record + ", where only a candidate's caption and alt may change)")
+        }
         var picture = renderCandidate(config, slug, figure, c)
         if (typeOf(picture) == "string")
         {
@@ -170,9 +180,55 @@ fun figureContext(config, slug, figure)
     return {text: join(parts, "\n"), files: files, dirs: dirs}
 }
 
-// The applied text of a figure's file checked: {text, problem} (an SVG cleaned)
-fun checkFigureFile(rel, text)
+// A figure's record as a proposal leaves it: still JSON, and nothing changed but the caption and
+// alt of a candidate that is not a description (a description's are in its own file). A problem
+// or none
+fun checkFigureRecord(rel, before, text)
 {
+    var bad = json.check(text)
+    if (typeOf(bad) == "string")
+    {
+        return rel + " would not be JSON: " + bad
+    }
+    var was = json.parse(before)
+    var now = json.parse(text)
+    if (typeOf(now) != "table" or typeOf(now.candidates) != "table" or len(now.candidates) != len(was.candidates))
+    {
+        return rel + ": only a candidate's caption and alt may change"
+    }
+    var i = 0
+    while (i < len(was.candidates))
+    {
+        var a = was.candidates[i]
+        var b = now.candidates[i]
+        if (typeOf(b) != "table" or typeOf(b.caption) != "string" or typeOf(b.alt) != "string")
+        {
+            return rel + ": a candidate's caption and alt are text"
+        }
+        if (a.source == "pgscript" and (b.caption != textOr(a.caption, "") or b.alt != textOr(a.alt, "")))
+        {
+            return rel + ": candidate " + toString(a.n) + "'s caption and alt are in its description, visuals/" + was.id + "/" + toString(a.n) + ".json"
+        }
+        a.caption = ""
+        a.alt = ""
+        b.caption = ""
+        b.alt = ""
+        i++
+    }
+    if (json.stringify(was) != json.stringify(now))
+    {
+        return rel + ": only a candidate's caption and alt may change"
+    }
+    return none
+}
+
+// The applied text of a figure's file checked: {text, problem} (an SVG cleaned)
+fun checkFigureFile(rel, before, text)
+{
+    if (endsWith(rel, "/figure.json"))
+    {
+        return {text: text, problem: checkFigureRecord(rel, before, text)}
+    }
     if (endsWith(rel, ".json"))
     {
         var bad = json.check(text)
@@ -200,7 +256,7 @@ fun redrawChanged(config, slug, rels)
 {
     for (var rel : rels)
     {
-        if (startsWith(rel, "visuals/") and endsWith(rel, ".json"))
+        if (startsWith(rel, "visuals/") and endsWith(rel, ".json") and not endsWith(rel, "/figure.json"))
         {
             var parts = split(rel, "/")
             var f = loadFigure(config, slug, parts[1])

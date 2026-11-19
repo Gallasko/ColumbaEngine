@@ -1,0 +1,1 @@
+{"reply": "The caption says what the figure teaches.", "why": "A caption.", "changes": [{"file": "visuals/02-2/figure.json", "before": "\"caption\": \"Costs by hand\"", "after": "\"caption\": \"What each lookup costs\""}]}

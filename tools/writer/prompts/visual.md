@@ -13,8 +13,9 @@ The kinds the tool draws itself (answer `fits: true` and a description per candi
 - line: {"kind": "line", "title", "caption", "alt", "x": {"label", "values": [number or string]}, "series": [{"name", "values": [number]}], "unit", "y": {"label", "log": bool}}
 - flow: {"kind": "flow", "title", "caption", "alt", "direction": "right" or "down", "nodes": [{"id", "label", "note"}], "edges": [{"from", "to", "label"}]}
 
-`caption` is the line shown under the figure; `alt` says what the figure shows in words, for
-screen readers; `title` may be "". Series hold as many values as there are categories (or x values).
+`caption` is the line shown under the figure, read with this figure alone: it says what the
+figure teaches, never how it is laid out or how it differs from another candidate; `alt` says
+what the figure shows in words, for screen readers; `title` may be "". Series hold as many values as there are categories (or x values).
 
 When none of these kinds suits the marker (a table, a tree, memory laid out, a stack of frames…),
 answer `fits: false`, say in `why` what the figure is ("a table", "an expression tree"), and give

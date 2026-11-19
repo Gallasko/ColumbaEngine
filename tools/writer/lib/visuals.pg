@@ -836,6 +836,8 @@ fun figuresSignature(config, slug, plan)
                         {
                             drawing = textHash(bytes)
                         }
+                        // The caption is stitched too
+                        drawing = drawing + ":" + textHash(textOr(c.caption, ""))
                     }
                 }
                 push(parts, fig.id + ":" + toString(fig.chosen) + ":" + drawing)
