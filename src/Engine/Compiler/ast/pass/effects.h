@@ -217,6 +217,7 @@ namespace pg
 
             // What the edges come to: object -> field -> objects it may hold
             std::unordered_map<analysis::LocId, std::unordered_map<analysis::KeyId, Objects>> heap;
+            std::unordered_map<analysis::LocId, Objects> successors;  // Object -> what any of its fields may hold
             std::unordered_map<analysis::LocId, Objects> holds;  // Global -> objects it may hold
             std::unordered_map<analysis::LocId, analysis::LocId> holderOf;  // A site stored in one place: that place
             Objects anywhere;                                    // Stored in `?`: any field may hold them
@@ -256,7 +257,19 @@ namespace pg
 
             // False when the location was added already this round: a field of many entries holds the
             // same few objects, each is only added once
-            bool addedNow(analysis::LocId object) const;
+            bool addedNow(analysis::LocId object) const
+            {
+                if (object >= addedAt.size())
+                    growAdded(object);
+
+                if (addedAt[object] == addRound)
+                    return false;
+
+                addedAt[object] = addRound;
+                return true;
+            }
+
+            void growAdded(analysis::LocId object) const;
 
             void addFieldsOf(analysis::LocId object, analysis::KeyId key, std::vector<analysis::LocId>& out) const;
             Objects reachableFrom(const Objects& objects) const;

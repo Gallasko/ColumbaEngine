@@ -10,6 +10,7 @@
 #include <cctype>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <utility>
 
 namespace pg
@@ -329,16 +330,9 @@ namespace pg
             return locs.deep(l) or reachingAll.count(l) > 0;
         }
 
-        bool ProgramEffects::addedNow(LocId object) const
+        void ProgramEffects::growAdded(LocId object) const
         {
-            if (object >= addedAt.size())
-                addedAt.resize(std::max<size_t>(object + 1, addedAt.size() * 2), 0);
-
-            if (addedAt[object] == addRound)
-                return false;
-
-            addedAt[object] = addRound;
-            return true;
+            addedAt.resize(std::max<size_t>(object + 1, addedAt.size() * 2), 0);
         }
 
         void ProgramEffects::addFieldsOf(LocId object, KeyId key, std::vector<LocId>& out) const
@@ -360,11 +354,9 @@ namespace pg
 
             if (key == Locations::AnyKey)
             {
-                for (const auto& [name, held] : fields->second)
-                {
-                    for (auto o : held)
-                        add(o);
-                }
+                // Every field at once: the same objects are in many of them
+                for (auto o : successors.at(object))
+                    add(o);
 
                 return;
             }
@@ -396,20 +388,18 @@ namespace pg
             for (auto o : reached)
                 addedNow(o);
 
+            // Each object once, whatever field of it holds it
             for (size_t at = 0; at < reached.size(); ++at)
             {
-                auto fields = heap.find(reached[at]);
+                auto held = successors.find(reached[at]);
 
-                if (fields == heap.end())
+                if (held == successors.end())
                     continue;
 
-                for (const auto& [name, held] : fields->second)
+                for (auto o : held->second)
                 {
-                    for (auto o : held)
-                    {
-                        if (addedNow(o))
-                            reached.push_back(o);
-                    }
+                    if (addedNow(o))
+                        reached.push_back(o);
                 }
             }
 
@@ -515,6 +505,129 @@ namespace pg
                 std::vector<LocId> values;
                 size_t read;                // How much it read when last made: what it reads only grows
             };
+
+            // The objects that reach each other through the heap, as one
+            struct Components
+            {
+                std::unordered_map<LocId, uint32_t> of;      // An object that holds or is held: its component
+                std::vector<std::vector<LocId>> members;
+                std::vector<std::vector<uint32_t>> next;     // The other components it holds directly
+            };
+
+            // Tarjan's, without recursion: a heap is thousands of objects deep
+            Components componentsOf(const std::unordered_map<LocId, ObjectSet>& successors)
+            {
+                std::vector<LocId> nodes;
+                std::unordered_map<LocId, uint32_t> dense;
+
+                auto idOf = [&](LocId o)
+                {
+                    auto [it, added] = dense.try_emplace(o, static_cast<uint32_t>(nodes.size()));
+
+                    if (added)
+                        nodes.push_back(o);
+
+                    return it->second;
+                };
+
+                for (const auto& [o, held] : successors)
+                {
+                    idOf(o);
+
+                    for (auto h : held)
+                        idOf(h);
+                }
+
+                const uint32_t n = static_cast<uint32_t>(nodes.size());
+                std::vector<std::vector<uint32_t>> edges(n);
+
+                for (const auto& [o, held] : successors)
+                {
+                    auto& out = edges[dense.at(o)];
+
+                    for (auto h : held)
+                        out.push_back(dense.at(h));
+                }
+
+                constexpr uint32_t None = std::numeric_limits<uint32_t>::max();
+                std::vector<uint32_t> index(n, None), low(n, 0), component(n, None);
+                std::vector<uint32_t> stack;
+                std::vector<std::pair<uint32_t, size_t>> calls;  // Node, its next edge
+                uint32_t counter = 0;
+
+                Components out;
+
+                auto enter = [&](uint32_t v)
+                {
+                    index[v] = low[v] = counter++;
+                    stack.push_back(v);
+                    calls.push_back({v, 0});
+                };
+
+                for (uint32_t root = 0; root < n; ++root)
+                {
+                    if (index[root] != None)
+                        continue;
+
+                    enter(root);
+
+                    while (not calls.empty())
+                    {
+                        const uint32_t v = calls.back().first;
+
+                        if (calls.back().second < edges[v].size())
+                        {
+                            const uint32_t w = edges[v][calls.back().second++];
+
+                            if (index[w] == None)
+                                enter(w);
+                            else if (component[w] == None)  // Still on the stack
+                                low[v] = std::min(low[v], index[w]);
+
+                            continue;
+                        }
+
+                        if (low[v] == index[v])
+                        {
+                            const uint32_t c = static_cast<uint32_t>(out.members.size());
+                            out.members.emplace_back();
+
+                            uint32_t w;
+
+                            do
+                            {
+                                w = stack.back();
+                                stack.pop_back();
+                                component[w] = c;
+                                out.members[c].push_back(nodes[w]);
+                            } while (w != v);
+                        }
+
+                        calls.pop_back();
+
+                        if (not calls.empty())
+                            low[calls.back().first] = std::min(low[calls.back().first], low[v]);
+                    }
+                }
+
+                out.next.resize(out.members.size());
+
+                for (uint32_t v = 0; v < n; ++v)
+                {
+                    out.of[nodes[v]] = component[v];
+
+                    for (auto w : edges[v])
+                    {
+                        if (component[w] != component[v])
+                            out.next[component[v]].push_back(component[w]);
+                    }
+                }
+
+                for (auto& next : out.next)
+                    sortUnique(next);
+
+                return out;
+            }
         }
 
         void ProgramEffects::resolveEdges(const std::vector<Edge>& all)
@@ -631,8 +744,11 @@ namespace pg
                         {
                             if (locs.rootKind(o) == RootKind::Unknown)
                                 grew = anywhere.insert(values) or grew;
-                            else
-                                grew = heap[o][key].insert(values) or grew;
+                            else if (heap[o][key].insert(values))
+                            {
+                                successors[o].insert(values);
+                                grew = true;
+                            }
                         }
                     }
                 }
@@ -653,11 +769,54 @@ namespace pg
                     globals.insert(locs.text(locs.rootOf(object)).substr(2));
             }
 
+            // The heap is whole now: objects that reach each other are one component, and a region is
+            // the components it reaches, each once, not a walk of every object's fields per global
+            const Components components = componentsOf(successors);
+            std::vector<uint32_t> seenAt(components.members.size(), 0);
+            uint32_t round = 0;
+
             for (const auto& name : globals)
             {
-                Objects reached = objectsAt(locs.global(name));
-                reached.insert(anywhere);
-                reached = reachableFrom(reached);
+                Objects start = objectsAt(locs.global(name));
+                start.insert(anywhere);
+
+                std::vector<LocId> found;
+                std::vector<uint32_t> todo;
+
+                ++round;
+
+                for (auto o : start)
+                {
+                    auto c = components.of.find(o);
+
+                    // In no component: it holds nothing
+                    if (c == components.of.end())
+                        found.push_back(o);
+                    else if (seenAt[c->second] != round)
+                    {
+                        seenAt[c->second] = round;
+                        todo.push_back(c->second);
+                    }
+                }
+
+                while (not todo.empty())
+                {
+                    const uint32_t c = todo.back();
+                    todo.pop_back();
+
+                    found.insert(found.end(), components.members[c].begin(), components.members[c].end());
+
+                    for (auto next : components.next[c])
+                    {
+                        if (seenAt[next] != round)
+                        {
+                            seenAt[next] = round;
+                            todo.push_back(next);
+                        }
+                    }
+                }
+
+                Objects reached(std::move(found));
 
                 for (auto o : reached)
                     reachedBy[o].insert(name);
