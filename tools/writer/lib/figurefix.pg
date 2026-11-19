@@ -192,7 +192,7 @@ fun checkFigureRecord(rel, before, text)
     }
     var was = json.parse(before)
     var now = json.parse(text)
-    if (typeOf(now) != "table" or typeOf(now.candidates) != "table" or len(now.candidates) != len(was.candidates))
+    if (typeOf(now) != "table" or typeOf(now.candidates) != "array" or len(now.candidates) != len(was.candidates))
     {
         return rel + ": only a candidate's caption and alt may change"
     }
