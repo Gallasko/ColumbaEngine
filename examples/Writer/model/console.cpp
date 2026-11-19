@@ -289,6 +289,71 @@ namespace writer
         return nullptr;
     }
 
+    namespace
+    {
+        std::vector<std::string> markerWords(const std::string& marker)
+        {
+            std::string t;
+            for (char ch : marker)
+            {
+                if (std::string(",.;:()'\"!?").find(ch) != std::string::npos)
+                    t += ' ';
+                else
+                    t += static_cast<char>(ch >= 'A' and ch <= 'Z' ? ch - 'A' + 'a' : ch);
+            }
+            std::vector<std::string> out;
+            size_t i = 0;
+            while (i < t.size())
+            {
+                size_t end = t.find(' ', i);
+                if (end == std::string::npos)
+                    end = t.size();
+                const std::string w = t.substr(i, end - i);
+                if (not w.empty() and std::find(out.begin(), out.end(), w) == out.end())
+                    out.push_back(w);
+                i = end + 1;
+            }
+            return out;
+        }
+    }
+
+    double markerLikeness(const std::string& a, const std::string& b)
+    {
+        const auto wa = markerWords(a);
+        const auto wb = markerWords(b);
+        const size_t most = std::max(wa.size(), wb.size());
+        if (most == 0)
+            return 0.0;
+        size_t common = 0;
+        for (const auto& w : wa)
+            if (std::find(wb.begin(), wb.end(), w) != wb.end())
+                ++common;
+        return static_cast<double>(common) / static_cast<double>(most);
+    }
+
+    std::vector<const Figure*> detachedByLikeness(const std::vector<Figure>& detached, const std::string& marker, size_t most)
+    {
+        std::vector<const Figure*> out;
+        for (const auto& f : detached)
+            out.push_back(&f);
+        std::stable_sort(out.begin(), out.end(), [&marker](const Figure* x, const Figure* y) {
+            return markerLikeness(x->marker, marker) > markerLikeness(y->marker, marker);
+        });
+        if (out.size() > most)
+            out.resize(most);
+        return out;
+    }
+
+    std::vector<std::string> attachArgs(const std::string& slug, const std::string& id, int chapter, const std::string& marker)
+    {
+        return {"visual-attach", slug, id, std::to_string(chapter), "--marker", marker};
+    }
+
+    std::vector<std::string> detachArgs(const std::string& slug, const std::string& id)
+    {
+        return {"visual-detach", slug, id};
+    }
+
     std::vector<std::string> editedArgs(const std::string& slug, const FileEntry& file, bool outside)
     {
         std::vector<std::string> args;

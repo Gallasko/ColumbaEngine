@@ -182,3 +182,21 @@ TEST(WriterState, ParsesFigures)
     EXPECT_EQ(state->chapters[0].figures[1].chosen, 0);
     EXPECT_TRUE(state->chapters[1].figures.empty());
 }
+
+// The figures no marker holds, under the marker they had (to attach by hand); none listed: empty
+TEST(WriterState, ParsesDetachedFigures)
+{
+    auto json = Json::parse(readData("state-real.json"));
+    auto none = parseState(json);
+    ASSERT_TRUE(none.has_value());
+    EXPECT_TRUE(none->detached.empty());
+    json["detached"] = Json::parse(R"([{"id": "01-5", "marker": "figure A, one character", "chosen": 2,
+        "candidates": [{"n": 1, "kind": "svg", "source": "claude", "flags": []}, {"n": 2, "kind": "svg", "source": "claude", "flags": []}]}])");
+    auto state = parseState(json);
+    ASSERT_TRUE(state.has_value());
+    ASSERT_EQ(state->detached.size(), 1u);
+    EXPECT_EQ(state->detached[0].id, "01-5");
+    EXPECT_EQ(state->detached[0].marker, "figure A, one character");
+    EXPECT_EQ(state->detached[0].chosen, 2);
+    EXPECT_EQ(state->detached[0].candidates.size(), 2u);
+}

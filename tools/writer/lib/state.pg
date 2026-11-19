@@ -172,7 +172,7 @@ fun articleState(config, slug)
     {
         published = {path: record.published.path, date: record.published.date}
     }
-    return {slug: slug, title: plan.title, theme: plan.theme, chapters: chapters, published: published, posts: len(record.posts), next: nextStep(config, record, plan, chapters)}
+    return {slug: slug, title: plan.title, theme: plan.theme, chapters: chapters, detached: detachedFigures(config, slug), published: published, posts: len(record.posts), next: nextStep(config, record, plan, chapters)}
 }
 
 // article state <slug>

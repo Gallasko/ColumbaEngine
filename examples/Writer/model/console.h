@@ -85,6 +85,13 @@ namespace writer
     std::optional<std::string> markerAt(const std::vector<std::string>& lines, size_t line);
     // The chapter's figure for a marker, by its text; null when it has none
     const Figure* figureFor(const Chapter& chapter, const std::string& marker);
+    // How alike two markers are, as the tool counts it: the share of the longer one's words (each
+    // once, lower case, punctuation off) that both hold, 0 to 1
+    double markerLikeness(const std::string& a, const std::string& b);
+    // The detached figures to offer on a marker, the most alike first, at most `most`
+    std::vector<const Figure*> detachedByLikeness(const std::vector<Figure>& detached, const std::string& marker, size_t most);
+    std::vector<std::string> attachArgs(const std::string& slug, const std::string& id, int chapter, const std::string& marker);
+    std::vector<std::string> detachArgs(const std::string& slug, const std::string& id);
 
     // `edited` for a file the history keeps (plan, chapters, code; the writer's own under "-");
     // empty for the others

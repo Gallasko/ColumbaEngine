@@ -194,3 +194,56 @@ if (wants("svgroot"))
     var inner = cleanSvg("<svg viewBox=\"0 0 1 1\"><rect class=\"a a\" fill=\"black\"/></svg>").svg
     check("an inner tag's classes folded too", contains(inner, "class=\"a fig-ink\""))
 }
+
+// The author detaches and attaches figures by hand
+if (wants("attach"))
+{
+    var site = plannedSite()
+    var slug = PLANNED_SLUG
+    var dir = site + "/writer/articles/" + slug
+    var hist = dir + "/history.jsonl"
+    writeText(dir + "/chapters/02.md", "Text, 300 of them.\n<!-- visual: lookup times before and after -->\nMiddle.\n<!-- visual: the passes of the compiler -->\nEnd.\n")
+    runTool(site, ["edited", slug, "chapters/02.md"], "")
+    runTool(site, ["visual", slug, "2", "--marker", "lookup times before and after"], "")
+    runTool(site, ["visual-pick", slug, "02-1", "1"], "")
+
+    checkEq("detach: exit 0", runTool(site, ["visual-detach", slug, "02-1"], "").code, 0)
+    var f = readJson(dir + "/visuals/02-1/figure.json")
+    checkEq("detach: no marker", f.marker, "")
+    checkEq("detach: the marker it had kept", f.detachedFrom, "lookup times before and after")
+    checkEq("detach: its choice kept", f.chosen, 1)
+    var state = jsonOut(runTool(site, ["state", slug], ""))
+    checkEq("detach: not in its chapter", len(state.chapters[1].figures), 0)
+    checkEq("detach: in the detached list", len(state.detached), 1)
+    checkEq("detach: listed by id", state.detached[0].id, "02-1")
+    checkEq("detach: listed with the marker it had", state.detached[0].marker, "lookup times before and after")
+    checkEq("detach: listed with its choice", state.detached[0].chosen, 1)
+    runTool(site, ["edited", slug, "chapters/02.md"], "")
+    runTool(site, ["ask", slug, "What is it about?"], "FAKE_CLAUDE_VARIANT=none")
+    checkEq("detached by hand: never taken back", readJson(dir + "/visuals/02-1/figure.json").marker, "")
+    checkEq("detach twice: exit 1", runTool(site, ["visual-detach", slug, "02-1"], "").code, 1)
+
+    var attached = runTool(site, ["visual-attach", slug, "02-1", "2", "--marker", "the passes of the compiler"], "")
+    checkEq("attach: exit 0", attached.code, 0)
+    f = readJson(dir + "/visuals/02-1/figure.json")
+    checkEq("attach: the marker", f.marker, "the passes of the compiler")
+    check("attach: nothing left of the detach", typeOf(f.detachedFrom) == "none")
+    state = jsonOut(runTool(site, ["state", slug], ""))
+    checkEq("attach: in its chapter", state.chapters[1].figures[0].id, "02-1")
+    checkEq("attach: none detached", len(state.detached), 0)
+    check("attach and detach recorded", hasEvent(hist, "visual-attach") and hasEvent(hist, "visual-detach"))
+
+    runTool(site, ["visual", slug, "2", "--marker", "lookup times before and after"], "")
+    var taken = runTool(site, ["visual-attach", slug, "02-2", "2", "--marker", "the passes of the compiler"], "")
+    checkEq("attach to a marker with a figure: exit 1", taken.code, 1)
+    check("attach to a marker with a figure: names it", contains(taken.out + taken.err, "02-1"))
+    checkEq("attach to a marker not there: exit 1", runTool(site, ["visual-attach", slug, "02-2", "2", "--marker", "not there"], "").code, 1)
+    checkEq("attach an unknown figure: exit 1", runTool(site, ["visual-attach", slug, "09-9", "2", "--marker", "the passes of the compiler"], "").code, 1)
+
+    // Moved by hand from one marker to another: the first left without a figure
+    runTool(site, ["visual-detach", slug, "02-1"], "")
+    checkEq("move: exit 0", runTool(site, ["visual-attach", slug, "02-2", "2", "--marker", "the passes of the compiler"], "").code, 0)
+    state = jsonOut(runTool(site, ["state", slug], ""))
+    checkEq("move: one figure in the chapter", len(state.chapters[1].figures), 1)
+    checkEq("move: 02-1 and nothing else detached", len(state.detached), 1)
+}

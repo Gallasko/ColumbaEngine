@@ -227,3 +227,35 @@ TEST(WriterConsole, AskArgsWithAFigure)
     EXPECT_EQ(askArgs("a-b", "Why?", "chapters/01.md", std::nullopt, ""),
               (std::vector<std::string>{"ask", "a-b", "Why?", "--file", "chapters/01.md"}));
 }
+
+// How alike two markers are, as the tool counts it: the share of the longer one's words both hold
+TEST(WriterConsole, MarkerLikeness)
+{
+    EXPECT_DOUBLE_EQ(markerLikeness("the passes of the compiler", "the passes, in order"), 0.5);
+    EXPECT_DOUBLE_EQ(markerLikeness("Lookup times", "lookup times"), 1.0);
+    EXPECT_DOUBLE_EQ(markerLikeness("", "anything"), 0.0);
+    EXPECT_DOUBLE_EQ(markerLikeness("", ""), 0.0);
+}
+
+// The left-behind figures offered on a marker: the most alike first, at most `most`
+TEST(WriterConsole, DetachedByLikeness)
+{
+    std::vector<Figure> detached(3);
+    detached[0].id = "01-1";
+    detached[0].marker = "a map of the heap";
+    detached[1].id = "01-2";
+    detached[1].marker = "figure A, one character and its glyph";
+    detached[2].id = "01-3";
+    detached[2].marker = "figure B, one pen";
+    auto offered = detachedByLikeness(detached, "figure A, one character and what its glyph does", 2);
+    ASSERT_EQ(offered.size(), 2u);
+    EXPECT_EQ(offered[0]->id, "01-2");
+    EXPECT_EQ(offered[1]->id, "01-3");
+}
+
+TEST(WriterConsole, AttachAndDetachArgs)
+{
+    EXPECT_EQ(attachArgs("a-b", "01-5", 1, "figure A"),
+              (std::vector<std::string>{"visual-attach", "a-b", "01-5", "1", "--marker", "figure A"}));
+    EXPECT_EQ(detachArgs("a-b", "01-5"), (std::vector<std::string>{"visual-detach", "a-b", "01-5"}));
+}

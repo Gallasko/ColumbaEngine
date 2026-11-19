@@ -36,6 +36,41 @@ namespace writer
             return next;
         }
 
+        // A list of figures (a chapter's, or the detached ones); what is not one is skipped
+        std::vector<Figure> parseFigures(const Json& json)
+        {
+            std::vector<Figure> out;
+            if (not json.is_array())
+                return out;
+            for (const auto& f : json)
+            {
+                if (not f.is_object())
+                    continue;
+                Figure figure;
+                figure.id = f.value("id", std::string());
+                figure.marker = f.value("marker", std::string());
+                if (f.contains("chosen") and f["chosen"].is_number_integer())
+                    figure.chosen = f["chosen"].get<int>();
+                if (f.contains("candidates") and f["candidates"].is_array())
+                    for (const auto& c : f["candidates"])
+                    {
+                        if (not c.is_object())
+                            continue;
+                        FigureCandidate candidate;
+                        candidate.n = c.value("n", 0);
+                        candidate.kind = c.value("kind", std::string());
+                        candidate.source = c.value("source", std::string());
+                        if (c.contains("flags") and c["flags"].is_array())
+                            for (const auto& flag : c["flags"])
+                                if (flag.is_string())
+                                    candidate.flags.push_back(flag.get<std::string>());
+                        figure.candidates.push_back(candidate);
+                    }
+                out.push_back(figure);
+            }
+            return out;
+        }
+
         std::optional<Chapter> parseChapter(const Json& json)
         {
             if (not json.is_object() or not json.contains("n") or not json["n"].is_number_integer())
@@ -74,33 +109,8 @@ namespace writer
             c.planChanged = json.value("planChanged", false);
             if (json.contains("answers") and json["answers"].is_string())
                 c.answers = json["answers"].get<std::string>();
-            if (json.contains("figures") and json["figures"].is_array())
-                for (const auto& f : json["figures"])
-                {
-                    if (not f.is_object())
-                        continue;
-                    Figure figure;
-                    figure.id = f.value("id", std::string());
-                    figure.marker = f.value("marker", std::string());
-                    if (f.contains("chosen") and f["chosen"].is_number_integer())
-                        figure.chosen = f["chosen"].get<int>();
-                    if (f.contains("candidates") and f["candidates"].is_array())
-                        for (const auto& c : f["candidates"])
-                        {
-                            if (not c.is_object())
-                                continue;
-                            FigureCandidate candidate;
-                            candidate.n = c.value("n", 0);
-                            candidate.kind = c.value("kind", std::string());
-                            candidate.source = c.value("source", std::string());
-                            if (c.contains("flags") and c["flags"].is_array())
-                                for (const auto& flag : c["flags"])
-                                    if (flag.is_string())
-                                        candidate.flags.push_back(flag.get<std::string>());
-                            figure.candidates.push_back(candidate);
-                        }
-                    c.figures.push_back(figure);
-                }
+            if (json.contains("figures"))
+                c.figures = parseFigures(json["figures"]);
             return c;
         }
     }
@@ -174,6 +184,8 @@ namespace writer
                 return std::nullopt;
             state.chapters.push_back(*chapter);
         }
+        if (json.contains("detached"))
+            state.detached = parseFigures(json["detached"]);
 
         const Json published = json.value("published", Json());
         if (published.is_object())

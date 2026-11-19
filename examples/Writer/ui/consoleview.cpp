@@ -517,6 +517,11 @@ namespace writer
             args = withNote(args);
             runAndClear(args, args.size() > before);
         }, 3.0f);
+        // The figure off this marker, kept to attach again (here or elsewhere)
+        if (f)
+            button("figure.detach", x0 + w - 80.0f, y, 80.0f, bh, "Detach", idle, [this, id = f->id]() {
+                requestRun(detachArgs(slug, id), "");
+            }, 3.0f);
         if (hasCandidates)
         {
             y -= bh + 6.0f;
@@ -545,6 +550,23 @@ namespace writer
             }
         else
         {
+            // The figures no marker holds, to attach here: the most alike first
+            const auto offered = app.article ? detachedByLikeness(app.article->detached, here.marker, 3) : std::vector<const Figure*>{};
+            for (auto it = offered.rbegin(); it != offered.rend(); ++it)
+            {
+                const Figure* d = *it;
+                y -= bh + 4.0f;
+                std::string line = d->id + " · " + (d->chosen ? std::to_string(d->chosen) + " chosen" : std::string("none chosen")) + " · " + d->marker;
+                painter.text("figure.left." + d->id, x0, y + (bh - slh) * 0.5f, painter.fit(line, w - 84.0f, "ui", Painter::SmallScale), Dim, 3.0f, "ui", Painter::SmallScale);
+                button("figure.attach." + d->id, x0 + w - 76.0f, y, 76.0f, bh, "Attach", idle, [this, id = d->id, chapter = here.chapter, marker = here.marker]() {
+                    requestRun(attachArgs(slug, id, chapter, marker), "");
+                }, 3.0f);
+            }
+            if (not offered.empty())
+            {
+                y -= slh + 3.0f;
+                painter.text("figure.left", x0, y, "Left-behind figures, the most alike first:", Dim, 3.0f, "ui", Painter::SmallScale);
+            }
             y -= slh + 3.0f;
             painter.text("figure.none", x0, y, "No figure for this marker yet: Make one, or Claude's SVG, or a file.", Dim, 3.0f, "ui", Painter::SmallScale);
         }

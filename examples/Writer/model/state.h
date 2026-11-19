@@ -54,6 +54,7 @@ namespace writer
     {
         std::string slug, title, theme;
         std::vector<Chapter> chapters;
+        std::vector<Figure> detached;             // those no marker holds, under the marker they had
         bool published = false;
         std::string publishedPath;
         int posts = 0;

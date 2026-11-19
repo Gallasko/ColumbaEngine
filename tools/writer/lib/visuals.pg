@@ -329,23 +329,9 @@ var REATTACH_LIKENESS = 0.85
 // figure that holds nearly all its words
 fun reattachFigures(config, slug)
 {
-    var markers = []
-    var chapters = []
-    for (var rel : trackedFiles(config, slug))
-    {
-        if (startsWith(rel, "chapters/") and twoDigitName(substring(rel, 9, strlen(rel))))
-        {
-            var n = toInt(substring(rel, 9, 11))
-            for (var m : visualMarkers(exactText(articleDir(config, slug) + "/" + rel)))
-            {
-                if (not has(markers, m))
-                {
-                    push(markers, m)
-                    push(chapters, n)
-                }
-            }
-        }
-    }
+    var all = allMarkers(config, slug)
+    var markers = all.markers
+    var chapters = all.chapters
     var detached = []
     var taken = []
     for (var id : allFigureIds(config, slug))
@@ -357,8 +343,9 @@ fun reattachFigures(config, slug)
             {
                 push(taken, f.marker)
             }
-            else
+            else if (f.marker != "")
             {
+                // (no marker: detached by the author, left alone)
                 push(detached, f)
             }
         }
@@ -783,6 +770,129 @@ fun commandVisualDraw(config, slug, id)
     print(id + ": " + toString(len(drawn)) + " drawn again")
 }
 
+// A figure as the state shows it, under the marker text given
+fun figureSummary(f, marker)
+{
+    var candidates = []
+    for (var c : f.candidates)
+    {
+        push(candidates, {n: c.n, kind: c.kind, source: c.source, flags: c.flags})
+    }
+    return {id: f.id, marker: marker, chosen: f.chosen, candidates: candidates}
+}
+
+// Every chapter's own markers: {markers, chapters} (chapters[k] is markers[k]'s chapter)
+fun allMarkers(config, slug)
+{
+    var markers = []
+    var chapters = []
+    for (var rel : trackedFiles(config, slug))
+    {
+        if (startsWith(rel, "chapters/") and twoDigitName(substring(rel, 9, strlen(rel))))
+        {
+            var n = toInt(substring(rel, 9, 11))
+            for (var m : visualMarkers(exactText(articleDir(config, slug) + "/" + rel)))
+            {
+                if (not has(markers, m))
+                {
+                    push(markers, m)
+                    push(chapters, n)
+                }
+            }
+        }
+    }
+    return {markers: markers, chapters: chapters}
+}
+
+// The figures no marker of the article holds, shown under the marker they had (for the Writer to
+// attach by hand)
+fun detachedFigures(config, slug)
+{
+    var markers = allMarkers(config, slug).markers
+    var out = []
+    for (var id : allFigureIds(config, slug))
+    {
+        var f = loadFigure(config, slug, id)
+        if (typeOf(f) == "table" and not has(markers, f.marker))
+        {
+            var shown = f.marker
+            if (shown == "" and typeOf(f.detachedFrom) == "string")
+            {
+                shown = f.detachedFrom
+            }
+            push(out, figureSummary(f, shown))
+        }
+    }
+    return out
+}
+
+// article visual-attach <slug> <id> <n> --marker "<text>": the figure is the marker's (it leaves
+// the marker it had); refused when another figure has that marker
+fun commandVisualAttach(config, slug, args)
+{
+    needRecord(config, slug)
+    var f = needFigure(config, slug, args[1])
+    var marker = ""
+    var i = 3
+    while (i < len(args))
+    {
+        if (args[i] == "--marker" and i + 1 < len(args))
+        {
+            marker = normalizeMarker(args[i + 1])
+            i = i + 2
+        }
+        else
+        {
+            fail("visual-attach: unknown option " + args[i])
+        }
+    }
+    var n = chapterArg(args[2])
+    if (marker == "")
+    {
+        fail("visual-attach: give the marker with --marker \"<text>\"")
+    }
+    if (not has(visualMarkers(ownText(config, slug, n)), marker))
+    {
+        fail("chapter " + toString(n) + " has no visual marker \"" + marker + "\"")
+    }
+    var holder = figureWithMarker(config, slug, marker)
+    if (typeOf(holder) == "table" and holder.id != f.id)
+    {
+        fail("that marker has figure " + holder.id + ": detach it first")
+    }
+    var was = f.marker
+    var detached = {}
+    for (var key : f)
+    {
+        if (key != "detachedFrom")
+        {
+            detached[key] = f[key]
+        }
+    }
+    f = detached
+    f.marker = marker
+    f.chapter = n
+    saveFigure(config, slug, f)
+    recordStep(config, slug, "visual-attach", "author", {figure: f.id, before: was, after: marker}, [])
+    print(f.id + ": attached to \"" + marker + "\"")
+}
+
+// article visual-detach <slug> <id>: the figure is no marker's (kept, with the marker it had)
+fun commandVisualDetach(config, slug, id)
+{
+    needRecord(config, slug)
+    var f = needFigure(config, slug, id)
+    if (f.marker == "")
+    {
+        fail(id + " is detached already")
+    }
+    f.detachedFrom = f.marker
+    f.marker = ""
+    saveFigure(config, slug, f)
+    recordStep(config, slug, "visual-detach", "author", {figure: id, before: f.detachedFrom}, [])
+    print(id + ": detached")
+}
+
 // The figures of a chapter whose marker is in its text now (for the state)
 fun chapterFigures(config, slug, n, text)
 {
@@ -797,12 +907,7 @@ fun chapterFigures(config, slug, n, text)
         var f = loadFigure(config, slug, id)
         if (typeOf(f) == "table" and has(markers, f.marker))
         {
-            var candidates = []
-            for (var c : f.candidates)
-            {
-                push(candidates, {n: c.n, kind: c.kind, source: c.source, flags: c.flags})
-            }
-            push(out, {id: f.id, marker: f.marker, chosen: f.chosen, candidates: candidates})
+            push(out, figureSummary(f, f.marker))
         }
     }
     return out
