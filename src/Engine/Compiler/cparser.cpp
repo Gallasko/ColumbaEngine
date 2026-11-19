@@ -1481,6 +1481,19 @@ namespace pg
         return rules[type];
     }
 
+    // The native modules a module compiled from source imports, kept by its importer too: a .pgc
+    // keeps the list of its top chunk only, and loading one replays that list before it runs
+    static void keepNativeImports(const Chunk& module)
+    {
+        auto& imported = Compiler::current->getCurrentChunk().importedModules;
+
+        for (const auto& native : module.importedModules)
+        {
+            if (std::find(imported.begin(), imported.end(), native) == imported.end())
+                imported.push_back(native);
+        }
+    }
+
     bool CParser::parseImportFile(const std::string& moduleName)
     {
         // Extract the directory path from the current file being parsed
@@ -1682,6 +1695,8 @@ namespace pg
                     importedFunction = module.function;
                 }
 
+                keepNativeImports(vm->asFunction(importedFunction)->chunk);
+
                 // Emit bytecode to call the imported script immediately (as below)
                 uint8_t constant = Compiler::current->getCurrentChunk().addConstantIndex(importedFunction);
                 writeByte(OpCode::OP_Closure);
@@ -1729,6 +1744,8 @@ namespace pg
             }
 
             importCompiler.parser.allocatedFunction.clear();
+
+            keepNativeImports(vm->asFunction(importedFunction)->chunk);
 
             // Emit bytecode to call the imported script immediately
             // This will execute it in the same VM and populate globals

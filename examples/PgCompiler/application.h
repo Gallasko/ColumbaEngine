@@ -21,6 +21,7 @@ private:
     bool profilingEnabled;
     bool needCompileOnly = false;
     bool needGeneratedBytecodeOutput = false;
+    std::string outputFile;  // -o: where the compiled program is written (-c alone: temp.pgc)
     pg::VmOptimizationLevel optimizationLevel = pg::VmOptimizationLevel::O3;
     int m_argc;
     char** m_argv;

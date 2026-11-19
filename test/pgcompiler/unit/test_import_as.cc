@@ -169,6 +169,56 @@ namespace pg
             EXPECT_EQ(output, "3\n");
         }
 
+        // A .pgc keeps the native imports of its top chunk only: those of a file it imports are
+        // kept there too, or a fresh VM loading it lacks them
+        class NestedNativeImports : public ImportAs, public ::testing::WithParamInterface<ScriptFrontEnd> {};
+
+        TEST_P(NestedNativeImports, PgcOfAScriptLoadsWhatItsImportsImport)
+        {
+            write("lib.pg", "import \"string\"\n\nfun f()\n{\n    return strlen(\"abcde\")\n}\n");
+            write("main.pg", "import \"lib\"\n\n__dprint(f())\n");
+
+            {
+                EntitySystem ecs;
+                ecs.setVMFrontEnd(GetParam());
+                VM vm;
+                ecs.setupVm(vm);
+
+                ASSERT_EQ(vm.interpretFromFile(path("main.pg"), true, path("main.pgc")), InterpretResult::OK);
+            }
+
+            EntitySystem ecs;
+            VM vm;
+            ecs.setupVm(vm);
+
+            EXPECT_EQ(vm.interpretFromBytecodeFile(path("main.pgc")), InterpretResult::OK);
+            EXPECT_EQ(vm.testOutput, "5\n");
+        }
+
+        INSTANTIATE_TEST_SUITE_P(BothFrontEnds, NestedNativeImports, ::testing::Values(ScriptFrontEnd::Ast, ScriptFrontEnd::Pratt));
+
+        TEST_F(ImportAs, PgcOfAScriptBindsWhatItsImportsBind)
+        {
+            write("lib.pg", "import \"string\" as s\n\nfun f()\n{\n    return s.strlen(\"abcdef\")\n}\n");
+            write("main.pg", "import \"lib\"\n\n__dprint(f())\n");
+
+            {
+                EntitySystem ecs;
+                ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+                VM vm;
+                ecs.setupVm(vm);
+
+                ASSERT_EQ(vm.interpretFromFile(path("main.pg"), true, path("main.pgc")), InterpretResult::OK);
+            }
+
+            EntitySystem ecs;
+            VM vm;
+            ecs.setupVm(vm);
+
+            EXPECT_EQ(vm.interpretFromBytecodeFile(path("main.pgc")), InterpretResult::OK);
+            EXPECT_EQ(vm.testOutput, "6\n");
+        }
+
         TEST_F(ImportAs, OldPlainRecordsStillLoadFlat)
         {
             EntitySystem ecs;

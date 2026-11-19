@@ -109,6 +109,10 @@ void CompilerApp::setLoggerSink()
         {
             needCompileOnly = true;
         }
+        else if ((arg == "--output" or arg == "-o") and i + 1 < m_argc)
+        {
+            outputFile = m_argv[++i];
+        }
         else if (arg == "-O0")
         {
             optimizationLevel = VmOptimizationLevel::O0;
@@ -369,7 +373,10 @@ void CompilerApp::runFile(bool needCompile)
 
         vm->currentFileName = fileName;
 
-        result = vm->interpret(tokens, needCompileOnly, "temp.pgc");
+        // Written only when asked: a plain run leaves no file behind
+        const std::string compiledFile = not outputFile.empty() ? outputFile : needCompileOnly ? "temp.pgc" : "";
+
+        result = vm->interpret(tokens, needCompileOnly, compiledFile);
     }
     else
     {
