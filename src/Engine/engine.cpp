@@ -2,6 +2,7 @@
 #include "stdafx.h"
 #include "engine.h"
 #include "window.h"
+#include "Files/enginepaths.h"
 #include "logger.h"
 #include "Systems/basicsystems.h"
 #include "Profiler/profiler.h"
@@ -421,6 +422,8 @@ int Engine::exec()
 {
     printf("Starting engine with config - App: %s, Size: %dx%d, Save: %s\n",
            appName.c_str(), config.width, config.height, config.saveFolder.c_str());
+
+    setEngineRoot(config.engineRoot);
 
     setupFilesystem();
 

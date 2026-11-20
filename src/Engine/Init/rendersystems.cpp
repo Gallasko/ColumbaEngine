@@ -13,14 +13,15 @@
 #include "UI/iconsystem.h"
 #include "UI/prefab.h"
 #include "Compiler/vm.h"
+#include "Files/enginepaths.h"
 
 namespace pg
 {
     MasterRenderer* registerRenderSystems(EntitySystem* ecs, VM* vm, int width, int height)
     {
-        auto* masterRenderer = ecs->createSystem<MasterRenderer>("res/None.png");
+        auto* masterRenderer = ecs->createSystem<MasterRenderer>(enginePath("res/None.png"));
         vm->addNativeModule("renderer", RendererNativeModule{masterRenderer});
-        vm->interpretFromFile("res/setupRenderer.pg");
+        vm->interpretFromFile(enginePath("res/setupRenderer.pg"));
         masterRenderer->setWindowSize(width, height);
 
         ecs->createSystem<Simple2DObjectSystem>(masterRenderer);

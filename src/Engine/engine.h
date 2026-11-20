@@ -55,6 +55,10 @@ namespace pg
          *  Only used when ecsPassesPerFrame is 0. */
         int ecsTargetFPS = 0;
         bool autoStartECS = true;  // If false, ECS must be started manually via getECS()->start()
+
+        /** Folder the engine's own files (res/logManager.pg, res/None.png, res/setupRenderer.pg,
+         *  res/sysRegister.pg, shader/) are read from; "" = the current directory. */
+        std::string engineRoot = "";
     };
 
     class Engine

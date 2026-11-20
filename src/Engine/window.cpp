@@ -26,6 +26,7 @@
 #include "2D/position.h"
 
 #include "Compiler/vm.h"
+#include "Files/enginepaths.h"
 
 #include "Systems/coresystems.h"
 #include "Systems/lognativemodule.h"
@@ -87,10 +88,13 @@ namespace pg
 
         vm->addNativeModule("log", LogNativeModule{*static_cast<std::shared_ptr<pg::Logger::LogSink>*>(terminalSink)});
 
+        // The boot scripts find the engine's own files (shaders) under this prefix, "" = the current directory
+        vm->defineGlobal("__engineRoot", vm->createString(engineRoot()));
+
         // Script to configure the logger
         {
             PROFILE_SCOPE("logManager.pg", "Init");
-            vm->interpretFromFile("res/logManager.pg");
+            vm->interpretFromFile(enginePath("res/logManager.pg"));
         }
         // [End] Script vm definition
 
@@ -353,7 +357,7 @@ namespace pg
         // Script to configure all the users systems
         {
             PROFILE_SCOPE("sysRegister.pg", "Init");
-            vm->interpretFromFile("res/sysRegister.pg");
+            vm->interpretFromFile(enginePath("res/sysRegister.pg"));
         }
 
         // // Log taskflow for this window

@@ -305,6 +305,7 @@ set(MINIMAL_ENGINESOURCE
     src/Engine/logger.cpp
     src/Engine/serialization.cpp
     src/Engine/Files/filemanager.cpp
+    src/Engine/Files/enginepaths.cpp
     src/Engine/Files/fileparser.cpp
     src/Engine/Memory/elementtype.cpp
     src/Engine/Memory/parallelfor.cpp
@@ -396,6 +397,7 @@ set(ENGINESOURCE
     src/Engine/ECS/uniqueid.cpp
     src/Engine/Event/eventloop.cpp
     src/Engine/Files/filemanager.cpp
+    src/Engine/Files/enginepaths.cpp
     src/Engine/Files/fileparser.cpp
     src/Engine/Profiler/profiler.cpp
     src/Engine/Profiler/profilerstats.cpp
