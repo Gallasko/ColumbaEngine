@@ -1,5 +1,7 @@
 #include "stdafx.h"
 
+#include <filesystem>
+#include <fstream>
 #include <memory>
 
 #include "gtest/gtest.h"
@@ -9,6 +11,7 @@
 #include "Compiler/vm.h"
 #include "ECS/entitysystem.h"
 #include "Renderer/renderer.h"
+#include "Renderer/renderernativemodule.h"
 #include "Input/input.h"
 #include "UI/themesystem.h"
 #include "logger.h"
@@ -75,6 +78,72 @@ namespace pg
 
             ASSERT_EQ(result, InterpretResult::OK);
             EXPECT_TRUE(IS_INT(fixture.bootVm->findGlobal("k")));
+        }
+
+        namespace
+        {
+            // A 1x1 PNG written to the temp folder, so a load gets past stbi to the GL upload
+            std::string writeTinyPng(const std::string& name)
+            {
+                static const unsigned char bytes[] = { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xfc, 0xcf, 0xc0, 0x50, 0x0f, 0x00, 0x04, 0x85, 0x01, 0x80, 0x84, 0xa9, 0x8c, 0x21, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82 };
+
+                auto path = std::filesystem::temp_directory_path() / name;
+                std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(bytes), sizeof(bytes));
+
+                return path.string();
+            }
+
+            // A renderer that cannot upload now (no ECS: no GL context, no render pass),
+            // as a hook running on an ECS worker sees it, and a VM with its renderer module
+            struct RendererModuleFixture
+            {
+                MasterRenderer renderer;
+                std::unique_ptr<VM> vm = std::make_unique<VM>();
+
+                RendererModuleFixture()
+                {
+                    vm->addNativeModule("renderer", RendererNativeModule{&renderer});
+                }
+            };
+        }
+
+        TEST(renderer_module_test, load_texture_waits_for_the_render_pass)
+        {
+            MockLogger logger;
+
+            RendererModuleFixture fixture;
+            auto png = writeTinyPng("pg_renderer_module_tex.png");
+
+            auto result = fixture.vm->interpretFromText("import \"renderer\"\nloadTexture(\"tiny\", \"" + png + "\")\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+
+            // Queued for the render pass: no GL call happened on this thread
+            EXPECT_FALSE(fixture.renderer.hasTexture("tiny"));
+        }
+
+        TEST(renderer_module_test, load_atlas_texture_waits_for_the_render_pass)
+        {
+            MockLogger logger;
+
+            RendererModuleFixture fixture;
+            auto png = writeTinyPng("pg_renderer_module_atlas.png");
+
+            auto result = fixture.vm->interpretFromText("import \"renderer\"\nloadAtlasTexture(\"tinyAtlas\", \"" + png + "\", \"none.atlas\")\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+            EXPECT_FALSE(fixture.renderer.hasTexture("tinyAtlas"));
+        }
+
+        TEST(renderer_module_test, load_shader_is_refused_when_it_cannot_compile_now)
+        {
+            MockLogger logger;
+
+            RendererModuleFixture fixture;
+
+            auto result = fixture.vm->interpretFromText("import \"renderer\"\nloadShader(\"s\", \"a.vs\", \"a.fs\")\n");
+
+            EXPECT_EQ(result, InterpretResult::RUNTIME_ERROR);
         }
     }
 }

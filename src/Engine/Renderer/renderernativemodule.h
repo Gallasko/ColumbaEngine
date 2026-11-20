@@ -33,6 +33,12 @@ namespace pg
 
                 const auto name = vm->asString(args[0]);
 
+                // A shader compiles on the GL thread at once; there is no queue for it
+                if (not masterRenderer->canUploadNow())
+                {
+                    throw std::runtime_error("loadShader compiles at once: call it before the program runs (in main.pg), not from a system");
+                }
+
                 LOG_INFO("Renderer Module", "Register Shader: " << name);
 
                 masterRenderer->registerShader(name, vm->asString(args[1]), vm->asString(args[2]));
@@ -52,7 +58,8 @@ namespace pg
                     throw std::runtime_error("loadTexture expects all its arguments to be strings");
                 }
 
-                masterRenderer->registerTexture(vm->asString(args[0]), vm->asString(args[1]).c_str());
+                // Loaded at once during setup, by the next render pass once the ECS runs (a hook runs on an ECS thread)
+                masterRenderer->queueRegisterTexture(vm->asString(args[0]), vm->asString(args[1]).c_str());
 
                 return makeBoolValue(true);
             });
@@ -68,7 +75,7 @@ namespace pg
                     throw std::runtime_error("loadAtlasTexture expects all its arguments to be strings");
                 }
 
-                masterRenderer->registerAtlasTexture(vm->asString(args[0]), vm->asString(args[1]).c_str(), vm->asString(args[2]).c_str());
+                masterRenderer->queueRegisterAtlasTexture(vm->asString(args[0]), vm->asString(args[1]).c_str(), vm->asString(args[2]).c_str());
 
                 return makeBoolValue(true);
             });

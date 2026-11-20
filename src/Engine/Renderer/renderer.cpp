@@ -120,6 +120,11 @@ namespace pg
         LOG_THIS_MEMBER(DOM);
     }
 
+    bool MasterRenderer::canUploadNow() const
+    {
+        return ecsRef and not ecsRef->isRunning();
+    }
+
     void MasterRenderer::queueRegisterTexture(const std::string& name, const std::function<OpenGLTexture(size_t)>& callback)
     {
         // A standalone renderer (no ECS, as in headless tests) has no GL context and

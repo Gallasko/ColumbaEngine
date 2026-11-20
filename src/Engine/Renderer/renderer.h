@@ -109,6 +109,22 @@ namespace pg
 
         void queueRegisterTexture(const std::string& name, const std::function<OpenGLTexture(size_t)>& callback);
 
+        /** @brief registerAtlasTexture, but run by the render pass while the ECS runs (see queueRegisterTexture) */
+        void queueRegisterAtlasTexture(const std::string& name, const char* texturePath, const char* atlasFilePath)
+        {
+            std::string path = texturePath;
+            std::string atlasPath = atlasFilePath;
+            std::function<OpenGLTexture(size_t)> f = [name, path, atlasPath, this](size_t oldId) {
+                atlasMap.emplace(name, atlasPath.c_str());
+                return registerTextureHelper(name, path.c_str(), oldId, false);
+            };
+
+            queueRegisterTexture(name, f);
+        }
+
+        /** @brief True when a GL upload may happen on the calling thread: attached to an ECS that is not running yet (setup) */
+        bool canUploadNow() const;
+
         // Todo change default camera
 
         size_t queueRegisterCamera(_unique_id camera)
