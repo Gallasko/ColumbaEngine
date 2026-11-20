@@ -1741,6 +1741,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/componentproxy.cc
             test/enginepaths.cc
             test/scriptmodules.cc
+            test/scriptattach.cc
             test/ecssystem.cc
             test/filemanager.cc
             test/framelimiter.cc

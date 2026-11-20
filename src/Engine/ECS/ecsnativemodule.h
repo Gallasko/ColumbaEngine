@@ -618,6 +618,10 @@ namespace pg
                     throw std::runtime_error("attachComponent: entity with ID " + std::to_string(entityId) + " not found");
                 }
 
+                // A component with a registered handler is built with its real C++ type, as entity.attachComp does
+                if (auto handler = ComponentAttachRegistry::instance().findHandler(componentName))
+                    return makeBoolValue(handler(vm, ecsRefCopy, entity, argCount - 2, args + 2));
+
                 // Build the properties for the StandardComponent from key-value pairs
                 std::vector<std::pair<std::string, ElementType>> properties;
 
