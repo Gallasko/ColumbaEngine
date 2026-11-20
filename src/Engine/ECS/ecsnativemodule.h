@@ -165,6 +165,35 @@ namespace pg
                 // Add component name to the list
                 components->fields.push_back(vm->createString(componentName));
 
+                // ownComponent(name, key, value, ...): the values a component gets for the keys it is not given
+                if ((argCount - 2) % 2 != 0)
+                {
+                    throw std::runtime_error("ownComponent expects its defaults as key, value pairs");
+                }
+
+                ObjVector* defaults = vm->asVector(self->getField("__defaults"));
+
+                for (int i = 2; i < argCount; i += 2)
+                {
+                    if (not IS_STRING(args[i]))
+                    {
+                        throw std::runtime_error("ownComponent expects the keys of its defaults to be strings");
+                    }
+
+                    if (not (IS_INT(args[i + 1]) or IS_DOUBLE(args[i + 1]) or IS_STRING(args[i + 1]) or IS_BOOL(args[i + 1])))
+                    {
+                        throw std::runtime_error("ownComponent: the default of '" + vm->asString(args[i]) + "' must be a number, a string or a bool");
+                    }
+
+                    // [componentName, key, value]
+                    Value triple = vm->createVector();
+                    ObjVector* tripleVec = vm->asVector(triple);
+                    tripleVec->fields.push_back(vm->createString(componentName));
+                    tripleVec->fields.push_back(vm->retainValue(args[i]));
+                    tripleVec->fields.push_back(vm->retainValue(args[i + 1]));
+                    defaults->fields.push_back(triple);
+                }
+
                 LOG_MILE("StandardSysClass", "Added component '" << componentName << "' to system");
 
                 // Return self for chaining
@@ -342,6 +371,15 @@ namespace pg
                     componentNames.push_back(vm->asString(compNameVal));
                 }
 
+                // The default values of the owned components
+                std::unordered_map<std::string, ElementMap> defaultComponentValues;
+
+                for (Value tripleVal : vm->asVector(self->getField("__defaults"))->fields)
+                {
+                    ObjVector* triple = vm->asVector(tripleVal);
+                    defaultComponentValues[vm->asString(triple->fields[0])][vm->asString(triple->fields[1])] = vm->valueToElement(triple->fields[2]);
+                }
+
                 // Get script paths
                 std::string initScript = vm->asString(self->getField("__initScript"));
                 std::string executeScript = vm->asString(self->getField("__executeScript"));
@@ -377,7 +415,7 @@ namespace pg
                 auto* systemImpl = new StandardSystemImpl(
                     systemName,
                     componentNames,
-                    {}, // defaultComponentValues - empty for now
+                    defaultComponentValues,
                     false, // saveLoadEnabled
                     nullptr, // initCallback
                     initScript, // initScriptPath
@@ -731,6 +769,7 @@ namespace pg
                 Value eventsVector = vm->createVector();
 
                 systemInstance->setField("__components", componentsVector);
+                systemInstance->setField("__defaults", vm->createVector()); // Vector of [componentName, key, value]
                 systemInstance->setField("__events", eventsVector);
 
                 // Create fields for script paths (stored as strings)

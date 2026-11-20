@@ -104,5 +104,75 @@ namespace pg
 
             fs::remove_all(folder);
         }
+
+        namespace
+        {
+            // The StandardComponent `name` of the entity whose id is the global `idGlobal`
+            StandardComponent* componentOf(SystemFixture& fixture, const std::string& idGlobal, const std::string& name)
+            {
+                auto entity = fixture.ecs.getEntity(static_cast<_unique_id>(AS_INT(fixture.vm->findGlobal(idGlobal))));
+
+                if (not entity or not entity->has(name))
+                    return nullptr;
+
+                auto owner = fixture.ecs.getComponentRegistry()->retrieveStandardComponent(name);
+
+                return owner ? owner->getComponent(entity->id) : nullptr;
+            }
+        }
+
+        TEST(standard_system_test, script_defaults_fill_missing_keys)
+        {
+            MockLogger logger;
+
+            SystemFixture fixture;
+
+            auto result = fixture.vm->interpretFromText(
+                "import \"ecs\"\n"
+                "createSystem(\"Movers\").ownComponent(\"Velocity\", \"vx\", 5, \"vy\", 2.5).build()\n"
+                "var e = createEntity()\n"
+                "e.attachComp(\"Velocity\")\n"
+                "var id = e.__entityId\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+
+            auto velocity = componentOf(fixture, "id", "Velocity");
+            ASSERT_NE(velocity, nullptr);
+
+            ASSERT_TRUE(velocity->has("vx"));
+            ASSERT_TRUE(velocity->has("vy"));
+            EXPECT_EQ(velocity->get<int>("vx"), 5);
+            EXPECT_DOUBLE_EQ(velocity->get<double>("vy"), 2.5);
+        }
+
+        TEST(standard_system_test, an_explicit_value_beats_the_default)
+        {
+            MockLogger logger;
+
+            SystemFixture fixture;
+
+            // Both attach paths: the entity's attachComp and the module's
+            auto result = fixture.vm->interpretFromText(
+                "import \"ecs\"\n"
+                "createSystem(\"Movers\").ownComponent(\"Velocity\", \"vx\", 5, \"vy\", 2.5).build()\n"
+                "var e = createEntity()\n"
+                "e.attachComp(\"Velocity\", \"vx\", 9)\n"
+                "var id = e.__entityId\n"
+                "var f = createEntity()\n"
+                "attachComp(f, \"Velocity\", \"vx\", 8)\n"
+                "var id2 = f.__entityId\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+
+            for (const auto& [global, vx] : {std::pair<std::string, int>{"id", 9}, {"id2", 8}})
+            {
+                auto velocity = componentOf(fixture, global, "Velocity");
+                ASSERT_NE(velocity, nullptr) << global;
+
+                EXPECT_EQ(velocity->get<int>("vx"), vx) << global;
+                ASSERT_TRUE(velocity->has("vy")) << global;
+                EXPECT_DOUBLE_EQ(velocity->get<double>("vy"), 2.5) << global;
+            }
+        }
     }
 }

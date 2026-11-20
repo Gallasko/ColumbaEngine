@@ -1102,9 +1102,11 @@ namespace pg
 
             auto comp = components.addComponent(entity, typeName, std::forward<Args>(args)...);
 
+            // A default fills a key the component was not given: a value passed at the attach wins
             for (const auto& [key, value] : defaultValues)
             {
-                comp->set(key, value);
+                if (not comp->has(key))
+                    comp->set(key, value);
             }
 
             entity->componentList.insert(_componentId);
