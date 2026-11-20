@@ -1572,6 +1572,26 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
 
         ###
 
+        add_executable(Columba examples/Columba/main.cpp)
+        set_target_properties(Columba PROPERTIES
+            OUTPUT_NAME columba
+            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/columba)
+        target_include_directories(Columba PUBLIC examples/Columba)
+        target_sources(Columba PRIVATE
+            examples/Columba/application.cpp
+            examples/Columba/runneroptions.cpp
+            src/Engine/Helpers/osmodule.cpp
+            src/Engine/Helpers/process.cpp
+        )
+        target_link_libraries(Columba PRIVATE ColumbaEngine)
+        add_custom_command(TARGET Columba POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/examples/Columba/engine/res $<TARGET_FILE_DIR:Columba>/res
+            COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/shader $<TARGET_FILE_DIR:Columba>/shader
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/res/None.png $<TARGET_FILE_DIR:Columba>/res/None.png
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/res/font/Inter/static/Inter_24pt-Regular.ttf $<TARGET_FILE_DIR:Columba>/res/font/Inter_24pt-Regular.ttf
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/res/font/Inter/OFL.txt $<TARGET_FILE_DIR:Columba>/res/font/OFL.txt
+        )
+
         add_executable(BlockBreaker examples/BlockBreaker/main.cpp)
 
         target_include_directories(BlockBreaker PUBLIC examples/BlockBreaker)

@@ -1,0 +1,124 @@
+#include "stdafx.h"
+
+#include "application.h"
+
+#include <chrono>
+
+#include "logger.h"
+#include "window.h"
+
+#include "Compiler/vm.h"
+#include "ECS/entitysystem.h"
+#include "ECS/entitysystem_vm_modules.h"
+#include "ECS/scriptwatchersystem.h"
+#include "Files/enginepaths.h"
+#include "Helpers/osmodule.h"
+#include "UI/ttftext.h"
+
+#ifdef __linux__
+#include <SDL2/SDL.h>
+#else
+#include <SDL.h>
+#endif
+
+namespace pg
+{
+    namespace
+    {
+        constexpr const char* DOM = "Columba";
+
+        // Ask the window to close, as its close button does
+        void requestClose()
+        {
+            SDL_Event close{};
+            close.type = SDL_WINDOWEVENT;
+            close.window.event = SDL_WINDOWEVENT_CLOSE;
+            SDL_PushEvent(&close);
+        }
+
+        // --quit-after: closes the window once the time is spent (wall clock, so it does not depend on the ECS pace)
+        struct QuitAfterSystem : public System<InitSys>
+        {
+            explicit QuitAfterSystem(double seconds) : seconds(seconds) {}
+
+            std::string getSystemName() const override { return "Columba Quit After"; }
+
+            void init() override { start = std::chrono::steady_clock::now(); }
+
+            void execute() override
+            {
+                if (done)
+                    return;
+
+                if (std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() >= seconds)
+                {
+                    done = true;
+                    requestClose();
+                }
+            }
+
+            double seconds;
+            bool done = false;
+            std::chrono::steady_clock::time_point start;
+        };
+
+        EngineConfig configFor(const RunnerOptions& options, const std::string& engineRoot)
+        {
+            EngineConfig config;
+            config.width = options.width;
+            config.height = options.height;
+            config.engineRoot = engineRoot;
+
+            return config;
+        }
+    }
+
+    ColumbaApp::ColumbaApp(const RunnerOptions& options, const std::string& scriptPath, const std::string& engineRoot) :
+        options(options), scriptPath(scriptPath), engine("Columba", configFor(options, engineRoot))
+    {
+        engine.setSetupFunction([this](EntitySystem& ecs, Window& window)
+        {
+            auto ttf = ecs.createSystem<TTFTextSystem>(window.masterRenderer);
+            ttf->registerFont(enginePath("res/font/Inter_24pt-Regular.ttf"), "default");
+
+            ecs.enableCollision();
+
+#ifndef __EMSCRIPTEN__
+            if (this->options.watch)
+                ecs.createSystem<ScriptWatcherSystem>();
+
+            // The runner is a command-line tool: its programs may run commands, list folders, read the environment
+            ecs.registerCustomVmModule("os", OsModule{});
+#endif
+
+            if (this->options.level)
+                ecs.setVMOptimizationLevel(*this->options.level);
+
+            if (this->options.quitAfter > 0.0)
+                ecs.createSystem<QuitAfterSystem>(this->options.quitAfter);
+
+            programVm = std::make_unique<VM>();
+            ecs.setupVm(*programVm);
+
+            LOG_INFO(DOM, "Running " << this->scriptPath);
+
+            auto result = programVm->interpretFromFile(this->scriptPath);
+
+            if (result != InterpretResult::OK)
+            {
+                LOG_ERROR(DOM, this->scriptPath << " failed to run, closing");
+                failed = true;
+                requestClose();
+            }
+        });
+    }
+
+    ColumbaApp::~ColumbaApp() = default;
+
+    int ColumbaApp::exec()
+    {
+        int code = engine.exec();
+
+        return failed ? 1 : code;
+    }
+}

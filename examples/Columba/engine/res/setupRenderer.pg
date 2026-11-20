@@ -1,0 +1,25 @@
+// The runner's own renderer setup: the engine's shaders only, no game textures.
+// __engineRoot is the folder the runner found its engine files in (it ends with a /).
+
+import "renderer"
+
+print("Loading shaders...")
+
+loadShader("simpleTexture", __engineRoot + "shader/default.vs", __engineRoot + "shader/default.fs")
+loadShader("ttfTexture", __engineRoot + "shader/ttftext.vs", __engineRoot + "shader/ttftext.fs")
+loadShader("atlasTexture", __engineRoot + "shader/atlastexture.vs", __engineRoot + "shader/atlastexture.fs")
+loadShader("gui", __engineRoot + "shader/default.vs", __engineRoot + "shader/default.fs")
+loadShader("text", __engineRoot + "shader/textrendering.vs", __engineRoot + "shader/textrendering.fs")
+loadShader("2DShapes", __engineRoot + "shader/simpleshapes.vs", __engineRoot + "shader/simpleshapes.fs")
+loadShader("progressBar", __engineRoot + "shader/progressbar.vs", __engineRoot + "shader/progressbar.fs")
+loadShader("lineShader", __engineRoot + "shader/lineshader.vs", __engineRoot + "shader/lineshader.fs")
+loadShader("polygonShader", __engineRoot + "shader/polygonshader.vs", __engineRoot + "shader/polygonshader.fs")
+loadShader("RoundedRect", __engineRoot + "shader/roundedrect.vs", __engineRoot + "shader/roundedrect.fs")
+loadShader("HatchRect", __engineRoot + "shader/hatchrect.vs", __engineRoot + "shader/hatchrect.fs")
+loadShader("DottedLine", __engineRoot + "shader/dottedline.vs", __engineRoot + "shader/dottedline.fs")
+loadShader("StrokeRect", __engineRoot + "shader/strokerect.vs", __engineRoot + "shader/strokerect.fs")
+loadShader("Triangle", __engineRoot + "shader/triangle.vs", __engineRoot + "shader/triangle.fs")
+loadShader("voxel3d", __engineRoot + "shader/voxel3d.vs", __engineRoot + "shader/voxel3d.fs")
+loadShader("editorui", __engineRoot + "shader/editorui.vs", __engineRoot + "shader/editorui.fs")
+
+print("Shaders loaded successfully.")
