@@ -44,12 +44,9 @@ jobs:
       - name: Install prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            build-essential cmake ccache git \
+          sudo apt-get install -y --no-install-recommends \
             libgl1-mesa-dev libglu1-mesa-dev \
-            libx11-dev libxrandr-dev libxi-dev libxinerama-dev libxcursor-dev libxss-dev libxxf86vm-dev \
-            libsdl2-dev libsdl2-ttf-dev libsdl2-mixer-dev \
-            libglew-dev libfreetype6-dev
+            libx11-dev libxrandr-dev libxi-dev libxinerama-dev libxcursor-dev libxss-dev libxxf86vm-dev
 
       - name: Configure with CMake
         run: |

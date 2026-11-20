@@ -26,7 +26,7 @@ namespace pg
         // slots (the emitter would silently truncate the operand otherwise)
         using ast::kMaxLocalSlots;
 
-        struct Ctx
+        struct HoistCtx
         {
             int hoistCounter = 0;
             bool changed = false;
@@ -490,12 +490,12 @@ namespace pg
         // Loop transformation (bottom-up)
         // ------------------------------------------------------------------
 
-        StatementPtr transformStatement(StatementPtr s, Ctx& ctx);
+        StatementPtr transformStatement(StatementPtr s, HoistCtx& ctx);
 
-        void transformExprFunctions(const ExprPtr& e, Ctx& ctx);
+        void transformExprFunctions(const ExprPtr& e, HoistCtx& ctx);
 
         /** Recurse into anonymous function bodies found inside expressions */
-        void transformExprFunctions(const ExprPtr& e, Ctx& ctx)
+        void transformExprFunctions(const ExprPtr& e, HoistCtx& ctx)
         {
             if (not e)
                 return;
@@ -590,7 +590,7 @@ namespace pg
          * were already transformed). Returns either the loop itself or a
          * Block wrapping the hidden declarations + the rewritten loop.
          */
-        StatementPtr hoistLoop(const StatementPtr& s, Ctx& ctx)
+        StatementPtr hoistLoop(const StatementPtr& s, HoistCtx& ctx)
         {
             const AstKind type = s->kind();
 
@@ -672,7 +672,7 @@ namespace pg
             return std::make_shared<BlockStatement>(block);
         }
 
-        StatementPtr transformStatement(StatementPtr s, Ctx& ctx)
+        StatementPtr transformStatement(StatementPtr s, HoistCtx& ctx)
         {
             if (not s)
                 return s;
@@ -797,7 +797,7 @@ namespace pg
 
     bool LoopInvariantHoistingPass::runPass(VM*, std::queue<StatementPtr>& statements)
     {
-        Ctx ctx;
+        HoistCtx ctx;
 
         // Slot budget of the top-level script function (hidden hoist vars in
         // wrapping blocks are locals of the script, not globals)

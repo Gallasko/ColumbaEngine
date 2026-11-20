@@ -18,7 +18,7 @@ namespace pg
         constexpr float CURSOR_OFFSET_X = 14.0f;
         constexpr float CURSOR_OFFSET_Y = 18.0f;
         constexpr float SCREEN_MARGIN = 4.0f;
-        constexpr float PADDING = 8.0f;
+        constexpr float TOOLTIP_PADDING = 8.0f;
         // Above every UI band, but INSIDE the camera's depth range: the default perspective
         // camera sits at z 2.0 (shader units are z / 100) with near plane 0.1, so world z is
         // clipped from ~190-200 up. At 200 the tooltip root sat exactly on that boundary and
@@ -69,8 +69,8 @@ namespace pg
                 textHeight = metrics.height;
             }
 
-            const float boxWidth = textWidth + 2.0f * PADDING;
-            const float boxHeight = textHeight + 2.0f * PADDING;
+            const float boxWidth = textWidth + 2.0f * TOOLTIP_PADDING;
+            const float boxHeight = textHeight + 2.0f * TOOLTIP_PADDING;
 
             auto root = makeAnchoredPrefab(&ecs, 0.0f, 0.0f, 0.0f);
             root.get<PositionComponent>()->setWidth(boxWidth);
@@ -87,8 +87,8 @@ namespace pg
             auto labelAnchor = label.get<UiAnchor>();
             labelAnchor->setTopAnchor(PosAnchor{root.id, AnchorType::Top});
             labelAnchor->setLeftAnchor(PosAnchor{root.id, AnchorType::Left});
-            labelAnchor->setTopMargin(PADDING);
-            labelAnchor->setLeftMargin(PADDING);
+            labelAnchor->setTopMargin(TOOLTIP_PADDING);
+            labelAnchor->setLeftMargin(TOOLTIP_PADDING);
             labelAnchor->setZConstrain(PosConstrain{root.id, AnchorType::Z, PosOpType::Add, 2.0f});
             prefab->addToPrefab(label, "Text");
 

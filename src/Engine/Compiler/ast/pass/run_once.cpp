@@ -2,6 +2,7 @@
 
 #include "run_once.h"
 
+#include "ast_analysis.h"
 #include "program_view.h"
 
 #include "Compiler/vm.h"
@@ -18,30 +19,9 @@ namespace pg
     {
         const char* DOM = "RunOnce";
 
-        template <typename T>
-        std::vector<T> listOf(std::queue<T> q)
-        {
-            std::vector<T> out;
-
-            while (not q.empty())
-            {
-                out.push_back(q.front());
-                q.pop();
-            }
-
-            return out;
-        }
-
-        template <typename T>
-        std::queue<T> queueOf(const std::vector<T>& v)
-        {
-            std::queue<T> q;
-
-            for (const auto& x : v)
-                q.push(x);
-
-            return q;
-        }
+        using ast::listOf;
+        using ast::queueOf;
+        using ast::varName;
 
         bool isConstantValue(const ExprPtr& e)
         {
@@ -73,14 +53,6 @@ namespace pg
             }
 
             return false;
-        }
-
-        std::string varName(const ExprPtr& e)
-        {
-            if (e and e->kind() == AstKind::Var)
-                return std::static_pointer_cast<Var>(e)->name.text;
-
-            return "";
         }
 
         // The const a statement fills with a constant entry (`t["key"] = value`, `t.key = value`),

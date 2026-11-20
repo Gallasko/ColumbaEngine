@@ -3,13 +3,31 @@ name: CI
 on:
   push:
     branches: [main, dev]
+    paths-ignore: ['**.md', 'docs/**', 'analytics-server/**']
   pull_request:
     branches: [main, dev]
+    paths-ignore: ['**.md', 'docs/**', 'analytics-server/**']
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: Which jobs to run (one platform is the fast loop when porting or fixing it)
+        type: choice
+        default: all
+        options: [all, linux-gcc, linux-clang, windows-mingw, macos, install]
+
+# A newer push to the same branch cancels the run still going on the old one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-and-test:
-    runs-on: ${{ matrix.os }}
+    if: ${{ inputs.platforms != 'install' }}
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.target == 'windows-mingw' && 'windows-latest' || matrix.target == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    # macOS is not ported yet (SDL/GL includes are Linux/Windows only): its job
+    # reports the failures without failing the workflow. Drop this once it passes.
+    continue-on-error: ${{ matrix.target == 'macos' }}
 
     env:
       # PCH-built TUs always miss the ccache without this (CMakeLists sets it
@@ -19,130 +37,143 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            compiler: gcc
-            cc: gcc
-            cxx: g++
-          - os: ubuntu-latest
-            compiler: clang
-            cc: clang
-            cxx: clang++
-          # - os: windows-latest # Fix msvc build in ci
-          #   compiler: msvc
-          #   cc: cl
-          #   cxx: cl
-          - os: windows-latest
-            compiler: mingw64
-            cc: x86_64-w64-mingw32-gcc
-            cxx: x86_64-w64-mingw32-g++
+        # On a push every target; from the Actions tab, the one picked.
+        # MSVC is not in CI yet: it needs import/glew-cmake/rc/glew.rc copied to
+        # import/glew-cmake/build/ before configuring, and ilammy/msvc-dev-cmd@v1.
+        target: ${{ fromJSON((!inputs.platforms || inputs.platforms == 'all') && '["linux-gcc","linux-clang","windows-mingw","macos"]' || format('["{0}"]', inputs.platforms)) }}
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      # MSVC: copy glew.rc so CMake's add_library() finds it
-      - name: Prepare GLEW resource file for MSVC
-        if: matrix.os == 'windows-latest' && matrix.compiler == 'msvc'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path import\glew-cmake\build
-          Copy-Item -Force import\glew-cmake\rc\glew.rc import\glew-cmake\build\glew.rc
-
+      # Only what the vendored SDL2 needs to build its X11 backend: SDL2, GLEW and
+      # FreeType themselves come from import/, and cmake/git/gcc/clang are on the image.
       - name: Install prerequisites (Linux)
-        if: matrix.os == 'ubuntu-latest'
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            build-essential cmake ccache git \
+          sudo apt-get install -y --no-install-recommends \
             libgl1-mesa-dev libglu1-mesa-dev \
-            libx11-dev libxrandr-dev libxi-dev libxinerama-dev libxcursor-dev libxss-dev libxxf86vm-dev \
-            libsdl2-dev libsdl2-ttf-dev libsdl2-mixer-dev \
-            libglew-dev libfreetype6-dev
+            libx11-dev libxrandr-dev libxi-dev libxinerama-dev libxcursor-dev libxss-dev libxxf86vm-dev
 
-      - name: Install MinGW (Windows, MinGW only)
-        if: matrix.os == 'windows-latest' && matrix.compiler == 'mingw64'
+      # The image ships MinGW-w64 in C:\mingw64; Chocolatey's download (minutes) is
+      # only the fallback for an image without it.
+      - name: Find MinGW-w64 (Windows)
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          choco install -y mingw
-          # Chocolatey unpacks MinGW-w64 under C:\ProgramData\mingw64\mingw64\bin
-          $bin = 'C:\ProgramData\mingw64\mingw64\bin'
+          if (Test-Path 'C:\mingw64\bin\g++.exe') { $bin = 'C:\mingw64\bin' }
+          else { choco install -y mingw; $bin = 'C:\ProgramData\mingw64\mingw64\bin' }
+          & "$bin\g++.exe" --version
           Add-Content -Path $Env:GITHUB_PATH -Value $bin
+          Add-Content -Path $Env:GITHUB_ENV -Value "MINGW_BIN=$($bin -replace '\\','/')"
 
-      - name: Setup MSVC (Windows, MSVC only)
-        if: matrix.os == 'windows-latest' && matrix.compiler == 'msvc'
-        uses: ilammy/msvc-dev-cmd@v1
+      # Defender scans every object file and archive the build writes.
+      - name: Turn off real-time scanning (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Set-MpPreference -DisableRealtimeMonitoring $true
 
       # Restores the compiler cache BEFORE the build and saves it after; the
       # CMakeLists auto-detects ccache on PATH and wires it as compiler launcher.
+      # The keys are the ones used before the matrix was renamed (Linux-gcc is
+      # shared with regen_generated.yml); evict-old-files keeps the saved cache
+      # to what this build used, so it restores and uploads faster.
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: ${{ runner.os }}-${{ matrix.compiler }}
+          key: ${{ runner.os }}-${{ matrix.target == 'linux-clang' && 'clang' || matrix.target == 'windows-mingw' && 'mingw64' || matrix.target == 'macos' && 'appleclang' || 'gcc' }}
           max-size: 1G
-
-      # Clean build directory to avoid stale cache issues (cheap: object
-      # compilation is served from ccache, only configure + link rerun)
-      - name: Clean build directory
-        shell: bash
-        run: |
-          rm -rf build
-          mkdir -p build
+          evict-old-files: job
 
       - name: Configure with CMake
         shell: bash
         run: |
-          cd build
-          if [ "${{ matrix.os }}" = "ubuntu-latest" ]; then
-            cmake \
-              -DCMAKE_C_COMPILER=${{ matrix.cc }} \
-              -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DCMAKE_PREFIX_PATH="/usr/local" \
-              ..
-          elif [ "${{ matrix.compiler }}" = "mingw64" ]; then
-            cmake \
-              -G "MinGW Makefiles" \
-              -DCMAKE_C_COMPILER=${{ matrix.cc }} \
-              -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
-              -DCMAKE_BUILD_TYPE=Release \
-              ..
-          else
-            cmake \
-              -DCMAKE_BUILD_TYPE=Release \
-              ..
-          fi
-
-      - name: Verify SDL2 installation (Linux only)
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          echo "Includes:"
-          ls /usr/local/include/
-          echo "sdl2-config:"
-          sdl2-config --version
+          case "${{ matrix.target }}" in
+            linux-gcc)     set -- -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ ;;
+            linux-clang)   set -- -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ ;;
+            windows-mingw) set -- -G "MinGW Makefiles" -DCMAKE_C_COMPILER="$MINGW_BIN/gcc.exe" -DCMAKE_CXX_COMPILER="$MINGW_BIN/g++.exe" ;;
+            macos)         set -- ;;
+          esac
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DPG_UNITY_BUILD=ON "$@"
 
       - name: Copy MinGW-w64 runtime DLLs for tests
-        if: matrix.os == 'windows-latest' && matrix.compiler == 'mingw64'
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $bin = 'C:\ProgramData\mingw64\mingw64\bin'
-          Copy-Item "$bin\libstdc++-6.dll" build
-          Copy-Item "$bin\libgcc_s_seh-1.dll" build
-          # Optional, if your build uses winpthread:
-          Copy-Item "$bin\libwinpthread-1.dll" build -ErrorAction SilentlyContinue
+          Copy-Item "$Env:MINGW_BIN/libstdc++-6.dll" build
+          Copy-Item "$Env:MINGW_BIN/libgcc_s_seh-1.dll" build
+          Copy-Item "$Env:MINGW_BIN/libwinpthread-1.dll" build -ErrorAction SilentlyContinue
 
       - name: Build tests only
         shell: bash
         run: |
-          cd build
-          if [ "${{ matrix.compiler }}" = "mingw64" ]; then
-            mingw32-make -j$(nproc || echo 2) t1 test_compiler
-          else
-            cmake --build . --config Release --target t1 test_compiler -- -j$(nproc || echo 2)
-          fi
+          cmake --build build --target t1 test_compiler -- -j$(nproc 2>/dev/null || sysctl -n hw.ncpu)
+
+      - name: Compiler cache hits
+        if: always()
+        shell: bash
+        run: ccache -s || true
 
       - name: Run unit tests
         shell: bash
         run: |
           cd build
-          ctest --output-on-failure --parallel $(nproc || echo 2)
+          ctest --output-on-failure --parallel $(nproc 2>/dev/null || sysctl -n hw.ncpu)
+
+  # Installs the engine into a fresh prefix and builds templates/quickstart against
+  # it, the way a user's game finds it: find_package(ColumbaEngine) and nothing from
+  # the source tree. Catches headers, generated files and exported targets the
+  # install leaves out, which the in-tree build above never sees.
+  install-and-consume:
+    if: ${{ !inputs.platforms || inputs.platforms == 'all' || inputs.platforms == 'install' }}
+    runs-on: ubuntu-latest
+
+    env:
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1-mesa-dev libglu1-mesa-dev \
+            libx11-dev libxrandr-dev libxi-dev libxinerama-dev libxcursor-dev libxss-dev libxxf86vm-dev
+
+      # Reads the linux-gcc job's cache (same compiler, flags and build path, so the
+      # engine objects hit) without saving over it with this smaller build's.
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ runner.os }}-gcc
+          max-size: 1G
+          save: false
+
+      - name: Build the engine
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+            -DPG_UNITY_BUILD=ON \
+            -DBUILD_EXAMPLES=OFF \
+            -DBUILD_EDITOR=OFF
+          cmake --build build -- -j$(nproc)
+
+      - name: Install into a fresh prefix
+        run: |
+          cmake --install build --prefix "$RUNNER_TEMP/columba"
+          echo "Installed headers:"
+          find "$RUNNER_TEMP/columba/include/ColumbaEngine" -name "*.generated.h" | head -5
+          find "$RUNNER_TEMP/columba/include/ColumbaEngine" -name "*.inc" | head -5
+
+      - name: Build the quickstart template against the install
+        run: |
+          cp -r templates/quickstart "$RUNNER_TEMP/app"
+          cmake -S "$RUNNER_TEMP/app" -B "$RUNNER_TEMP/app/build" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/columba"
+          cmake --build "$RUNNER_TEMP/app/build" -- -j$(nproc)
+          test -x "$RUNNER_TEMP/app/build/ColumbaEngineTestApp"

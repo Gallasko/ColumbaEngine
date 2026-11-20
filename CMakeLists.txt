@@ -14,6 +14,58 @@ option(USE_CCACHE "Use ccache to speed up rebuilds" ON)
 option(WEB_THREADS "Web builds run the ecs on threads, which needs a cross-origin isolated page. OFF: everything on the main thread, saves kept in IndexedDB" ON)
 option(SKIP_COMPONENT_GENERATION "Skip regeneration of component files (use existing generated files)" OFF)
 option(PGE_BUILD_COMPARISON_BENCHMARKS "Build cross-engine comparison benchmarks (PgEngine vs EnTT/flecs/Bevy)" OFF)
+option(PG_UNITY_BUILD "Compile the engine libraries as unity batches: faster full builds, slower one-file rebuilds" OFF)
+set(PG_UNITY_BATCH_SIZE 8 CACHE STRING "Source files per unity batch (PG_UNITY_BUILD)")
+
+# Unity build of an engine library: its sources are compiled PG_UNITY_BATCH_SIZE at
+# a time, which shares the header parsing and template instantiations of a batch.
+#
+# A batch is one translation unit, so the file-local names of its files meet. Most
+# engine .cpp files have their own `DOM` (the log scope) in an anonymous namespace:
+# around each file's include, DOM is defined as a macro naming DOM_<the file's
+# unique id>, which keeps every file's DOM apart without touching the sources.
+# Any other clash is fixed in the source, by giving the name a file-unique spelling.
+#
+# Batch size: on 32-bit MinGW cc1plus dies silently past ~2 GB, and a batch
+# instantiating too many ECS templates gets there; use 4 on such a toolchain.
+function(pg_unity_build target)
+    if(NOT PG_UNITY_BUILD)
+        return()
+    endif()
+
+    if(CMAKE_VERSION VERSION_LESS 3.20)
+        message(FATAL_ERROR "PG_UNITY_BUILD needs CMake 3.20 (UNITY_BUILD_UNIQUE_ID)")
+    endif()
+
+    set(before [[
+#ifndef PG_UNITY_DOM
+#define PG_UNITY_DOM_(id) DOM_##id
+#define PG_UNITY_DOM(id) PG_UNITY_DOM_(id)
+#endif
+#define DOM PG_UNITY_DOM(PG_UNITY_ID)]])
+
+    set_target_properties(${target} PROPERTIES
+        UNITY_BUILD ON
+        UNITY_BUILD_BATCH_SIZE ${PG_UNITY_BATCH_SIZE}
+        UNITY_BUILD_UNIQUE_ID PG_UNITY_ID
+        UNITY_BUILD_CODE_BEFORE_INCLUDE "${before}"
+        UNITY_BUILD_CODE_AFTER_INCLUDE "#undef DOM"
+    )
+
+    # Compiled alone: a using-directive at namespace scope outlives its file in a batch
+    # and brings its names into the files after it (ast::lineOf against a file's own
+    # lineOf, analysis:: against ast::)
+    set_source_files_properties(
+        src/Engine/engine.cpp                               # using namespace pg
+        src/Engine/Compiler/ast/pass/length_hoisting.cpp    # using namespace ast
+        src/Engine/Compiler/ast/pass/list_methods.cpp       # using namespace ast
+        src/Engine/Compiler/ast/pass/row_hoisting.cpp       # using namespace ast
+        src/Engine/Compiler/ast/pass/effects.cpp            # using namespace analysis
+        PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
+    )
+
+    message(STATUS "Unity build of ${target}, ${PG_UNITY_BATCH_SIZE} files a batch")
+endfunction()
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CXX_STANDARD 17)
@@ -464,6 +516,8 @@ if(NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
     # Define PG_MINIMAL_BUILD for the minimal engine
     target_compile_definitions(ColumbaEngineMinimal PRIVATE PG_MINIMAL_BUILD)
 
+    pg_unity_build(ColumbaEngineMinimal)
+
     message(STATUS "Created minimal engine library")
 
     # Minimal engine needs minimal include directories (no SDL2, no rendering libs)
@@ -641,25 +695,8 @@ if(USE_CCACHE AND CCACHE_PROGRAM AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     target_compile_options(ColumbaEngine PRIVATE "SHELL:-Xclang -fno-pch-timestamp")
 endif()
 
-# # Unity build: batch source files together to share template instantiations
-# # and reduce redundant header parsing. Combined with PCH this is the biggest
-# # clean win for full-rebuild times.
-# #
-# # Batch size note: this engine has very heavy ECS templates (entitysystem.h,
-# # System<...> instantiations, taskflow). On 32-bit MinGW, cc1plus has a
-# # ~2 GB address-space limit and silently dies when a unity TU instantiates
-# # too many template specializations at once. Keep the batch size small —
-# # 4 is a safe value that still gives most of the unity-build benefit.
-# # 64-bit toolchains (msys2 mingw-w64, clang) can handle much larger batches.
-# #
-# # If you hit anonymous-namespace symbol clashes (e.g. multiple
-# # `static const char* DOM` in the same batch), either rename the offending
-# # symbol to be file-unique or set UNITY_BUILD_MODE to GROUP and audit the
-# # groupings manually.
-# set_target_properties(ColumbaEngine PROPERTIES
-#     UNITY_BUILD ON
-#     UNITY_BUILD_BATCH_SIZE 4
-# )
+# Unity build (-DPG_UNITY_BUILD=ON), see pg_unity_build at the top
+pg_unity_build(ColumbaEngine)
 
 # Make ColumbaEngine depend on component regeneration (native builds only)
 if(COMPONENT_DEFINITIONS AND NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten" AND NOT SKIP_COMPONENT_GENERATION)
@@ -836,10 +873,19 @@ else()
     )
 endif()
 
-# Install ALL headers including dependencies
+# Install ALL headers including dependencies. The .inc files are the VM op kernels
+# (Compiler/generated), which vm.h reaches through decoded_fusion.h. The committed
+# component seed (Components/generated) is left out: the headers built from it are
+# installed below, where the engine's "Components/X.generated.h" includes find them.
 install(DIRECTORY src/Engine/
     DESTINATION include/ColumbaEngine
-    FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp"
+    FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp" PATTERN "*.inc"
+    REGEX "/Components/generated$" EXCLUDE
+)
+
+install(DIRECTORY ${GENERATED_COMPONENTS_DIR}/
+    DESTINATION include/ColumbaEngine/Components
+    FILES_MATCHING PATTERN "*.h"
 )
 
 install(DIRECTORY src/GameElements/
@@ -1690,6 +1736,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/achievement.cc
             test/collision2d.cc
             test/componentproxy.cc
+            test/enginepaths.cc
             test/ecssystem.cc
             test/filemanager.cc
             test/framelimiter.cc

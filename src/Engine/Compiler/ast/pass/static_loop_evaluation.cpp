@@ -437,7 +437,7 @@ namespace pg
         // Pass driver: constant tracking through statement lists + loop folding
         // ------------------------------------------------------------------
 
-        struct Ctx
+        struct EvalCtx
         {
             bool changed = false;
         };
@@ -447,10 +447,10 @@ namespace pg
             return v >= std::numeric_limits<int32_t>::min() and v <= std::numeric_limits<int32_t>::max();
         }
 
-        void processStatementList(std::queue<StatementPtr>& statements, Ctx& ctx);
+        void processStatementList(std::queue<StatementPtr>& statements, EvalCtx& ctx);
 
         /** Recurse into every nested statement region with a fresh constant env */
-        void recurseNested(const StatementPtr& s, Ctx& ctx)
+        void recurseNested(const StatementPtr& s, EvalCtx& ctx)
         {
             if (not s)
                 return;
@@ -564,7 +564,7 @@ namespace pg
                 tracked.erase(name);
         }
 
-        void processStatementList(std::queue<StatementPtr>& statements, Ctx& ctx)
+        void processStatementList(std::queue<StatementPtr>& statements, EvalCtx& ctx)
         {
             std::map<std::string, CVal> tracked;
 
@@ -674,7 +674,7 @@ namespace pg
 
     bool StaticLoopEvaluationPass::runPass(VM*, std::queue<StatementPtr>& statements)
     {
-        Ctx ctx;
+        EvalCtx ctx;
 
         processStatementList(statements, ctx);
 

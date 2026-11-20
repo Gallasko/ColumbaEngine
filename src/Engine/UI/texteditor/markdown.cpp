@@ -6,7 +6,7 @@ namespace pg
     {
         namespace
         {
-            bool isWordByte(unsigned char c)
+            bool isAlnumByte(unsigned char c)
             {
                 return (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c >= 0x80;
             }
@@ -129,12 +129,12 @@ namespace pg
                             continue;
                         }
                     }
-                    if (s[i] == '_' and (i == 0 or not isWordByte(static_cast<unsigned char>(s[i - 1]))))
+                    if (s[i] == '_' and (i == 0 or not isAlnumByte(static_cast<unsigned char>(s[i - 1]))))
                     {
                         size_t close = i + 1;
                         while (close < s.size())
                         {
-                            if (s[close] == '_' and (close + 1 >= s.size() or not isWordByte(static_cast<unsigned char>(s[close + 1]))))
+                            if (s[close] == '_' and (close + 1 >= s.size() or not isAlnumByte(static_cast<unsigned char>(s[close + 1]))))
                                 break;
                             ++close;
                         }

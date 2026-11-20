@@ -135,20 +135,6 @@ namespace pg
 
             namespace
             {
-                template <typename T>
-                std::vector<T> listOf(std::queue<T> q)
-                {
-                    std::vector<T> out;
-
-                    while (not q.empty())
-                    {
-                        out.push_back(q.front());
-                        q.pop();
-                    }
-
-                    return out;
-                }
-
                 void assignedIn(const StatementPtr& s, std::set<std::string>& out);
 
                 // The names an expression assigns (a closure's body is not looked in)

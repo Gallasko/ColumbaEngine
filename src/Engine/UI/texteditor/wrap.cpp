@@ -8,14 +8,14 @@ namespace pg
     {
         namespace
         {
-            bool isContinuation(unsigned char c) { return (c & 0xC0) == 0x80; }
+            bool isUtf8Continuation(unsigned char c) { return (c & 0xC0) == 0x80; }
 
             size_t nextCodePoint(const std::string& s, size_t at)
             {
                 if (at >= s.size())
                     return s.size();
                 size_t c = at + 1;
-                while (c < s.size() and isContinuation(static_cast<unsigned char>(s[c])))
+                while (c < s.size() and isUtf8Continuation(static_cast<unsigned char>(s[c])))
                     ++c;
                 return c;
             }

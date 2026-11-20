@@ -15,27 +15,8 @@ namespace pg
 {
     namespace
     {
-        template <typename T>
-        std::vector<T> listOf(std::queue<T> q)
-        {
-            std::vector<T> out;
-
-            while (not q.empty())
-            {
-                out.push_back(q.front());
-                q.pop();
-            }
-
-            return out;
-        }
-
-        std::string varName(const ExprPtr& e)
-        {
-            if (e and e->kind() == AstKind::Var)
-                return std::static_pointer_cast<Var>(e)->name.text;
-
-            return "";
-        }
+        using ast::listOf;
+        using ast::varName;
 
         // The line an expression starts on, as near as its tokens say (0 when none does)
         int lineOf(const ExprPtr& e)

@@ -9,8 +9,10 @@
 #include "Interpreter/statement.h"
 
 #include <functional>
+#include <queue>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace pg
 {
@@ -73,5 +75,41 @@ namespace pg
 
         // `len`, under either name
         inline bool isLen(const std::string& callee) { return callee == "len" or callee == "__len"; }
+
+        // A queue's items in order (the queue is taken by copy)
+        template <typename T>
+        std::vector<T> listOf(std::queue<T> q)
+        {
+            std::vector<T> out;
+
+            while (not q.empty())
+            {
+                out.push_back(q.front());
+                q.pop();
+            }
+
+            return out;
+        }
+
+        // A vector's items as a queue, in order
+        template <typename T>
+        std::queue<T> queueOf(const std::vector<T>& v)
+        {
+            std::queue<T> out;
+
+            for (const auto& e : v)
+                out.push(e);
+
+            return out;
+        }
+
+        // The name of a variable read, "" for any other expression
+        inline std::string varName(const ExprPtr& e)
+        {
+            if (e and e->kind() == AstKind::Var)
+                return std::static_pointer_cast<Var>(e)->name.text;
+
+            return "";
+        }
     }
 }

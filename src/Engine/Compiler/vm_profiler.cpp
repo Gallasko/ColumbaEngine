@@ -41,7 +41,7 @@ namespace pg
         };
 
         // The first line written of an expression, 0 when it says none
-        int lineOf(const ExprPtr& e)
+        int firstLineOf(const ExprPtr& e)
         {
             if (not e)
                 return 0;
@@ -50,22 +50,22 @@ namespace pg
 
             switch (e->kind())
             {
-                case AstKind::BinaryExpression:  { auto x = static_cast<BinaryExpression*>(e.get());  return first(lineOf(x->leftExpr), x->op.line); }
-                case AstKind::LogicExpression:   { auto x = static_cast<LogicExpression*>(e.get());   return first(lineOf(x->leftExpr), x->op.line); }
+                case AstKind::BinaryExpression:  { auto x = static_cast<BinaryExpression*>(e.get());  return first(firstLineOf(x->leftExpr), x->op.line); }
+                case AstKind::LogicExpression:   { auto x = static_cast<LogicExpression*>(e.get());   return first(firstLineOf(x->leftExpr), x->op.line); }
                 case AstKind::UnaryExpression:   return static_cast<UnaryExpression*>(e.get())->op.line;
                 case AstKind::PreFixExpression:  return static_cast<PreFixExpression*>(e.get())->op.line;
-                case AstKind::PostFixExpression: { auto x = static_cast<PostFixExpression*>(e.get()); return first(lineOf(x->expr), x->op.line); }
-                case AstKind::CompoundAtom:      return lineOf(static_cast<CompoundAtom*>(e.get())->expr);
+                case AstKind::PostFixExpression: { auto x = static_cast<PostFixExpression*>(e.get()); return first(firstLineOf(x->expr), x->op.line); }
+                case AstKind::CompoundAtom:      return firstLineOf(static_cast<CompoundAtom*>(e.get())->expr);
                 case AstKind::List:              return static_cast<List*>(e.get())->squareBracket.line;
                 case AstKind::AnonymousFunction: return static_cast<AnonymousFunction*>(e.get())->token.line;
-                case AstKind::IndexGet:          { auto x = static_cast<IndexGet*>(e.get());          return first(lineOf(x->object), x->bracket.line); }
-                case AstKind::IndexSet:          { auto x = static_cast<IndexSet*>(e.get());          return first(lineOf(x->object), x->bracket.line); }
+                case AstKind::IndexGet:          { auto x = static_cast<IndexGet*>(e.get());          return first(firstLineOf(x->object), x->bracket.line); }
+                case AstKind::IndexSet:          { auto x = static_cast<IndexSet*>(e.get());          return first(firstLineOf(x->object), x->bracket.line); }
                 case AstKind::This:              return static_cast<This*>(e.get())->name.line;
                 case AstKind::Var:               return static_cast<Var*>(e.get())->name.line;
                 case AstKind::Assign:            return static_cast<Assign*>(e.get())->name.line;
-                case AstKind::CallExpression:    { auto x = static_cast<CallExpression*>(e.get());    return first(lineOf(x->caller), x->paren.line); }
-                case AstKind::Get:               { auto x = static_cast<Get*>(e.get());               return first(lineOf(x->object), x->name.line); }
-                case AstKind::Set:               { auto x = static_cast<Set*>(e.get());               return first(lineOf(x->object), x->name.line); }
+                case AstKind::CallExpression:    { auto x = static_cast<CallExpression*>(e.get());    return first(firstLineOf(x->caller), x->paren.line); }
+                case AstKind::Get:               { auto x = static_cast<Get*>(e.get());               return first(firstLineOf(x->object), x->name.line); }
+                case AstKind::Set:               { auto x = static_cast<Set*>(e.get());               return first(firstLineOf(x->object), x->name.line); }
                 default:                         return 0;
             }
         }
@@ -74,7 +74,7 @@ namespace pg
 
         // The first line of a statement: its first token's, else the one the parser kept (that one can
         // be a blank line before it, at the top level)
-        int lineOf(const StatementPtr& s)
+        int firstLineOf(const StatementPtr& s)
         {
             const int line = tokenLineOf(s);
 
@@ -85,7 +85,7 @@ namespace pg
         {
             switch (s->kind())
             {
-                case AstKind::ExpressionStatement: return lineOf(static_cast<ExpressionStatement*>(s.get())->expr);
+                case AstKind::ExpressionStatement: return firstLineOf(static_cast<ExpressionStatement*>(s.get())->expr);
                 case AstKind::VariableStatement:   return static_cast<VariableStatement*>(s.get())->name.line;
                 case AstKind::FunctionStatement:   return static_cast<FunctionStatement*>(s.get())->name.line;
                 case AstKind::ClassStatement:      return static_cast<ClassStatement*>(s.get())->name.line;
@@ -94,13 +94,13 @@ namespace pg
                 case AstKind::ContinueStatement:   return static_cast<ContinueStatement*>(s.get())->token.line;
                 case AstKind::DPrintStatement:     return static_cast<DPrintStatement*>(s.get())->token.line;
                 case AstKind::ImportStatement:     return static_cast<ImportStatement*>(s.get())->name.line;
-                case AstKind::IfStatement:         return lineOf(static_cast<IfStatement*>(s.get())->condition);
-                case AstKind::WhileStatement:      return lineOf(static_cast<WhileStatement*>(s.get())->condition);
+                case AstKind::IfStatement:         return firstLineOf(static_cast<IfStatement*>(s.get())->condition);
+                case AstKind::WhileStatement:      return firstLineOf(static_cast<WhileStatement*>(s.get())->condition);
                 case AstKind::ForInStatement:      return static_cast<ForInStatement*>(s.get())->varName.line;
                 case AstKind::ForStatement:
                 {
                     auto x = static_cast<ForStatement*>(s.get());
-                    return x->initializer ? lineOf(x->initializer) : lineOf(x->condition);
+                    return x->initializer ? firstLineOf(x->initializer) : firstLineOf(x->condition);
                 }
                 default:                           return 0;
             }
@@ -123,7 +123,7 @@ namespace pg
             }
 
             SourceNode node;
-            node.start = lineOf(stmt);
+            node.start = firstLineOf(stmt);
 
             switch (stmt->kind())
             {

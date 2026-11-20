@@ -16,6 +16,8 @@
  * taken for granted. A name read before the function declares it is taken for the local.
  */
 
+#include "ast_analysis.h"
+
 #include "Interpreter/expression.h"
 #include "Interpreter/statement.h"
 
@@ -34,33 +36,6 @@ namespace pg
 
         // Natives that change the list they are given first
         extern const std::set<std::string> listNatives;
-
-        template <typename T>
-        std::vector<T> listOf(std::queue<T> q)
-        {
-            std::vector<T> out;
-
-            while (not q.empty())
-            {
-                out.push_back(q.front());
-                q.pop();
-            }
-
-            return out;
-        }
-
-        template <typename T>
-        std::queue<T> queueOf(const std::vector<T>& v)
-        {
-            std::queue<T> out;
-
-            for (const auto& e : v)
-                out.push(e);
-
-            return out;
-        }
-
-        std::string varName(const ExprPtr& e);
 
         // The t of `t` or `t[i][j]`, or ""
         std::string rootOf(const ExprPtr& e);

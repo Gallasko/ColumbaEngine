@@ -30,14 +30,6 @@ namespace pg
             };
         }
 
-        std::string varName(const ExprPtr& e)
-        {
-            if (e and e->kind() == AstKind::Var)
-                return std::static_pointer_cast<Var>(e)->name.text;
-
-            return "";
-        }
-
         // The t of `t` or `t[i][j]`, or ""
         std::string rootOf(const ExprPtr& e)
         {

@@ -2,6 +2,7 @@
 
 #include "function_inlining.h"
 
+#include "ast_analysis.h"
 #include "program_view.h"
 
 #include "Compiler/vm.h"
@@ -18,38 +19,9 @@ namespace pg
         // How deep inlined code is inlined again
         constexpr int maxDepth = 4;
 
-        template <typename T>
-        std::vector<T> listOf(std::queue<T> q)
-        {
-            std::vector<T> out;
-
-            while (not q.empty())
-            {
-                out.push_back(q.front());
-                q.pop();
-            }
-
-            return out;
-        }
-
-        template <typename T>
-        std::queue<T> queueOf(const std::vector<T>& v)
-        {
-            std::queue<T> out;
-
-            for (const auto& e : v)
-                out.push(e);
-
-            return out;
-        }
-
-        std::string varName(const ExprPtr& e)
-        {
-            if (e and e->kind() == AstKind::Var)
-                return std::static_pointer_cast<Var>(e)->name.text;
-
-            return "";
-        }
+        using ast::listOf;
+        using ast::queueOf;
+        using ast::varName;
 
         // ---- what can be inlined ----------------------------------------------------------------
 

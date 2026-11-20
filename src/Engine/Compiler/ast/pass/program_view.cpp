@@ -20,20 +20,6 @@ namespace pg
     {
         namespace
         {
-            template <typename T>
-            std::vector<T> listOf(std::queue<T> q)
-            {
-                std::vector<T> out;
-
-                while (not q.empty())
-                {
-                    out.push_back(q.front());
-                    q.pop();
-                }
-
-                return out;
-            }
-
             // The names declared in the scopes around a statement, innermost last: none at a file's
             // top level. A name declared in one is a local there (or an upvalue of a closure): writing
             // it writes no global, so it marks no function of the program

@@ -7,7 +7,7 @@ namespace pg
     namespace
     {
         // Gap between packed coverages, matching TTFTextSystem::registerFont.
-        constexpr int PADDING = 2;
+        constexpr int ICON_PADDING = 2;
 
         std::string makeKey(const std::string& name, int size)
         {
@@ -32,10 +32,10 @@ namespace pg
         int newRowHeight = rowHeight;
 
         // Move to the next row if the coverage would overflow the current one.
-        if (placeX + w + PADDING > atlasWidth)
+        if (placeX + w + ICON_PADDING > atlasWidth)
         {
             placeX = 0;
-            placeY = currentY + rowHeight + PADDING;
+            placeY = currentY + rowHeight + ICON_PADDING;
             newRowHeight = 0;
         }
 
@@ -65,7 +65,7 @@ namespace pg
         entryList.push_back(entry);
 
         // Commit the packer state now that the coverage is placed.
-        currentX = placeX + w + PADDING;
+        currentX = placeX + w + ICON_PADDING;
         currentY = placeY;
         rowHeight = std::max(newRowHeight, h);
 
