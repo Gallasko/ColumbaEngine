@@ -1,0 +1,336 @@
+import "file"
+import "string"
+import "algorithm"
+import "math"
+
+var path = "test/pgcompiler/examples/adventofcode2025/day8/"
+// var files = ["aoc8small", "aoc8"]
+var files = ["aoc8small", "ex1", "ex2", "ex3", "ex4", "ex5", "ex6", "aoc8"]
+var sizes = [10, 5, 5, 3, 8, 11, 20, 1000]
+// var files = ["aoc8small", "aoc5full"]
+
+class Point
+{
+    init(x, y, z)
+    {
+        this.x = x
+        this.y = y
+        this.z = z
+    }
+}
+
+class Distance
+{
+    init(p1, p2, dist)
+    {
+        this.p1 = p1
+        this.p2 = p2
+        this.dist = dist
+    }
+}
+
+fun getDist(p1, p2)
+{
+    return pow(p1.x - p2.x, 2) + pow(p1.y - p2.y, 2) + pow(p1.z - p2.z, 2)
+}
+
+import "../common.pg"
+
+var maxTableIndex = 0
+
+fun pushNewValue(table, value, listSize)
+{
+    var i = 0;
+    var temp = 0;
+
+    for (i = 0; i < listSize; i++)
+    {
+        if (table[i] == none)
+        {
+            table[i] = value
+            return
+        }
+
+        if(table[i] != none and table[i].dist > value.dist)
+        {
+            temp = table[i]
+            table[i] = value
+            value = temp
+        }
+    }
+}
+
+fun mergeTwoRows(table, i, j)
+{
+    for (var k = 0; k < len(table[j]); k++)
+    {
+        var needAppend = 0
+
+        for (var l = 0; l < len(table[i]); l++)
+        {
+            if (table[i][l] == table[j][k])
+            {
+                needAppend = 1
+                break
+            }
+        }
+
+        if (needAppend == 0)
+        {
+            table[i].push(table[j][k])
+        }
+    }
+
+    if (j < maxTableIndex)
+    {
+        table[j] = table[maxTableIndex]
+        table[maxTableIndex] = none
+    }
+    else
+    {
+        table[j] = none
+    }
+
+    maxTableIndex--
+}
+
+fun insertNewPair(table, value, listSize)
+{
+    var i = 0;
+    var temp = 0;
+
+    var inTable = -1
+
+    for (i = 0; i < listSize; i++)
+    {
+        var needAppend = 0
+
+        if (inTable == -1 and table[i] == none)
+        {
+            table[i] = [value.p1, value.p2]
+
+            if (i > maxTableIndex)
+            {
+                maxTableIndex = i
+            }
+
+            return
+        }
+
+        if (table[i] != none)
+        {
+            for (var j = 0; j < len(table[i]); j++)
+            {
+                if (table[i][j] == value.p1)
+                {
+                    if (inTable != -1)
+                    {
+                        mergeTwoRows(table, inTable, i)
+                        break
+                    }
+
+                    if (needAppend == 2)
+                    {
+                        return
+                    }
+
+                    needAppend = 1
+                }
+
+                if (table[i][j] == value.p2)
+                {
+                    if (inTable != -1)
+                    {
+                        mergeTwoRows(table, inTable, i)
+                        break
+                    }
+
+                    if (needAppend == 1)
+                    {
+                        return
+                    }
+
+                    needAppend = 2
+                }
+            }
+
+            if (needAppend == 1)
+            {
+                table[i].push(value.p2)
+                inTable = i
+            }
+
+            if (needAppend == 2)
+            {
+                table[i].push(value.p1)
+                inTable = i
+            }
+        }
+    }
+}
+
+for (var l = 0; l < len(files); l++)
+{
+    var file = files[l]
+    var size = sizes[l]
+
+    // print("Processing file: " + file)
+    var f = readFile(path + file)
+
+    var lines = splitLines(f)
+
+    var points = []
+
+    for (var line : lines)
+    {
+        var parts = split(line, ",")
+        if (len(parts) != 3)
+        {
+            print("Invalid point: " + line)
+            continue
+        }
+
+        points.push(Point(toFloat(parts[0]), toFloat(parts[1]), toFloat(parts[2])))
+    }
+
+    // for (var p : points)
+    // {
+    //     print("Point: " + toString(p.x) + ", " + toString(p.y) + ", " + toString(p.z))
+    // }
+
+    var table = []
+    var list = []
+
+    for (var i = 0; i < size; i++)
+    {
+        list[i] = none
+    }
+
+    var minDist = none
+
+    for (var i = 0; i < len(points); i++)
+    {
+        table[i] = []
+        for (var j = 0; j < len(points); j++)
+        {
+            if (j >= i)
+            {
+                break
+            }
+
+            var dist = getDist(points[i], points[j])
+            table[i][j] = dist
+
+            if (dist != 0.0)
+            {
+                pushNewValue(list, Distance(points[i], points[j], dist), size)
+            }
+        }
+    }
+
+    // print2DTable(table)
+
+    // for (var i = 0; i < listSize; i++)
+    // {
+    //     print("List[" + toString(i) + "] = " + toString(list[i].dist) + " between (" + toString(list[i].p1.x) + ", " + toString(list[i].p1.y) + ", " + toString(list[i].p1.z) + ") and (" + toString(list[i].p2.x) + ", " + toString(list[i].p2.y) + ", " + toString(list[i].p2.z) + ")")
+    // }
+
+    var pairs = []
+
+    for (var i = 0; i < size; i++)
+    {
+        insertNewPair(pairs, list[i], size)
+    }
+
+    // for (var i = 0; i < len(pairs); i++)
+    // {
+    //     for (var j = 0; j < len(pairs[i]); j++)
+    //     {
+    //         print("Pair[" + toString(i) + "][" + toString(j) + "] = (" + toString(pairs[i][j].x) + ", " + toString(pairs[i][j].y) + ", " + toString(pairs[i][j].z) + ")")
+    //     }
+    // }
+
+    var resTable = [0, 0, 0]
+
+    for (var i = 0; i < len(pairs); i++)
+    {
+        if (pairs[i] == none)
+        {
+            continue
+        }
+
+        var count = len(pairs[i])
+
+        if (count > resTable[0])
+        {
+            resTable[2] = resTable[1]
+            resTable[1] = resTable[0]
+            resTable[0] = count
+        }
+        else if (count > resTable[1])
+        {
+            resTable[2] = resTable[1]
+            resTable[1] = count
+        }
+        else if (count > resTable[2])
+        {
+            resTable[2] = count
+        }
+    }
+
+    var res = 1
+    // for (var i = 0; i < len(pairs); i++)
+    // {
+    //     if (pairs[i] == none)
+    //     {
+    //         continue
+    //     }
+
+    //     print("Group " + toString(i) + " has " + toString(len(pairs[i])) + " points.")
+
+    //     for (var j = 0; j < len(pairs[i]); j++)
+    //     {
+    //         print("-> Point: (" + toString(pairs[i][j].x) + ", " + toString(pairs[i][j].y) + ", " + toString(pairs[i][j].z) + ")")
+    //     }
+    // }
+
+    for (var i = 0; i < 3; i++)
+    {
+        // print ("Top " + toString(i) + " group has " + toString(resTable[i]) + " points.")
+
+        if (resTable[i] == 0)
+        {
+            break
+        }
+
+        res *= resTable[i]
+    }
+    // for (var i = 0; i < 3; i++)
+    // {
+    //     if (pairs[i] == none)
+    //     {
+    //         break
+    //     }
+
+    //     res *= len(pairs[i])
+    // }
+
+    print(res)
+
+
+    // var res = 0;
+
+    // for (var id : ids)
+    // {
+    //     for (var r : range)
+    //     {
+    //         if (r.has(id))
+    //         {
+    //             res++
+    //             break
+    //         }
+    //     }
+    // }
+
+    // __dprint(res)
+}
