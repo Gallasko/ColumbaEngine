@@ -30,16 +30,22 @@ bool attachIconComponent(VM* vm, EntitySystem* ecs, Entity* entity, int argCount
 
         auto key = vm->asString(args[i]);
 
-        if (key == "colors")
+        if (key == "iconSet")
+            iconSet = detail::extractStringArg(vm, args, i + 1);
+        else if (key == "iconName")
+            iconName = detail::extractStringArg(vm, args, i + 1);
+        else if (key == "colors")
             colors = detail::extractVector4DArg(vm, args, i + 1, colors);
     }
 
-    // Attach IconComponent with parsed parameters
-    auto comp = ecs->_attach<IconComponent>(entity);
+    // Build IconComponent with the parsed parameters, then attach it
+    IconComponent comp;
 
-    comp->setIconSet(iconSet);
-    comp->setIconName(iconName);
-    comp->setColors(colors);
+    comp.setIconSet(iconSet);
+    comp.setIconName(iconName);
+    comp.setColors(colors);
+
+    ecs->_attach<IconComponent>(entity, comp);
 
     LOG_INFO("ECS Serialization", "Attached IconComponent to entity " << entity->id);
 

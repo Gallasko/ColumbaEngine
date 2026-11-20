@@ -71,6 +71,17 @@ square.attachComp("Simple2DObject", "shape", "Square", "colors", [230, 80, 70])
 
 A colour is `[r, g, b]`, `[r, g, b, a]` or `{x: r, y: g, z: b, w: a}`, each part from 0 to 255.
 
+**Drawing a texture.** Use the same three steps, with the name the texture was loaded under:
+
+```
+var image = createEntity()
+image.attachComp("Position", "x", 400, "y", 300, "width", 32, "height", 32)
+image.attachComp("Viewport")
+image.attachComp("Texture2D", "textureName", "pointer")
+```
+
+Attach the `Position` before the shape or the texture. An entity made first and moved afterwards is drawn at (0, 0) for its first frame.
+
 ## Samples
 
 `samples/hooks/` shows a system with one file per hook:

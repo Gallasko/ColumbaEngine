@@ -28,12 +28,16 @@ bool attachThemeComponent(VM* vm, EntitySystem* ecs, Entity* entity, int argCoun
 
         auto key = vm->asString(args[i]);
 
+        if (key == "element")
+            element = detail::extractStringArg(vm, args, i + 1);
     }
 
-    // Attach ThemeComponent with parsed parameters
-    auto comp = ecs->_attach<ThemeComponent>(entity);
+    // Build ThemeComponent with the parsed parameters, then attach it
+    ThemeComponent comp;
 
-    comp->setElement(element);
+    comp.setElement(element);
+
+    ecs->_attach<ThemeComponent>(entity, comp);
 
     LOG_INFO("ECS Serialization", "Attached ThemeComponent to entity " << entity->id);
 

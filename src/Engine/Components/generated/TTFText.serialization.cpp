@@ -39,10 +39,14 @@ bool attachTTFText(VM* vm, EntitySystem* ecs, Entity* entity, int argCount, Valu
 
         auto key = vm->asString(args[i]);
 
-        if (key == "textWidth")
+        if (key == "text")
+            text = detail::extractStringArg(vm, args, i + 1);
+        else if (key == "textWidth")
             textWidth = detail::extractFloatArg(args, i + 1);
         else if (key == "textHeight")
             textHeight = detail::extractFloatArg(args, i + 1);
+        else if (key == "fontPath")
+            fontPath = detail::extractStringArg(vm, args, i + 1);
         else if (key == "scale")
             scale = detail::extractFloatArg(args, i + 1);
         else if (key == "colors")
@@ -75,21 +79,23 @@ bool attachTTFText(VM* vm, EntitySystem* ecs, Entity* entity, int argCount, Valu
             changed = detail::extractBoolArg(args, i + 1);
     }
 
-    // Attach TTFText with parsed parameters
-    auto comp = ecs->_attach<TTFText>(entity);
+    // Build TTFText with the parsed parameters, then attach it
+    TTFText comp;
 
-    comp->setText(text);
-    comp->textWidth = textWidth;
-    comp->textHeight = textHeight;
-    comp->setFontPath(fontPath);
-    comp->setScale(scale);
-    comp->setColors(colors);
-    comp->setOverflow(overflow);
-    comp->setAlign(align);
-    comp->setMaxLines(maxLines);
-    comp->setSpacing(spacing);
-    comp->setLetterSpacing(letterSpacing);
-    comp->changed = changed;
+    comp.setText(text);
+    comp.textWidth = textWidth;
+    comp.textHeight = textHeight;
+    comp.setFontPath(fontPath);
+    comp.setScale(scale);
+    comp.setColors(colors);
+    comp.setOverflow(overflow);
+    comp.setAlign(align);
+    comp.setMaxLines(maxLines);
+    comp.setSpacing(spacing);
+    comp.setLetterSpacing(letterSpacing);
+    comp.changed = changed;
+
+    ecs->_attach<TTFText>(entity, comp);
 
     LOG_INFO("ECS Serialization", "Attached TTFText to entity " << entity->id);
 

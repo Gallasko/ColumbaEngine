@@ -10,6 +10,7 @@
 #include "Renderer/renderer.h"
 #include "2D/position.h"
 #include "2D/simple2dobject.h"
+#include "2D/texture.h"
 
 #include "mocklogger.h"
 
@@ -30,6 +31,7 @@ namespace pg
                 {
                     ecs.createSystem<PositionComponentSystem>();
                     ecs.createSystem<Simple2DObjectSystem>(&renderer);
+                    ecs.createSystem<Texture2DComponentSystem>(&renderer);
 
                     ecs.setupVm(*vm);
                 }
@@ -131,6 +133,72 @@ namespace pg
             MockLogger logger;
 
             expectColors(colorsFrom("\"red\""), 255.0f, 255.0f, 255.0f, 255.0f);
+        }
+
+        TEST(script_attach_test, texture2d_takes_its_texture_name)
+        {
+            MockLogger logger;
+
+            AttachFixture fixture;
+
+            // Position first, then the texture: the texture is drawn where it belongs from its first frame
+            auto result = fixture.vm->interpretFromText(
+                "import \"ecs\"\n"
+                "var e = createEntity()\n"
+                "e.attachComp(\"Position\", \"x\", 40, \"y\", 50, \"width\", 32, \"height\", 32)\n"
+                "e.attachComp(\"Viewport\")\n"
+                "e.attachComp(\"Texture2D\", \"textureName\", \"pointer\")\n"
+                "var id = e.__entityId\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+
+            auto entity = fixture.entityOf("id");
+            ASSERT_NE(entity, nullptr);
+            ASSERT_TRUE(entity->has<Texture2DComponent>());
+
+            EXPECT_EQ(entity->get<Texture2DComponent>()->getTextureName(), "pointer");
+        }
+
+        namespace
+        {
+            // Sees a Simple2DObject the moment its entity joins the group, as a render system builds its draw call then
+            struct GroupEntrySpy : public System<InitSys>
+            {
+                std::string getSystemName() const override { return "Group Entry Spy"; }
+
+                void init() override
+                {
+                    auto group = registerGroup<PositionComponent, Simple2DObject>();
+
+                    group->addOnGroup([this](EntityRef entity) {
+                        colorsAtEntry = entity->get<Simple2DObject>()->getColors();
+                        ++entries;
+                    });
+                }
+
+                constant::Vector4D colorsAtEntry;
+                int entries = 0;
+            };
+        }
+
+        TEST(script_attach_test, a_component_joins_its_group_with_the_script_values)
+        {
+            MockLogger logger;
+
+            AttachFixture fixture;
+            auto spy = fixture.ecs.createSystem<GroupEntrySpy>();
+
+            auto result = fixture.vm->interpretFromText(
+                "import \"ecs\"\n"
+                "var e = createEntity()\n"
+                "e.attachComp(\"Position\", \"x\", 40, \"y\", 50)\n"
+                "e.attachComp(\"Simple2DObject\", \"shape\", \"Square\", \"colors\", [10, 20, 30, 40])\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+            ASSERT_EQ(spy->entries, 1);
+
+            // Not the white default the draw call would be built from for a frame
+            expectColors(spy->colorsAtEntry, 10.0f, 20.0f, 30.0f, 40.0f);
         }
     }
 }

@@ -1079,6 +1079,15 @@ class SerializationGenerator
                 extractFunc = "detail::extractIntArg"
             }
 
+            // A string reader takes the VM to read the string object
+            var extractArgs = "(args, i + 1)"
+
+            if (fieldType == "std::string")
+            {
+                extractFunc = "detail::extractStringArg"
+                extractArgs = "(vm, args, i + 1)"
+            }
+
             if (len(extractFunc) > 0)
             {
                 if (firstField)
@@ -1090,7 +1099,7 @@ class SerializationGenerator
                 {
                     code += "        else if (key == \"" + fieldName + "\")\n"
                 }
-                code += "            " + fieldName + " = " + extractFunc + "(args, i + 1);\n"
+                code += "            " + fieldName + " = " + extractFunc + extractArgs + ";\n"
             }
             else if (fieldType == "constant::Vector4D" or fieldType == "pg::constant::Vector4D")
             {
@@ -1130,9 +1139,10 @@ class SerializationGenerator
 
         code += "    }\n\n"
 
-        // Attach component and set fields
-        code += "    // Attach " + schema.name + " with parsed parameters\n"
-        code += "    auto comp = ecs->_attach<" + schema.name + ">(entity);\n\n"
+        // Build the component with its parsed values, then attach a copy: a system sees a component as it is
+        // when its entity joins the system's groups (a render system builds its draw call then)
+        code += "    // Build " + schema.name + " with the parsed parameters, then attach it\n"
+        code += "    " + schema.name + " comp;\n\n"
 
         for (var i = 0; i < len(schema.fields); i = i + 1)
         {
@@ -1143,13 +1153,15 @@ class SerializationGenerator
             // Use setter if available, otherwise direct assignment
             if (contain(field, "setter") and field["setter"] != "none")
             {
-                code += "    comp->" + setterName + "(" + fieldName + ");\n"
+                code += "    comp." + setterName + "(" + fieldName + ");\n"
             }
             else
             {
-                code += "    comp->" + fieldName + " = " + fieldName + ";\n"
+                code += "    comp." + fieldName + " = " + fieldName + ";\n"
             }
         }
+
+        code += "\n    ecs->_attach<" + schema.name + ">(entity, comp);\n"
 
         code += "\n    LOG_INFO(\"ECS Serialization\", \"Attached " + schema.name + " to entity \" << entity->id);\n\n"
         code += "    return true;\n"

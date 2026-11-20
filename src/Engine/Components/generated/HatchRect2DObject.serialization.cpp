@@ -44,14 +44,16 @@ bool attachHatchRect2DObject(VM* vm, EntitySystem* ecs, Entity* entity, int argC
             cornerRadius = detail::extractFloatArg(args, i + 1);
     }
 
-    // Attach HatchRect2DObject with parsed parameters
-    auto comp = ecs->_attach<HatchRect2DObject>(entity);
+    // Build HatchRect2DObject with the parsed parameters, then attach it
+    HatchRect2DObject comp;
 
-    comp->setColors(colors);
-    comp->setSpacing(spacing);
-    comp->setLineWidth(lineWidth);
-    comp->setAngle(angle);
-    comp->setCornerRadius(cornerRadius);
+    comp.setColors(colors);
+    comp.setSpacing(spacing);
+    comp.setLineWidth(lineWidth);
+    comp.setAngle(angle);
+    comp.setCornerRadius(cornerRadius);
+
+    ecs->_attach<HatchRect2DObject>(entity, comp);
 
     LOG_INFO("ECS Serialization", "Attached HatchRect2DObject to entity " << entity->id);
 

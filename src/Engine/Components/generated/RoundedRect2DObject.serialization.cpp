@@ -35,11 +35,13 @@ bool attachRoundedRect2DObject(VM* vm, EntitySystem* ecs, Entity* entity, int ar
             colors = detail::extractVector4DArg(vm, args, i + 1, colors);
     }
 
-    // Attach RoundedRect2DObject with parsed parameters
-    auto comp = ecs->_attach<RoundedRect2DObject>(entity);
+    // Build RoundedRect2DObject with the parsed parameters, then attach it
+    RoundedRect2DObject comp;
 
-    comp->setCornerRadius(cornerRadius);
-    comp->setColors(colors);
+    comp.setCornerRadius(cornerRadius);
+    comp.setColors(colors);
+
+    ecs->_attach<RoundedRect2DObject>(entity, comp);
 
     LOG_INFO("ECS Serialization", "Attached RoundedRect2DObject to entity " << entity->id);
 

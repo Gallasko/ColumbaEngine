@@ -42,11 +42,13 @@ bool attachSimple2DObject(VM* vm, EntitySystem* ecs, Entity* entity, int argCoun
             colors = detail::extractVector4DArg(vm, args, i + 1, colors);
     }
 
-    // Attach Simple2DObject with parsed parameters
-    auto comp = ecs->_attach<Simple2DObject>(entity);
+    // Build Simple2DObject with the parsed parameters, then attach it
+    Simple2DObject comp;
 
-    comp->setShape(shape);
-    comp->setColors(colors);
+    comp.setShape(shape);
+    comp.setColors(colors);
+
+    ecs->_attach<Simple2DObject>(entity, comp);
 
     LOG_INFO("ECS Serialization", "Attached Simple2DObject to entity " << entity->id);
 

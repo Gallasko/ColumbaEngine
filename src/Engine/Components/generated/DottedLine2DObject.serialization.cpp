@@ -38,12 +38,14 @@ bool attachDottedLine2DObject(VM* vm, EntitySystem* ecs, Entity* entity, int arg
             dotRadius = detail::extractFloatArg(args, i + 1);
     }
 
-    // Attach DottedLine2DObject with parsed parameters
-    auto comp = ecs->_attach<DottedLine2DObject>(entity);
+    // Build DottedLine2DObject with the parsed parameters, then attach it
+    DottedLine2DObject comp;
 
-    comp->setColors(colors);
-    comp->setPeriod(period);
-    comp->setDotRadius(dotRadius);
+    comp.setColors(colors);
+    comp.setPeriod(period);
+    comp.setDotRadius(dotRadius);
+
+    ecs->_attach<DottedLine2DObject>(entity, comp);
 
     LOG_INFO("ECS Serialization", "Attached DottedLine2DObject to entity " << entity->id);
 

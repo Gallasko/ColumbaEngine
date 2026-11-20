@@ -53,17 +53,19 @@ bool attachPositionComponent(VM* vm, EntitySystem* ecs, Entity* entity, int argC
             observable = detail::extractBoolArg(args, i + 1);
     }
 
-    // Attach PositionComponent with parsed parameters
-    auto comp = ecs->_attach<PositionComponent>(entity);
+    // Build PositionComponent with the parsed parameters, then attach it
+    PositionComponent comp;
 
-    comp->setX(x);
-    comp->setY(y);
-    comp->setZ(z);
-    comp->setWidth(width);
-    comp->setHeight(height);
-    comp->setRotation(rotation);
-    comp->setVisible(visible);
-    comp->setObservable(observable);
+    comp.setX(x);
+    comp.setY(y);
+    comp.setZ(z);
+    comp.setWidth(width);
+    comp.setHeight(height);
+    comp.setRotation(rotation);
+    comp.setVisible(visible);
+    comp.setObservable(observable);
+
+    ecs->_attach<PositionComponent>(entity, comp);
 
     LOG_INFO("ECS Serialization", "Attached PositionComponent to entity " << entity->id);
 

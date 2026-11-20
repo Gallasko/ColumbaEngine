@@ -44,14 +44,16 @@ bool attachStrokeRect2DObject(VM* vm, EntitySystem* ecs, Entity* entity, int arg
             cornerRadius = detail::extractFloatArg(args, i + 1);
     }
 
-    // Attach StrokeRect2DObject with parsed parameters
-    auto comp = ecs->_attach<StrokeRect2DObject>(entity);
+    // Build StrokeRect2DObject with the parsed parameters, then attach it
+    StrokeRect2DObject comp;
 
-    comp->setColors(colors);
-    comp->setStrokeWidth(strokeWidth);
-    comp->setGap(gap);
-    comp->setDoubled(doubled);
-    comp->setCornerRadius(cornerRadius);
+    comp.setColors(colors);
+    comp.setStrokeWidth(strokeWidth);
+    comp.setGap(gap);
+    comp.setDoubled(doubled);
+    comp.setCornerRadius(cornerRadius);
+
+    ecs->_attach<StrokeRect2DObject>(entity, comp);
 
     LOG_INFO("ECS Serialization", "Attached StrokeRect2DObject to entity " << entity->id);
 

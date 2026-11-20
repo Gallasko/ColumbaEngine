@@ -31,19 +31,23 @@ bool attachTexture2DComponent(VM* vm, EntitySystem* ecs, Entity* entity, int arg
 
         auto key = vm->asString(args[i]);
 
-        if (key == "opacity")
+        if (key == "textureName")
+            textureName = detail::extractStringArg(vm, args, i + 1);
+        else if (key == "opacity")
             opacity = detail::extractFloatArg(args, i + 1);
         else if (key == "overlappingColorRatio")
             overlappingColorRatio = detail::extractFloatArg(args, i + 1);
     }
 
-    // Attach Texture2DComponent with parsed parameters
-    auto comp = ecs->_attach<Texture2DComponent>(entity);
+    // Build Texture2DComponent with the parsed parameters, then attach it
+    Texture2DComponent comp;
 
-    comp->setTextureName(textureName);
-    comp->setOpacity(opacity);
-    comp->setOverlappingColor(overlappingColor);
-    comp->setOverlappingColorRatio(overlappingColorRatio);
+    comp.setTextureName(textureName);
+    comp.setOpacity(opacity);
+    comp.setOverlappingColor(overlappingColor);
+    comp.setOverlappingColorRatio(overlappingColorRatio);
+
+    ecs->_attach<Texture2DComponent>(entity, comp);
 
     LOG_INFO("ECS Serialization", "Attached Texture2DComponent to entity " << entity->id);
 

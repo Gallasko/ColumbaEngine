@@ -1,5 +1,4 @@
 import "ecs"
-import "texture"
 
 // Squares "OnMouseClick": a white square starts from the click, and the pointer image marks it
 
@@ -12,6 +11,8 @@ square.attachComp("Viewport")
 square.attachComp("Simple2DObject", "shape", "Square", "colors", [255, 255, 255])
 square.attachComp("Square", "vx", 160.0, "vy", -140.0)
 
-var pointer = createTexture("pointer", 32, 32)
-pointer["PositionComponent"].x = x
-pointer["PositionComponent"].y = y
+// Position first, then the texture: it is drawn at the click from its first frame
+var pointer = createEntity()
+pointer.attachComp("Position", "x", x, "y", y, "width", 32, "height", 32)
+pointer.attachComp("Viewport")
+pointer.attachComp("Texture2D", "textureName", "pointer")

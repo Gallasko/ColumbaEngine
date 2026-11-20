@@ -30,10 +30,12 @@ bool attachViewportComponent(VM* vm, EntitySystem* ecs, Entity* entity, int argC
 
     }
 
-    // Attach ViewportComponent with parsed parameters
-    auto comp = ecs->_attach<ViewportComponent>(entity);
+    // Build ViewportComponent with the parsed parameters, then attach it
+    ViewportComponent comp;
 
-    comp->setViewport(viewport);
+    comp.setViewport(viewport);
+
+    ecs->_attach<ViewportComponent>(entity, comp);
 
     LOG_INFO("ECS Serialization", "Attached ViewportComponent to entity " << entity->id);
 
