@@ -11,8 +11,8 @@
 **Spec:** `/docs/superpowers/specs/2026-11-20-pgscript-runner-design.md`, section 2 ("Systems: the ECS model, finished, plus handler functions") and phase 2 of "Phases". The phase 1 plan is `/docs/superpowers/plans/2026-11-20-columba-runner-1-binary.md`.
 
 **Departures from the spec (my calls, check them):**
-- **Only `sysData` is saved, not components.** The spec asks for "save and load of their components and `sysData`". The engine does not persist entities: only systems (`save/systems.sz`) and SaveManager values. A saved StandardComponent would come back on an entity without its Position or shape. Saving components needs entity persistence, which is its own feature.
-- **On load, `sysData` comes back before `onInit` runs.** An init that wants to keep saved values writes `if (sysData.score == none) { sysData.score = 0 }`, since a missing field reads `none`.
+- **A system saves its `sysData`; entities are saved by the scene system.** The engine persists entities through scenes: every entity with a `SceneElement` is written with all its components. A StandardComponent (`Square`, `Velocity`) is written under the type name `StandardComponent`, but loading looks it up by its own name, so it never comes back. Task 4 fixes that. Whether a script gets a way to mark and save its own entities is still open with the author.
+- **Load order (the author's call, 2026-11-20):** `onInit` runs first, then the saved `sysData` is loaded over what it set, then the system's `onLoad` hook runs, but only when saved data was found.
 - **Function handlers don't hot-reload in phase 2.** Hook files still reload as before. Editing `main.pg` while the program runs needs a restart until phase 3 (spec section 4).
 - **The `sysData` bug is fixed by writing back only the keys a hook changed.** The spec leaves the choice of fix to the builder. A nested handler's writes then survive the outer hook's write-back.
 - **Collision API:** `onCollision(compA, compB, handler)`. `ent1` always holds `compA`, and `ent2` holds `compB`.
@@ -33,11 +33,11 @@
 
 ## Review Focus
 
-- **Two lambdas on one line, or a lambda nested inside another lambda:** each handler must run its own code, so the lookup goes by line and column, not by line alone. Test in Task 5 (`two_lambdas_on_one_line_are_told_apart`).
-- **A handler declared in an imported file:** the hook program must be built from that file, not from `main.pg`, and its imports resolve from that file's folder. Test in Task 5 (`a_handler_from_an_imported_file_uses_that_file`).
-- **A named top-level function passed as a handler (`onDelta(move)`):** it must work like a lambda, and one that reads a top-level variable must be refused the same way. Test in Task 6 (`a_named_function_is_a_handler`).
-- **A handler whose body declares a local with the same name as a top-level variable** (`var score = 1` inside the lambda, `var score = 0` at top level): it must not be refused, and the local wins. Test in Task 5 (`a_local_with_a_top_level_name_is_allowed`).
-- **The same function given to two systems, or twice to one system:** it compiles once (same key), each system runs it with its own `sysData`, and neither breaks the other. Test in Task 6 (`one_function_for_two_systems`).
+- **Two lambdas on one line, or a lambda nested inside another lambda:** each handler must run its own code, so the lookup goes by line and column, not by line alone. Test in Task 6 (`two_lambdas_on_one_line_are_told_apart`).
+- **A handler declared in an imported file:** the hook program must be built from that file, not from `main.pg`, and its imports resolve from that file's folder. Test in Task 6 (`a_handler_from_an_imported_file_uses_that_file`).
+- **A named top-level function passed as a handler (`onDelta(move)`):** it must work like a lambda, and one that reads a top-level variable must be refused the same way. Test in Task 7 (`a_named_function_is_a_handler`).
+- **A handler whose body declares a local with the same name as a top-level variable** (`var score = 1` inside the lambda, `var score = 0` at top level): it must not be refused, and the local wins. Test in Task 6 (`a_local_with_a_top_level_name_is_allowed`).
+- **The same function given to two systems, or twice to one system:** it compiles once (same key), each system runs it with its own `sysData`, and neither breaks the other. Test in Task 7 (`one_function_for_two_systems`).
 
 ---
 
@@ -117,39 +117,69 @@ Test helper used by Tasks 1, 2, 3, 6 and 7, put at the top of `/test/standardsys
 
 ---
 
-### Task 3: Script systems save and load their `sysData`
+### Task 3: Script systems save and load their `sysData`; `onLoad`
 
 **Files:**
-- Modify: `/src/Engine/ECS/system.h` (`StandardSystemImpl::save` :352, `load` :369, the `saveLoadEnabled` flag)
+- Modify: `/src/Engine/ECS/system.h` (`StandardSystemImpl::save` :352, `load` :369, the `saveLoadEnabled` flag, a load hook beside the others)
 - Modify: `/src/Engine/ECS/system.cpp` (`addToRegistry` :187, `removeFromRegistry`)
-- Modify: `/src/Engine/ECS/ecsnativemodule.h` (`build` passes `saveLoadEnabled = true` unless `noSave()` was called; new builder method `noSave()`)
+- Modify: `/src/Engine/ECS/ecsnativemodule.h`:
+  - `build` passes `saveLoadEnabled = true` unless `noSave()` was called;
+  - new builder methods `noSave()` and `onLoad(path)`. Task 7 extends `onLoad` to functions, like the other hooks.
 - Modify: `/examples/Columba/main.cpp` (create `save/` in the program folder after changing directory, with `std::filesystem::create_directories`)
 - Test: `/test/standardsystem.cc`
 
 **Interfaces:**
 - Produces:
-  - When `saveLoadEnabled` is set, `addToRegistry` does what `registerOneComponent(..., tag<SaveSys>)` does (`/src/Engine/ECS/system.h:554-585`):
-    - `registry->loadSystem(...)` before the init hook runs;
-    - then `registerSystemSaveSystem`.
+  - When `saveLoadEnabled` is set, `addToRegistry` does what `registerOneComponent(..., tag<SaveSys>)` does (`/src/Engine/ECS/system.h:554-585`), in this order:
+    1. the init hook runs;
+    2. `registry->loadSystem(...)` puts the saved entries into `systemData`, over what init set;
+    3. only if something was loaded, the `onLoad` hook runs. It is a hook like the others, with `sys` and `sysData`.
+    4. `registerSystemSaveSystem`.
   - `removeFromRegistry` saves and unregisters, as `unregisterOneComponent(..., tag<SaveSys>)` does.
-  - With no save or load callbacks, `save` writes every `systemData` entry and `load` puts every saved entry into `systemData`. When the callbacks exist, they keep their current behaviour.
+  - With no C++ save or load callbacks, `save` writes every `systemData` entry and `load` puts every saved entry into `systemData`. When the callbacks exist, they keep their current behaviour.
   - C++ systems are unchanged, because their `saveLoadEnabled` defaults to false.
 
 - [ ] **Step 1: Write the failing tests:**
   - `standard_system_test.sysdata_survives_a_rebuild`:
-    - `init.pg`: `if (sysData.count == none) { sysData.count = 0 }` then `sysData.count = sysData.count + 7`.
-    - Build `createSystem("Keeper").onInit(init).build()` and check `count == 7`.
-    - Delete the system (`ecs.deleteSystem(id)`), build the same script again and check `count == 14`.
-  - `standard_system_test.no_save_starts_fresh`: the same with `.noSave()` gives 7, then 7.
-- [ ] **Step 2: Run them.** Expected: the first FAILS (7, then 7), and the second passes already. It is a guard; note that in the ledger.
+    - `init.pg`: `sysData.count = 0` and `sysData.loaded = false`.
+    - `add.pg`, for event `Add`: `sysData.count = sysData.count + 7`.
+    - `load.pg`: `sysData.loaded = true`.
+    - Build `createSystem("Keeper").onInit(init).onEvent("Add", add).onLoad(load).build()`, send `Add` and step once. Check `count == 7` and `loaded == false`, since nothing was saved yet.
+    - Delete the system (`ecs.deleteSystem(id)`) and build the same script again. Check `count == 7` (init set 0, the load put 7 back) and `loaded == true`.
+  - `standard_system_test.no_save_starts_fresh`: the same with `.noSave()` gives `count == 0` and `loaded == false` after the rebuild.
+- [ ] **Step 2: Run them.** Expected: both FAIL, because `onLoad` is not a builder method yet.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** the filter, the full `./t1`, then `make -j4 test_chronicle && ./test_chronicle`. Expected: all pass.
 - [ ] **Step 5: Run the runner check.** Build `Columba`, run the hooks sample with `--quit-after 2`, and check there is no `Couldn't open file 'save/...` warning in its output.
-- [ ] **Step 6: Commit** "ECS: script systems save their sysData; noSave()".
+- [ ] **Step 6: Commit** "ECS: script systems save their sysData; onLoad, noSave()".
 
 ---
 
-### Task 4: The compiler records where a function starts; an AST transform; bytecode to memory
+### Task 4: A StandardComponent comes back with its saved entity
+
+**Files:**
+- Modify: `/src/Engine/ECS/componentregistry.cpp:62-95` (`serialize(Archive&, const StandardComponent&)`)
+- Test: `/test/standardsystem.cc`
+
+**Interfaces:**
+- Produces:
+  - A StandardComponent is serialized under its own `typeName` (`archive.startSerialization(value.typeName)`). `ComponentRegistry::deserializeComponentToEntity` (`/src/Engine/ECS/componentregistry.h:439-455`) then finds the deserializer registered under that name; it is registered when a system owns the component.
+  - Its `properties` round-trip as today.
+  - A save written before this change (object type `StandardComponent`) still logs "Couldn't deserialize comp" and loads nothing, as now. Those saves never loaded.
+
+- [ ] **Step 1: Write the failing test `standard_system_test.a_standard_component_comes_back_with_its_entity`.**
+  - A script system owns `Square`, and an entity gets `attachComp("Square", "vx", 5, "tag", "red")`.
+  - Write that entity's components into an in-memory archive with the registry's serialize callbacks, as the scene save writes `instancedEntities` (`/src/Engine/Scene/scenemanager.cpp:277-299`).
+  - Read the archive back as an `UnserializedObject`, create a new entity, and call `ecs.deserializeComponent(newEntity, child)` for each class child, as `/src/Engine/Scene/scenemanager.cpp:571-584` does.
+  - The new entity has `Square` with `vx == 5` and `tag == "red"`.
+- [ ] **Step 2: Run it.** Expected: FAIL. The new entity has no `Square`, and the log reads "Couldn't deserialize comp: StandardComponent".
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the filter, the full `./t1` and `./test_chronicle`. Expected: all pass.
+- [ ] **Step 5: Commit** "ECS: a StandardComponent is saved under its own name and comes back with its entity".
+
+---
+
+### Task 5: The compiler records where a function starts; an AST transform; bytecode to memory
 
 **Files:**
 - Modify: `/src/Engine/Compiler/chunk.h:543-559` (`ObjFunction`)
@@ -190,7 +220,7 @@ Test helper used by Tasks 1, 2, 3, 6 and 7, put at the top of `/test/standardsys
 
 ---
 
-### Task 5: Hook programs for function handlers
+### Task 6: Hook programs for function handlers
 
 **Files:**
 - Create: `/src/Engine/ECS/functionhook.h`, `/src/Engine/ECS/functionhook.cpp` (add to `ENGINESOURCE` and `MINIMAL_ENGINESOURCE` in `/CMakeLists.txt`)
@@ -198,7 +228,7 @@ Test helper used by Tasks 1, 2, 3, 6 and 7, put at the top of `/test/standardsys
 - Test: `/test/functionhook.cc`
 
 **Interfaces:**
-- Consumes: Task 4 (`sourceLine`, `sourceColumn`, `astTransform`, `compileToBytecode`).
+- Consumes: Task 5 (`sourceLine`, `sourceColumn`, `astTransform`, `compileToBytecode`).
 - Produces (namespace `pg`):
   ```cpp
   struct FunctionHookRef
@@ -267,15 +297,15 @@ Test helper used by Tasks 1, 2, 3, 6 and 7, put at the top of `/test/standardsys
 
 ---
 
-### Task 6: The builder takes functions
+### Task 7: The builder takes functions
 
 **Files:**
-- Modify: `/src/Engine/ECS/ecsnativemodule.h`. The five hook methods :175-321 accept a string or a function. `build` :324-407 turns each function into its key.
+- Modify: `/src/Engine/ECS/ecsnativemodule.h`. The six hook methods (the five at :175-321 and `onLoad` from Task 3) accept a string or a function. `build` :324-407 turns each function into its key.
 - Test: `/test/standardsystem.cc`
 
 **Interfaces:**
-- Consumes: Task 5 (`functionHookRef`, `functionHookKey`, `loadFunction`, `load` resolving keys).
-- Produces: `onInit`, `onExecute`, `onDelta`, `onEvent(evt, h)` and `onProcessEvent(evt, h)` take `h` as a path string or a function. Each method checks a function at once with `functionHookRef`, and throws a runtime error with its message if it fails. It stores the function value in the builder: the hook fields hold either a string or the function.
+- Consumes: Task 6 (`functionHookRef`, `functionHookKey`, `loadFunction`, `load` resolving keys).
+- Produces: `onInit`, `onExecute`, `onDelta`, `onLoad`, `onEvent(evt, h)` and `onProcessEvent(evt, h)` take `h` as a path string or a function. Each method checks a function at once with `functionHookRef`, and throws a runtime error with its message if it fails. It stores the function value in the builder: the hook fields hold either a string or the function.
 
   `build()` constructs the `StandardSystemImpl` and then, before `registerSystem`, does this for each function hook:
   - call `loadFunction(ref, impl, error)`, and throw on failure, so the script stops at `build()` with the message;
@@ -311,7 +341,7 @@ Test helper used by Tasks 1, 2, 3, 6 and 7, put at the top of `/test/standardsys
 
 ---
 
-### Task 7: Collision handlers from script
+### Task 8: Collision handlers from script
 
 **Files:**
 - Modify: `/src/Engine/2D/collisionsystem.h:376-443` (`CollisionHandleScript` gets a constructor taking a `std::shared_ptr<ScriptHandle>`; its `tryInvoke` gives `ent1` the entity that passed `filterEnt1`)
@@ -319,7 +349,7 @@ Test helper used by Tasks 1, 2, 3, 6 and 7, put at the top of `/test/standardsys
 - Test: `/test/standardsystem.cc` (collision setup copied from `/test/collision2d.cc`)
 
 **Interfaces:**
-- Consumes: Task 5 (`functionHookRef`, `loadFunction`, with no system context).
+- Consumes: Task 6 (`functionHookRef`, `loadFunction`, with no system context).
 - Produces: `onCollision(compA, compB, handler)` in the `ecs` module.
   - `handler` is a path or a function.
   - The handler runs once per contact between an entity holding `compA` and one holding `compB`, with globals `ent1` (the `compA` one) and `ent2`.
@@ -342,7 +372,7 @@ Test helper used by Tasks 1, 2, 3, 6 and 7, put at the top of `/test/standardsys
 
 ---
 
-### Task 8: The inline sample and the README
+### Task 9: The inline sample and the README
 
 **Files:**
 - Create: `/examples/Columba/samples/inline/main.pg`
@@ -359,7 +389,7 @@ Test helper used by Tasks 1, 2, 3, 6 and 7, put at the top of `/test/standardsys
 **The README** gains:
 - function handlers: what they see and what they don't, and the error they give;
 - `ownComponent` defaults;
-- saving: what is saved (`sysData`), the `if (sysData.x == none)` pattern, and `noSave()`;
+- saving: what is saved (`sysData`), the order (`onInit`, then the saved values, then `onLoad`), and `noSave()`;
 - `onCollision`;
 - that editing `main.pg` needs a restart until hot reload covers function handlers.
 
