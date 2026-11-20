@@ -1,0 +1,131 @@
+#include "stdafx.h"
+
+#include "runneroptions.h"
+
+#include <cstdlib>
+
+namespace pg
+{
+    namespace
+    {
+        // The whole word as an int, false when it is not one
+        bool readInt(const std::string& word, int& out)
+        {
+            if (word.empty())
+                return false;
+
+            char* end = nullptr;
+            long value = std::strtol(word.c_str(), &end, 10);
+
+            if (*end != '\0' or value <= 0)
+                return false;
+
+            out = static_cast<int>(value);
+            return true;
+        }
+
+        // The whole word as a number of seconds, false when it is not one
+        bool readSeconds(const std::string& word, double& out)
+        {
+            if (word.empty())
+                return false;
+
+            char* end = nullptr;
+            double value = std::strtod(word.c_str(), &end);
+
+            if (*end != '\0' or value < 0.0)
+                return false;
+
+            out = value;
+            return true;
+        }
+    }
+
+    bool parseRunnerOptions(int argc, char** argv, RunnerOptions& out, std::string& error)
+    {
+        out = RunnerOptions{};
+
+        for (int i = 1; i < argc; ++i)
+        {
+            std::string word = argv[i];
+
+            // The option's value, or an error naming the option when it is missing
+            auto value = [&](std::string& into) {
+                if (i + 1 >= argc)
+                {
+                    error = word + " needs a value";
+                    return false;
+                }
+
+                into = argv[++i];
+                return true;
+            };
+
+            std::string text;
+
+            if (word == "--width" or word == "--height")
+            {
+                int& target = word == "--width" ? out.width : out.height;
+
+                if (not value(text))
+                    return false;
+
+                if (not readInt(text, target))
+                {
+                    error = word + " expects a positive whole number, not '" + text + "'";
+                    return false;
+                }
+            }
+            else if (word == "--quit-after")
+            {
+                if (not value(text))
+                    return false;
+
+                if (not readSeconds(text, out.quitAfter))
+                {
+                    error = word + " expects a number of seconds, not '" + text + "'";
+                    return false;
+                }
+            }
+            else if (word == "--no-watch")
+                out.watch = false;
+            else if (word == "-O0")
+                out.level = VmOptimizationLevel::O0;
+            else if (word == "-O1")
+                out.level = VmOptimizationLevel::O1;
+            else if (word == "-O2")
+                out.level = VmOptimizationLevel::O2;
+            else if (word == "-O3")
+                out.level = VmOptimizationLevel::O3;
+            else if (word.size() > 1 and word[0] == '-')
+            {
+                error = "unknown option " + word;
+                return false;
+            }
+            else if (not out.script.empty())
+            {
+                error = "one script only: got '" + out.script + "' and '" + word + "'";
+                return false;
+            }
+            else
+                out.script = word;
+        }
+
+        if (out.script.empty())
+        {
+            error = "no script given";
+            return false;
+        }
+
+        return true;
+    }
+
+    std::string runnerUsage()
+    {
+        return "usage: columba [options] <main.pg>\n"
+               "  --width W --height H   window size (default 1280x720)\n"
+               "  -O0 -O1 -O2 -O3        script optimization level\n"
+               "  --no-watch             do not reload changed scripts\n"
+               "  --quit-after S         close the window after S seconds\n";
+    }
+}

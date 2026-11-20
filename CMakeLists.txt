@@ -1742,6 +1742,8 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/enginepaths.cc
             test/scriptmodules.cc
             test/scriptattach.cc
+            test/runneroptions.cc
+            examples/Columba/runneroptions.cpp
             test/ecssystem.cc
             test/filemanager.cc
             test/framelimiter.cc
@@ -1782,6 +1784,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/manifest.cc
         )
 
+        target_include_directories(t1 PRIVATE examples/Columba)
         target_link_libraries(t1 PRIVATE gtest gtest_main ColumbaEngine)
 
         add_custom_command(TARGET t1 PRE_BUILD
