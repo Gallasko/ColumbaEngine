@@ -1,0 +1,41 @@
+import "ecs"
+import "input"
+
+// Squares delta: move every square, bounce on the edges; Space freezes them
+
+var width = 1280
+var height = 720
+// Change it and save while the window is open: the running program picks it up
+var speed = 1.0
+
+if (isKeyPressed(KEY_SPACE))
+{
+    return
+}
+
+for (var square : getEntities("Square"))
+{
+    var pos = square["PositionComponent"]
+    var move = square["Square"]
+
+    var x = pos.x + move.vx * speed * deltaTime
+    var y = pos.y + move.vy * speed * deltaTime
+
+    if (x < 0 or x > width - pos.width)
+    {
+        move.vx = -move.vx
+    }
+    else
+    {
+        pos.x = x
+    }
+
+    if (y < 0 or y > height - pos.height)
+    {
+        move.vy = -move.vy
+    }
+    else
+    {
+        pos.y = y
+    }
+}

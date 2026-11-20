@@ -1,0 +1,15 @@
+// The hooks sample: a program that runs under `columba main.pg` with no C++.
+//
+// Every path here is relative to this file's folder. One system, "Squares",
+// owns the "Square" component (its speed) and keeps each hook in its own file:
+//   scripts/init.pg   makes five coloured squares
+//   scripts/move.pg   moves them every frame, bouncing on the window edges;
+//                     holding Space freezes them
+//   scripts/click.pg  a click adds a square and a pointer image where it lands
+
+import "ecs"
+import "renderer"
+
+loadTexture("pointer", "pointer.png")
+
+createSystem("Squares").ownComponent("Square").onInit("scripts/init.pg").onDelta("scripts/move.pg").onEvent("OnMouseClick", "scripts/click.pg").build()

@@ -1,0 +1,2 @@
+# Bytecode the runner writes next to each script it compiles
+*.pgc

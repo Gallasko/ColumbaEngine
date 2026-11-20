@@ -1,0 +1,17 @@
+import "ecs"
+import "texture"
+
+// Squares "OnMouseClick": a white square starts from the click, and the pointer image marks it
+
+var x = event.values.x
+var y = event.values.y
+
+var square = createEntity()
+square.attachComp("Position", "x", x - 30, "y", y - 30, "width", 60, "height", 60)
+square.attachComp("Viewport")
+square.attachComp("Simple2DObject", "shape", "Square", "colors", [255, 255, 255])
+square.attachComp("Square", "vx", 160.0, "vy", -140.0)
+
+var pointer = createTexture("pointer", 32, 32)
+pointer["PositionComponent"].x = x
+pointer["PositionComponent"].y = y

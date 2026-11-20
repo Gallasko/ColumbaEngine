@@ -1,0 +1,14 @@
+import "ecs"
+
+// Squares init: five squares in five colours, each with its own speed
+
+var colors = [[230, 80, 70], [240, 180, 60], [90, 200, 120], [70, 150, 230], [180, 100, 220]]
+
+for (var i = 0; i < 5; i++)
+{
+    var square = createEntity()
+    square.attachComp("Position", "x", 100 + i * 200, "y", 100 + i * 100, "width", 60, "height", 60)
+    square.attachComp("Viewport")
+    square.attachComp("Simple2DObject", "shape", "Square", "colors", colors[i])
+    square.attachComp("Square", "vx", 140.0 + i * 30, "vy", 110.0 - i * 50)
+}
