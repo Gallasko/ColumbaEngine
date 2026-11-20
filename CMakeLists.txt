@@ -1763,6 +1763,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/scriptmodules.cc
             test/scriptattach.cc
             test/runneroptions.cc
+            test/standardsystem.cc
             examples/Columba/runneroptions.cpp
             test/ecssystem.cc
             test/filemanager.cc

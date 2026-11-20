@@ -5,6 +5,7 @@
 
 #include "Compiler/vm.h"
 #include "Compiler/ecsserialization.h"
+#include "Compiler/componentproxy.h"
 #include "ECS/sysmodule.h"
 
 #include <sstream>
@@ -14,78 +15,56 @@
 namespace pg
 {
     // ========================================================================
-    // System Data Setup - Expose system's persistent data storage to scripts
+    // System Data - the system's persistent data storage, seen by its scripts
     // ========================================================================
-    // The system data (ElementMap) is serialized to a VM table called "sysData"
-    // Scripts can read/write to this table using standard field access:
+    // A hook sees the system's data (ElementMap) as the global "sysData", a live
+    // proxy: a read or a write goes to the C++ map at once.
     //   sysData.myCounter = sysData.myCounter + 1
     //   var x = sysData.someValue
     //
-    // After script execution, changes are copied back to C++ ElementMap
-    // This allows systems to maintain state between script invocations
-    //
-    // TODO: If immediate synchronization is needed during script execution,
-    //       consider implementing setter methods (see StandardComponent setters)
-    // Todo those setter should actually replace the setter of the __table it this case
+    // Live, not a copy written back after the run: a hook that sends an event
+    // handled by its own system runs that handler nested inside it, and both must
+    // see each other's writes (a copy's write-back clobbered the nested ones).
     // ========================================================================
+    namespace
+    {
+        Value getSystemDataEntry(void* data, const std::string& name, VM* vm)
+        {
+            auto map = static_cast<ElementMap*>(data);
+            auto it = map->find(name);
+
+            if (it == map->end())
+                return makeNoneValue();
+
+            return vm->elementToValue(it->second);
+        }
+
+        void setSystemDataEntry(void* data, const std::string& name, VM* vm, Value value)
+        {
+            (*static_cast<ElementMap*>(data))[name] = vm->valueToElement(value);
+        }
+
+        const ComponentProxyMetadata* systemDataMetadata()
+        {
+            static const ComponentProxyMetadata metadata = [] {
+                ComponentProxyMetadata m;
+                m.componentTypeName = "sysData";
+                m.dynamicGetter = getSystemDataEntry;
+                m.dynamicSetter = setSystemDataEntry;
+                return m;
+            }();
+
+            return &metadata;
+        }
+    }
+
     static void pushSysData(StandardSystemHandle* sys, VM& vm)
     {
         if (not sys->_internalSystemPtr)
             return;
 
-        ElementMap& sysData = sys->_internalSystemPtr->getSystemData();
-
-        // Create a VM table to hold system data
-        Value dataTableValue = vm.createTable();
-        ObjInstance* dataTable = vm.asInstance(dataTableValue);
-
-        // Copy all C++ ElementMap entries to VM table
-        for (const auto& [key, elemValue] : sysData)
-        {
-            dataTable->setField(key, vm.retainValue(vm.elementToValue(elemValue)));
-        }
-
-        // Overwrites (and releases) any sysData table from a previous run.
-        vm.defineGlobal("sysData", dataTableValue);
-    }
-
-    // ========================================================================
-    // System Data Synchronization - Copy script changes back to C++
-    // ========================================================================
-    // After script execution, any changes made to the sysData table are copied
-    // back to the C++ ElementMap so they persist across script invocations.
-    // ========================================================================
-    static void pullSysData(StandardSystemHandle* sys, VM& vm, InterpretResult result)
-    {
-        if (not sys->_internalSystemPtr or result != InterpretResult::OK)
-            return;
-
-        ElementMap& sysData = sys->_internalSystemPtr->getSystemData();
-
-        const Value sysDataValue = vm.findGlobal("sysData");
-        if (IS_INSTANCE(sysDataValue))
-        {
-            ObjInstance* dataTable = vm.asInstance(sysDataValue);
-
-            // Copy all fields from VM table back to C++ ElementMap
-            // This overwrites existing keys and adds new ones
-            for (size_t v = 0; v < dataTable->fieldCount(); ++v)
-            {
-                const std::string& key = dataTable->fieldName(v);
-
-                // A name written twice is the field at its last slot, as a lookup by name finds it
-                if (dataTable->findField(key) != v)
-                    continue;
-
-                auto vmValue = dataTable->fieldValue(v);
-
-                // Skip internal VM fields
-                if (key != "__className" and not key.empty())
-                {
-                    sysData[key] = vm.valueToElement(vmValue);
-                }
-            }
-        }
+        // Overwrites (and releases) any sysData proxy from a previous run.
+        vm.defineGlobal("sysData", ComponentProxy::createProxy(&vm, systemDataMetadata(), &sys->_internalSystemPtr->getSystemData()));
     }
 
     // Fallback path (re-entrant runs): deserialize + decode + run + cleanup on a
@@ -93,9 +72,7 @@ namespace pg
     InterpretResult interpretWithSysData(StandardSystemHandle* sys, VM& vm, const std::vector<char>& cachedBytecode, const std::string& scriptName = "")
     {
         pushSysData(sys, vm);
-        InterpretResult result = vm.interpretFromCachedBytecode(cachedBytecode, 0, scriptName);
-        pullSysData(sys, vm, result);
-        return result;
+        return vm.interpretFromCachedBytecode(cachedBytecode, 0, scriptName);
     }
 
     namespace
@@ -178,9 +155,7 @@ namespace pg
             if (perCallSetup)
                 perCallSetup(st.vm);
             pushSysData(sys, st.vm);
-            InterpretResult result = st.vm.runPreparedFunction(st.fn, 0, scriptName);
-            pullSysData(sys, st.vm, result);
-            return result;
+            return st.vm.runPreparedFunction(st.fn, 0, scriptName);
         }
     } // namespace
 
