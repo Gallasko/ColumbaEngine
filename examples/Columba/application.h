@@ -11,6 +11,9 @@ namespace pg
 {
     struct VM;
 
+    /** @brief The runner's default font, relative to its engine root; also what tells its engine folder from another */
+    constexpr const char* defaultFontPath = "res/font/Inter_24pt-Regular.ttf";
+
     /**
      * @brief The columba runner: a window whose program is a PgScript file.
      *

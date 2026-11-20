@@ -35,11 +35,12 @@ int main(int argc, char *argv[])
     }
 
     const std::string exeDir = pg::executableDir();
-    const std::string engineRoot = pg::findEngineRoot(exeDir, cwd.string());
+    // The runner's own font tells its engine folder from another engine tree (the repo root has res/ and shader/ too)
+    const std::string engineRoot = pg::findEngineRoot(exeDir, cwd.string(), pg::defaultFontPath);
 
     if (engineRoot.empty())
     {
-        std::cerr << "columba: engine files (res/logManager.pg, shader/) not found next to " << (exeDir.empty() ? std::string("the binary") : exeDir) << " or in " << cwd.string() << "\n";
+        std::cerr << "columba: engine files (res/logManager.pg, " << pg::defaultFontPath << ", shader/) not found next to " << (exeDir.empty() ? std::string("the binary") : exeDir) << " or in " << cwd.string() << "\n";
         return 1;
     }
 

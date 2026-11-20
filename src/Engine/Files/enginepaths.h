@@ -19,10 +19,11 @@ namespace pg
     std::string enginePath(const std::string& relative);
 
     /**
-     * @brief The first of exeDir and cwd holding res/logManager.pg and a shader/ folder,
+     * @brief The first of exeDir and cwd holding res/logManager.pg, a shader/ folder and, when given,
+     * the file `marker` (a host's own file, so another engine tree is not taken for its own),
      * absolute and ending in '/'; "" when neither does.
      */
-    std::string findEngineRoot(const std::string& exeDir, const std::string& cwd);
+    std::string findEngineRoot(const std::string& exeDir, const std::string& cwd, const std::string& marker = "");
 
     /** @brief The folder of the running binary, "" when it cannot be known */
     std::string executableDir();

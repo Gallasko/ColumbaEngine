@@ -21,12 +21,15 @@ namespace pg
             return root;
         }
 
-        bool holdsEngineFiles(const std::string& folder)
+        bool holdsEngineFiles(const std::string& folder, const std::string& marker)
         {
             if (folder.empty())
                 return false;
 
             std::error_code error;
+
+            if (not marker.empty() and not fs::is_regular_file(fs::path(folder) / marker, error))
+                return false;
 
             return fs::is_regular_file(fs::path(folder) / "res" / "logManager.pg", error) and fs::is_directory(fs::path(folder) / "shader", error);
         }
@@ -55,11 +58,11 @@ namespace pg
         return rootStorage() + relative;
     }
 
-    std::string findEngineRoot(const std::string& exeDir, const std::string& cwd)
+    std::string findEngineRoot(const std::string& exeDir, const std::string& cwd, const std::string& marker)
     {
         for (const auto& folder : {exeDir, cwd})
         {
-            if (holdsEngineFiles(folder))
+            if (holdsEngineFiles(folder, marker))
             {
                 std::error_code error;
                 auto absolute = fs::absolute(folder, error);

@@ -102,5 +102,25 @@ namespace pg
             fs::remove_all(exeDir);
             fs::remove_all(cwd);
         }
+
+        TEST(engine_paths_test, a_marker_file_must_be_there_too)
+        {
+            MockLogger logger;
+
+            // The repo root holds res/logManager.pg and shader/ but not a runner's own files
+            auto exeDir = makeFolder("marker_a");
+            auto cwd = makeFolder("marker_b");
+            fillEngineFiles(cwd);
+
+            EXPECT_EQ(findEngineRoot(exeDir.string(), cwd.string(), "res/font/default.ttf"), "");
+
+            fs::create_directories(cwd / "res" / "font");
+            std::ofstream(cwd / "res" / "font" / "default.ttf") << "font";
+
+            EXPECT_EQ(findEngineRoot(exeDir.string(), cwd.string(), "res/font/default.ttf"), cwd.string() + "/");
+
+            fs::remove_all(exeDir);
+            fs::remove_all(cwd);
+        }
     }
 }

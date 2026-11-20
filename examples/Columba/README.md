@@ -28,7 +28,7 @@ columba/
   shader/            the engine's shaders
 ```
 
-The binary looks for `res/logManager.pg` and `shader/` next to itself first, then in the current directory. It holds none of the repo's game textures, so a program only sees the textures it loads itself.
+The binary looks for its engine files (`res/logManager.pg`, its font `res/font/Inter_24pt-Regular.ttf` and `shader/`) next to itself first, then in the current directory. It holds none of the repo's game textures, so a program only sees the textures it loads itself.
 
 ## Writing a program
 
@@ -57,6 +57,8 @@ The systems' hooks are files of their own, and their paths are relative to `main
 | `math`, `algorithm`, `string`, `random` | the usual |
 | `file`, `json` | read and write files, parse and write JSON |
 | `os` | run commands, list folders, the environment (desktop only) |
+
+**Loading assets.** Load textures and shaders in `main.pg`, before the program runs. A `loadTexture` or `loadAtlasTexture` from a system's hook is done by the next frame, because hooks do not run on the drawing thread. A `loadShader` from a hook is refused.
 
 **Drawing a shape.** A shape needs a `Position`, a `Viewport` and the shape itself:
 

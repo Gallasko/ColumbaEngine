@@ -79,7 +79,7 @@ namespace pg
         engine.setSetupFunction([this](EntitySystem& ecs, Window& window)
         {
             auto ttf = ecs.createSystem<TTFTextSystem>(window.masterRenderer);
-            ttf->registerFont(enginePath("res/font/Inter_24pt-Regular.ttf"), "default");
+            ttf->registerFont(enginePath(defaultFontPath), "default");
 
             ecs.enableCollision();
 
