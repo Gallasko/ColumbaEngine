@@ -55,6 +55,14 @@ if (wants("share"))
     checkEq("x over 280 fails", long.code, 1)
     checkEq("posts unchanged", len(readJson(dir + "/record.json").posts), 6)
 
+    // X shortens every link to 23 characters, so a post is measured with its link at 23
+    checkEq("x length no link", xLength("one two"), 7)
+    checkEq("x length counts a link as 23", xLength("Read it: https://columbaengine.org/blog/a-long-slug-that-goes-on-and-on-and-on/?from=x-1"), 9 + 23)
+    checkEq("x length two links", xLength("a http://x.org/1 b https://y.org/2"), 2 + 23 + 3 + 23)
+    var fits = runTool(site, ["share", slug], "FAKE_CLAUDE_VARIANT=fits")
+    checkEq("x post fitting once its link is shortened passes", fits.code, 0)
+    checkEq("posts added", len(readJson(dir + "/record.json").posts), 9)
+
     var planned = plannedSite()
     checkEq("share before stitch fails", runTool(planned, ["share", slug], "").code, 1)
 

@@ -47,6 +47,34 @@ fun yamlString(text)
     return json.stringify(text)
 }
 
+// The length X gives a post: X shortens every link to 23 characters, whatever its length
+fun xLength(text)
+{
+    var total = 0
+    var rest = text
+    while (true)
+    {
+        var at = indexOf(rest, "https://")
+        var plain = indexOf(rest, "http://")
+        if (at < 0 or (plain >= 0 and plain < at))
+        {
+            at = plain
+        }
+        if (at < 0)
+        {
+            return total + strlen(rest)
+        }
+        var n = strlen(rest)
+        var end = at
+        while (end < n and charAt(rest, end) != " " and charAt(rest, end) != "\n" and charAt(rest, end) != "\t")
+        {
+            end++
+        }
+        total = total + at + 23
+        rest = substring(rest, end, n)
+    }
+}
+
 fun blogPath(slug)
 {
     return "src/content/blog/" + slug + ".md"
@@ -285,7 +313,7 @@ fun commandShare(config, slug)
         var limit = "a Reddit post: a title and a text of a few short paragraphs"
         if (place.platform == "x")
         {
-            limit = "an X post: no title, the text at most 280 characters with the link included"
+            limit = "an X post: no title, the text at most 280 characters with the link included, the link counting as 23 (X shortens every link)"
         }
         var values = {title: record.title, description: toString(record.published.description), excerpt: toString(record.published.excerpt), question: toString(record.reader.question), platform: place.platform, where: where, link: link, limit: limit}
         var answer = askClaude(config, "share", fill(prompt(config, "share"), values), schema, "", [])
@@ -295,9 +323,9 @@ fun commandShare(config, slug)
         {
             text = text + "\n\n" + link
         }
-        if (place.platform == "x" and strlen(text) > 280)
+        if (place.platform == "x" and xLength(text) > 280)
         {
-            fail("share: the X post is " + toString(strlen(text)) + " characters, over 280 (nothing recorded)")
+            fail("share: the X post is " + toString(xLength(text)) + " characters, over 280 (nothing recorded)")
         }
         var post = {platform: place.platform, where: where, tag: tag, title: trim(answer.title), text: text, time: nowMs()}
         push(record.posts, post)
