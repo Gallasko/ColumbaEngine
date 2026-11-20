@@ -52,6 +52,12 @@ namespace pg
         void eachExpr(const ExprPtr& e, const ExprVisit& visit, bool intoFunctions = false);
         void eachExpr(const StatementPtr& s, const ExprVisit& visit, bool intoFunctions = false);
 
+        // The first line written of an expression or a statement, 0 when its tokens say none. What a
+        // pass makes in their place takes it: a runtime error and the profile then name the line
+        // the code was written on
+        int lineOf(const ExprPtr& e);
+        int lineOf(const StatementPtr& s);
+
         // Local slots are addressed with a single byte; passes adding hidden locals stay under this
         constexpr int kMaxLocalSlots = 240;
 

@@ -538,7 +538,7 @@ namespace pg
                     ? std::static_pointer_cast<Expression>(std::make_shared<Atom>(static_cast<int>(value.i)))
                     : std::static_pointer_cast<Expression>(std::make_shared<Atom>(value.b));
 
-                auto assign = std::make_shared<Assign>(Token(TokenType::EXPRESSION, name, 0, 0), literal);
+                auto assign = std::make_shared<Assign>(Token(TokenType::EXPRESSION, name, ast::lineOf(s), 0), literal);
 
                 replacements.push_back(std::make_shared<ExpressionStatement>(assign));
             }

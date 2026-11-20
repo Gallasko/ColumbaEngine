@@ -144,14 +144,15 @@ namespace pg
 
                 // '@' cannot start a source name: no user name collides
                 const std::string name = "@len" + std::to_string(ctx.counter++);
-                const Token lenToken(TokenType::EXPRESSION, callee, 0, 0);
+                const int line = lineOf(call);
+                const Token lenToken(TokenType::EXPRESSION, callee, line, 0);
 
                 std::queue<ExprPtr> args;
                 args.push(x);
 
                 auto hoisted = std::make_shared<CallExpression>(std::make_shared<Var>(lenToken), lenToken, args);
 
-                block.push(std::make_shared<VariableStatement>(Token(TokenType::EXPRESSION, name, 0, 0), hoisted));
+                block.push(std::make_shared<VariableStatement>(Token(TokenType::EXPRESSION, name, line, 0), hoisted));
                 hidden[key] = name;
             }
 

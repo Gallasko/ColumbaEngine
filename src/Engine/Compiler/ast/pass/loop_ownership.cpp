@@ -1015,7 +1015,7 @@ namespace pg
                 auto it = hidden.find(key);
 
                 if (it != hidden.end())
-                    return std::make_shared<Var>(Token(TokenType::EXPRESSION, it->second, 0, 0));
+                    return std::make_shared<Var>(Token(TokenType::EXPRESSION, it->second, lineOf(e), 0));
             }
 
             const AstKind type = e->kind();

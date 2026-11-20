@@ -179,7 +179,7 @@ namespace pg
 
             ++ctx.slotsUsed;
 
-            const Token name(TokenType::EXPRESSION, "@row" + std::to_string(ctx.counter++), 0, 0);
+            const Token name(TokenType::EXPRESSION, "@row" + std::to_string(ctx.counter++), lineOf(write->object), 0);
 
             std::queue<StatementPtr> block;
             block.push(std::make_shared<VariableStatement>(name, write->object));
@@ -267,7 +267,7 @@ namespace pg
             const std::map<std::string, std::string> hidden{{path, name}};
 
             std::queue<StatementPtr> block;
-            block.push(std::make_shared<VariableStatement>(Token(TokenType::EXPRESSION, name, 0, 0), read));
+            block.push(std::make_shared<VariableStatement>(Token(TokenType::EXPRESSION, name, lineOf(read), 0), read));
 
             Replace replace{hidden, pathOf};
             replace.stmt(s);
@@ -412,7 +412,7 @@ namespace pg
 
                 const std::string name = "@row" + std::to_string(ctx.counter++);
 
-                block.push(std::make_shared<VariableStatement>(Token(TokenType::EXPRESSION, name, 0, 0), read));
+                block.push(std::make_shared<VariableStatement>(Token(TokenType::EXPRESSION, name, lineOf(read), 0), read));
                 hidden[path] = name;
 
                 // What it reads stands where the read stood: what the loops inside know of it, they

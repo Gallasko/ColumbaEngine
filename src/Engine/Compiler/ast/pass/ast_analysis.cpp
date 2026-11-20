@@ -337,6 +337,62 @@ namespace pg
             }
         }
 
+        int lineOf(const ExprPtr& e)
+        {
+            if (not e)
+                return 0;
+
+            auto first = [](int a, int b) { return a != 0 ? a : b; };
+
+            switch (e->kind())
+            {
+                case AstKind::BinaryExpression:  { auto x = static_cast<BinaryExpression*>(e.get());  return first(lineOf(x->leftExpr), x->op.line); }
+                case AstKind::LogicExpression:   { auto x = static_cast<LogicExpression*>(e.get());   return first(lineOf(x->leftExpr), x->op.line); }
+                case AstKind::UnaryExpression:   return static_cast<UnaryExpression*>(e.get())->op.line;
+                case AstKind::PreFixExpression:  return static_cast<PreFixExpression*>(e.get())->op.line;
+                case AstKind::PostFixExpression: { auto x = static_cast<PostFixExpression*>(e.get()); return first(lineOf(x->expr), x->op.line); }
+                case AstKind::CompoundAtom:      return lineOf(static_cast<CompoundAtom*>(e.get())->expr);
+                case AstKind::List:              return static_cast<List*>(e.get())->squareBracket.line;
+                case AstKind::AnonymousFunction: return static_cast<AnonymousFunction*>(e.get())->token.line;
+                case AstKind::IndexGet:          { auto x = static_cast<IndexGet*>(e.get());          return first(lineOf(x->object), x->bracket.line); }
+                case AstKind::IndexSet:          { auto x = static_cast<IndexSet*>(e.get());          return first(lineOf(x->object), x->bracket.line); }
+                case AstKind::This:              return static_cast<This*>(e.get())->name.line;
+                case AstKind::Var:               return static_cast<Var*>(e.get())->name.line;
+                case AstKind::Assign:            return static_cast<Assign*>(e.get())->name.line;
+                case AstKind::CallExpression:    { auto x = static_cast<CallExpression*>(e.get());    return first(lineOf(x->caller), x->paren.line); }
+                case AstKind::Get:               { auto x = static_cast<Get*>(e.get());               return first(lineOf(x->object), x->name.line); }
+                case AstKind::Set:               { auto x = static_cast<Set*>(e.get());               return first(lineOf(x->object), x->name.line); }
+                default:                         return 0;
+            }
+        }
+
+        int lineOf(const StatementPtr& s)
+        {
+            if (not s)
+                return 0;
+
+            int line = 0;
+
+            switch (s->kind())
+            {
+                case AstKind::ExpressionStatement: line = lineOf(static_cast<ExpressionStatement*>(s.get())->expr); break;
+                case AstKind::VariableStatement:   line = static_cast<VariableStatement*>(s.get())->name.line; break;
+                case AstKind::IfStatement:         line = lineOf(static_cast<IfStatement*>(s.get())->condition); break;
+                case AstKind::WhileStatement:      line = lineOf(static_cast<WhileStatement*>(s.get())->condition); break;
+                case AstKind::ForInStatement:      line = static_cast<ForInStatement*>(s.get())->varName.line; break;
+                case AstKind::ForStatement:
+                {
+                    auto f = static_cast<ForStatement*>(s.get());
+                    line = f->initializer ? lineOf(f->initializer) : lineOf(f->condition);
+                    break;
+                }
+                default: break;
+            }
+
+            // The parser's line can be a blank line before the statement, at the top level
+            return line != 0 ? line : static_cast<int>(s->line);
+        }
+
         int countLocalSlots(const StatementPtr& s)
         {
             if (not s)

@@ -326,7 +326,7 @@ namespace pg
             auto found = repl.find(keyOf(e));
 
             if (found != repl.end())
-                return std::make_shared<Var>(Token(TokenType::EXPRESSION, found->second, 0, 0));
+                return std::make_shared<Var>(Token(TokenType::EXPRESSION, found->second, ast::lineOf(e), 0));
 
             const AstKind type = e->kind();
 
@@ -643,7 +643,7 @@ namespace pg
             {
                 std::string name = "@hoist" + std::to_string(ctx.hoistCounter++);
 
-                block.push(std::make_shared<VariableStatement>(Token(TokenType::EXPRESSION, name, 0, 0), expr));
+                block.push(std::make_shared<VariableStatement>(Token(TokenType::EXPRESSION, name, ast::lineOf(expr), 0), expr));
                 repl.emplace(key, name);
             }
 
