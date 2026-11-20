@@ -404,6 +404,7 @@ set(ENGINESOURCE
     src/Engine/Profiler/profileroverlay.cpp
     src/Engine/Init/coresystems.cpp
     src/Engine/Init/rendersystems.cpp
+    src/Engine/Init/scriptmodules.cpp
     src/Engine/Init/inputsystems.cpp
     src/Engine/Init/uisystems.cpp
     src/Engine/Init/audiosystems.cpp
@@ -1739,6 +1740,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/collision2d.cc
             test/componentproxy.cc
             test/enginepaths.cc
+            test/scriptmodules.cc
             test/ecssystem.cc
             test/filemanager.cc
             test/framelimiter.cc

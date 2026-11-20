@@ -38,6 +38,7 @@
 #include "Init/inputsystems.h"
 #include "Init/uisystems.h"
 #include "Init/audiosystems.h"
+#include "Init/scriptmodules.h"
 
 #include "logger.h"
 #include "serialization.h"
@@ -353,6 +354,9 @@ namespace pg
             PROFILE_SCOPE("registerAudioSystem", "Init");
             audioSystem = registerAudioSystem(ecs);
         }
+
+        // Every script VM made from now on (hooks, script runners, a host's own VM) gets renderer, input, log and theme
+        registerScriptModules(ecs, vm, masterRenderer, inputHandler, *static_cast<std::shared_ptr<pg::Logger::LogSink>*>(terminalSink));
 
         // Script to configure all the users systems
         {
