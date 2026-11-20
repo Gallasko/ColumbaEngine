@@ -32,7 +32,9 @@ bool attachHatchRect2DObject(VM* vm, EntitySystem* ecs, Entity* entity, int argC
 
         auto key = vm->asString(args[i]);
 
-        if (key == "spacing")
+        if (key == "colors")
+            colors = detail::extractVector4DArg(vm, args, i + 1, colors);
+        else if (key == "spacing")
             spacing = detail::extractFloatArg(args, i + 1);
         else if (key == "lineWidth")
             lineWidth = detail::extractFloatArg(args, i + 1);

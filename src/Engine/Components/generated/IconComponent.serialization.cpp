@@ -30,6 +30,8 @@ bool attachIconComponent(VM* vm, EntitySystem* ecs, Entity* entity, int argCount
 
         auto key = vm->asString(args[i]);
 
+        if (key == "colors")
+            colors = detail::extractVector4DArg(vm, args, i + 1, colors);
     }
 
     // Attach IconComponent with parsed parameters

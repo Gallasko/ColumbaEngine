@@ -30,7 +30,9 @@ bool attachDottedLine2DObject(VM* vm, EntitySystem* ecs, Entity* entity, int arg
 
         auto key = vm->asString(args[i]);
 
-        if (key == "period")
+        if (key == "colors")
+            colors = detail::extractVector4DArg(vm, args, i + 1, colors);
+        else if (key == "period")
             period = detail::extractFloatArg(args, i + 1);
         else if (key == "dotRadius")
             dotRadius = detail::extractFloatArg(args, i + 1);

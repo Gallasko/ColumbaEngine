@@ -38,6 +38,8 @@ bool attachSimple2DObject(VM* vm, EntitySystem* ecs, Entity* entity, int argCoun
                     shape = shapeEnumIt->second;
             }
         }
+        else if (key == "colors")
+            colors = detail::extractVector4DArg(vm, args, i + 1, colors);
     }
 
     // Attach Simple2DObject with parsed parameters

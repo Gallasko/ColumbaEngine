@@ -1092,6 +1092,19 @@ class SerializationGenerator
                 }
                 code += "            " + fieldName + " = " + extractFunc + "(args, i + 1);\n"
             }
+            else if (fieldType == "constant::Vector4D" or fieldType == "pg::constant::Vector4D")
+            {
+                if (firstField)
+                {
+                    code += "        if (key == \"" + fieldName + "\")\n"
+                    firstField = false
+                }
+                else
+                {
+                    code += "        else if (key == \"" + fieldName + "\")\n"
+                }
+                code += "            " + fieldName + " = detail::extractVector4DArg(vm, args, i + 1, " + fieldName + ");\n"
+            }
             else if (isEnumType(schema, fieldType))
             {
                 var revMapName = "stringTo" + fieldType

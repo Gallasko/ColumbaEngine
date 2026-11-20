@@ -68,5 +68,69 @@ namespace pg
             // A name with no registered handler is still a StandardComponent
             EXPECT_TRUE(entity->has("Health"));
         }
+
+        namespace
+        {
+            // The colours a Simple2DObject gets from `"colors", <colorsSource>`
+            constant::Vector4D colorsFrom(const std::string& colorsSource)
+            {
+                AttachFixture fixture;
+
+                auto result = fixture.vm->interpretFromText(
+                    "import \"ecs\"\n"
+                    "var e = createEntity()\n"
+                    "var ok = e.attachComp(\"Simple2DObject\", \"shape\", \"Square\", \"colors\", " + colorsSource + ")\n"
+                    "var id = e.__entityId\n");
+
+                EXPECT_EQ(result, InterpretResult::OK);
+                EXPECT_TRUE(AS_BOOL(fixture.vm->findGlobal("ok")));
+
+                auto entity = fixture.entityOf("id");
+
+                if (not entity or not entity->has<Simple2DObject>())
+                {
+                    ADD_FAILURE() << "no Simple2DObject attached";
+                    return {};
+                }
+
+                return entity->get<Simple2DObject>()->getColors();
+            }
+
+            void expectColors(const constant::Vector4D& colors, float r, float g, float b, float a)
+            {
+                EXPECT_FLOAT_EQ(colors.x, r);
+                EXPECT_FLOAT_EQ(colors.y, g);
+                EXPECT_FLOAT_EQ(colors.z, b);
+                EXPECT_FLOAT_EQ(colors.w, a);
+            }
+        }
+
+        TEST(script_attach_test, simple2dobject_takes_rgba_colors)
+        {
+            MockLogger logger;
+
+            expectColors(colorsFrom("[10, 20, 30, 40]"), 10.0f, 20.0f, 30.0f, 40.0f);
+        }
+
+        TEST(script_attach_test, three_colors_get_full_alpha)
+        {
+            MockLogger logger;
+
+            expectColors(colorsFrom("[10.5, 20, 30]"), 10.5f, 20.0f, 30.0f, 255.0f);
+        }
+
+        TEST(script_attach_test, a_table_color_is_read_like_the_proxy)
+        {
+            MockLogger logger;
+
+            expectColors(colorsFrom("{x: 1, y: 2, z: 3, w: 4}"), 1.0f, 2.0f, 3.0f, 4.0f);
+        }
+
+        TEST(script_attach_test, a_bad_color_keeps_the_default)
+        {
+            MockLogger logger;
+
+            expectColors(colorsFrom("\"red\""), 255.0f, 255.0f, 255.0f, 255.0f);
+        }
     }
 }

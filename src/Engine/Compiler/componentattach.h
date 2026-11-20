@@ -6,6 +6,7 @@
 #include "ECS/entitysystem_fwd.h"
 
 #include "logger.h"
+#include "pgconstant.h"
 
 #include "vm.h"
 
@@ -99,6 +100,49 @@ namespace pg
             LOG_ERROR("Component Attach", "Expected string argument at index " << index);
 
             return "";
+        }
+
+        /**
+         * @brief Read a colour: a vector [r, g, b] or [r, g, b, a], or a table {x, y, z, w} as the proxy setters take.
+         * A missing alpha is 255; anything else logs an error and gives fallback.
+         */
+        inline constant::Vector4D extractVector4DArg(VM *vm, Value* args, int index, const constant::Vector4D& fallback)
+        {
+            auto number = [](const Value& value, float& out) {
+                if (IS_DOUBLE(value))
+                    out = static_cast<float>(AS_DOUBLE(value));
+                else if (IS_INT(value))
+                    out = static_cast<float>(AS_INT(value));
+                else
+                    return false;
+
+                return true;
+            };
+
+            constant::Vector4D result = fallback;
+            result.w = 255.0f;
+
+            bool read = false;
+
+            if (IS_VECTOR(args[index]))
+            {
+                const auto& fields = vm->asVector(args[index])->fields;
+
+                read = (fields.size() == 3 or fields.size() == 4) and number(fields[0], result.x) and number(fields[1], result.y) and number(fields[2], result.z) and (fields.size() == 3 or number(fields[3], result.w));
+            }
+            else if (IS_INSTANCE(args[index]))
+            {
+                auto table = vm->asInstance(args[index]);
+
+                read = table->hasField("x") and table->hasField("y") and table->hasField("z") and number(table->getField("x"), result.x) and number(table->getField("y"), result.y) and number(table->getField("z"), result.z) and (not table->hasField("w") or number(table->getField("w"), result.w));
+            }
+
+            if (read)
+                return result;
+
+            LOG_ERROR("Component Attach", "Expected a colour ([r, g, b], [r, g, b, a] or {x, y, z, w}) at index " << index);
+
+            return fallback;
         }
 
         /**

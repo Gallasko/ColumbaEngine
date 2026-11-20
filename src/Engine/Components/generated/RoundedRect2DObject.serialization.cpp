@@ -31,6 +31,8 @@ bool attachRoundedRect2DObject(VM* vm, EntitySystem* ecs, Entity* entity, int ar
 
         if (key == "cornerRadius")
             cornerRadius = detail::extractFloatArg(args, i + 1);
+        else if (key == "colors")
+            colors = detail::extractVector4DArg(vm, args, i + 1, colors);
     }
 
     // Attach RoundedRect2DObject with parsed parameters

@@ -45,6 +45,8 @@ bool attachTTFText(VM* vm, EntitySystem* ecs, Entity* entity, int argCount, Valu
             textHeight = detail::extractFloatArg(args, i + 1);
         else if (key == "scale")
             scale = detail::extractFloatArg(args, i + 1);
+        else if (key == "colors")
+            colors = detail::extractVector4DArg(vm, args, i + 1, colors);
         else if (key == "overflow")
         {
             if (IS_STRING(args[i + 1]))

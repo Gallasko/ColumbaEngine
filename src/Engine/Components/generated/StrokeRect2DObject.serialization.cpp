@@ -32,7 +32,9 @@ bool attachStrokeRect2DObject(VM* vm, EntitySystem* ecs, Entity* entity, int arg
 
         auto key = vm->asString(args[i]);
 
-        if (key == "strokeWidth")
+        if (key == "colors")
+            colors = detail::extractVector4DArg(vm, args, i + 1, colors);
+        else if (key == "strokeWidth")
             strokeWidth = detail::extractFloatArg(args, i + 1);
         else if (key == "gap")
             gap = detail::extractFloatArg(args, i + 1);
