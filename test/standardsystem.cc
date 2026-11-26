@@ -12,6 +12,7 @@
 #include "ECS/system.h"
 #include "ECS/standardevent.h"
 #include "Systems/coresystems.h"
+#include "serialization.h"
 
 #include "mocklogger.h"
 
@@ -251,6 +252,50 @@ namespace pg
             expectKeeper(fixture, 0, false);
 
             fs::remove_all(folder);
+        }
+
+        TEST(standard_system_test, a_standard_component_comes_back_with_its_entity)
+        {
+            MockLogger logger;
+
+            SystemFixture fixture;
+
+            auto result = fixture.vm->interpretFromText(
+                "import \"ecs\"\n"
+                "createSystem(\"Squares\").ownComponent(\"Square\").build()\n"
+                "var e = createEntity()\n"
+                "e.attachComp(\"Square\", \"vx\", 5, \"tag\", \"red\")\n"
+                "var id = e.__entityId\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+
+            auto entity = fixture.ecs.getEntity(static_cast<_unique_id>(AS_INT(fixture.vm->findGlobal("id"))));
+            ASSERT_NE(entity, nullptr);
+
+            // Written as the scene save writes its entities
+            Archive archive;
+            serialize(archive, "entity0", *entity);
+
+            UnserializedObject saved(archive.container.str(), "entity0");
+            ASSERT_FALSE(saved.isNull());
+
+            // Read back as the scene load does: every class child is a component
+            auto copy = fixture.ecs.createEntity();
+
+            for (const auto& child : saved.children)
+            {
+                if (child.isClassObject())
+                    fixture.ecs.deserializeComponent(copy, child);
+            }
+
+            auto owner = fixture.ecs.getComponentRegistry()->retrieveStandardComponent("Square");
+            ASSERT_NE(owner, nullptr);
+
+            auto square = owner->getComponent(copy.id);
+            ASSERT_NE(square, nullptr);
+
+            EXPECT_EQ(square->get<int>("vx"), 5);
+            EXPECT_EQ(square->get<std::string>("tag"), "red");
         }
     }
 }

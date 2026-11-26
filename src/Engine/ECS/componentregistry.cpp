@@ -62,7 +62,8 @@ namespace pg
     template <>
     void serialize(Archive& archive, const StandardComponent& value)
     {
-        archive.startSerialization(StandardComponent::getType());
+        // Under its own name: a load finds the deserializer registered for that name by the system owning it
+        archive.startSerialization(value.typeName);
 
         serialize(archive, "typeName", value.typeName);
         serialize(archive, "properties", value.properties);
