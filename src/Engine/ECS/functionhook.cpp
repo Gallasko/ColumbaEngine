@@ -379,7 +379,9 @@ namespace pg
 
         if (namedHandler)
         {
-            callee = std::make_shared<Var>(namedHandler->name);
+            // The declaration found at the handler's place, called as itself: not a global of its name, which
+            // may be another function (a nested declaration, or a top-level one declared again later)
+            callee = std::make_shared<AnonymousFunction>(namedHandler->name, namedHandler->parameters, namedHandler->body);
             paren = namedHandler->name;
         }
         else

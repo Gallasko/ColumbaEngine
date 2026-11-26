@@ -355,5 +355,34 @@ namespace pg
             auto hookVm = fixture.run(hook);
             EXPECT_EQ(resultOf(*hookVm), 9);
         }
+
+        TEST(hook_program_test, a_named_handler_runs_its_own_body)
+        {
+            MockLogger logger;
+
+            HookFixture fixture("named_own");
+            std::string error;
+
+            // A handler declared inside a function, then a top-level function declared twice: each runs what was given
+            const std::string main =
+                "fun tick() { result = 1 }\n"
+                "fun setup() {\n"
+                "    fun tick() { result = 2 }\n"
+                "    capture(tick)\n"
+                "}\n"
+                "setup()\n"
+                "fun twin() { result = 3 }\n"
+                "capture(twin)\n"
+                "fun twin() { result = 4 }\n";
+
+            for (const auto& [index, expected] : {std::pair<size_t, int>{0, 2}, {1, 3}})
+            {
+                auto hook = fixture.hookOf(main, error, index);
+                ASSERT_NE(hook, nullptr) << error;
+
+                auto hookVm = fixture.run(hook);
+                EXPECT_EQ(resultOf(*hookVm), expected) << index;
+            }
+        }
     }
 }
