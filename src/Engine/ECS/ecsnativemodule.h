@@ -154,7 +154,7 @@ namespace pg
                 if (not ref)
                     throw std::runtime_error(method + ": " + error);
 
-                // [key, file, line, column, name]
+                // [key, file, line, column, name, program]
                 Value entry = vm->createVector();
                 ObjVector* fields = vm->asVector(entry);
                 fields->fields.push_back(vm->createString(functionHookKey(*ref)));
@@ -162,6 +162,7 @@ namespace pg
                 fields->fields.push_back(makeIntValue(ref->line));
                 fields->fields.push_back(makeIntValue(ref->column));
                 fields->fields.push_back(vm->createString(ref->name));
+                fields->fields.push_back(vm->createString(ref->program));
                 vm->asVector(self->getField("__functionHooks"))->fields.push_back(entry);
 
                 return functionHookKey(*ref);
@@ -480,6 +481,7 @@ namespace pg
                     ref.line = static_cast<int>(AS_INT(entry->fields[2]));
                     ref.column = static_cast<int>(AS_INT(entry->fields[3]));
                     ref.name = vm->asString(entry->fields[4]);
+                    ref.program = vm->asString(entry->fields[5]);
 
                     std::string error;
 
@@ -868,7 +870,7 @@ namespace pg
                 // Create fields for script paths (stored as strings)
                 systemInstance->setField("__initScript", vm->createString(""));
                 systemInstance->setField("__loadScript", vm->createString(""));
-                systemInstance->setField("__functionHooks", vm->createVector()); // Vector of [key, file, line, column, name]
+                systemInstance->setField("__functionHooks", vm->createVector()); // Vector of [key, file, line, column, name, program]
                 systemInstance->setField("__noSave", makeBoolValue(false));
                 systemInstance->setField("__executeScript", vm->createString(""));
                 systemInstance->setField("__deltaScript", vm->createString(""));

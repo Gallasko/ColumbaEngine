@@ -29,6 +29,9 @@ namespace pg
 
         /** @brief The declared name, "" for an anonymous function */
         std::string name;
+
+        /** @brief The program that was running when the handler was given: its folder is where imports are found */
+        std::string program;
     };
 
     /**

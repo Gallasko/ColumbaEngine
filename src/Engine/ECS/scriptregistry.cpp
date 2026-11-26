@@ -145,7 +145,12 @@ namespace pg
         if (sysCtx)
             compiler->addNativeModule("sys", SystemModule{sysCtx});
 
-        compiler->currentFileName = ref.file;
+        // Imports are found from the running program's folder, as they were in the run (a module's own
+        // imports too); the functions made are the declaring file's
+        compiler->currentFileName = ref.program.empty() ? ref.file : ref.program;
+
+        if (compiler->currentFileName != ref.file)
+            compiler->compilingModule = ref.file;
 
         std::string transformError;
         compiler->astTransform = [&ref, &transformError](std::queue<std::shared_ptr<Statement>>& statements, std::string& message) {

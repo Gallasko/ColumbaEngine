@@ -287,6 +287,8 @@ namespace pg
         // An anonymous function is compiled under the name of its `fun` keyword
         ref.name = function->name == "fun" ? "" : function->name;
 
+        ref.program = vm->currentFileName;
+
         return ref;
     }
 

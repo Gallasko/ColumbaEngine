@@ -384,5 +384,28 @@ namespace pg
                 EXPECT_EQ(resultOf(*hookVm), expected) << index;
             }
         }
+
+        TEST(hook_program_test, an_imported_files_imports_resolve_as_in_the_run)
+        {
+            MockLogger logger;
+
+            HookFixture fixture("imported_imports");
+            std::string error;
+
+            // As in the run, the modules a module imports are found from the program's folder
+            fixture.write("lib/other.pg", "fun seven() { return 7 }\n");
+            fixture.write("lib/tools.pg",
+                "import \"lib/other\"\n"
+                "var hook = fun() { result = seven() }\n");
+
+            auto hook = fixture.hookOf(
+                "import \"lib/tools\"\n"
+                "capture(hook)\n", error);
+
+            ASSERT_NE(hook, nullptr) << error;
+
+            auto hookVm = fixture.run(hook);
+            EXPECT_EQ(resultOf(*hookVm), 7);
+        }
     }
 }
