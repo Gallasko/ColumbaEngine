@@ -5,6 +5,8 @@
 #include "Compiler/native_module.h"
 #include "Compiler/vm.h"
 #include "Compiler/ecsserialization.h"
+#include "ECS/functionhook.h"
+#include "ECS/scriptregistry.h"
 
 namespace pg
 {
@@ -140,6 +142,31 @@ namespace pg
             // Capture ecsRef for use in methods
             auto ecsRefCopy = ecsRef;
 
+            // A hook given to the builder: a script path as it is, or a function, checked now (while the script
+            // runs, its functions exist) and given as the key of its hook program, compiled at build()
+            static auto hookArgument = [](VM* vm, ObjInstance* self, Value value, const std::string& method) -> std::string {
+                if (IS_STRING(value))
+                    return vm->asString(value);
+
+                std::string error;
+                auto ref = functionHookRef(vm, value, error);
+
+                if (not ref)
+                    throw std::runtime_error(method + ": " + error);
+
+                // [key, file, line, column, name]
+                Value entry = vm->createVector();
+                ObjVector* fields = vm->asVector(entry);
+                fields->fields.push_back(vm->createString(functionHookKey(*ref)));
+                fields->fields.push_back(vm->createString(ref->file));
+                fields->fields.push_back(makeIntValue(ref->line));
+                fields->fields.push_back(makeIntValue(ref->column));
+                fields->fields.push_back(vm->createString(ref->name));
+                vm->asVector(self->getField("__functionHooks"))->fields.push_back(entry);
+
+                return functionHookKey(*ref);
+            };
+
             // Add methods to the StandardSysClass for building systems
 
             // ownComponent(componentName) - adds a component to the system
@@ -209,15 +236,12 @@ namespace pg
 
                 ObjInstance* self = vm->asInstance(args[0]);
 
-                if (not IS_STRING(args[1]))
-                {
-                    throw std::runtime_error("onInit expects a string script path");
-                }
+                const auto hook = hookArgument(vm, self, args[1], "onInit");
 
                 // Store the script path
-                self->setField("__initScript", vm->retainValue(args[1]));
+                self->setField("__initScript", vm->createString(hook));
 
-                LOG_MILE("StandardSysClass", "Set init script: " << vm->asString(args[1]));
+                LOG_MILE("StandardSysClass", "Set init script: " << hook);
 
                 // Return self for chaining
                 return vm->retainValue(args[0]);
@@ -232,12 +256,9 @@ namespace pg
 
                 ObjInstance* self = vm->asInstance(args[0]);
 
-                if (not IS_STRING(args[1]))
-                {
-                    throw std::runtime_error("onLoad expects a string script path");
-                }
+                const auto hook = hookArgument(vm, self, args[1], "onLoad");
 
-                self->setField("__loadScript", vm->retainValue(args[1]));
+                self->setField("__loadScript", vm->createString(hook));
 
                 return vm->retainValue(args[0]);
             });
@@ -260,15 +281,12 @@ namespace pg
 
                 ObjInstance* self = vm->asInstance(args[0]);
 
-                if (not IS_STRING(args[1]))
-                {
-                    throw std::runtime_error("onExecute expects a string script path");
-                }
+                const auto hook = hookArgument(vm, self, args[1], "onExecute");
 
                 // Store the script path
-                self->setField("__executeScript", vm->retainValue(args[1]));
+                self->setField("__executeScript", vm->createString(hook));
 
-                LOG_MILE("StandardSysClass", "Set execute script: " << vm->asString(args[1]));
+                LOG_MILE("StandardSysClass", "Set execute script: " << hook);
 
                 // Return self for chaining
                 return vm->retainValue(args[0]);
@@ -283,15 +301,12 @@ namespace pg
 
                 ObjInstance* self = vm->asInstance(args[0]);
 
-                if (not IS_STRING(args[1]))
-                {
-                    throw std::runtime_error("onDelta expects a string script path");
-                }
+                const auto hook = hookArgument(vm, self, args[1], "onDelta");
 
                 // Store the script path
-                self->setField("__deltaScript", vm->retainValue(args[1]));
+                self->setField("__deltaScript", vm->createString(hook));
 
-                LOG_MILE("StandardSysClass", "Set delta script: " << vm->asString(args[1]));
+                LOG_MILE("StandardSysClass", "Set delta script: " << hook);
 
                 // Return self for chaining
                 return vm->retainValue(args[0]);
@@ -311,13 +326,8 @@ namespace pg
                     throw std::runtime_error("onEvent expects event name to be a string");
                 }
 
-                if (not IS_STRING(args[2]))
-                {
-                    throw std::runtime_error("onEvent expects a string script path");
-                }
-
                 auto eventName = vm->asString(args[1]);
-                auto scriptPath = vm->asString(args[2]);
+                auto scriptPath = hookArgument(vm, self, args[2], "onEvent");
 
                 // Get or create the event scripts vector
                 Value eventScriptsVec = self->getField("__eventScripts");
@@ -351,13 +361,8 @@ namespace pg
                     throw std::runtime_error("onEvent expects event name to be a string");
                 }
 
-                if (not IS_STRING(args[2]))
-                {
-                    throw std::runtime_error("onEvent expects a string script path");
-                }
-
                 auto eventName = vm->asString(args[1]);
-                auto scriptPath = vm->asString(args[2]);
+                auto scriptPath = hookArgument(vm, self, args[2], "onProcessEvent");
 
                 // Get or create the event scripts vector
                 Value eventScriptsVec = self->getField("__eventDeferedScripts");
@@ -464,6 +469,26 @@ namespace pg
                 );
 
                 systemImpl->setLoadScript(loadScript);
+
+                // The hook programs of the functions given as handlers, under the keys the system names them by
+                for (Value entryVal : vm->asVector(self->getField("__functionHooks"))->fields)
+                {
+                    ObjVector* entry = vm->asVector(entryVal);
+
+                    FunctionHookRef ref;
+                    ref.file = vm->asString(entry->fields[1]);
+                    ref.line = static_cast<int>(AS_INT(entry->fields[2]));
+                    ref.column = static_cast<int>(AS_INT(entry->fields[3]));
+                    ref.name = vm->asString(entry->fields[4]);
+
+                    std::string error;
+
+                    if (not ecsRefCopy->scripts().loadFunction(ref, systemImpl, error))
+                    {
+                        delete systemImpl;
+                        throw std::runtime_error("build of system '" + systemName + "': " + error);
+                    }
+                }
 
                 // Register the system with the ECS
                 ecsRefCopy->registerSystem(systemImpl);
@@ -809,6 +834,7 @@ namespace pg
                 // Create fields for script paths (stored as strings)
                 systemInstance->setField("__initScript", vm->createString(""));
                 systemInstance->setField("__loadScript", vm->createString(""));
+                systemInstance->setField("__functionHooks", vm->createVector()); // Vector of [key, file, line, column, name]
                 systemInstance->setField("__noSave", makeBoolValue(false));
                 systemInstance->setField("__executeScript", vm->createString(""));
                 systemInstance->setField("__deltaScript", vm->createString(""));

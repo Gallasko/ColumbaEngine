@@ -75,6 +75,9 @@ namespace pg
 
                     auto impl = vm->asInstance(builder)->getField("__systemImpl");
 
+                    if (not IS_CUSTOM_PTR(impl))
+                        return nullptr;
+
                     return vm->asCustomPtr<StandardSystemImpl>(impl);
                 }
             };
@@ -296,6 +299,132 @@ namespace pg
 
             EXPECT_EQ(square->get<int>("vx"), 5);
             EXPECT_EQ(square->get<std::string>("tag"), "red");
+        }
+
+        namespace
+        {
+            // Run a program written into its own temp file (a handler function needs its file)
+            InterpretResult runProgram(SystemFixture& fixture, const std::string& name, const std::string& text)
+            {
+                auto folder = makeFolder(name);
+                auto main = writeScript(folder, "main.pg", text);
+
+                return fixture.vm->interpretFromFile(main);
+            }
+
+            int intData(StandardSystemImpl* system, const std::string& key)
+            {
+                auto& data = system->getSystemData();
+                auto it = data.find(key);
+
+                return it == data.end() ? -1 : it->second.get<int>();
+            }
+        }
+
+        TEST(standard_system_test, function_handlers_run_with_hook_globals)
+        {
+            MockLogger logger;
+
+            SystemFixture fixture;
+
+            auto result = runProgram(fixture, "inline",
+                "import \"ecs\"\n"
+                "var inline = createSystem(\"Inline\")\n"
+                "inline.onInit(fun() { sysData.ticks = 0; sysData.seen = \"\" })\n"
+                "inline.onDelta(fun() { sysData.ticks = sysData.ticks + 1 })\n"
+                "inline.onEvent(\"Ping\", fun() { sysData.seen = event.values.who })\n"
+                "inline.build()\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+
+            auto system = fixture.systemOf("inline");
+            ASSERT_NE(system, nullptr);
+
+            fixture.step();
+            fixture.step();
+            fixture.step();
+
+            fixture.ecs.sendEvent(StandardEvent("Ping", "who", std::string("me")));
+            fixture.step();
+
+            // Three steps, then the one that handles Ping: the delta ran four times
+            EXPECT_EQ(intData(system, "ticks"), 4);
+            EXPECT_EQ(system->getSystemData()["seen"].get<std::string>(), "me");
+        }
+
+        TEST(standard_system_test, a_named_function_is_a_handler)
+        {
+            MockLogger logger;
+
+            SystemFixture fixture;
+
+            auto result = runProgram(fixture, "named",
+                "import \"ecs\"\n"
+                "fun tick() { if (sysData.n == none) { sysData.n = 0 } sysData.n = sysData.n + 1 }\n"
+                "var named = createSystem(\"Named\")\n"
+                "named.onDelta(tick).build()\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+
+            auto system = fixture.systemOf("named");
+            ASSERT_NE(system, nullptr);
+
+            fixture.step();
+            fixture.step();
+
+            EXPECT_EQ(intData(system, "n"), 2);
+
+            // A named function that reads a top-level variable is refused at build()
+            SystemFixture other;
+
+            auto refused = runProgram(other, "named_bad",
+                "import \"ecs\"\n"
+                "var total = 0\n"
+                "fun bad() { total = 1 }\n"
+                "var badSystem = createSystem(\"Bad\")\n"
+                "badSystem.onDelta(bad).build()\n");
+
+            EXPECT_EQ(refused, InterpretResult::RUNTIME_ERROR);
+            EXPECT_EQ(other.systemOf("badSystem"), nullptr);
+        }
+
+        TEST(standard_system_test, one_function_for_two_systems)
+        {
+            MockLogger logger;
+
+            SystemFixture fixture;
+
+            auto result = runProgram(fixture, "shared",
+                "import \"ecs\"\n"
+                "var count = fun() { if (sysData.n == none) { sysData.n = 0 } sysData.n = sysData.n + 1 }\n"
+                "var a = createSystem(\"A\")\n"
+                "a.onDelta(count).build()\n"
+                "var b = createSystem(\"B\")\n"
+                "b.onDelta(count).build()\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+
+            fixture.step();
+            fixture.step();
+
+            EXPECT_EQ(intData(fixture.systemOf("a"), "n"), 2);
+            EXPECT_EQ(intData(fixture.systemOf("b"), "n"), 2);
+        }
+
+        TEST(standard_system_test, a_bad_handler_stops_the_script_at_build)
+        {
+            MockLogger logger;
+
+            SystemFixture fixture;
+
+            auto result = runProgram(fixture, "bad",
+                "import \"ecs\"\n"
+                "var score = 0\n"
+                "var bad = createSystem(\"Bad\")\n"
+                "bad.onDelta(fun() { score = 1 }).build()\n");
+
+            EXPECT_EQ(result, InterpretResult::RUNTIME_ERROR);
+            EXPECT_EQ(fixture.systemOf("bad"), nullptr);
         }
     }
 }
