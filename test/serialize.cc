@@ -185,5 +185,41 @@ namespace pg
             EXPECT_EQ(logger.getNbError(), 0);
         }
 
+
+        // ----------------------------------------------------------------------------------------
+        // ---------------------------        Test separator        -------------------------------
+        // ----------------------------------------------------------------------------------------
+        TEST(serialize_test, an_object_read_from_the_file_is_written_back_once)
+        {
+            MockLogger logger;
+            fs::remove(tempSerializePath());
+
+            {
+                Serializer first;
+                first.setFile(tempSerializePath());
+                first.serializeObject("count", 5);
+                first.serializeObject("value", ElementType{7});
+            }
+
+            // Read from the file, then saved with another object: the objects read are written back as they were
+            {
+                Serializer second;
+                second.setFile(tempSerializePath());
+                second.serializeObject("other", 6);
+            }
+
+            Serializer third;
+            third.setFile(tempSerializePath());
+
+            EXPECT_EQ(third.deserializeObject<int>("count"), 5);
+            EXPECT_EQ(third.deserializeObject<int>("other"), 6);
+            EXPECT_EQ(third.deserializeObject<ElementType>("value").get<int>(), 7);
+
+            auto file = UniversalFileAccessor::openTextFile(tempSerializePath());
+            EXPECT_EQ(file.data.find("count: count:"), std::string::npos);
+            EXPECT_EQ(file.data.find("value: value:"), std::string::npos);
+
+            EXPECT_EQ(logger.getNbError(), 0);
+        }
     }
 }

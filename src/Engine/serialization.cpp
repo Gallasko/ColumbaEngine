@@ -1102,8 +1102,17 @@ namespace pg
         // (a file of another kind read with setFile would otherwise lend its first line to the save)
         stream << ARCHIVEVERSION << std::endl;
 
-        for (const auto& serializedString : serializedMap)
-            stream << serializedString.first << ": " << serializedString.second;
+        for (const auto& [objectName, text] : serializedMap)
+        {
+            // An object read from the file keeps its "<name>: " (readData's TODO), one serialized since does not:
+            // the name is written once either way, or the next read of the file stops at it
+            const std::string prefix = objectName + ": ";
+
+            if (text.compare(0, prefix.size(), prefix) == 0)
+                stream << text;
+            else
+                stream << prefix << text;
+        }
 
         // LOG_INFO(DOM, "Writing to file: " << file.filepath << " " << stream.str());
 
