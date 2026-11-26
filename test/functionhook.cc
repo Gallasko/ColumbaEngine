@@ -1,6 +1,9 @@
 #include "stdafx.h"
 
+#include <filesystem>
+#include <fstream>
 #include <memory>
+#include <optional>
 #include <queue>
 #include <string>
 #include <vector>
@@ -9,6 +12,8 @@
 
 #include "Compiler/vm.h"
 #include "ECS/entitysystem.h"
+#include "ECS/functionhook.h"
+#include "ECS/scriptregistry.h"
 #include "Interpreter/lexer.h"
 #include "Interpreter/statement.h"
 
@@ -20,15 +25,24 @@ namespace pg
     {
         namespace
         {
-            // The function of the closure held in a global
-            ObjFunction* functionOf(VM& vm, const std::string& global)
+            // Where a function starts, read while the script runs: the functions a run compiled go away with it
+            struct Where
             {
-                auto value = vm.findGlobal(global);
+                int line = -1;
+                int column = -1;
+            };
 
-                if (not IS_CLOSURE(value))
-                    return nullptr;
+            void defineWhere(VM& vm, Where& where)
+            {
+                vm.defineGlobal("where", vm.createNativeFunction([&where](VM* vm, int argCount, Value* args) -> Value {
+                    if (argCount == 1 and IS_CLOSURE(args[0]))
+                    {
+                        where.line = vm->asClosure(args[0])->function->sourceLine;
+                        where.column = vm->asClosure(args[0])->function->sourceColumn;
+                    }
 
-                return vm.asClosure(value)->function;
+                    return makeNoneValue();
+                }));
             }
 
             std::queue<Token> tokensOf(const std::string& source)
@@ -48,13 +62,13 @@ namespace pg
             auto vm = std::make_unique<VM>();
             ecs.setupVm(*vm);
 
-            ASSERT_EQ(vm->interpretFromText("var f = 0\nf = fun() {\n    return 1\n}\n"), InterpretResult::OK);
+            Where where;
+            defineWhere(*vm, where);
 
-            auto function = functionOf(*vm, "f");
-            ASSERT_NE(function, nullptr);
+            ASSERT_EQ(vm->interpretFromText("var f = 0\nf = fun() {\n    return 1\n}\nwhere(f)\n"), InterpretResult::OK);
 
-            EXPECT_EQ(function->sourceLine, 2);
-            EXPECT_EQ(function->sourceColumn, 5);
+            EXPECT_EQ(where.line, 2);
+            EXPECT_EQ(where.column, 5);
         }
 
         TEST(function_source_test, a_declared_function_knows_its_name_token)
@@ -65,13 +79,13 @@ namespace pg
             auto vm = std::make_unique<VM>();
             ecs.setupVm(*vm);
 
-            ASSERT_EQ(vm->interpretFromText("fun move() {\n}\nvar g = move\n"), InterpretResult::OK);
+            Where where;
+            defineWhere(*vm, where);
 
-            auto function = functionOf(*vm, "g");
-            ASSERT_NE(function, nullptr);
+            ASSERT_EQ(vm->interpretFromText("fun move() {\n}\nvar g = move\nwhere(g)\n"), InterpretResult::OK);
 
-            EXPECT_EQ(function->sourceLine, 1);
-            EXPECT_EQ(function->sourceColumn, 5);
+            EXPECT_EQ(where.line, 1);
+            EXPECT_EQ(where.column, 5);
         }
 
         TEST(function_source_test, the_transform_sees_and_changes_the_program)
@@ -118,6 +132,228 @@ namespace pg
 
             ASSERT_TRUE(IS_INT(runner->findGlobal("c")));
             EXPECT_EQ(AS_INT(runner->findGlobal("c")), 42);
+        }
+
+        namespace
+        {
+            namespace fs = std::filesystem;
+
+            // A temp folder holding one program
+            struct HookFixture
+            {
+                EntitySystem ecs;
+                std::unique_ptr<VM> vm = std::make_unique<VM>();
+                fs::path folder;
+
+                // What capture(f) saw, in call order: read while the script runs, as a builder reads its handlers
+                std::vector<std::optional<FunctionHookRef>> refs;
+                std::vector<std::string> errors;
+
+                explicit HookFixture(const std::string& name)
+                {
+                    folder = fs::temp_directory_path() / ("pg_functionhook_" + name);
+                    fs::remove_all(folder);
+                    fs::create_directories(folder);
+
+                    ecs.setupVm(*vm);
+
+                    vm->defineGlobal("capture", vm->createNativeFunction([this](VM* vm, int argCount, Value* args) -> Value {
+                        std::string error;
+                        refs.push_back(argCount == 1 ? functionHookRef(vm, args[0], error) : std::nullopt);
+                        errors.push_back(error);
+                        return makeNoneValue();
+                    }));
+                }
+
+                ~HookFixture() { fs::remove_all(folder); }
+
+                std::string write(const std::string& name, const std::string& text)
+                {
+                    auto path = folder / name;
+                    fs::create_directories(path.parent_path());
+                    std::ofstream(path) << text;
+                    return path.string();
+                }
+
+                // Run main.pg, which captures its handler, then make the hook of the `index`th captured function
+                std::shared_ptr<ScriptHandle> hookOf(const std::string& mainText, std::string& error, size_t index = 0)
+                {
+                    if (refs.empty())
+                    {
+                        auto main = write("main.pg", mainText);
+                        EXPECT_EQ(vm->interpretFromFile(main), InterpretResult::OK);
+                    }
+
+                    if (index >= refs.size())
+                    {
+                        error = "nothing captured";
+                        return nullptr;
+                    }
+
+                    if (not refs[index])
+                    {
+                        error = errors[index];
+                        return nullptr;
+                    }
+
+                    return ecs.scripts().loadFunction(*refs[index], nullptr, error);
+                }
+
+                // Run a hook on a fresh VM that defines `result`, and give that VM back
+                std::unique_ptr<VM> run(const std::shared_ptr<ScriptHandle>& hook)
+                {
+                    auto hookVm = std::make_unique<VM>();
+                    ecs.setupVm(*hookVm);
+                    hookVm->defineGlobal("result", makeIntValue(0));
+
+                    auto code = hook->bytecode();
+                    EXPECT_TRUE(code);
+
+                    auto function = hookVm->prepareCachedFunction(*code, "hook");
+                    EXPECT_NE(function, nullptr);
+                    EXPECT_EQ(hookVm->runPreparedFunction(function, 0, "hook"), InterpretResult::OK);
+
+                    return hookVm;
+                }
+            };
+
+            int resultOf(VM& vm)
+            {
+                auto value = vm.findGlobal("result");
+                EXPECT_TRUE(IS_INT(value));
+                return IS_INT(value) ? static_cast<int>(AS_INT(value)) : -1;
+            }
+        }
+
+        TEST(hook_program_test, sees_functions_consts_and_imports)
+        {
+            MockLogger logger;
+
+            HookFixture fixture("sees");
+            std::string error;
+
+            auto hook = fixture.hookOf(
+                "import \"math\"\n"
+                "const K = 3\n"
+                "fun twice(x) { return x * 2 }\n"
+                "var h = fun() { result = twice(K) + floor(1.5) }\n"
+                "capture(h)\n", error);
+
+            ASSERT_NE(hook, nullptr) << error;
+
+            auto hookVm = fixture.run(hook);
+            EXPECT_EQ(resultOf(*hookVm), 7);
+        }
+
+        TEST(hook_program_test, top_level_statements_do_not_run)
+        {
+            MockLogger logger;
+
+            HookFixture fixture("statements");
+            std::string error;
+
+            auto hook = fixture.hookOf(
+                "var marker = 1\n"
+                "print(\"main ran\")\n"
+                "var h = fun() { result = 4 }\n"
+                "capture(h)\n", error);
+
+            ASSERT_NE(hook, nullptr) << error;
+
+            auto hookVm = fixture.run(hook);
+            EXPECT_EQ(resultOf(*hookVm), 4);
+            EXPECT_TRUE(IS_UNDEFINED(hookVm->findGlobal("marker")));
+        }
+
+        TEST(hook_program_test, a_top_level_variable_is_refused)
+        {
+            MockLogger logger;
+
+            HookFixture fixture("refused");
+            std::string error;
+
+            auto hook = fixture.hookOf(
+                "var score = 0\n"
+                "var h = fun() { score = score + 1 }\n"
+                "capture(h)\n", error);
+
+            EXPECT_EQ(hook, nullptr);
+            EXPECT_NE(error.find("'score'"), std::string::npos) << error;
+            EXPECT_NE(error.find("sysData"), std::string::npos) << error;
+        }
+
+        TEST(hook_program_test, a_local_with_a_top_level_name_is_allowed)
+        {
+            MockLogger logger;
+
+            HookFixture fixture("local");
+            std::string error;
+
+            auto hook = fixture.hookOf(
+                "var score = 0\n"
+                "var h = fun() { var score = 5\n result = score }\n"
+                "capture(h)\n", error);
+
+            ASSERT_NE(hook, nullptr) << error;
+
+            auto hookVm = fixture.run(hook);
+            EXPECT_EQ(resultOf(*hookVm), 5);
+        }
+
+        TEST(hook_program_test, a_captured_local_is_refused)
+        {
+            MockLogger logger;
+
+            HookFixture fixture("captured");
+            std::string error;
+
+            auto hook = fixture.hookOf(
+                "fun make() { var n = 1\n return fun() { result = n } }\n"
+                "var h = make()\n"
+                "capture(h)\n", error);
+
+            EXPECT_EQ(hook, nullptr);
+            EXPECT_NE(error.find("capture"), std::string::npos) << error;
+        }
+
+        TEST(hook_program_test, two_lambdas_on_one_line_are_told_apart)
+        {
+            MockLogger logger;
+
+            HookFixture fixture("oneline");
+            std::string error;
+
+            const std::string main = "var a = fun() { result = 1 }; var b = fun() { result = 2 }\ncapture(a)\ncapture(b)\n";
+
+            for (size_t index : {0, 1})
+            {
+                auto hook = fixture.hookOf(main, error, index);
+                ASSERT_NE(hook, nullptr) << error;
+
+                auto hookVm = fixture.run(hook);
+                EXPECT_EQ(resultOf(*hookVm), static_cast<int>(index) + 1) << index;
+            }
+        }
+
+        TEST(hook_program_test, a_handler_from_an_imported_file_uses_that_file)
+        {
+            MockLogger logger;
+
+            HookFixture fixture("imported");
+            std::string error;
+
+            fixture.write("lib/tools.pg",
+                "const L = 9\n"
+                "var hook = fun() { result = L }\n");
+
+            auto hook = fixture.hookOf(
+                "import \"lib/tools\"\n"
+                "capture(hook)\n", error);
+
+            ASSERT_NE(hook, nullptr) << error;
+
+            auto hookVm = fixture.run(hook);
+            EXPECT_EQ(resultOf(*hookVm), 9);
         }
     }
 }

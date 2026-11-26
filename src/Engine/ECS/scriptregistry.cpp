@@ -6,6 +6,8 @@
 #include "sysmodule.h"
 
 #include "Compiler/vm.h"
+#include "ECS/functionhook.h"
+#include "Interpreter/lexer.h"
 
 #include <fstream>
 
@@ -23,6 +25,21 @@ namespace pg
 
     std::shared_ptr<ScriptHandle> ScriptRegistry::load(const std::string& scriptPath, StandardSystemImpl* sysCtx)
     {
+        // A key registered already, a handler function's hook program among them
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+
+            auto it = entries.find(scriptPath);
+
+            if (it != entries.end())
+            {
+                if (it->second.compileCtx == nullptr)
+                    it->second.compileCtx = sysCtx;
+
+                return it->second.handle;
+            }
+        }
+
         std::string sourcePath, compiledPath;
         bool compileOnLoad = false;
 
@@ -94,6 +111,74 @@ namespace pg
 
         auto handle = entry.handle;
         entries.emplace(sourcePath, std::move(entry));
+
+        return handle;
+    }
+
+    std::shared_ptr<ScriptHandle> ScriptRegistry::loadFunction(const FunctionHookRef& ref, StandardSystemImpl* sysCtx, std::string& error)
+    {
+        const auto key = functionHookKey(ref);
+
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+
+            auto it = entries.find(key);
+
+            if (it != entries.end())
+                return it->second.handle;
+        }
+
+        std::ifstream file(ref.file, std::ios::binary);
+
+        if (not file)
+        {
+            error = "cannot read " + ref.file + " to make its handler function's hook";
+            return nullptr;
+        }
+
+        const std::string source((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+
+        // Compiled as the declaring file (its imports resolve from its folder), reduced to the hook program
+        auto compiler = std::make_unique<VM>();
+        ecsRef->setupVm(*compiler);
+
+        if (sysCtx)
+            compiler->addNativeModule("sys", SystemModule{sysCtx});
+
+        compiler->currentFileName = ref.file;
+
+        std::string transformError;
+        compiler->astTransform = [&ref, &transformError](std::queue<std::shared_ptr<Statement>>& statements, std::string& message) {
+            const bool ok = buildHookProgram(statements, ref, message);
+
+            if (not ok)
+                transformError = message;
+
+            return ok;
+        };
+
+        Lexer lexer;
+        lexer.readFromText(source);
+
+        std::vector<char> bytes;
+
+        if (not compiler->compileToBytecode(lexer.getTokens(), bytes))
+        {
+            error = transformError.empty() ? "the handler function at " + key + " does not compile, see the VM log" : transformError;
+            return nullptr;
+        }
+
+        Entry entry;
+        entry.handle = std::make_shared<ScriptHandle>();
+        entry.handle->sourcePath = key;
+        entry.handle->code = std::make_shared<const std::vector<char>>(std::move(bytes));
+        entry.compileCtx = sysCtx;
+        entry.fromFunction = true;
+
+        std::lock_guard<std::mutex> lock(mutex);
+
+        auto handle = entry.handle;
+        entries.emplace(key, std::move(entry));
 
         return handle;
     }
@@ -185,6 +270,12 @@ namespace pg
             return false;
         }
 
+        if (it->second.fromFunction)
+        {
+            LOG_ERROR(DOM, "A handler function's hook is not reloaded: " << sourcePath);
+            return false;
+        }
+
         return reloadEntryLocked(sourcePath, it->second);
     }
 
@@ -196,6 +287,9 @@ namespace pg
 
         for (auto& [sourcePath, entry] : entries)
         {
+            if (entry.fromFunction)
+                continue;
+
             std::error_code ec;
             auto mtime = std::filesystem::last_write_time(sourcePath, ec);
 

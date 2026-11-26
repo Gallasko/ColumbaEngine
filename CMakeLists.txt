@@ -298,6 +298,7 @@ set(MINIMAL_ENGINESOURCE
     src/Engine/ECS/group.cpp
     src/Engine/ECS/savemanager.cpp
     src/Engine/ECS/scriptregistry.cpp
+    src/Engine/ECS/functionhook.cpp
     src/Engine/ECS/sparseset.cpp
     src/Engine/ECS/standardsystem.cpp
     src/Engine/ECS/system.cpp
@@ -393,6 +394,7 @@ set(ENGINESOURCE
     src/Engine/ECS/group.cpp
     src/Engine/ECS/savemanager.cpp
     src/Engine/ECS/scriptregistry.cpp
+    src/Engine/ECS/functionhook.cpp
     src/Engine/ECS/sparseset.cpp
     src/Engine/ECS/standardsystem.cpp
     src/Engine/ECS/system.cpp

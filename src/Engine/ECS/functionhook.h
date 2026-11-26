@@ -1,0 +1,53 @@
+#pragma once
+
+#include <memory>
+#include <optional>
+#include <queue>
+#include <string>
+
+#include "Compiler/value_nanbox.h"
+
+namespace pg
+{
+    struct VM;
+    class Statement;
+
+    /**
+     * @brief A script function given as a system's handler, found by where it starts in its file
+     *
+     * The function does not run in the VM that declared it: a hook program is made from its file (the
+     * file's top-level imports, functions, classes and consts, then a call of the function) and runs in
+     * the system's hook VM, isolated as a hook file is.
+     */
+    struct FunctionHookRef
+    {
+        /** @brief The declaring file, as it was compiled */
+        std::string file;
+
+        int line = 0;
+        int column = 0;
+
+        /** @brief The declared name, "" for an anonymous function */
+        std::string name;
+    };
+
+    /**
+     * @brief The reference of a handler function, or nullopt and the reason in `error`
+     *
+     * Refused: a value that is not a function, a function that captures a local of the function around it,
+     * a function not compiled from a .pg file by the AST front end.
+     */
+    std::optional<FunctionHookRef> functionHookRef(VM* vm, Value value, std::string& error);
+
+    /** @brief The registry key of a handler function: "<file>#<line>:<column>" */
+    std::string functionHookKey(const FunctionHookRef& ref);
+
+    /**
+     * @brief Turn the parsed declaring file into the hook program of the handler `ref` (an AST transform)
+     *
+     * Keeps the top-level imports, functions, classes and consts, drops every other top-level statement,
+     * and appends a call of the handler. Refuses (false, `error`) a handler that uses a top-level variable
+     * of the file it does not declare itself.
+     */
+    bool buildHookProgram(std::queue<std::shared_ptr<Statement>>& statements, const FunctionHookRef& ref, std::string& error);
+}

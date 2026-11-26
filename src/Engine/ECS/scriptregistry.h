@@ -12,6 +12,8 @@
 
 namespace pg
 {
+    struct FunctionHookRef;
+
     class EntitySystem;
     class StandardSystemImpl;
 
@@ -89,6 +91,14 @@ namespace pg
         std::shared_ptr<ScriptHandle> load(const std::string& scriptPath, StandardSystemImpl* sysCtx = nullptr);
 
         /**
+         * @brief Compile and register the hook program of a handler function (see FunctionHookRef)
+         *
+         * Registered under functionHookKey(ref), so load(key) finds it afterwards, as it finds a file.
+         * Not reloaded when its file changes. nullptr and the reason in `error` when it cannot be made.
+         */
+        std::shared_ptr<ScriptHandle> loadFunction(const FunctionHookRef& ref, StandardSystemImpl* sysCtx, std::string& error);
+
+        /**
          * @brief Recompile a watched script right now and stage the swap.
          *
          * Used by pollForChanges() after debounce, and directly by tests.
@@ -127,6 +137,9 @@ namespace pg
             std::shared_ptr<ScriptHandle> handle;
             StandardSystemImpl* compileCtx = nullptr;
             bool compileOnLoad = false;
+
+            // A hook program made from a handler function: no file of its own to watch or reload
+            bool fromFunction = false;
 
             std::filesystem::file_time_type lastWrite;
 

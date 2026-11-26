@@ -2,6 +2,8 @@
 
 #include "module_cache.h"
 
+#include <functional>
+
 #include "vm.h"
 #include "chunk_serializer.h"
 #include "ast/ast_pass.h"
@@ -66,7 +68,32 @@ namespace pg
                 std::string facts;                              // What the passes told it
                 std::vector<std::shared_ptr<const void>> keep;  // The nodes the facts name by address
                 std::string bytes;                              // Its script function's chunk, serialized
+
+                // Where each function inside it was written (file, line, column), in the order of a walk of
+                // the constants: the bytecode does not carry it, a function made again gets it back from here
+                struct Place
+                {
+                    std::string file;
+                    int line = 0;
+                    int column = 0;
+                };
+
+                std::vector<Place> places;
             };
+
+            // The functions inside `function`, depth first through its constants, as remake meets them
+            void forEachInnerFunction(VM* vm, ObjFunction* function, const std::function<void(ObjFunction*)>& visit)
+            {
+                for (const auto& constant : function->chunk.constants)
+                {
+                    if (not IS_FUNC(constant))
+                        continue;
+
+                    auto inner = vm->asFunction(constant);
+                    visit(inner);
+                    forEachInnerFunction(vm, inner, visit);
+                }
+            }
 
             std::mutex mutex;
             std::unordered_map<std::string, std::vector<std::shared_ptr<const Entry>>> entries;
@@ -149,6 +176,19 @@ namespace pg
                 object->arity = 0;
                 object->upvalueCount = 0;
                 object->precompiled = true;
+
+                // The places of its functions, as they were compiled (a handler function is found by its place)
+                size_t next = 0;
+
+                forEachInnerFunction(vm, object, [&entry, &next](ObjFunction* inner) {
+                    if (next >= entry.places.size())
+                        return;
+
+                    const auto& place = entry.places[next++];
+                    inner->sourceFile = place.file;
+                    inner->sourceLine = place.line;
+                    inner->sourceColumn = place.column;
+                });
 
                 return function;
             }
@@ -295,6 +335,10 @@ namespace pg
             }
 
             entry->bytes = out.str();
+
+            forEachInnerFunction(vm, vm->asFunction(compiled), [&entry](ObjFunction* inner) {
+                entry->places.push_back({inner->sourceFile, inner->sourceLine, inner->sourceColumn});
+            });
             entry->setup = setupOf(vm);
             entry->facts = factsOf(vm, reads.names, reads.identifiers, entry->keep);
             entry->reads = reads;

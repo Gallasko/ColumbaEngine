@@ -37,7 +37,7 @@
 
 namespace pg
 {
-    struct Statement;
+    class Statement;
 
     // How deep calls go (about Python's 1000): a frame is a few pointers, and script calls never
     // recurse on the C++ stack
