@@ -1,0 +1,27 @@
+// A statement may end at the } of its block, on the same line
+var result = 0
+var h = fun() { result = 4 }
+h()
+__dprint(result)
+
+fun twice(x) { return x * 2 }
+__dprint(twice(3))
+
+fun nothing() { return }
+__dprint(nothing())
+
+var n = 0
+while (n < 3) { n = n + 1 }
+__dprint(n)
+
+if (n == 3) { __dprint("three") } else { __dprint("not three") }
+
+class Box
+{
+    init(v) { this.v = v }
+    get() { return this.v }
+}
+__dprint(Box(7).get())
+
+for (var i = 0; i < 2; i++) { var twiceI = i * 2 }
+__dprint("done")

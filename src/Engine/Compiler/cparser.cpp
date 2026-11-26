@@ -1376,7 +1376,7 @@ namespace pg
         // Allow return from top-level scripts to exit early
         // This is useful for early-exit patterns in event handlers
 
-        if (match(TokenType::EOL, TokenType::END))
+        if (match(TokenType::EOL, TokenType::END) or check(TokenType::BCLOSE))
         {
             emitReturn();
         }

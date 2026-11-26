@@ -720,7 +720,7 @@ namespace pg
             body = declaration();
         }
 
-        consume("Expected ; or end of line after a variable definition", TokenType::END, TokenType::EOL);
+        endStatement("Expected ; or end of line after a variable definition");
 
         return std::make_shared<FunctionStatement>(name, parameters, body);
     }
@@ -742,7 +742,7 @@ namespace pg
             consume("Expected = and a value after a const name", TokenType::EQUAL);
         }
 
-        consume("Expected ; or end of line after a variable definition", TokenType::END, TokenType::EOL);
+        endStatement("Expected ; or end of line after a variable definition");
 
         auto statement = std::make_shared<VariableStatement>(name, initializer);
         statement->isConst = isConst;
@@ -821,7 +821,7 @@ namespace pg
                 rangeBased = true;
             }
             else
-                consume("Expected ; or end of line after a variable definition", TokenType::END, TokenType::EOL);
+                endStatement("Expected ; or end of line after a variable definition");
         }
         else
             initializer = expressionStatement();
@@ -1065,11 +1065,11 @@ namespace pg
 
         ExprPtr returnValue = nullptr;
 
-        // 'return' with no value: return;
-        if (not check(TokenType::END, TokenType::EOL))
+        // 'return' with no value: return; (or at the } of its block)
+        if (not check(TokenType::END, TokenType::EOL, TokenType::BCLOSE))
             returnValue = expression();
 
-        consume("Expected ; or end of line after a return statement.", TokenType::END, TokenType::EOL);
+        endStatement("Expected ; or end of line after a return statement.");
         return std::make_shared<ReturnStatement>(token, returnValue);
     }
 
@@ -1079,7 +1079,7 @@ namespace pg
 
         auto token = previousToken;
 
-        consume("Expected ; or end of line after 'break'.", TokenType::END, TokenType::EOL);
+        endStatement("Expected ; or end of line after 'break'.");
         return std::make_shared<BreakStatement>(token);
     }
 
@@ -1089,7 +1089,7 @@ namespace pg
 
         auto token = previousToken;
 
-        consume("Expected ; or end of line after 'continue'.", TokenType::END, TokenType::EOL);
+        endStatement("Expected ; or end of line after 'continue'.");
         return std::make_shared<ContinueStatement>(token);
     }
 
@@ -1108,7 +1108,7 @@ namespace pg
         skipEOL();
         consume("Expect ')' after expression.", TokenType::PCLOSE);
 
-        consume("Expected ; or end of line after a '__dprint' statement.", TokenType::END, TokenType::EOL);
+        endStatement("Expected ; or end of line after a '__dprint' statement.");
         return std::make_shared<DPrintStatement>(token, expr);
     }
 
@@ -1147,7 +1147,7 @@ namespace pg
             }
         }
 
-        consume("Expected ; or end of line after an import statement.", TokenType::END, TokenType::EOL);
+        endStatement("Expected ; or end of line after an import statement.");
         return std::make_shared<ImportStatement>(token, imports, importName);
     }
 
@@ -1163,7 +1163,7 @@ namespace pg
 
         ExprPtr expr = expression();
 
-        consume("Expect a ; or an end of line at the end of an expression", TokenType::END, TokenType::EOL);
+        endStatement("Expect a ; or an end of line at the end of an expression");
         return std::make_shared<ExpressionStatement>(expr);
     }
 

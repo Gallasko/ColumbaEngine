@@ -94,6 +94,15 @@ namespace pg
             throw ParseException(tokenList.front(), sErrMsg);
         }
 
+        // A statement ends with ; or an end of line, or at the } closing its block (left for the block to take)
+        void endStatement(const std::string& sErrMsg)
+        {
+            if (check(TokenType::BCLOSE))
+                return;
+
+            consume(sErrMsg, TokenType::END, TokenType::EOL);
+        }
+
         void synchronize()
         {
             do

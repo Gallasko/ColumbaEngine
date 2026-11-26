@@ -1426,6 +1426,13 @@ TEST_F(ScriptTestBench, YamlParser_StatefulCharIteration)
     testScript("yaml_parser_tests/10_stateful_char_iteration");
 }
 
+TEST_F(ScriptTestBench, OneLineBlocks)
+{
+    MockLogger<TerminalSink> logger;
+
+    testScript("one_line_blocks");
+}
+
 } // namespace test
 } // namespace pg
 

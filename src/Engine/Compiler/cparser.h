@@ -131,8 +131,12 @@ namespace pg
             errorAt(currentToken(), sErrMsg);
         }
 
+        // A statement ends with ; or an end of line, or at the } closing its block (left for the block to take)
         void consumeEnd(const std::string& sErrMsg)
         {
+            if (check(TokenType::BCLOSE))
+                return;
+
             consume(sErrMsg, TokenType::END, TokenType::EOL);
         }
 
