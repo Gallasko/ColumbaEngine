@@ -240,6 +240,11 @@ namespace pg
             buildKeeper(fixture, folder, true);
             expectKeeper(fixture, 7, true);
 
+            // Only what was saved comes back: no stray entry from reading the save
+            auto& data = fixture.systemOf("keeper")->getSystemData();
+            EXPECT_EQ(data.size(), 2u);
+            EXPECT_TRUE(data.find("") == data.end());
+
             fs::remove_all(folder);
         }
 

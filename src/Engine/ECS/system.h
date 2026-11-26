@@ -416,6 +416,10 @@ namespace pg
             {
                 const std::string& key = child.getObjectName();
 
+                // The parse gives an unnamed child besides the saved entries: it is not one of them
+                if (key.empty())
+                    continue;
+
                 // Deserialize the ElementType value
                 ElementType value;
                 defaultDeserialize(serializedData, key, value);
