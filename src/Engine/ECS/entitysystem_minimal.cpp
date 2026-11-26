@@ -20,4 +20,10 @@ namespace pg
     {
         LOG_ERROR("ECS", "enableCollision is not available in minimal builds");
     }
+
+    bool EntitySystem::registerScriptCollision(const std::string&, const std::string&, const std::string&, std::string& error)
+    {
+        error = "collisions are not available in this build";
+        return false;
+    }
 }

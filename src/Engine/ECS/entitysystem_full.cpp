@@ -33,6 +33,35 @@ namespace pg
         succeed<CollisionHandlerSystem, CollisionSystem>();
     }
 
+    bool EntitySystem::registerScriptCollision(const std::string& compA, const std::string& compB, const std::string& scriptKey, std::string& error)
+    {
+        if (not getSystem<CollisionHandlerSystem>())
+        {
+            error = "collisions are off: the host must enable them (ecs.enableCollision())";
+            return false;
+        }
+
+        // The filters look the names up as script components (Entity::has)
+        for (const auto& name : {compA, compB})
+        {
+            if (not registry.hasStandardComponent(name))
+            {
+                error = "no system owns the component '" + name + "': own it with createSystem(...).ownComponent(\"" + name + "\")";
+                return false;
+            }
+        }
+
+        auto handle = std::make_unique<CollisionHandleScript>(this, scriptKey,
+            [compA](Entity* entity) { return entity->has(compA); },
+            [compB](Entity* entity) { return entity->has(compB); });
+
+        handle->ordered = true;
+
+        _attach<CollisionHandleComponent>(createEntity(), std::move(handle));
+
+        return true;
+    }
+
     void EntitySystem::setupVmFullModules(VM& vm)
     {
         vm.addNativeModule("random", RandomModule{});

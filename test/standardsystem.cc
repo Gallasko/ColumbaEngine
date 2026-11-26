@@ -12,6 +12,7 @@
 #include "ECS/system.h"
 #include "ECS/standardevent.h"
 #include "Systems/coresystems.h"
+#include "2D/position.h"
 #include "serialization.h"
 
 #include "mocklogger.h"
@@ -425,6 +426,60 @@ namespace pg
 
             EXPECT_EQ(result, InterpretResult::RUNTIME_ERROR);
             EXPECT_EQ(fixture.systemOf("bad"), nullptr);
+        }
+
+        TEST(standard_system_test, on_collision_runs_a_function_with_ordered_entities)
+        {
+            MockLogger logger;
+
+            SystemFixture fixture;
+            fixture.ecs.createSystem<PositionComponentSystem>();
+            fixture.ecs.enableCollision();
+
+            // The wall is made first: its entity would come first if nothing ordered the pair
+            auto result = runProgram(fixture, "collision",
+                "import \"ecs\"\n"
+                "createSystem(\"Things\").ownComponent(\"Ball\").ownComponent(\"Wall\").build()\n"
+                "var w = createEntity()\n"
+                "w.attachComp(\"Position\", \"x\", 5, \"y\", 5, \"width\", 10, \"height\", 10)\n"
+                "w.attachComp(\"Collision\")\n"
+                "w.attachComp(\"Wall\", \"hit\", 0)\n"
+                "var b = createEntity()\n"
+                "b.attachComp(\"Position\", \"x\", 0, \"y\", 0, \"width\", 10, \"height\", 10)\n"
+                "b.attachComp(\"Collision\")\n"
+                "b.attachComp(\"Ball\", \"hit\", 0)\n"
+                "var ballId = b.__entityId\n"
+                "var wallId = w.__entityId\n"
+                "onCollision(\"Ball\", \"Wall\", fun() { ent1[\"Ball\"].hit = 1; ent2[\"Wall\"].hit = 2 })\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+
+            fixture.ecs.executeOnce();
+            fixture.ecs.executeOnce();
+
+            auto registry = fixture.ecs.getComponentRegistry();
+            auto ball = registry->retrieveStandardComponent("Ball")->getComponent(static_cast<_unique_id>(AS_INT(fixture.vm->findGlobal("ballId"))));
+            auto wall = registry->retrieveStandardComponent("Wall")->getComponent(static_cast<_unique_id>(AS_INT(fixture.vm->findGlobal("wallId"))));
+
+            ASSERT_NE(ball, nullptr);
+            ASSERT_NE(wall, nullptr);
+
+            EXPECT_EQ(ball->get<int>("hit"), 1);
+            EXPECT_EQ(wall->get<int>("hit"), 2);
+        }
+
+        TEST(standard_system_test, on_collision_without_collisions_is_an_error)
+        {
+            MockLogger logger;
+
+            SystemFixture fixture;
+
+            auto result = runProgram(fixture, "nocollision",
+                "import \"ecs\"\n"
+                "createSystem(\"Things\").ownComponent(\"Ball\").ownComponent(\"Wall\").build()\n"
+                "onCollision(\"Ball\", \"Wall\", fun() { ent1[\"Ball\"].hit = 1 })\n");
+
+            EXPECT_EQ(result, InterpretResult::RUNTIME_ERROR);
         }
     }
 }

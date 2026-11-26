@@ -917,6 +917,14 @@ namespace pg
         void enableCollision();
 
         /**
+         * @brief Run the script `scriptKey` (a path, or a handler function's key) on each contact between an
+         * entity holding the script component `compA` and one holding `compB`, `ent1` being the `compA` one
+         *
+         * @return false and the reason in `error` when collisions are off or a name is not a script component
+         */
+        bool registerScriptCollision(const std::string& compA, const std::string& compB, const std::string& scriptKey, std::string& error);
+
+        /**
          * @brief Access the script registry (compiled script cache + hot reload).
          *
          * All system/collision scripts are loaded through this registry so

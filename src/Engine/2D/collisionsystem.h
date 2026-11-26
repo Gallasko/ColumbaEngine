@@ -383,7 +383,7 @@ namespace pg
         }
 
         CollisionHandleScript(const CollisionHandleScript& other) : ecsRef(other.ecsRef), fnName(other.fnName),
-            script(other.script), filterEnt1(other.filterEnt1), filterEnt2(other.filterEnt2) {}
+            script(other.script), filterEnt1(other.filterEnt1), filterEnt2(other.filterEnt2), ordered(other.ordered) {}
 
         virtual void tryInvoke(EntitySystem* ecs, _unique_id id1, _unique_id id2) override
         {
@@ -399,9 +399,15 @@ namespace pg
             if (not script)
                 return;
 
-            bool trigger = (filterEnt1(ent1) and filterEnt2(ent2)) or (filterEnt1(ent2) and filterEnt2(ent1));
+            const bool forward = filterEnt1(ent1) and filterEnt2(ent2);
+            const bool backward = not forward and filterEnt1(ent2) and filterEnt2(ent1);
 
-            if (trigger)
+            // Ordered: ent1 is the entity the first filter accepts. Not ordered (the handlers C++ hosts made
+            // before), the pair keeps the order the collision came in, as their scripts expect
+            if (backward and ordered)
+                std::swap(ent1, ent2);
+
+            if (forward or backward)
             {
                 // Pin this run's version of the bytecode (hot reloadable)
                 auto code = script->bytecode();
@@ -440,6 +446,9 @@ namespace pg
 
         std::function<bool(Entity*)> filterEnt1;
         std::function<bool(Entity*)> filterEnt2;
+
+        // ent1 is always the entity the first filter accepts (script onCollision)
+        bool ordered = false;
     };
 
     struct CollisionHandleComponent

@@ -663,6 +663,40 @@ namespace pg
                 return makeNoneValue();
             });
 
+            // onCollision(compA, compB, handler): the handler (a script path or a function) runs on each
+            // contact between an entity holding compA (ent1) and one holding compB (ent2)
+            addNativeFunction("onCollision", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
+                if (argCount != 3 or not IS_STRING(args[0]) or not IS_STRING(args[1]))
+                {
+                    throw std::runtime_error("onCollision expects 3 arguments (componentA, componentB, handler)");
+                }
+
+                std::string key;
+                std::string error;
+
+                if (IS_STRING(args[2]))
+                {
+                    key = vm->asString(args[2]);
+                }
+                else
+                {
+                    auto ref = functionHookRef(vm, args[2], error);
+
+                    if (not ref)
+                        throw std::runtime_error("onCollision: " + error);
+
+                    if (not ecsRefCopy->scripts().loadFunction(*ref, nullptr, error))
+                        throw std::runtime_error("onCollision: " + error);
+
+                    key = functionHookKey(*ref);
+                }
+
+                if (not ecsRefCopy->registerScriptCollision(vm->asString(args[0]), vm->asString(args[1]), key, error))
+                    throw std::runtime_error("onCollision: " + error);
+
+                return makeNoneValue();
+            });
+
             addNativeFunction("attachComp", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 2)
                 {
