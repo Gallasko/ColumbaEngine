@@ -347,6 +347,15 @@ fun commandAsk(config, slug, request, options)
     var dropped = []
     for (var change : answer.changes)
     {
+        // A figure's SVG written whole
+        if (change.before == "" and typeOf(change.file) == "string" and startsWith(change.file, "visuals/") and endsWith(change.file, ".svg") and has(changeable, change.file))
+        {
+            var whole = exactText(dir + "/" + change.file)
+            if (typeOf(whole) == "string")
+            {
+                change.before = whole
+            }
+        }
         var pinned = typeOf(selection) == "table" and change.file == options.file and change.before == selection.text
         var problem = none
         if (not pinned)
@@ -374,6 +383,14 @@ fun commandAsk(config, slug, request, options)
             push(dropped, {file: toString(change.file), why: problem})
             print("not proposed: " + toString(change.file) + ": " + problem)
         }
+    }
+    var before = len(dropped)
+    kept = handDrawn(config, slug, kept, dropped)
+    var i = before
+    while (i < len(dropped))
+    {
+        print("not proposed: " + dropped[i].file + ": " + dropped[i].why)
+        i++
     }
 
     var proposal = appendEvent(config, slug, {kind: "proposal", by: "claude", ask: asked.id, why: answer.why, changes: kept, dropped: dropped})

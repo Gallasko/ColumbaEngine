@@ -156,6 +156,24 @@ fun figureContext(config, slug, figure)
         {
             push(parts, "  an image file: it cannot be changed, only replaced")
         }
+        // Its SVG may be written whole: a description's kind cannot draw everything
+        var drawing = "visuals/" + figure.id + "/" + toString(c.n) + ".svg"
+        if (typeOf(c.file) != "string")
+        {
+            if (not has(files, drawing))
+            {
+                push(files, drawing)
+            }
+            var by = "a change to " + drawing + " with `before` empty and the whole new SVG as `after`"
+            if (c.source == "pgscript")
+            {
+                push(parts, "  to draw it by hand instead (a picture its kind cannot draw): " + by + "; the tool then makes it an SVG candidate, its caption and alt kept, and stops drawing it from the description")
+            }
+            else
+            {
+                push(parts, "  to draw it again from nothing: " + by)
+            }
+        }
         // A description holds its own caption; an SVG's or an image's is in figure.json
         if (c.source != "pgscript")
         {
@@ -208,6 +226,22 @@ fun checkFigureRecord(rel, before, text)
         if (a.source == "pgscript" and (b.caption != textOr(a.caption, "") or b.alt != textOr(a.alt, "")))
         {
             return rel + ": candidate " + toString(a.n) + "'s caption and alt are in its description, visuals/" + was.id + "/" + toString(a.n) + ".json"
+        }
+        // A description drawn by hand from now on, or drawn from it again (an undo)
+        if (a.source != b.source)
+        {
+            var byHand = a.source == "pgscript" and b.source == "claude" and b.kind == "svg"
+            var back = a.source == "claude" and b.source == "pgscript"
+            if (not byHand and not back)
+            {
+                return rel + ": only a candidate's caption and alt may change"
+            }
+            for (var side : [a, b])
+            {
+                side.source = ""
+                side.kind = ""
+                side.flags = []
+            }
         }
         a.caption = ""
         a.alt = ""
@@ -268,6 +302,19 @@ fun redrawChanged(config, slug, rels)
                 text = ""
             }
             var chapter = planChapter(loadPlan(config, slug), f.chapter)
+            // Not over an SVG drawn by hand since (an undo of an older change to the description)
+            var described = false
+            for (var c : f.candidates)
+            {
+                if (c.n == n and c.source == "pgscript")
+                {
+                    described = true
+                }
+            }
+            if (not described)
+            {
+                continue
+            }
             writeText(figureDir(config, slug, f.id) + "/" + toString(n) + ".svg", drawDescription(d))
             for (var c : f.candidates)
             {
@@ -282,4 +329,65 @@ fun redrawChanged(config, slug, rels)
             saveFigure(config, slug, f)
         }
     }
+}
+
+// A proposal's changes once each SVG it writes whole over a description's drawing is made an SVG
+// candidate: the figure's record changed by the tool, a change to that description (or Claude's
+// own change to the record) dropped into `dropped`; the changes kept
+fun handDrawn(config, slug, kept, dropped)
+{
+    var records = {}
+    var ids = []
+    var gone = []
+    for (var change : kept)
+    {
+        var parts = split(change.file, "/")
+        if (len(parts) == 3 and parts[0] == "visuals" and endsWith(parts[2], ".svg"))
+        {
+            var f = records[parts[1]]
+            if (typeOf(f) == "none")
+            {
+                f = loadFigure(config, slug, parts[1])
+            }
+            var n = toInt(substring(parts[2], 0, strlen(parts[2]) - 4))
+            for (var c : f.candidates)
+            {
+                if (c.n == n and c.source == "pgscript")
+                {
+                    c.source = "claude"
+                    c.kind = "svg"
+                    c.flags = []
+                    if (not has(ids, f.id))
+                    {
+                        push(ids, f.id)
+                    }
+                    records[f.id] = f
+                    push(gone, "visuals/" + f.id + "/" + toString(n) + ".json")
+                }
+            }
+        }
+    }
+    var out = []
+    for (var change : kept)
+    {
+        var parts = split(change.file, "/")
+        if (has(gone, change.file))
+        {
+            push(dropped, {file: change.file, why: "the figure is drawn by hand now, not from its description"})
+        }
+        else if (len(parts) == 3 and parts[2] == "figure.json" and typeOf(records[parts[1]]) == "table")
+        {
+            push(dropped, {file: change.file, why: "the tool writes the record of a figure drawn by hand; change its caption after"})
+        }
+        else
+        {
+            push(out, change)
+        }
+    }
+    for (var id : ids)
+    {
+        var rel = "visuals/" + id + "/figure.json"
+        push(out, {file: rel, before: exactText(articleDir(config, slug) + "/" + rel), after: json.stringify(records[id], 2) + "\n"})
+    }
+    return out
 }

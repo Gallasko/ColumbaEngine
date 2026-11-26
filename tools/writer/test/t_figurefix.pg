@@ -64,6 +64,36 @@ if (wants("figurefix"))
     check("record beyond the caption: says why", contains(otherApply.out, "only a candidate's caption and alt"))
     checkEq("record beyond the caption: nothing written", readFile(dir + "/visuals/02-2/figure.json"), recordText)
 
+    // A description the console draws by hand instead: its SVG rewritten whole, the candidate
+    // made an SVG in figure.json; undone, the description draws it again
+    var described = readFile(dir + "/visuals/02-1/1.json")
+    var drawnSvg = readFileExact(dir + "/visuals/02-1/1.svg")
+    writeFile(log, "")
+    var hr = runTool(site, ["ask", slug, "Draw it by hand", "--file", "chapters/02.md", "--figure", "02-1"], env + " FAKE_CLAUDE_VARIANT=figure-redraw")
+    checkEq("by hand: exit 0", hr.code, 0)
+    check("by hand: its SVG may change", contains(readFile(log), "- visuals/02-1/1.svg"))
+    var hp = jsonOut(hr).proposal
+    checkEq("by hand: the SVG and the record", len(hp.changes), 2)
+    checkEq("by hand: the whole SVG replaced", hp.changes[0].before, drawnSvg)
+    checkEq("by hand: the record changed by the tool", hp.changes[1].file, "visuals/02-1/figure.json")
+    checkEq("by hand: the description's change dropped", hp.dropped[0].file, "visuals/02-1/1.json")
+    checkEq("by hand: apply exit 0", runTool(site, ["apply", slug, hp.id], "").code, 0)
+    check("by hand: the SVG written", contains(readFile(dir + "/visuals/02-1/1.svg"), "drawn by hand"))
+    var handRec = readJson(dir + "/visuals/02-1/figure.json")
+    checkEq("by hand: an SVG now", handRec.candidates[0].source, "claude")
+    checkEq("by hand: its kind", handRec.candidates[0].kind, "svg")
+    checkEq("by hand: the description's caption kept", handRec.candidates[0].caption, readJson(dir + "/visuals/02-1/1.json").caption)
+    checkEq("by hand: the description left as it was", readFile(dir + "/visuals/02-1/1.json"), described)
+    writeFile(log, "")
+    runTool(site, ["ask", slug, "Something else", "--file", "chapters/02.md", "--figure", "02-1"], env + " FAKE_CLAUDE_VARIANT=none")
+    check("by hand: then shown as an SVG", contains(readFile(log), "a svg (claude)"))
+    var undoHand = jsonOut(runTool(site, ["ask", slug, "Undo", "--file", "chapters/02.md"], "FAKE_CLAUDE_VARIANT=revert")).proposal
+    checkEq("by hand undone: apply exit 0", runTool(site, ["apply", slug, undoHand.id], "").code, 0)
+    checkEq("by hand undone: a description again", readJson(dir + "/visuals/02-1/figure.json").candidates[0].source, "pgscript")
+    // Cleaned as every SVG a proposal writes: its attributes may come in another order
+    var undrawn = readFile(dir + "/visuals/02-1/1.svg")
+    check("by hand undone: its drawing back", contains(undrawn, ">118<") and not contains(undrawn, "drawn by hand"))
+
     var noChrome = readJson(site + "/writer/config.json")
     noChrome.chrome = site + "/no-such-chrome"
     writeJson(site + "/writer/config.json", noChrome)

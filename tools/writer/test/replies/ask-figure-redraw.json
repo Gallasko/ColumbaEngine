@@ -1,0 +1,1 @@
+{"reply": "I drew it by hand.", "why": "The figure drawn by hand.", "changes": [{"file": "visuals/02-1/1.svg", "before": "", "after": "<svg viewBox=\"0 0 200 80\"><rect class=\"fig-accent\" x=\"1\" y=\"1\" width=\"50\" height=\"20\"/><text class=\"fig-ink\" x=\"4\" y=\"40\">drawn by hand</text></svg>"}, {"file": "visuals/02-1/1.json", "before": "118", "after": "119"}]}

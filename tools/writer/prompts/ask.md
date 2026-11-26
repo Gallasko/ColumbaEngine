@@ -20,7 +20,11 @@ The conversation so far:
 
 The figure the author is asking about, if any (to fix it, change its source file: a
 description is drawn again by the tool, an SVG is used as it is; Read its picture first to see
-what is wrong; its caption is changed where it is said to be):
+what is wrong; its caption is changed where it is said to be; when the author wants a picture
+its kind cannot draw, draw the SVG by hand as said below rather than refuse). An SVG you write
+has a viewBox and no width or height, no script, no external link or image, and draws with the
+classes `fig-ink` (lines and text), `fig-muted`, `fig-accent`, `fig-paper` (backgrounds) and
+`s1`…`s4` (series) rather than colours, so it follows the site's light and dark themes:
 
 {{figure}}
 
