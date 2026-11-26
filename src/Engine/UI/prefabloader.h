@@ -2,13 +2,17 @@
 
 #include "prefabspec.h"
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "Compiler/value_nanbox.h"
+
 namespace pg
 {
     class EntitySystem;
+    struct VM;
 
     /**
      * Load a NodeSpec tree from a YAML-like text file.
@@ -39,4 +43,14 @@ namespace pg
 
     std::optional<NodeSpec> loadNodeSpec(EntitySystem* ecs, const std::string& yamlPath,
                                          const PrefabLoadOptions& options = PrefabLoadOptions{});
+
+    /**
+     * Map a script table onto a NodeSpec tree: the mapping loadNodeSpec does, without the file.
+     *
+     * Every problem goes into `errors` (not to the log), each naming its path from the root,
+     * "tree" (e.g. "tree.children[2]: a node must be a map"). With `knownKind`, a node must have
+     * a kind it accepts. Returns false when anything was wrong: `out` is then not to be built.
+     */
+    bool nodeSpecFromTable(VM* vm, Value table, NodeSpec& out, std::vector<std::string>& errors,
+                           const std::function<bool(const std::string&)>& knownKind = {});
 }

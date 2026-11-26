@@ -15,6 +15,14 @@
 #include "Input/input.h"
 #include "Systems/coresystems.h"
 #include "UI/ttftext.h"
+#include "UI/prefab.h"
+#include "UI/prefabfactory.h"
+#include "UI/enginefactories.h"
+#include "UI/sizer.h"
+#include "2D/texture.h"
+#include "Input/inputcomponent.h"
+#include <SDL_mouse.h>
+#include "ECS/system.h"
 
 #include "mocklogger.h"
 
@@ -59,6 +67,113 @@ namespace pg
                     ecs.setupVm(*vm);
                 }
             };
+        }
+
+        namespace
+        {
+            // Keeps every log message, to read what a script was told
+            struct KeepSink : public Logger::LogSink
+            {
+                static std::vector<std::string>& messages()
+                {
+                    static std::vector<std::string> m;
+                    return m;
+                }
+
+                virtual void processLog(const Logger::Info& log) override
+                {
+                    messages().push_back(log.message);
+                }
+            };
+
+            // An ECS with what a widget tree needs: layout, prefabs, the engine factories, the render
+            // systems of its pieces, a text system with a font and the mouse click system on an Input
+            struct TreeFixture
+            {
+                EntitySystem ecs;
+                MasterRenderer renderer;
+                Input input;
+                std::unique_ptr<VM> vm = std::make_unique<VM>();
+
+                TreeFixture()
+                {
+                    auto saveFile = fs::temp_directory_path() / (std::string("pg_programapi_") + ::testing::UnitTest::GetInstance()->current_test_info()->name() + ".sz");
+                    fs::remove(saveFile);
+                    ecs.getComponentRegistry()->setSystemSaveFile(saveFile.string());
+
+                    ecs.createSystem<PositionComponentSystem>();
+                    ecs.createSystem<LayoutSystem>();
+                    ecs.createSystem<PrefabSystem>();
+                    ecs.succeed<PositionComponentSystem, LayoutSystem>();
+                    ecs.succeed<PositionComponentSystem, PrefabSystem>();
+
+                    ecs.createSystem<Simple2DObjectSystem>(&renderer);
+                    ecs.createSystem<RoundedRect2DObjectSystem>(&renderer);
+                    ecs.createSystem<Texture2DComponentSystem>(&renderer);
+                    auto ttf = ecs.createSystem<TTFTextSystem>(&renderer);
+                    ttf->registerFont("fonts/Inter-Regular.ttf", "default", 16);
+
+                    ecs.createSystem<MouseClickSystem>(&input);
+
+                    registerEnginePrefabFactories(ecs.createSystem<PrefabFactoryRegistry>());
+
+                    ecs.setupVm(*vm);
+                }
+
+                void settle() { ecs.executeOnce(); ecs.executeOnce(); ecs.executeOnce(); }
+
+                // A left click at (x, y): press on one pass, release on the next
+                void click(float x, float y)
+                {
+                    input.registerMouseMove(Point2D{x, y}, Point2D{0.0f, 0.0f});
+                    input.registerMouseInput(SDL_BUTTON_LEFT, Input::InputState::MOUSEPRESS);
+                    settle();
+
+                    input.registerMouseInput(SDL_BUTTON_LEFT, Input::InputState::MOUSERELEASE);
+                    settle();
+                }
+
+                Entity* entityOf(const std::string& global)
+                {
+                    return ecs.getEntity(static_cast<_unique_id>(AS_INT(vm->findGlobal(global))));
+                }
+
+                StandardSystemImpl* systemOf(const std::string& builderGlobal)
+                {
+                    auto builder = vm->findGlobal(builderGlobal);
+
+                    if (not IS_INSTANCE(builder))
+                        return nullptr;
+
+                    auto impl = vm->asInstance(builder)->getField("__systemImpl");
+
+                    if (not IS_CUSTOM_PTR(impl))
+                        return nullptr;
+
+                    return vm->asCustomPtr<StandardSystemImpl>(impl);
+                }
+            };
+
+            // The tree of the tests: a panel holding a button and a text
+            const std::string paletteTree =
+                "var root = buildTree({kind: \"Panel\", name: \"palette\", x: 20, y: 30, width: 200, height: 120,\n"
+                "    children: [{kind: \"Button\", name: \"save\", text: \"Save\"},\n"
+                "               {kind: \"Text\", name: \"title\", text: \"Tiles\", font: \"default\"}]})\n";
+
+            // A script system counting the OnButton events and keeping the last button's name
+            const std::string clickCounter =
+                "var clicks = createSystem(\"Clicks\")\n"
+                "clicks.onInit(fun() { sysData.clicked = \"\"; sysData.count = 0 })\n"
+                "clicks.onEvent(\"OnButton\", fun() { sysData.clicked = event.values.name; sysData.count = sysData.count + 1 })\n"
+                "clicks.build()\n";
+
+            // The centre of an entity's box
+            Point2D centreOf(Entity* entity)
+            {
+                auto pos = entity->get<PositionComponent>();
+
+                return Point2D{pos->x + pos->width / 2.0f, pos->y + pos->height / 2.0f};
+            }
         }
 
         TEST(program_api_test, mouse_position_is_where_the_mouse_moved)
@@ -202,6 +317,116 @@ namespace pg
             fixture.ecs.executeOnce();
 
             EXPECT_FALSE(fixture.ttf->hasFont("x"));
+        }
+    
+        TEST(program_api_test, a_tree_from_a_table)
+        {
+            MockLogger logger;
+
+            TreeFixture fixture;
+
+            auto result = fixture.vm->interpretFromText(
+                "import \"ui\"\n" + paletteTree +
+                "var title = find(root, \"title\")\n"
+                "var text = title[\"TTFText\"].text\n"
+                "var save = find(root, \"save\")\n"
+                "var hasSave = save != none\n"
+                "var nothing = find(root, \"nope\") == none\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+            EXPECT_EQ(fixture.vm->asString(fixture.vm->findGlobal("text")), "Tiles");
+            EXPECT_TRUE(AS_BOOL(fixture.vm->findGlobal("hasSave")));
+            EXPECT_TRUE(AS_BOOL(fixture.vm->findGlobal("nothing")));
+        }
+
+        TEST(program_api_test, a_button_click_is_an_event)
+        {
+            MockLogger logger;
+
+            TreeFixture fixture;
+
+            auto main = writeProgram("button_click",
+                "import \"ecs\"\n"
+                "import \"ui\"\n" + paletteTree + clickCounter +
+                "var save = find(root, \"save\")\n"
+                "var saveId = save.__entityId\n");
+
+            ASSERT_EQ(fixture.vm->interpretFromFile(main), InterpretResult::OK);
+
+            fixture.settle();
+
+            auto button = fixture.entityOf("saveId");
+            ASSERT_NE(button, nullptr);
+            ASSERT_TRUE(button->has<Prefab>());
+
+            auto backdrop = button->get<Prefab>()->getEntity("MainEntity");
+            ASSERT_NE(backdrop.id, 0u);
+
+            const auto at = centreOf(backdrop.operator->());
+            fixture.click(at.x, at.y);
+
+            auto system = fixture.systemOf("clicks");
+            ASSERT_NE(system, nullptr);
+            EXPECT_EQ(system->getSystemData()["clicked"].get<std::string>(), "save");
+        }
+
+        TEST(program_api_test, a_click_on_a_button_s_text_is_the_button_s)
+        {
+            MockLogger logger;
+
+            TreeFixture fixture;
+
+            auto main = writeProgram("button_text_click",
+                "import \"ecs\"\n"
+                "import \"ui\"\n" + paletteTree + clickCounter +
+                "var save = find(root, \"save\")\n"
+                "var saveId = save.__entityId\n");
+
+            ASSERT_EQ(fixture.vm->interpretFromFile(main), InterpretResult::OK);
+
+            fixture.settle();
+
+            auto button = fixture.entityOf("saveId");
+            ASSERT_NE(button, nullptr);
+
+            auto label = button->get<Prefab>()->getEntity("label");
+            ASSERT_NE(label.id, 0u);
+            ASSERT_GT(label->get<PositionComponent>()->width, 0.0f);
+
+            const auto at = centreOf(label.operator->());
+            fixture.click(at.x, at.y);
+
+            auto system = fixture.systemOf("clicks");
+            ASSERT_NE(system, nullptr);
+            EXPECT_EQ(system->getSystemData()["count"].get<int>(), 1);
+            EXPECT_EQ(system->getSystemData()["clicked"].get<std::string>(), "save");
+        }
+
+        TEST(program_api_test, a_bad_tree_is_an_error_naming_the_node)
+        {
+            MockLogger<KeepSink> logger;
+            KeepSink::messages().clear();
+
+            TreeFixture fixture;
+            fixture.settle();
+
+            const size_t before = fixture.ecs.getNbEntities();
+
+            auto result = fixture.vm->interpretFromText(
+                "import \"ui\"\n"
+                "var root = buildTree({kind: \"Panel\", children: [{kind: \"Panel\"}, {kind: \"Nope\"}, 5]})\n");
+
+            EXPECT_EQ(result, InterpretResult::RUNTIME_ERROR);
+
+            bool named = false;
+            for (const auto& message : KeepSink::messages())
+                if (message.find("children[2]") != std::string::npos and message.find("children[1]") != std::string::npos)
+                    named = true;
+
+            EXPECT_TRUE(named);
+
+            fixture.settle();
+            EXPECT_EQ(fixture.ecs.getNbEntities(), before);
         }
     }
 }

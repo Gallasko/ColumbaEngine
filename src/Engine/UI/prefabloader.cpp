@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <functional>
 #include <memory>
 
 namespace pg
@@ -22,9 +23,15 @@ namespace
         std::vector<std::string>* errors;
         std::string file;
 
+        // When set, a node's kind must be one it knows (and a node must have a kind)
+        std::function<bool(const std::string&)> knownKind = {};
+
         void fail(const std::string& message)
         {
-            LOG_ERROR(DOM, file << ": " << message);
+            // A table from a script has no file: its errors go back to the script, not to the log
+            if (not file.empty())
+                LOG_ERROR(DOM, file << ": " << message);
+
             if (errors)
                 errors->push_back(message);
         }
@@ -253,6 +260,14 @@ namespace
                 }
             }
 
+            if (knownKind)
+            {
+                if (out.kind.empty())
+                    fail(what + ": a node needs a kind");
+                else if (not knownKind(out.kind))
+                    fail(what + ": unknown kind '" + out.kind + "'");
+            }
+
             return true;
         }
     };
@@ -313,5 +328,17 @@ std::optional<NodeSpec> loadNodeSpec(EntitySystem* ecs, const std::string& yamlP
         return std::nullopt;
 
     return spec;
+}
+
+bool nodeSpecFromTable(VM* vm, Value table, NodeSpec& out, std::vector<std::string>& errors,
+                       const std::function<bool(const std::string&)>& knownKind)
+{
+    const size_t before = errors.size();
+
+    Loader loader{*vm, &errors, "", knownKind};
+
+    const bool read = loader.node(table, out, "tree");
+
+    return read and errors.size() == before;
 }
 }

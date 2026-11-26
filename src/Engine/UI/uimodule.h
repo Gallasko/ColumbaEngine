@@ -5,6 +5,10 @@
 #include "Compiler/vm.h"
 #include "Compiler/ecsserialization.h"
 #include "UI/ttftext.h"
+#include "UI/prefab.h"
+#include "UI/prefabbuilder.h"
+#include "UI/prefabfactory.h"
+#include "UI/prefabloader.h"
 
 #include <fstream>
 
@@ -20,6 +24,78 @@ namespace pg
         UIModule(EntitySystem* ecsRef)
         {
             auto ecsRefCopy = ecsRef;
+
+            /**
+             * buildTree(table)
+             * Builds a widget tree from a table, as a UI .yaml file does:
+             *   {kind: "Panel", name: "palette", x: 20, y: 30, children: [{kind: "Button", name: "save", text: "Save"}]}
+             *
+             * @param table - The root node: kind, name, props, children (a list of nodes), anchors, flow...
+             * @returns The root's entity table; ui.find(root, name) reaches a named node
+             *
+             * A malformed tree (no kind, an unknown kind, a child that is not a table...) is an error naming
+             * each bad node's path (tree.children[2]): nothing is built then.
+             */
+            addNativeFunction("buildTree", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
+                if (argCount != 1 or not IS_INSTANCE(args[0]))
+                    throw std::runtime_error("buildTree expects 1 argument: the root node, a table");
+
+                auto registry = ecsRefCopy->getSystem<PrefabFactoryRegistry>();
+
+                if (not registry)
+                    throw std::runtime_error("ui.buildTree: the host must create the prefab factories");
+
+                auto knownKind = [registry](const std::string& kind) {
+                    return registry->hasFactory(kind) or kind == "Layout:Horizontal" or kind == "Layout:Vertical";
+                };
+
+                NodeSpec spec;
+                std::vector<std::string> errors;
+
+                if (not nodeSpecFromTable(vm, args[0], spec, errors, knownKind))
+                {
+                    std::string message = "ui.buildTree:";
+
+                    for (const auto& error : errors)
+                        message += "\n  " + error;
+
+                    throw std::runtime_error(message);
+                }
+
+                EntityRef root = buildTree(ecsRefCopy, spec);
+
+                if (root.id == 0)
+                    throw std::runtime_error("ui.buildTree: the tree could not be built");
+
+                return serializeEntityToTable(vm, ecsRefCopy, root.operator->());
+            });
+
+            /**
+             * find(root, name)
+             * The named node anywhere in a tree built by buildTree (its leaf: the text of a Text, the
+             * prefab of a Button), or none
+             */
+            addNativeFunction("find", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
+                if (argCount != 2 or not IS_INSTANCE(args[0]) or not IS_STRING(args[1]))
+                    throw std::runtime_error("find expects 2 arguments: a tree's root (an entity table) and a name");
+
+                const Value idValue = vm->asInstance(args[0])->getField("__entityId");
+
+                if (not IS_INT(idValue))
+                    throw std::runtime_error("find: the root must be an entity table (what buildTree gives)");
+
+                auto root = ecsRefCopy->getEntity(static_cast<_unique_id>(AS_INT(idValue)));
+
+                if (not root or not root->has<Prefab>())
+                    return makeNoneValue();
+
+                EntityRef found = root->get<Prefab>()->findEntity(vm->asString(args[1]));
+
+                if (found.id == 0)
+                    return makeNoneValue();
+
+                return serializeEntityToTable(vm, ecsRefCopy, found.operator->());
+            });
 
             /**
              * loadFont(path, name, [size])

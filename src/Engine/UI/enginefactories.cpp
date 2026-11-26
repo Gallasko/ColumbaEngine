@@ -6,6 +6,9 @@
 #include "2D/texture.h"
 #include "UI/ttftext.h"
 #include "ECS/entitysystem.h"
+#include "ECS/standardevent.h"
+#include "UI/prefab.h"
+#include "Input/inputcomponent.h"
 
 namespace pg
 {
@@ -190,6 +193,69 @@ namespace
 
         return buildTree(ecs, spec);
     }
+
+    // The "Button" prefab: a backdrop with its label centred over it. A click on it (or on its
+    // label, which takes no click) sends StandardEvent(<event>, "name", <the node's name>), so a
+    // script hears it with onEvent("OnButton", ...).
+    FactoryResult buildButton(EntitySystem* ecs, const NodeSpec& node)
+    {
+        const PrefabParams& p = node.props;
+
+        NodeSpec spec;
+        spec.kind  = "Shape2D";
+        spec.name  = "bg";
+        spec.props = {
+            {"width",  getParam(p, "width",  120.0f)},
+            {"height", getParam(p, "height",  36.0f)},
+            {"r",      getParam(p, "r",  60.0f)},
+            {"g",      getParam(p, "g",  60.0f)},
+            {"b",      getParam(p, "b",  80.0f)},
+            {"a",      getParam(p, "a", 255.0f)},
+            {"z",      getParam(p, "z", 100.0f)},
+        };
+        if (hasParam(p, "viewport"))
+            spec.props["viewport"] = getParam(p, "viewport");
+
+        NodeSpec label;
+        label.kind = "TTFText";
+        label.name = "label";
+        label.props = {
+            {"font",  getParam(p, "font", "default")},
+            {"text",  getParam(p, "text", "")},
+            {"scale", getParam(p, "scale", 1.0f)},
+            {"r",     getParam(p, "textR", 255.0f)},
+            {"g",     getParam(p, "textG", 255.0f)},
+            {"b",     getParam(p, "textB", 255.0f)},
+            {"a",     getParam(p, "textA", 255.0f)},
+            {"z",     getParamFloat(p, "z", 100.0f) + 1.0f},
+        };
+        if (hasParam(p, "viewport"))
+            label.props["viewport"] = getParam(p, "viewport");
+
+        label.anchors = {
+            AnchorSpec{"main", AnchorType::HorizontalCenter, AnchorType::HorizontalCenter, 0.0f},
+            AnchorSpec{"main", AnchorType::VerticalCenter, AnchorType::VerticalCenter, 0.0f},
+        };
+
+        spec.children.push_back(label);
+
+        FactoryResult result;
+        result.entity = buildTree(ecs, spec);
+
+        if (result.entity and result.entity->has<Prefab>())
+        {
+            EntityRef backdrop = result.entity->get<Prefab>()->getEntity("MainEntity");
+
+            if (backdrop.id != 0)
+            {
+                const std::string event = getParam(p, "event", std::string("OnButton"));
+
+                ecs->attach<MouseLeftClickComponent>(backdrop, makeCallable<StandardEvent>(std::string(event), std::string("name"), std::string(node.name)));
+            }
+        }
+
+        return result;
+    }
 }
 
 void registerEnginePrefabFactories(PrefabFactoryRegistry* registry)
@@ -311,6 +377,29 @@ void registerEnginePrefabFactories(PrefabFactoryRegistry* registry)
             {"viewport", 0, ParamSchema::Requirement::Optional},
         };
         registry->registerFactory("TitleBar", std::move(schema), leafFactory(buildTitleBar));
+    }
+
+    {
+        ParamSchema schema;
+        schema.entries = {
+            {"width",    120.0f},
+            {"height",   36.0f},
+            {"text",     ""},
+            {"font",     "default"},
+            {"scale",    1.0f},
+            {"r",        60.0f},
+            {"g",        60.0f},
+            {"b",        80.0f},
+            {"a",        255.0f},
+            {"textR",    255.0f},
+            {"textG",    255.0f},
+            {"textB",    255.0f},
+            {"textA",    255.0f},
+            {"z",        100.0f},
+            {"event",    "OnButton"},
+            {"viewport", 0, ParamSchema::Requirement::Optional},
+        };
+        registry->registerFactory("Button", std::move(schema), buildButton);
     }
 }
 }

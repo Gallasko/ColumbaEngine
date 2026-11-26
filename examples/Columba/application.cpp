@@ -13,6 +13,8 @@
 #include "ECS/scriptwatchersystem.h"
 #include "Files/enginepaths.h"
 #include "Helpers/osmodule.h"
+#include "UI/enginefactories.h"
+#include "UI/prefabfactory.h"
 #include "UI/ttftext.h"
 
 #ifdef __linux__
@@ -80,6 +82,9 @@ namespace pg
         {
             auto ttf = ecs.createSystem<TTFTextSystem>(window.masterRenderer);
             ttf->registerFont(enginePath(defaultFontPath), "default");
+
+            // ui.buildTree builds widget trees from the engine's kinds (Panel, Text, Button...)
+            registerEnginePrefabFactories(ecs.createSystem<PrefabFactoryRegistry>());
 
             ecs.enableCollision();
 

@@ -13,6 +13,7 @@ namespace pg
      *   "Text"      — a single TTFText entity at (x, y, z).
      *   "Panel"     — backdrop rectangle, optionally centered in a target.
      *   "TitleBar"  — backdrop with a title text anchored top-left.
+     *   "Button"    — backdrop with a centred label; a click sends StandardEvent(event, "name", <node name>).
      *
      * Games are free to override any of these by re-registering under the same
      * name with a different schema/factory.
