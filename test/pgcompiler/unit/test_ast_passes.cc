@@ -5,6 +5,7 @@
 #include "Compiler/ast/pass/list_methods.h"
 #include "Compiler/ast/pass/loop_invariant_hoisting.h"
 #include "Compiler/ast/pass/row_hoisting.h"
+#include "Compiler/ast/pass/settled_conditions.h"
 #include "Compiler/ast/pass/static_loop_evaluation.h"
 #include "Compiler/ast/pass/useless_statements.h"
 
@@ -1985,6 +1986,323 @@ TEST_F(UselessStatements, ALoopOfComparisonsKeepsItsCount)
         "    return i;\n"
         "}\n"
         "__dprint(main(50));\n", "50\n");
+}
+
+
+class SettledConditions : public CompoundAssignment
+{
+protected:
+    std::string transform(const std::string& source, bool& changed)
+    {
+        SettledConditionsPass pass;
+        return transformWith(pass, source, changed);
+    }
+
+    static size_t occurrences(const std::string& printed, const std::string& what)
+    {
+        size_t count = 0;
+
+        for (auto at = printed.find(what); at != std::string::npos; at = printed.find(what, at + 1))
+            ++count;
+
+        return count;
+    }
+
+    // What it prints, the same at every level and with the Pratt front-end, which runs no AST pass
+    void expectRuns(const std::string& source, const std::string& expected)
+    {
+        expectPrints(source, expected);
+        expectFrontEndsAgree(source);
+    }
+};
+
+TEST_F(SettledConditions, AnIfThatLeavesAnswersTheNextTest)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "var rows = [none, 3, none, 7]\n"
+        "var out = 0\n"
+        "for (var i = 0; i < 4; i++)\n"
+        "{\n"
+        "    if (rows[i] == none)\n"
+        "    {\n"
+        "        continue\n"
+        "    }\n"
+        "    if (rows[i] != none and rows[i] > 5)\n"
+        "    {\n"
+        "        out = out + rows[i]\n"
+        "    }\n"
+        "}\n"
+        "__dprint(out)\n";
+
+    bool changed = false;
+    auto printed = transform(source, changed);
+
+    EXPECT_TRUE(changed);
+    EXPECT_EQ(occurrences(printed, "!= none"), 0u) << printed;
+    EXPECT_EQ(occurrences(printed, "== none"), 1u) << printed;
+
+    expectRuns(source, "7\n");
+}
+
+TEST_F(SettledConditions, AWholeConditionAnsweredLeavesItsThen)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "var rows = [none, 3, none, 7]\n"
+        "var out = 0\n"
+        "for (var i = 0; i < 4; i++)\n"
+        "{\n"
+        "    if (rows[i] == none)\n"
+        "    {\n"
+        "        continue\n"
+        "    }\n"
+        "    if (rows[i] != none)\n"
+        "    {\n"
+        "        out = out + 1\n"
+        "    }\n"
+        "    else\n"
+        "    {\n"
+        "        out = out - 100\n"
+        "    }\n"
+        "}\n"
+        "__dprint(out)\n";
+
+    bool changed = false;
+    auto printed = transform(source, changed);
+
+    EXPECT_TRUE(changed);
+    EXPECT_EQ(occurrences(printed, "If statement"), 1u) << printed;
+
+    expectRuns(source, "2\n");
+}
+
+TEST_F(SettledConditions, EachOrOperandIsLearned)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "var a = [1, none, 2]\n"
+        "var b = [4, 5, none]\n"
+        "var out = 0\n"
+        "for (var i = 0; i < 3; i++)\n"
+        "{\n"
+        "    if (a[i] == none or b[i] == none)\n"
+        "    {\n"
+        "        continue\n"
+        "    }\n"
+        "    if (a[i] != none and b[i] != none and a[i] < b[i])\n"
+        "    {\n"
+        "        out = out + b[i] - a[i]\n"
+        "    }\n"
+        "}\n"
+        "__dprint(out)\n";
+
+    bool changed = false;
+    auto printed = transform(source, changed);
+
+    EXPECT_TRUE(changed);
+    EXPECT_EQ(occurrences(printed, "!= none"), 0u) << printed;
+
+    expectRuns(source, "3\n");
+}
+
+TEST_F(SettledConditions, LeavingWhenSomethingIsThereSaysItIsNone)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "var rows = [none, 3]\n"
+        "var out = 0\n"
+        "for (var i = 0; i < 2; i++)\n"
+        "{\n"
+        "    if (rows[i] != none)\n"
+        "    {\n"
+        "        continue\n"
+        "    }\n"
+        "    if (rows[i] == none and i == 0)\n"
+        "    {\n"
+        "        out = out + 10\n"
+        "    }\n"
+        "}\n"
+        "__dprint(out)\n";
+
+    bool changed = false;
+    auto printed = transform(source, changed);
+
+    EXPECT_TRUE(changed);
+    EXPECT_EQ(occurrences(printed, "== none"), 0u) << printed;
+
+    expectRuns(source, "10\n");
+}
+
+TEST_F(SettledConditions, AnIfElseLeavingBothWaysLeaves)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "var rows = [none, 3, none, 7]\n"
+        "var out = 0\n"
+        "for (var i = 0; i < 4; i++)\n"
+        "{\n"
+        "    if (rows[i] == none)\n"
+        "    {\n"
+        "        if (i == 0)\n"
+        "        {\n"
+        "            continue\n"
+        "        }\n"
+        "        else\n"
+        "        {\n"
+        "            continue\n"
+        "        }\n"
+        "    }\n"
+        "    if (rows[i] != none)\n"
+        "    {\n"
+        "        out = out + 1\n"
+        "    }\n"
+        "}\n"
+        "__dprint(out)\n";
+
+    bool changed = false;
+    auto printed = transform(source, changed);
+
+    EXPECT_TRUE(changed);
+    EXPECT_EQ(occurrences(printed, "If statement"), 2u) << printed;
+
+    expectRuns(source, "2\n");
+}
+
+// Each source would print another figure were its second test taken out
+TEST_F(SettledConditions, WhatIsNotKnownIsLeft)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::vector<std::pair<std::string, std::string>> cases = {
+        // A statement between the two: the facts end there
+        {"var rows = [none, 3]\nvar out = 0\nfor (var i = 0; i < 2; i++)\n{\n"
+         "    if (rows[i] == none)\n    {\n        continue\n    }\n"
+         "    rows[i] = none\n"
+         "    if (rows[i] != none)\n    {\n        out = out + 1\n    }\n}\n__dprint(out)\n",
+         "0\n"},
+
+        // An if whose body may not leave
+        {"var rows = [none, 3]\nvar out = 0\nfor (var i = 0; i < 2; i++)\n{\n"
+         "    if (rows[i] == none)\n    {\n        out = out + 100\n    }\n"
+         "    if (rows[i] != none)\n    {\n        out = out + 1\n    }\n}\n__dprint(out)\n",
+         "101\n"},
+
+        // An if with an else: past it, its test may have been true
+        {"var rows = [none, 3]\nvar out = 0\nfor (var i = 0; i < 2; i++)\n{\n"
+         "    if (rows[i] == none)\n    {\n        continue\n    }\n    else\n    {\n        out = out + 1\n    }\n"
+         "    if (rows[i] != none)\n    {\n        out = out + 10\n    }\n}\n__dprint(out)\n",
+         "11\n"},
+
+        // A body that leaves on one side only
+        {"var rows = [none, none, 3]\nvar out = 0\nfor (var i = 0; i < 3; i++)\n{\n"
+         "    if (rows[i] == none)\n    {\n        if (i == 0)\n        {\n            continue\n        }\n    }\n"
+         "    if (rows[i] != none)\n    {\n        out = out + 1\n    }\n}\n__dprint(out)\n",
+         "1\n"},
+
+        // A condition that runs code: the call empties the row its first test found full
+        {"var rows = [3, 4]\nfun f(i)\n{\n    rows[i] = none\n    return i\n}\nvar out = 0\nfor (var i = 0; i < 2; i++)\n{\n"
+         "    if (rows[i] == none or f(i) == none)\n    {\n        continue\n    }\n"
+         "    if (rows[i] != none)\n    {\n        out = out + 1\n    }\n}\n__dprint(out)\n",
+         "0\n"},
+
+        // Another read than the one tested
+        {"var rows = [none, 3]\nvar out = 0\nfor (var i = 0; i < 2; i++)\n{\n"
+         "    if (rows[i] == none)\n    {\n        continue\n    }\n"
+         "    if (rows[0] != none)\n    {\n        out = out + 1\n    }\n}\n__dprint(out)\n",
+         "0\n"},
+    };
+
+    for (const auto& [source, expected] : cases)
+    {
+        bool changed = true;
+        transform(source, changed);
+
+        EXPECT_FALSE(changed) << source;
+
+        expectRuns(source, expected);
+    }
+}
+
+TEST_F(SettledConditions, AProgramNamingAMetamethodIsLeftAlone)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "class G\n"
+        "{\n"
+        "    init()\n"
+        "    {\n"
+        "        this.v = 1\n"
+        "    }\n"
+        "\n"
+        "    __get(name)\n"
+        "    {\n"
+        "        return 0\n"
+        "    }\n"
+        "}\n"
+        "var rows = [none, 3, none, 7]\n"
+        "var out = 0\n"
+        "for (var i = 0; i < 4; i++)\n"
+        "{\n"
+        "    if (rows[i] == none)\n"
+        "    {\n"
+        "        continue\n"
+        "    }\n"
+        "    if (rows[i] != none and rows[i] > 5)\n"
+        "    {\n"
+        "        out = out + rows[i]\n"
+        "    }\n"
+        "}\n"
+        "__dprint(out)\n";
+
+    bool changed = true;
+    transform(source, changed);
+
+    EXPECT_FALSE(changed);
+
+    expectRuns(source, "7\n");
+}
+
+// The case the pass was written for (AoC day 8): a slot filled or bettered, in a function
+TEST_F(SettledConditions, AFunctionsReturnsAnswerItsTests)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "fun put(rows, i, value)\n"
+        "{\n"
+        "    if (rows[i] == none)\n"
+        "    {\n"
+        "        rows[i] = value\n"
+        "        return 1\n"
+        "    }\n"
+        "    if (rows[i] != none and rows[i] > value)\n"
+        "    {\n"
+        "        rows[i] = value\n"
+        "        return 2\n"
+        "    }\n"
+        "    return 3\n"
+        "}\n"
+        "var t = [none, 9, 2]\n"
+        "__dprint(put(t, 0, 5))\n"
+        "__dprint(put(t, 1, 5))\n"
+        "__dprint(put(t, 2, 5))\n"
+        "__dprint(t[0])\n"
+        "__dprint(t[1])\n"
+        "__dprint(t[2])\n";
+
+    bool changed = false;
+    transform(source, changed);
+
+    EXPECT_TRUE(changed);
+
+    expectRuns(source, "1\n2\n3\n5\n5\n2\n");
 }
 
 } // namespace test

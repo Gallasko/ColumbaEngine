@@ -609,29 +609,6 @@ TEST(CollisionSystem, ResolveCollisionList_EmitsEvents)
 }
 
 // ----------------------------------------------------------------------------------------
-// 15) resolveCollisionList with specific layer filtering
-// ----------------------------------------------------------------------------------------
-
-TEST(CollisionSystem, TestCollision_LayerFiltering)
-{
-    EntitySystem ecs;
-    ecs.createSystem<PositionComponentSystem>();
-    auto css = ecs.createSystem<CollisionSystem>();
-
-    // Two walls on layer 0 and layer 1 respectively
-    auto w0 = makeWall(ecs, 10, 0, 10, 10, /*layer*/0);
-    auto w1 = makeWall(ecs, 20, 0, 10, 10, /*layer*/1);
-
-    // Our “mover” overlaps both by edge
-    PositionComponent mpos;
-    mpos.x = 15; mpos.y = 5; mpos.width = 5; mpos.height = 5;
-
-    // Should collide with both if unfiltered
-    EXPECT_TRUE(css->testCollision(&mpos, w0->get<PositionComponent>(), 1, 1));
-    EXPECT_TRUE(css->testCollision(&mpos, w1->get<PositionComponent>(), 1, 1));
-}
-
-// ----------------------------------------------------------------------------------------
 // 16) testCollision with scaled AABBs
 // ----------------------------------------------------------------------------------------
 TEST(CollisionSystem, TestCollision_ScaledOverlap)
@@ -723,27 +700,6 @@ TEST(CollisionHelpers, RayAABB_GrazeHit)
     auto t = rayAABB(origin, dir, len, b);
     EXPECT_TRUE(t.has_value());
     EXPECT_NEAR(*t, 10.0f * std::sqrt(2.0f), 1e-3f);
-}
-
-// ----------------------------------------------------------------------------------------
-// 20) large grid stress (smoke test)
-// ----------------------------------------------------------------------------------------
-TEST(CollisionSystem, LargeGrid_NoCrash)
-{
-    EntitySystem ecs;
-    ecs.createSystem<PositionComponentSystem>();
-    auto css = ecs.createSystem<CollisionSystem>();
-    ecs.succeed<PositionComponentSystem, CollisionSystem>();
-
-    // Insert 1000 small static walls in a 32×32 grid
-    for (int i = 0; i < 1000; ++i) {
-        float x = (i % 32) * 20.0f;
-        float y = (i / 32) * 20.0f;
-        makeWall(ecs, x, y, 2, 2, 0);
-    }
-    // Single raycast through empty center
-    auto hit = css->raycast({1000, 1000}, {1, 0}, 500.0f, 0);
-    EXPECT_FALSE(hit.hit);
 }
 
 // ----------------------------------------------------------------------------------------

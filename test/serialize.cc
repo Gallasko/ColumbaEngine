@@ -9,6 +9,7 @@ namespace fs = std::filesystem;
 #include "serialization.h"
 
 #include "mocklogger.h"
+#include "tempfile.h"
 
 namespace pg
 {
@@ -32,19 +33,6 @@ namespace pg
 
     namespace test
     {
-        namespace
-        {
-            // Per-test file name: ctest runs each test in its own process,
-            // possibly in parallel, from the same working directory — a shared
-            // file name would let tests overwrite each other's data mid-run.
-            std::string tempSerializePath()
-            {
-                const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-
-                return std::string("tmpSerializeTest_") + info->name() + ".sz";
-            }
-        }
-
         // Todo mock serializer or add a serialize to text method !
 
         // ----------------------------------------------------------------------------------------
@@ -65,11 +53,11 @@ namespace pg
         TEST(serialize_test, serialize_int)
         {
             MockLogger logger;
-            fs::remove(tempSerializePath());
+            TempFile temp("tmpSerializeTest", ".sz");
 
             Serializer serialize;
 
-            serialize.setFile(tempSerializePath());
+            serialize.setFile(temp.path);
 
             int val = 5;
 
@@ -79,7 +67,7 @@ namespace pg
 
             EXPECT_EQ(map.size(), 1);
 
-            auto file = UniversalFileAccessor::openTextFile(tempSerializePath());
+            auto file = UniversalFileAccessor::openTextFile(temp.path);
 
             EXPECT_EQ(file.data, serialize.getVersion() + "\ntest: __PGSA int {5}");
 
@@ -92,11 +80,11 @@ namespace pg
         TEST(serialize_test, deserialize_int)
         {
             MockLogger logger;
-            fs::remove(tempSerializePath());
+            TempFile temp("tmpSerializeTest", ".sz");
 
             Serializer serialize;
 
-            serialize.setFile(tempSerializePath());
+            serialize.setFile(temp.path);
 
             int val = 5;
 
@@ -106,7 +94,7 @@ namespace pg
 
             EXPECT_EQ(map.size(), 1);
 
-            auto file = UniversalFileAccessor::openTextFile(tempSerializePath());
+            auto file = UniversalFileAccessor::openTextFile(temp.path);
 
             EXPECT_EQ(file.data, serialize.getVersion() + "\ntest: __PGSA int {5}");
 
@@ -123,11 +111,11 @@ namespace pg
         TEST(serialize_test, serialize_deserialize)
         {
             MockLogger logger;
-            fs::remove(tempSerializePath());
+            TempFile temp("tmpSerializeTest", ".sz");
 
             Serializer serialize;
 
-            serialize.setFile(tempSerializePath());
+            serialize.setFile(temp.path);
 
             int val = 5;
 
@@ -137,7 +125,7 @@ namespace pg
 
             EXPECT_EQ(map.size(), 1);
 
-            auto file = UniversalFileAccessor::openTextFile(tempSerializePath());
+            auto file = UniversalFileAccessor::openTextFile(temp.path);
 
             EXPECT_EQ(file.data, serialize.getVersion() + "\ntest: __PGSA int {5}");
 
@@ -145,7 +133,7 @@ namespace pg
 
             EXPECT_EQ(ret, 5);
 
-            serialize.setFile(tempSerializePath());
+            serialize.setFile(temp.path);
 
             ret = serialize.deserializeObject<int>("test");
 
@@ -160,11 +148,11 @@ namespace pg
         TEST(serialize_test, serialize_multiple_custom)
         {
             MockLogger logger;
-            fs::remove(tempSerializePath());
+            TempFile temp("tmpSerializeTest", ".sz");
 
             Serializer serialize;
 
-            serialize.setFile(tempSerializePath());
+            serialize.setFile(temp.path);
 
             TestSerializeA val = 5;
 
@@ -178,7 +166,7 @@ namespace pg
 
             EXPECT_EQ(map.size(), 2);
 
-            auto file = UniversalFileAccessor::openTextFile(tempSerializePath());
+            auto file = UniversalFileAccessor::openTextFile(temp.path);
 
             EXPECT_EQ(file.data, serialize.getVersion() + "\ntest 2: Test Serial A {\n\tdata: __PGSA int {35}\n}\ntest 1: Test Serial A {\n\tdata: __PGSA int {5}\n}");
 
@@ -192,11 +180,11 @@ namespace pg
         TEST(serialize_test, an_object_read_from_the_file_is_written_back_once)
         {
             MockLogger logger;
-            fs::remove(tempSerializePath());
+            TempFile temp("tmpSerializeTest", ".sz");
 
             {
                 Serializer first;
-                first.setFile(tempSerializePath());
+                first.setFile(temp.path);
                 first.serializeObject("count", 5);
                 first.serializeObject("value", ElementType{7});
             }
@@ -204,18 +192,18 @@ namespace pg
             // Read from the file, then saved with another object: the objects read are written back as they were
             {
                 Serializer second;
-                second.setFile(tempSerializePath());
+                second.setFile(temp.path);
                 second.serializeObject("other", 6);
             }
 
             Serializer third;
-            third.setFile(tempSerializePath());
+            third.setFile(temp.path);
 
             EXPECT_EQ(third.deserializeObject<int>("count"), 5);
             EXPECT_EQ(third.deserializeObject<int>("other"), 6);
             EXPECT_EQ(third.deserializeObject<ElementType>("value").get<int>(), 7);
 
-            auto file = UniversalFileAccessor::openTextFile(tempSerializePath());
+            auto file = UniversalFileAccessor::openTextFile(temp.path);
             EXPECT_EQ(file.data.find("count: count:"), std::string::npos);
             EXPECT_EQ(file.data.find("value: value:"), std::string::npos);
 

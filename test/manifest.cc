@@ -10,6 +10,7 @@ namespace fs = std::filesystem;
 #include "Files/filemanager.h"
 
 #include "mocklogger.h"
+#include "tempfile.h"
 
 namespace pg
 {
@@ -30,11 +31,6 @@ namespace pg
             std::string tempManifestPath()
             {
                 return testFileName("tmpManifestTest", ".json");
-            }
-
-            std::string tempSavePath()
-            {
-                return testFileName("tmpMigrationSave", ".dat");
             }
 
             void writeManifestFile(const std::string& content)
@@ -668,13 +664,13 @@ namespace pg
             Manifest m;
             m.loadFromFile(tempManifestPath());
 
-            SaveManager saveManager(tempSavePath());
+            TempFile save("tmpMigrationSave", ".dat");
+            SaveManager saveManager(save.path);
             size_t count = m.runMigrations(SemanticVersion(1, 0, 0), saveManager);
 
             EXPECT_EQ(count, 0u);
 
             cleanupManifestFile();
-            fs::remove(tempSavePath());
         }
 
         // ----------------------------------------------------------------------------------------
@@ -695,14 +691,14 @@ namespace pg
                 called = true;
             });
 
-            SaveManager saveManager(tempSavePath());
+            TempFile save("tmpMigrationSave", ".dat");
+            SaveManager saveManager(save.path);
             size_t count = m.runMigrations(SemanticVersion(1, 0, 0), saveManager);
 
             EXPECT_EQ(count, 1u);
             EXPECT_TRUE(called);
 
             cleanupManifestFile();
-            fs::remove(tempSavePath());
         }
 
         // ----------------------------------------------------------------------------------------
@@ -723,14 +719,14 @@ namespace pg
                 called = true;
             });
 
-            SaveManager saveManager(tempSavePath());
+            TempFile save("tmpMigrationSave", ".dat");
+            SaveManager saveManager(save.path);
             size_t count = m.runMigrations(SemanticVersion(1, 0, 0), saveManager);
 
             EXPECT_EQ(count, 0u);
             EXPECT_FALSE(called);
 
             cleanupManifestFile();
-            fs::remove(tempSavePath());
         }
 
         // ----------------------------------------------------------------------------------------
@@ -751,14 +747,14 @@ namespace pg
                 called = true;
             });
 
-            SaveManager saveManager(tempSavePath());
+            TempFile save("tmpMigrationSave", ".dat");
+            SaveManager saveManager(save.path);
             size_t count = m.runMigrations(SemanticVersion(1, 0, 0), saveManager);
 
             EXPECT_EQ(count, 0u);
             EXPECT_FALSE(called);
 
             cleanupManifestFile();
-            fs::remove(tempSavePath());
         }
 
         // ----------------------------------------------------------------------------------------
@@ -779,7 +775,8 @@ namespace pg
                 called = true;
             });
 
-            SaveManager saveManager(tempSavePath());
+            TempFile save("tmpMigrationSave", ".dat");
+            SaveManager saveManager(save.path);
             // targetVersion (1.0.0) is NOT > oldVersion (1.0.0), so it should be skipped
             size_t count = m.runMigrations(SemanticVersion(1, 0, 0), saveManager);
 
@@ -787,7 +784,6 @@ namespace pg
             EXPECT_FALSE(called);
 
             cleanupManifestFile();
-            fs::remove(tempSavePath());
         }
 
         // ----------------------------------------------------------------------------------------
@@ -808,7 +804,8 @@ namespace pg
                 called = true;
             });
 
-            SaveManager saveManager(tempSavePath());
+            TempFile save("tmpMigrationSave", ".dat");
+            SaveManager saveManager(save.path);
             // targetVersion (2.0.0) <= version (2.0.0), so it should run
             size_t count = m.runMigrations(SemanticVersion(1, 0, 0), saveManager);
 
@@ -816,7 +813,6 @@ namespace pg
             EXPECT_TRUE(called);
 
             cleanupManifestFile();
-            fs::remove(tempSavePath());
         }
 
         // ----------------------------------------------------------------------------------------
@@ -843,7 +839,8 @@ namespace pg
                 order.push_back("1.1.0");
             });
 
-            SaveManager saveManager(tempSavePath());
+            TempFile save("tmpMigrationSave", ".dat");
+            SaveManager saveManager(save.path);
             size_t count = m.runMigrations(SemanticVersion(1, 0, 0), saveManager);
 
             EXPECT_EQ(count, 3u);
@@ -854,7 +851,6 @@ namespace pg
             EXPECT_EQ(order[2], "1.5.0");
 
             cleanupManifestFile();
-            fs::remove(tempSavePath());
         }
 
         // ----------------------------------------------------------------------------------------
@@ -878,14 +874,14 @@ namespace pg
                 callCount++;
             });
 
-            SaveManager saveManager(tempSavePath());
+            TempFile save("tmpMigrationSave", ".dat");
+            SaveManager saveManager(save.path);
             size_t count = m.runMigrations(SemanticVersion(1, 0, 0), saveManager);
 
             EXPECT_EQ(count, 2u);
             EXPECT_EQ(callCount, 2);
 
             cleanupManifestFile();
-            fs::remove(tempSavePath());
         }
 
         // ----------------------------------------------------------------------------------------
@@ -906,14 +902,14 @@ namespace pg
                 called = true;
             });
 
-            SaveManager saveManager(tempSavePath());
+            TempFile save("tmpMigrationSave", ".dat");
+            SaveManager saveManager(save.path);
             size_t count = m.runMigrations(SemanticVersion(1, 0, 0), saveManager);
 
             EXPECT_EQ(count, 1u);
             EXPECT_TRUE(called);
 
             cleanupManifestFile();
-            fs::remove(tempSavePath());
         }
     }
 }

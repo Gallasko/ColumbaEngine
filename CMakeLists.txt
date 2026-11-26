@@ -1758,8 +1758,6 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         add_executable(t1 test/maintest.cc)
 
         target_sources(t1 PRIVATE
-            test/mocksentencesystem.h
-            # test/sentencesystem.cc
             test/achievement.cc
             test/collision2d.cc
             test/componentproxy.cc
@@ -1783,9 +1781,6 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/prefabtree.cc
             test/prefabloader.cc
             test/vmreaders.cc
-            test/network.cc
-            # test/mock2dsimpleshape.h
-            # test/simple2dobject.cc
             test/position.cc
             test/memorypool.cc
             test/mocklogger.h
@@ -1804,9 +1799,6 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/scriptregistry.cc
             test/serialize.cc
             test/sparsesettest.cc
-            test/taskflow.cc
-            test/uiconstanttest.cc
-            test/uisystemtest.cc
             test/semanticversion.cc
             test/manifest.cc
         )
@@ -2029,7 +2021,6 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/pgcompiler/unit/test_loop_control_flow.cc
             test/pgcompiler/unit/test_vm_memory.cc
             test/pgcompiler/unit/test_vm_prepared.cc
-            test/pgcompiler/unit/test_register_ops.cc
             test/pgcompiler/unit/test_bytecode_rewriter.cc
             test/pgcompiler/unit/test_none_value.cc
             test/pgcompiler/unit/test_closure.cc

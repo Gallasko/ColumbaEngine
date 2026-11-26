@@ -1306,5 +1306,139 @@ TEST_F(LoopShapes, ARowOfARowReadsLikeTwoReads)
     EXPECT_GE(paired, 1u);
 }
 
+
+// The pairs the decoder makes of two instructions (decoded_chunk.cpp, pairRules): each source runs
+// the same with them and without, and some pair was made
+class DecodedPairs : public LoopShapes
+{
+protected:
+    void expectSameWithPairs(const std::string& source, const std::string& expected)
+    {
+        std::string fused, plain;
+        size_t paired = 0;
+
+        EXPECT_EQ(runScript(source, true, fused, &paired), InterpretResult::OK) << source;
+        EXPECT_EQ(runScript(source, false, plain), InterpretResult::OK) << source;
+
+        EXPECT_EQ(fused, expected) << source;
+        EXPECT_EQ(plain, expected) << source;
+        EXPECT_GE(paired, 1u) << source;
+    }
+};
+
+// `t[i].f`
+TEST_F(DecodedPairs, AFieldOfARowReadsLikeAnyField)
+{
+    MockLogger<TerminalSink> logger;
+
+    // Rows of an instance, a table, a table without the field
+    expectSameWithPairs(
+        "class P\n{\n    init(v)\n    {\n        this.v = v\n    }\n}\n"
+        "fun run()\n{\n    var t = [P(1), {v: 2}, {w: 3}]\n"
+        "    for (var i = 0; i < 3; i++)\n    {\n        __dprint(t[i].v)\n    }\n}\nrun()\n",
+        "1\n2\nnone\n");
+
+    // A row whose class answers the fields it lacks
+    expectSameWithPairs(
+        "class G\n{\n    init()\n    {\n        this.real = 1\n    }\n\n    __get(name)\n    {\n        return name + \"!\"\n    }\n}\n"
+        "fun run()\n{\n    var t = [G()]\n    var i = 0\n    __dprint(t[i].real)\n    __dprint(t[i].other)\n}\nrun()\n",
+        "1\nother!\n");
+
+    // The field kept after the list that held its row is gone
+    expectSameWithPairs(
+        "fun run()\n{\n    var t = [{s: \"a string long enough for the heap, not to be small\"}]\n    var i = 0\n"
+        "    var s = t[i].s\n    t = none\n    __dprint(s)\n}\nrun()\n",
+        "a string long enough for the heap, not to be small\n");
+
+    // A row that is no instance stops the script either way
+    for (const bool fusion : {true, false})
+    {
+        std::string output;
+        EXPECT_EQ(runScript("fun run()\n{\n    var t = [5]\n    var i = 0\n    return t[i].v\n}\nrun()\n", fusion, output), InterpretResult::RUNTIME_ERROR);
+    }
+}
+
+// `a.f < b.f` and the other compares, the field on the right read where it stands
+TEST_F(DecodedPairs, AFieldComparedComparesLikeTheField)
+{
+    MockLogger<TerminalSink> logger;
+
+    expectSameWithPairs(
+        "fun cmp(a, b)\n{\n    var out = \"\"\n"
+        "    if (a.f < b.f)\n    {\n        out = out + \"<\"\n    }\n"
+        "    if (a.f <= b.f)\n    {\n        out = out + \"l\"\n    }\n"
+        "    if (a.f > b.f)\n    {\n        out = out + \">\"\n    }\n"
+        "    if (a.f >= b.f)\n    {\n        out = out + \"g\"\n    }\n"
+        "    if (a.f == b.f)\n    {\n        out = out + \"=\"\n    }\n"
+        "    if (a.f != b.f)\n    {\n        out = out + \"!\"\n    }\n"
+        "    return out\n}\n"
+        "__dprint(cmp({f: 1}, {f: 2}))\n"
+        "__dprint(cmp({f: 2}, {f: 2}))\n"
+        "__dprint(cmp({f: 3}, {f: 2}))\n"
+        "__dprint(cmp({f: 1.5}, {f: 1}))\n",
+        "<l!\nlg=\n>g!\n>g!\n");
+
+    // Equal or not, of what has no order: none, strings, a number and a string
+    expectSameWithPairs(
+        "fun same(a, b)\n{\n    if (a.f == b.f)\n    {\n        return \"same\"\n    }\n    return \"other\"\n}\n"
+        "__dprint(same({f: none}, {g: 1}))\n"
+        "__dprint(same({f: \"ab\"}, {f: \"ab\"}))\n"
+        "__dprint(same({f: 1}, {f: \"1\"}))\n",
+        "same\nsame\nother\n");
+}
+
+// `return x`: what a function gives back read, made or worked out with its return
+TEST_F(DecodedPairs, AReturnGivesWhatWasRead)
+{
+    MockLogger<TerminalSink> logger;
+
+    expectSameWithPairs(
+        "class P\n{\n    init(v)\n    {\n        this.v = v\n    }\n\n    field()\n    {\n        return this.v\n    }\n}\n"
+        "fun local(a)\n{\n    var b = a\n    return b\n}\n"
+        "fun small()\n{\n    return 7\n}\n"
+        "fun big()\n{\n    return 100000\n}\n"
+        "fun yes()\n{\n    return true\n}\n"
+        "fun no()\n{\n    return false\n}\n"
+        "fun nothing()\n{\n    return none\n}\n"
+        "fun ends()\n{\n    var x = 1\n}\n"
+        "fun add(a, b)\n{\n    return a + b\n}\n"
+        "fun sub(a, b)\n{\n    return a - b\n}\n"
+        "fun mul(a, b)\n{\n    return a * b\n}\n"
+        "fun fib(n)\n{\n    if (n < 2)\n    {\n        return n\n    }\n    return fib(n - 1) + fib(n - 2)\n}\n"
+        // Called through a local: FunctionInlining folds a call by the name of a one-return function
+        "fun run()\n{\n"
+        "    var f = local\n    __dprint(f(3))\n"
+        "    f = small\n    __dprint(f())\n"
+        "    f = big\n    __dprint(f())\n"
+        "    f = yes\n    __dprint(f())\n"
+        "    f = no\n    __dprint(f())\n"
+        "    f = nothing\n    __dprint(f())\n"
+        "    f = ends\n    __dprint(f())\n"
+        "    f = add\n    __dprint(f(2, 3))\n"
+        "    f = sub\n    __dprint(f(2, 3))\n"
+        "    f = mul\n    __dprint(f(2, 3))\n"
+        "    f = add\n    __dprint(f(\"a string long enough for the heap\", \"!\"))\n"
+        "}\n"
+        "run()\n"
+        "__dprint(P(9).field())\n"
+        "__dprint(fib(15))\n",
+        "3\n7\n100000\ntrue\nfalse\nnone\nnone\n5\n-1\n6\na string long enough for the heap!\n9\n610\n");
+}
+
+// `o.f = x;`: the write and its Pop, a __set it runs coming back to the Pop
+TEST_F(DecodedPairs, AFieldWrittenAsAStatementWrites)
+{
+    MockLogger<TerminalSink> logger;
+
+    expectSameWithPairs(
+        "import \"string\"\n"
+        "class S\n{\n    init()\n    {\n        this.log = \"\"\n    }\n\n"
+        "    __set(name, value)\n    {\n        this.log = this.log + name + \"=\" + toString(value) + \";\"\n        return value\n    }\n}\n"
+        "fun run()\n{\n    var t = {}\n    t.a = 1\n    t.b = t.a + 1\n    t.a = 5\n"
+        "    var s = S()\n    s.x = 5\n    s.y = 6\n    s.log = s.log + \"end\"\n"
+        "    __dprint(t.a + t.b)\n    __dprint(s.log)\n    __dprint(s.x)\n}\nrun()\n",
+        "7\nx=5;y=6;end\nnone\n");
+}
+
 } // namespace test
 } // namespace pg

@@ -49,11 +49,6 @@ protected:
     const std::set<std::string>& skippedScripts() const
     {
         static const std::set<std::string> skipped = {
-            // Imports "helper_add", which only exists as a stale .pgc left in
-            // the build dir by old runs; ChunkSerializer OOMs deserializing it
-            // (both front-ends - the import path is shared code). The
-            // matching ScriptTestBench test is disabled for the same reason.
-            "compiled_import.pg",
         };
 
         return skipped;

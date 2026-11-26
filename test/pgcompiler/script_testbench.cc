@@ -296,6 +296,14 @@ protected:
 
         EXPECT_EQ(result, expectedResult)
             << "Script " << scriptName << " should have failed with error";
+
+#ifndef _WIN32
+        // The same error once the passes and the fused instructions have run (see executeScript for _WIN32)
+        runOptScript(scriptPath, result);
+
+        EXPECT_EQ(result, expectedResult)
+            << "Script [O3] " << scriptName << " should have failed with error";
+#endif
     }
 
 private:
@@ -715,6 +723,26 @@ TEST_F(ScriptTestBench, ForContinue)
     testScript("for_continue");
 }
 
+TEST_F(ScriptTestBench, ContinueForSimple)
+{
+    testScript("continue_for_simple");
+}
+
+TEST_F(ScriptTestBench, ContinueWhileSimple)
+{
+    testScript("continue_while_simple");
+}
+
+TEST_F(ScriptTestBench, ContinueNestedLoops)
+{
+    testScript("continue_nested_loops");
+}
+
+TEST_F(ScriptTestBench, ContinueForIncrementCompound)
+{
+    testScript("continue_for_increment_compound");
+}
+
 TEST_F(ScriptTestBench, AndInIf)
 {
     testScript("and_in_if");
@@ -896,11 +924,6 @@ TEST_F(ScriptTestBench, TestModulo)
 }
 
 // Performance tests (no output expected)
-TEST_F(ScriptTestBench, TestBasicIncr)
-{
-    testScript("testBasicIncr");
-}
-
 TEST_F(ScriptTestBench, TestIncrLoop)
 {
     testScript("testIncrLoop");
@@ -924,17 +947,6 @@ TEST_F(ScriptTestBench, TestStringReleaseRetrack)
 // ============================================================================
 // Tables Tests
 // ============================================================================
-
-//Todo correct them and add them back
-// TEST_F(ScriptTestBench, TestTables)
-// {
-//     testScript("testTables");
-// }
-
-// TEST_F(ScriptTestBench, TestTables2)
-// {
-//     testScript("testTables2");
-// }
 
 TEST_F(ScriptTestBench, TestTable)
 {
@@ -989,12 +1001,6 @@ TEST_F(ScriptTestBench, ImportLocalScope)
 {
     testScript("import_local_scope");
 }
-
-// Todo correct them (expected output files are wrong) and add them back
-// TEST_F(ScriptTestBench, ImportCompiled)
-// {
-//     testScript("compiled_import");
-// }
 
 // A module imported from its .pgc: the bytecode is written here, by this build, so the file
 // can never be stale. The module defines functions and imports a native module of its own:
@@ -1087,17 +1093,30 @@ TEST_F(ScriptTestBench, ImportCompiledModule)
 // Error Tests
 // ============================================================================
 
-// Todo those make the rest of the tests fails because of the way the VM handles errors (longjmp). Need to refactor error handling to be more test-friendly before re-enabling those.
+TEST_F(ScriptTestBench, SyntaxError)
+{
+    testScriptError("syntax_error", InterpretResult::COMPILE_ERROR);
+}
 
-// TEST_F(ScriptTestBench, SyntaxError)
-// {
-//     testScriptError("syntax_error", InterpretResult::COMPILE_ERROR);
-// }
+TEST_F(ScriptTestBench, RuntimeError)
+{
+    testScriptError("runtime_error", InterpretResult::RUNTIME_ERROR);
+}
 
-// TEST_F(ScriptTestBench, RuntimeError)
-// {
-//     testScriptError("runtime_error", InterpretResult::RUNTIME_ERROR);
-// }
+TEST_F(ScriptTestBench, TestFuncFailed)
+{
+    testScriptError("testFuncFailed", InterpretResult::RUNTIME_ERROR);
+}
+
+TEST_F(ScriptTestBench, BreakOutsideALoopIsAnError)
+{
+    testScriptError("break_error_outside_loop", InterpretResult::COMPILE_ERROR);
+}
+
+TEST_F(ScriptTestBench, ThisOutsideAClassIsAnError)
+{
+    testScriptError("testThis", InterpretResult::COMPILE_ERROR);
+}
 
 // ============================================================================
 // Advent of Code 2025 Tests
@@ -1125,10 +1144,46 @@ TEST_F(ScriptTestBench, AdventOfCode2025Day3Part2)
     testExample("adventofcode2025/day3", "part2");
 }
 
-// TEST_F(ScriptTestBench, TestFuncFailed)
-// {
-//     testScriptError("testFuncFailed", InterpretResult::RUNTIME_ERROR);
-// }
+TEST_F(ScriptTestBench, AdventOfCode2025Day4Part1)
+{
+    testExample("adventofcode2025/day4", "part1");
+}
+
+TEST_F(ScriptTestBench, AdventOfCode2025Day4Part2)
+{
+    testExample("adventofcode2025/day4", "part2");
+}
+
+TEST_F(ScriptTestBench, AdventOfCode2025Day5Part1)
+{
+    testExample("adventofcode2025/day5", "part1");
+}
+
+TEST_F(ScriptTestBench, AdventOfCode2025Day5Part2)
+{
+    testExample("adventofcode2025/day5", "part2");
+}
+
+TEST_F(ScriptTestBench, AdventOfCode2025Day6Part1)
+{
+    testExample("adventofcode2025/day6", "part1");
+}
+
+TEST_F(ScriptTestBench, AdventOfCode2025Day6Part2)
+{
+    testExample("adventofcode2025/day6", "part2");
+}
+
+TEST_F(ScriptTestBench, AdventOfCode2025Day7Part1)
+{
+    testExample("adventofcode2025/day7", "part1");
+}
+
+TEST_F(ScriptTestBench, AdventOfCode2025Day7Part2)
+{
+    testExample("adventofcode2025/day7", "part2");
+}
+
 
 // ============================================================================
 // Metamethod Tests (__get and __set)
@@ -1219,7 +1274,7 @@ TEST_F(ScriptTestBench, VMMultipleCreationDestruction)
     {
         VM* testVm = new VM();
         // Run a simple script
-        testVm->interpretFromText("var x = 1 + 2;", false);
+        EXPECT_EQ(testVm->interpretFromText("var x = 1 + 2;", false), InterpretResult::OK);
         delete testVm;
     }
 }
@@ -1230,12 +1285,12 @@ TEST_F(ScriptTestBench, VMStringMemoryHandling)
     VM* testVm = new VM();
 
     // Create various string types
-    testVm->interpretFromText(R"(
+    EXPECT_EQ(testVm->interpretFromText(R"(
         var smallStr = "abc";          // Small string (inline)
         var longStr = "this is a very long string";  // Heap string
         var str1 = "test";
         var str2 = "test";  // Should reuse interned string
-    )", false);
+    )", false), InterpretResult::OK);
 
     delete testVm;
 }

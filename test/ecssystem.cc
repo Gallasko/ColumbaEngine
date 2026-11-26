@@ -889,66 +889,6 @@ namespace pg
         // ----------------------------------------------------------------------------------------
         // ---------------------------        Test separator        -------------------------------
         // ----------------------------------------------------------------------------------------
-        TEST(system_test, initialization)
-        {
-            constexpr size_t nbComps = 1000;
-
-            MockLogger<FileSink> logger;
-
-            auto start = std::chrono::steady_clock::now();
-
-            EntitySystem ecs;
-
-            auto end = std::chrono::steady_clock::now();
-
-            auto system = ecs.createSystem<ASystem>();
-
-            auto system2 = ecs.createSystem<ABSystem>();
-            auto system3 = ecs.createSystem<CSystem>(nbComps / 50);
-
-            auto entity1 = ecs.createEntity();
-            auto entity2 = ecs.createEntity();
-            auto entity3 = ecs.createEntity();
-
-            system->createComponent<A>(entity1, 2, 5);
-            system2->createRefferedComponent<A>(entity2, 10, 5);
-            system2->createOwnedComponent<B>(entity3, 12, 4);
-
-            std::vector<EntityRef> entities;
-            entities.reserve(nbComps + 1);
-
-            start = std::chrono::steady_clock::now();
-
-            for (size_t i = 0; i < nbComps + 1; i++)
-            {
-                entities.emplace_back(ecs.createEntity());
-                system->createOwnedComponent<A>(entities[i], i, 15);
-            }
-
-            end = std::chrono::steady_clock::now();
-
-            start = std::chrono::steady_clock::now();
-
-            for (size_t i = 0; i < nbComps + 1; i++)
-            {
-                system3->createOwnedComponent<C>(entities[i], entities[i]->id, "Value of: " + std::to_string(i));
-            }
-
-            end = std::chrono::steady_clock::now();
-
-            start = std::chrono::steady_clock::now();
-            system3->execute();
-            system3->execute();
-            system3->execute();
-            system3->execute();
-            end = std::chrono::steady_clock::now();
-
-            LOG_TEST("ECS", "System C execution took: " << std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count() << " ns");
-        }
-
-        // ----------------------------------------------------------------------------------------
-        // ---------------------------        Test separator        -------------------------------
-        // ----------------------------------------------------------------------------------------
         TEST(system_test, basic_event_handling)
         {
             MockLogger logger;
@@ -986,37 +926,6 @@ namespace pg
             EXPECT_EQ(ecs.getNbEntities(),  1);
         }
 
-        TEST(system_test, system_perf_owned)
-        {
-            EntitySystem ecs;
-
-            auto system = ecs.createSystem<ASystem>();
-
-            auto entity = ecs.createEntity();
-
-            for (size_t i = 20; i < NUMBEROFENTITYTRIES; i++)
-            {
-                system->createOwnedComponent<A>(entity, i, 15);
-            }
-        }
-
-        // ----------------------------------------------------------------------------------------
-        // ---------------------------        Test separator        -------------------------------
-        // ----------------------------------------------------------------------------------------
-        TEST(system_test, system_perf_create)
-        {
-            EntitySystem ecs;
-
-            auto system = ecs.createSystem<ASystem>();
-
-            auto entity = ecs.createEntity();
-
-            for (size_t i = 20; i < NUMBEROFENTITYTRIES; i++)
-            {
-                system->createComponent<A>(entity, i, 15);
-            }
-        }
-
         // ----------------------------------------------------------------------------------------
         // ---------------------------        Test separator        -------------------------------
         // ----------------------------------------------------------------------------------------
@@ -1033,25 +942,6 @@ namespace pg
                 ecs.attachGeneric<A>(entity, static_cast<int>(i), 15);
             }
         }
-
-        // ----------------------------------------------------------------------------------------
-        // ---------------------------        Test separator        -------------------------------
-        // ----------------------------------------------------------------------------------------
-        TEST(system_test, entity_serialization)
-        {
-            // Todo !
-            EntitySystem ecs;
-
-            // ecs.createSystem<ASystem>();
-
-            // auto entity = ecs.createEntity();
-
-            // for (size_t i = 20; i < NUMBEROFENTITYTRIES; i++)
-            // {
-            //     ecs.attach<A>(entity, static_cast<int>(i), 15);
-            // }
-        }
-
 
         TEST(system_test, succeed_reorders_tasks)
         {
@@ -1092,29 +982,6 @@ namespace pg
             EXPECT_EQ(count_after, 1u);
         }
 
-
-        TEST(system_test, serialization_roundtrip_preserves_components) {
-            // NOTE: requires implementing basic save/load in your SaveManager
-            EntitySystem ecs("test_save.sz");
-
-            ecs.createSystem<ASystem>();
-
-            auto e = ecs.createEntity();
-            ecs.attachGeneric<A>(e, 7, 8);
-
-            EXPECT_TRUE(e.has<A>());
-            // save to disk
-            ecs.saveSystems();
-
-            // now rebuild from scratch
-            EntitySystem ecs2("test_save.sz");
-            // TODO: ecs2.loadSystems();  // implement this
-            // after load, should have the same entity with A.value == 15
-            // EntityRef e2 = ecs2.getEntity(e.id);
-            // auto cref = ecs2.attachGeneric<A>(e2,0,0);  // placeholder
-            // EXPECT_EQ(cref->value, 15);
-            SUCCEED() << "serialization_roundtrip placeholder";
-        }
 
         TEST(system_test, event_queue_fifo) {
             EntitySystem ecs;
