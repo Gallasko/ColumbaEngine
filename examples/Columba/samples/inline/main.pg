@@ -1,0 +1,98 @@
+// The inline sample: a whole program in one file.
+//
+// One system, "Squares", written with functions instead of hook files. A
+// handler function runs isolated, as a hook file does: it sees this file's
+// functions, consts and imports, and shares state through components and
+// sysData, not through this file's variables.
+//   - five coloured squares bounce around the window; holding Space freezes them
+//   - a click adds a white square and the pointer image where it lands
+//   - the clicks are counted in sysData, which is saved: the count goes on
+//     from one run to the next
+
+import "ecs"
+import "renderer"
+import "input"
+import "ui"
+import "string"
+
+const WIDTH = 1280
+const HEIGHT = 720
+const COLORS = [[230, 80, 70], [240, 180, 60], [90, 200, 120], [70, 150, 230], [180, 100, 220]]
+
+loadTexture("pointer", "pointer.png")
+
+// A square with its speed; Position first, so it is drawn where it belongs from its first frame
+fun addSquare(x, y, colour, vx, vy)
+{
+    var square = createEntity()
+    square.attachComp("Position", "x", x, "y", y, "width", 60, "height", 60)
+    square.attachComp("Viewport")
+    square.attachComp("Simple2DObject", "shape", "Square", "colors", colour)
+    square.attachComp("Square", "vx", vx, "vy", vy)
+}
+
+// The label shows the clicks: it is found by its component, not by an id kept in sysData
+fun showClicks()
+{
+    for (var label : getEntities("ClickLabel"))
+    {
+        label["TTFText"].text = "Clicks: " + toString(sysData.clicks)
+    }
+}
+
+var squares = createSystem("Squares")
+
+// A square made without a speed gets this one
+squares.ownComponent("Square", "vx", 120.0, "vy", 90.0)
+squares.ownComponent("ClickLabel")
+
+squares.onInit(fun()
+{
+    for (var i = 0; i < 5; i++)
+    {
+        addSquare(100 + i * 200, 100 + i * 100, COLORS[i], 140.0 + i * 30, 110.0 - i * 50)
+    }
+
+    var label = createText("default", "Clicks: 0", 20, 20, 0.6, 255, 255, 255, 255)
+    label.attachComp("ClickLabel")
+
+    sysData.clicks = 0
+})
+
+// Runs after the init when a saved count was loaded
+squares.onLoad(fun() { showClicks() })
+
+squares.onDelta(fun()
+{
+    if (isKeyPressed(KEY_SPACE)) { return }
+
+    for (var square : getEntities("Square"))
+    {
+        var pos = square["PositionComponent"]
+        var move = square["Square"]
+
+        var x = pos.x + move.vx * deltaTime
+        var y = pos.y + move.vy * deltaTime
+
+        if (x < 0 or x > WIDTH - pos.width) { move.vx = -move.vx } else { pos.x = x }
+        if (y < 0 or y > HEIGHT - pos.height) { move.vy = -move.vy } else { pos.y = y }
+    }
+})
+
+squares.onEvent("OnMouseClick", fun()
+{
+    var x = event.values.x
+    var y = event.values.y
+
+    addSquare(x - 30, y - 30, [255, 255, 255], 160.0, -140.0)
+
+    var pointer = createEntity()
+    pointer.attachComp("Position", "x", x, "y", y, "width", 32, "height", 32)
+    pointer.attachComp("Viewport")
+    pointer.attachComp("Texture2D", "textureName", "pointer")
+
+    sysData.clicks = sysData.clicks + 1
+    showClicks()
+})
+
+squares.build()

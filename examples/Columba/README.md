@@ -37,7 +37,36 @@ The binary looks for its engine files (`res/logManager.pg`, its font `res/font/I
 - declares its systems with `createSystem`,
 - makes its first entities.
 
-The systems' hooks are files of their own, and their paths are relative to `main.pg`. They share state through components, and each system keeps its own state in `sysData`.
+A system's hooks are files of their own, with paths relative to `main.pg`, or functions written in the program. Systems share state through components, and each system keeps its own state in `sysData`.
+
+**Handlers as functions.** Each hook of `createSystem` takes a script path or a function: `onInit`, `onLoad`, `onExecute`, `onDelta`, `onEvent(name, handler)` and `onProcessEvent(name, handler)`.
+
+```
+var squares = createSystem("Squares")
+squares.ownComponent("Square", "vx", 120.0, "vy", 90.0)
+squares.onInit(fun() { sysData.frames = 0 })
+squares.onDelta(fun() { sysData.frames = sysData.frames + 1 })
+squares.onEvent("OnMouseClick", fun() { addSquare(event.values.x, event.values.y) })
+squares.build()
+```
+
+A handler function runs as a hook file does, isolated in the system's own VM:
+- it sees the hook globals (`sysData`, `event`, `deltaTime`, `sys`);
+- it sees the top-level functions, `const`s and imports of the file it is written in;
+- it does not see that file's variables.
+
+If a handler uses one of those variables, `build()` stops the program with an error that names the variable. A function that captures a local of the function around it is refused the same way. A named top-level function works too: `onDelta(move)`. Until hot reload covers function handlers, a change to the file they are written in needs a restart.
+
+**Component defaults.** `ownComponent(name, key, value, ...)` gives a component the values it is not attached with. A value passed to `attachComp` wins over the default.
+
+**Saving.** A system's `sysData` is saved in `save/` next to the program and loaded on the next run:
+1. `onInit` runs first;
+2. the saved values are put over what it set;
+3. `onLoad` runs, but only if something was loaded.
+
+`noSave()` on the builder turns this off for a system. Components are not saved this way: they belong to entities.
+
+**Collisions.** `onCollision("Ball", "Wall", handler)` runs `handler` (a path or a function) on each contact between an entity holding `Ball` and one holding `Wall`. The entities are the globals `ent1` (the `Ball` one) and `ent2`. Both names must be components a system owns.
 
 **Paths.** Every path a program uses resolves from the folder of `main.pg`: textures, hook scripts, files, imports. `columba` changes into that folder before the program starts, so a program's `save/` folder and the `.pgc` files compiled from its scripts also land there.
 
@@ -90,3 +119,8 @@ Attach the `Position` before the shape or the texture. An entity made first and 
 - holding Space freezes them.
 
 Run it with `columba examples/Columba/samples/hooks/main.pg`.
+
+`samples/inline/` is the same program in one file, with function handlers:
+- a component with defaults,
+- a click counter kept in `sysData` and saved from one run to the next,
+- a text label showing the count.
