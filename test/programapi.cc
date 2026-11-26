@@ -1,5 +1,7 @@
 #include "stdafx.h"
 
+#include <filesystem>
+#include <fstream>
 #include <memory>
 
 #include "gtest/gtest.h"
@@ -11,6 +13,8 @@
 #include "2D/simple2dobject.h"
 #include "Helpers/inputmodule_vm.h"
 #include "Input/input.h"
+#include "Systems/coresystems.h"
+#include "UI/ttftext.h"
 
 #include "mocklogger.h"
 
@@ -18,6 +22,45 @@ namespace pg
 {
     namespace test
     {
+        namespace
+        {
+            namespace fs = std::filesystem;
+
+            // A fresh folder holding one main.pg, for the tests that need a file (function handlers do)
+            std::string writeProgram(const std::string& name, const std::string& text)
+            {
+                auto folder = fs::temp_directory_path() / ("pg_programapi_" + name);
+                fs::remove_all(folder);
+                fs::create_directories(folder);
+
+                auto path = folder / "main.pg";
+                std::ofstream(path) << text;
+
+                return path.string();
+            }
+
+            // An ECS with a text system and a VM on it; script systems save into a file of the test's own
+            struct FontFixture
+            {
+                EntitySystem ecs;
+                MasterRenderer renderer;
+                TTFTextSystem* ttf;
+                std::unique_ptr<VM> vm = std::make_unique<VM>();
+
+                FontFixture()
+                {
+                    auto saveFile = fs::temp_directory_path() / (std::string("pg_programapi_") + ::testing::UnitTest::GetInstance()->current_test_info()->name() + ".sz");
+                    fs::remove(saveFile);
+                    ecs.getComponentRegistry()->setSystemSaveFile(saveFile.string());
+
+                    ecs.createSystem<PositionComponentSystem>();
+                    ttf = ecs.createSystem<TTFTextSystem>(&renderer);
+
+                    ecs.setupVm(*vm);
+                }
+            };
+        }
+
         TEST(program_api_test, mouse_position_is_where_the_mouse_moved)
         {
             MockLogger logger;
@@ -112,6 +155,53 @@ namespace pg
             EXPECT_FLOAT_EQ(colors.y, 2.0f);
             EXPECT_FLOAT_EQ(colors.z, 3.0f);
             EXPECT_FLOAT_EQ(colors.w, 4.0f);
+        }
+    
+        TEST(program_api_test, a_missing_font_file_is_an_error)
+        {
+            MockLogger logger;
+
+            FontFixture fixture;
+
+            auto result = fixture.vm->interpretFromText(
+                "import \"ui\"\n"
+                "loadFont(\"nope.ttf\", \"x\")\n");
+
+            EXPECT_EQ(result, InterpretResult::RUNTIME_ERROR);
+            EXPECT_FALSE(fixture.ttf->hasFont("x"));
+        }
+
+        TEST(program_api_test, a_font_loads_before_the_program_runs)
+        {
+            MockLogger logger;
+
+            FontFixture fixture;
+
+            auto result = fixture.vm->interpretFromText(
+                "import \"ui\"\n"
+                "loadFont(\"fonts/Inter-Regular.ttf\", \"inter\", 16)\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+            EXPECT_TRUE(fixture.ttf->hasFont("inter"));
+        }
+
+        TEST(program_api_test, a_font_from_a_hook_is_refused)
+        {
+            MockLogger logger;
+
+            FontFixture fixture;
+
+            auto main = writeProgram("font_from_hook",
+                "import \"ecs\"\n"
+                "import \"ui\"\n"
+                "createSystem(\"Fonts\").onDelta(fun() { loadFont(\"" + fs::absolute("fonts/Inter-Regular.ttf").string() + "\", \"x\") }).build()\n");
+
+            ASSERT_EQ(fixture.vm->interpretFromFile(main), InterpretResult::OK);
+
+            fixture.ecs.sendEvent(TickEvent{16.0f});
+            fixture.ecs.executeOnce();
+
+            EXPECT_FALSE(fixture.ttf->hasFont("x"));
         }
     }
 }

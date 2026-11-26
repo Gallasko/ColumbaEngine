@@ -6,6 +6,8 @@
 #include "Compiler/ecsserialization.h"
 #include "UI/ttftext.h"
 
+#include <fstream>
+
 namespace pg
 {
     /**
@@ -18,6 +20,55 @@ namespace pg
         UIModule(EntitySystem* ecsRef)
         {
             auto ecsRefCopy = ecsRef;
+
+            /**
+             * loadFont(path, name, [size])
+             * Registers a font with the text system, so createText(name, ...) and a TTFText of fontPath name draw with it
+             *
+             * Building the font prepares a texture: it loads only before the program runs (in main.pg), as a shader does.
+             *
+             * @param path - Path to the TTF font file
+             * @param name - The name texts give to use it
+             * @param size - (optional) Pixel size the glyphs are rasterised at, default 48
+             */
+            addNativeFunction("loadFont", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
+                if (argCount < 2 or argCount > 3)
+                    throw std::runtime_error("loadFont expects 2 or 3 arguments: path, name, [size]");
+
+                if (not IS_STRING(args[0]) or not IS_STRING(args[1]))
+                    throw std::runtime_error("loadFont: path and name must be strings");
+
+                int size = 48;
+
+                if (argCount == 3)
+                {
+                    if (not IS_INT(args[2]) or AS_INT(args[2]) <= 0)
+                        throw std::runtime_error("loadFont: size must be a positive integer");
+
+                    size = static_cast<int>(AS_INT(args[2]));
+                }
+
+                auto ttf = ecsRefCopy->getSystem<TTFTextSystem>();
+
+                if (not ttf)
+                    throw std::runtime_error("ui.loadFont: no text system: the host must create a TTFTextSystem");
+
+                if (ecsRefCopy->isRunning())
+                    throw std::runtime_error("ui.loadFont loads at once: call it in main.pg, before the program runs");
+
+                const std::string path = vm->asString(args[0]);
+                const std::string name = vm->asString(args[1]);
+
+                if (not std::ifstream(path).good())
+                    throw std::runtime_error("ui.loadFont: cannot open " + path);
+
+                ttf->registerFont(path, name, size);
+
+                if (not ttf->hasFont(name))
+                    throw std::runtime_error("ui.loadFont: " + path + " is not a font");
+
+                return makeNoneValue();
+            });
 
             /**
              * createText(fontPath, text, x, y, [scale], [r, g, b, a])

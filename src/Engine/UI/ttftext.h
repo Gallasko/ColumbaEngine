@@ -73,6 +73,9 @@ namespace pg
 
         void registerFont(const std::string& fontPath, const std::string& fontName = "", int size = 48);
 
+        /** @brief Whether a font is registered under this name (its alias, or its path when it has none) */
+        bool hasFont(const std::string& name) const { return fonts.find(name) != fonts.end(); }
+
         virtual void execute() override;
 
         /// Measures without creating an entity. maxWidth <= 0 disables wrapping. Markup (\n, \c{}) is honoured.
