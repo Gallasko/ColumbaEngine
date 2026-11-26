@@ -103,6 +103,48 @@ namespace pg
         }
 
         /**
+         * @brief Read a 3D vector: a vector [x, y, z] or a table {x, y, z}, ints or floats.
+         * Anything else logs an error and gives fallback.
+         */
+        inline constant::Vector3D extractVector3DArg(VM *vm, Value* args, int index, const constant::Vector3D& fallback)
+        {
+            auto number = [](const Value& value, float& out) {
+                if (IS_DOUBLE(value))
+                    out = static_cast<float>(AS_DOUBLE(value));
+                else if (IS_INT(value))
+                    out = static_cast<float>(AS_INT(value));
+                else
+                    return false;
+
+                return true;
+            };
+
+            constant::Vector3D result = fallback;
+
+            bool read = false;
+
+            if (IS_VECTOR(args[index]))
+            {
+                const auto& fields = vm->asVector(args[index])->fields;
+
+                read = fields.size() == 3 and number(fields[0], result.x) and number(fields[1], result.y) and number(fields[2], result.z);
+            }
+            else if (IS_INSTANCE(args[index]))
+            {
+                auto table = vm->asInstance(args[index]);
+
+                read = table->hasField("x") and table->hasField("y") and table->hasField("z") and number(table->getField("x"), result.x) and number(table->getField("y"), result.y) and number(table->getField("z"), result.z);
+            }
+
+            if (read)
+                return result;
+
+            LOG_ERROR("Component Attach", "Expected a vector ([x, y, z] or {x, y, z}) at index " << index);
+
+            return fallback;
+        }
+
+        /**
          * @brief Read a colour: a vector [r, g, b] or [r, g, b, a], or a table {x, y, z, w} as the proxy setters take.
          * A missing alpha is 255; anything else logs an error and gives fallback.
          */

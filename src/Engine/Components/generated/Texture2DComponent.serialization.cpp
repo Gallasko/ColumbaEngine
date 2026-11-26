@@ -147,27 +147,8 @@ struct Texture2DComponentProxyMetadataRegistrar
             },
             [](void* comp, VM* vm, Value val) {
                 auto* c = static_cast<Texture2DComponent*>(comp);
-                // Convert table or vector to Vector3D
-                if (IS_INSTANCE(val))
-                {
-                    ObjInstance* table = vm->asInstance(val);
-
-                    float x = static_cast<float>(AS_DOUBLE(table->getField("x")));
-                    float y = static_cast<float>(AS_DOUBLE(table->getField("y")));
-                    float z = static_cast<float>(AS_DOUBLE(table->getField("z")));
-
-                    c->setOverlappingColor(constant::Vector3D(x, y, z));
-                }
-                else if (IS_VECTOR(val))
-                {
-                    ObjVector* vec = vm->asVector(val);
-
-                    float x = vec->fields.size() > 0 ? static_cast<float>(AS_DOUBLE(vec->fields[0])) : 0.0f;
-                    float y = vec->fields.size() > 1 ? static_cast<float>(AS_DOUBLE(vec->fields[1])) : 0.0f;
-                    float z = vec->fields.size() > 2 ? static_cast<float>(AS_DOUBLE(vec->fields[2])) : 0.0f;
-
-                    c->setOverlappingColor(constant::Vector3D(x, y, z));
-                }
+                // [x, y, z] or {x, y, z}, ints or floats, as attachComp reads it
+                c->setOverlappingColor(detail::extractVector3DArg(vm, &val, 0, c->getOverlappingColor()));
             },
             [](void* comp) -> std::string {
                 auto* c = static_cast<Texture2DComponent*>(comp);

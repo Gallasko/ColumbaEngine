@@ -784,6 +784,7 @@ class ProxyMetadataGenerator
         var fieldName = field["name"]
         var fieldType = getFieldType(field)
         var setterName = "set" + capitalize(fieldName)
+        var getterName = "get" + capitalize(fieldName)
         var code = ""
 
         if (fieldType == "float")
@@ -824,39 +825,13 @@ class ProxyMetadataGenerator
         }
         else if (fieldType == "constant::Vector3D" or fieldType == "pg::constant::Vector3D")
         {
-            code += "                // Convert table or vector to Vector3D\n"
-            code += "                if (IS_INSTANCE(val))\n                {\n"
-            code += "                    ObjInstance* table = vm->asInstance(val);\n\n"
-            code += "                    float x = static_cast<float>(AS_DOUBLE(table->getField(\"x\")));\n"
-            code += "                    float y = static_cast<float>(AS_DOUBLE(table->getField(\"y\")));\n"
-            code += "                    float z = static_cast<float>(AS_DOUBLE(table->getField(\"z\")));\n\n"
-            code += "                    c->" + setterName + "(constant::Vector3D(x, y, z));\n"
-            code += "                }\n                else if (IS_VECTOR(val))\n                {\n"
-            code += "                    ObjVector* vec = vm->asVector(val);\n\n"
-            code += "                    float x = vec->fields.size() > 0 ? static_cast<float>(AS_DOUBLE(vec->fields[0])) : 0.0f;\n"
-            code += "                    float y = vec->fields.size() > 1 ? static_cast<float>(AS_DOUBLE(vec->fields[1])) : 0.0f;\n"
-            code += "                    float z = vec->fields.size() > 2 ? static_cast<float>(AS_DOUBLE(vec->fields[2])) : 0.0f;\n\n"
-            code += "                    c->" + setterName + "(constant::Vector3D(x, y, z));\n"
-            code += "                }\n"
+            code += "                // [x, y, z] or {x, y, z}, ints or floats, as attachComp reads it\n"
+            code += "                c->" + setterName + "(detail::extractVector3DArg(vm, &val, 0, c->" + getterName + "()));\n"
         }
         else if (fieldType == "constant::Vector4D" or fieldType == "pg::constant::Vector4D")
         {
-            code += "                // Convert table or vector to Vector4D\n"
-            code += "                if (IS_INSTANCE(val))\n                {\n"
-            code += "                    ObjInstance* table = vm->asInstance(val);\n\n"
-            code += "                    float x = static_cast<float>(AS_DOUBLE(table->getField(\"x\")));\n"
-            code += "                    float y = static_cast<float>(AS_DOUBLE(table->getField(\"y\")));\n"
-            code += "                    float z = static_cast<float>(AS_DOUBLE(table->getField(\"z\")));\n"
-            code += "                    float w = static_cast<float>(AS_DOUBLE(table->getField(\"w\")));\n\n"
-            code += "                    c->" + setterName + "(constant::Vector4D(x, y, z, w));\n"
-            code += "                }\n                else if (IS_VECTOR(val))\n                {\n"
-            code += "                    ObjVector* vec = vm->asVector(val);\n\n"
-            code += "                    float x = vec->fields.size() > 0 ? static_cast<float>(AS_DOUBLE(vec->fields[0])) : 0.0f;\n"
-            code += "                    float y = vec->fields.size() > 1 ? static_cast<float>(AS_DOUBLE(vec->fields[1])) : 0.0f;\n"
-            code += "                    float z = vec->fields.size() > 2 ? static_cast<float>(AS_DOUBLE(vec->fields[2])) : 0.0f;\n"
-            code += "                    float w = vec->fields.size() > 3 ? static_cast<float>(AS_DOUBLE(vec->fields[3])) : 0.0f;\n\n"
-            code += "                    c->" + setterName + "(constant::Vector4D(x, y, z, w));\n"
-            code += "                }\n"
+            code += "                // [r, g, b], [r, g, b, a] or {x, y, z, w}, ints or floats, as attachComp reads it\n"
+            code += "                c->" + setterName + "(detail::extractVector4DArg(vm, &val, 0, c->" + getterName + "()));\n"
         }
         else if (isEnumType(this.schema, fieldType))
         {
