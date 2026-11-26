@@ -162,6 +162,8 @@ namespace pg
             return ok;
         };
 
+        compiler->astModuleTransform = keepModuleDeclarations;
+
         Lexer lexer;
         lexer.readFromText(source);
 

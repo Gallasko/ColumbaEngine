@@ -292,6 +292,34 @@ namespace pg
         return ref;
     }
 
+    bool keepModuleDeclarations(std::queue<StatementPtr>& statements, std::string&)
+    {
+        std::queue<StatementPtr> kept;
+
+        while (not statements.empty())
+        {
+            auto stmt = statements.front();
+            statements.pop();
+
+            switch (stmt->kind())
+            {
+                case AstKind::ImportStatement:
+                case AstKind::FunctionStatement:
+                case AstKind::ClassStatement:
+                case AstKind::VariableStatement:
+                    kept.push(stmt);
+                    break;
+
+                default:
+                    break;
+            }
+        }
+
+        statements = std::move(kept);
+
+        return true;
+    }
+
     std::string functionHookKey(const FunctionHookRef& ref)
     {
         return ref.file + "#" + std::to_string(ref.line) + ":" + std::to_string(ref.column);

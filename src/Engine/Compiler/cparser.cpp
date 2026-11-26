@@ -1637,7 +1637,8 @@ namespace pg
             // what this one would: it is then made from that (modulecache)
             if (vm->frontEnd == ScriptFrontEnd::Ast)
             {
-                Value importedFunction = modulecache::find(vm, fullPath, moduleName, source);
+                // A module the host transforms is made for it alone: not taken from the cache, nor kept in it
+                Value importedFunction = vm->astModuleTransform ? 0x0 : modulecache::find(vm, fullPath, moduleName, source);
 
                 if (importedFunction != 0x0)
                     allocatedFunction.push_back(importedFunction);
@@ -1654,6 +1655,9 @@ namespace pg
                     modulecache::Compiled module;
 
                     modulecache::begin(fullPath, source, importTokens);
+
+                    if (vm->astModuleTransform)
+                        modulecache::readBytecode();
 
                     try
                     {

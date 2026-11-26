@@ -53,4 +53,13 @@ namespace pg
      * of the file it does not declare itself.
      */
     bool buildHookProgram(std::queue<std::shared_ptr<Statement>>& statements, const FunctionHookRef& ref, std::string& error);
+
+    /**
+     * @brief Turn a module a hook program imports into its declarations (an AST transform)
+     *
+     * Keeps the top-level imports, functions, classes, consts and variables (a module's functions may use its
+     * variables), drops every other top-level statement: what a module does when it is imported is for the
+     * run, not for each call of a handler.
+     */
+    bool keepModuleDeclarations(std::queue<std::shared_ptr<Statement>>& statements, std::string& error);
 }

@@ -70,12 +70,14 @@ namespace pg
             return 0x0;
         }
 
-        // The host's transform sees the program it asked for, not the modules that program imports
-        if (vm->astTransform and vm->astCompileDepth == 1)
+        // The host's transforms: one for the program it asked for, one for the modules that program imports
+        const auto& transform = vm->astCompileDepth == 1 ? vm->astTransform : vm->astModuleTransform;
+
+        if (transform)
         {
             std::string transformError;
 
-            if (not vm->astTransform(statements, transformError))
+            if (not transform(statements, transformError))
             {
                 LOG_ERROR(DOM, transformError);
                 hadError = true;

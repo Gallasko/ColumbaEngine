@@ -898,6 +898,10 @@ namespace pg
         // A false return is a compile error, logged with the error message. Empty for every ordinary compile.
         std::function<bool(std::queue<std::shared_ptr<Statement>>& statements, std::string& error)> astTransform;
 
+        // The same for every module the program imports (compiled from source then, not taken from the module
+        // cache, and not kept in it). Empty for every ordinary compile.
+        std::function<bool(std::queue<std::shared_ptr<Statement>>& statements, std::string& error)> astModuleTransform;
+
         // Where interpret writes the script's bytecode when set (compileToBytecode)
         std::ostream* bytecodeSink = nullptr;
 

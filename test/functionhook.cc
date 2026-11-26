@@ -407,5 +407,32 @@ namespace pg
             auto hookVm = fixture.run(hook);
             EXPECT_EQ(resultOf(*hookVm), 7);
         }
+
+        TEST(hook_program_test, an_imported_module_does_not_run_its_statements)
+        {
+            MockLogger logger;
+
+            HookFixture fixture("module_statements");
+            std::string error;
+
+            // A module's top-level statement (building a system, printing...) is for the run, not each handler call
+            fixture.write("mod.pg",
+                "var made = 2\n"
+                "fun two() { return made }\n"
+                "result = result + 100\n");
+
+            // The run's `result`, which the module's statement changes there
+            fixture.vm->defineGlobal("result", makeIntValue(0));
+
+            auto hook = fixture.hookOf(
+                "import \"mod\"\n"
+                "var h = fun() { result = result + two() }\n"
+                "capture(h)\n", error);
+
+            ASSERT_NE(hook, nullptr) << error;
+
+            auto hookVm = fixture.run(hook);
+            EXPECT_EQ(resultOf(*hookVm), 2);
+        }
     }
 }
