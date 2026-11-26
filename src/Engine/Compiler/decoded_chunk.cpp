@@ -1436,6 +1436,15 @@ namespace pg
             pairStepWithTests<Step, fusion::FNotEqual>(rules);
         }
 
+        template <typename Op>
+        void pairPropertyCmp(PairRules& rules)
+        {
+            using fusion::Src;
+
+            rules[{&fusion::fusedGetPropertyLocal, &fusion::fusedCmpBranchIfFalse<Op, Src::Stack, Src::Stack, false>}]
+                = &fusion::fusedGetPropertyLocalCmp<Op>;
+        }
+
         // Three that follow each other: a loop's step, the Pop of the locals its body declared (they
         // are popped after the step, which is in the body), its test
         using HandlerTriple = std::array<OpDecodedHandler, 3>;
@@ -1500,6 +1509,17 @@ namespace pg
                 // `line[i] == " "`: the element is compared where it stands
                 r[{&fusedGetIndexLocals, &fusedCmpBranchIfFalse<FEqual, Src::Stack, Src::Const, true>}] = &fusedGetIndexLocalsCmpConst<FEqual>;
                 r[{&fusedGetIndexLocals, &fusedCmpBranchIfFalse<FNotEqual, Src::Stack, Src::Const, true>}] = &fusedGetIndexLocalsCmpConst<FNotEqual>;
+
+                // `t[i].f`: the field of the element read where it stands
+                r[{&fusedGetIndexLocals, &op_get_property_decoded}] = &fusedGetIndexLocalsProperty;
+
+                // `a.f > b.f`, `x < r.f`: the field on the right compared where it stands
+                pairPropertyCmp<FLess>(r);
+                pairPropertyCmp<FLessEqual>(r);
+                pairPropertyCmp<FGreater>(r);
+                pairPropertyCmp<FGreaterEqual>(r);
+                pairPropertyCmp<FEqual>(r);
+                pairPropertyCmp<FNotEqual>(r);
 
                 // `return x`, `return 1`, `return a + b`, the none a function ends on
                 pairOf<&op_get_local_decoded, &op_return_decoded>(r);

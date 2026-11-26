@@ -947,6 +947,56 @@ namespace fusion
         return &cmp + rel;
     }
 
+    // A field this read has learned the slot of, looked at where it stands: false for every other
+    // shape (a proxy, __get, a method, what is no instance), which the generic read does
+    PG_FUSION_INLINE bool peekProperty(VM* vm, const PropertyCache* cache, Value target, Value& read)
+    {
+        if (not IS_INSTANCE(target))
+            return false;
+
+        ObjInstance* instance = vm->asInstance(target);
+
+        if (cache->shape == nullptr or instance->layout() != cache->shape or instance->proxyMeta != nullptr)
+            return false;
+
+        read = instance->fieldValue(cache->slot);
+        return true;
+    }
+
+    // `t[i].f`: the GetIndex(L,L) here and the Get_Property after it, the element only looked at,
+    // never pushed nor retained. What either read leaves runs the two
+    PG_FUSION_FLATTEN inline const DecodedInstruction* fusedGetIndexLocalsProperty(VM* vm, const DecodedInstruction& instr)
+    {
+        const DecodedInstruction& get = *(&instr + 1);
+        Value element, field;
+
+        if (peekIndexLocals(vm, instr, element) and peekProperty(vm, get.propertyCache, element, field))
+        {
+            vm->push(vm->retainValue(field));
+            return &get + 1;
+        }
+
+        return fusedThen<&fusedGetIndexLocals, &op_get_property_decoded>(vm, instr);
+    }
+
+    // `a > r.f` with r in a local: FUSED_GetProperty(L) here and the compare of the stack's value with
+    // it after, the field compared where it stands, never pushed nor retained. What the read leaves
+    // runs the two
+    template <typename Op>
+    PG_FUSION_FLATTEN const DecodedInstruction* fusedGetPropertyLocalCmp(VM* vm, const DecodedInstruction& instr)
+    {
+        const DecodedInstruction& cmp = *(&instr + 1);
+        Value field;
+
+        if (not peekProperty(vm, instr.propertyCache, vm->currentFrame->slots[instr.operands.indexed.byte1], field))
+            return fusedThen<&fusedGetPropertyLocal, &fusedCmpBranchIfFalse<Op, Src::Stack, Src::Stack, false>>(vm, instr);
+
+        const Value a = vm->pop();
+        const bool cond = applyCondFast<Op>(vm, a, field);
+        releaseSrc<Src::Stack>(vm, a);
+        return cmpBranchTo<false, false>(cmp, cond);
+    }
+
     // Unary over a local (Const/ShortInt inputs are constant-folded by the
     // bytecode passes; Stack input is the base op).
     template <UnOp U>
