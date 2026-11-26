@@ -251,6 +251,37 @@ namespace pg
             }
         }
 
+        // Compile and cache the load script: it runs after the init when saved data was loaded
+        if (not loadScript.empty())
+        {
+            auto script = ecsRef->scripts().load(loadScript, this);
+
+            if (not script)
+            {
+                LOG_ERROR("StandardSystemImpl", "Cannot compile or open the load script: " << loadScript);
+            }
+            else
+            {
+                auto state = std::make_shared<HookVmState>();
+                compiledLoadScriptCallback = [this, script, scriptName = loadScript, state](StandardSystemHandle* sys) {
+                    // Pin this run's version of the bytecode
+                    auto code = script->bytecode();
+
+                    if (not code)
+                        return;
+
+                    PROFILE_SCOPE(scriptName, "Script");
+
+                    auto result = runHook(sys, *state, this, code, scriptName, {});
+
+                    if (result != InterpretResult::OK)
+                    {
+                        LOG_ERROR("StandardSystemImpl", "Load script handler error for: " << scriptName);
+                    }
+                };
+            }
+        }
+
         // Compile and cache execute script if provided
         if (not executeScript.empty())
         {
@@ -395,6 +426,13 @@ namespace pg
     void StandardSystemImpl::removeFromRegistry()
     {
         LOG_THIS_MEMBER("StandardSystemImpl");
+
+        // A saved system writes its data as it goes
+        if (saveable and registry)
+        {
+            registry->saveSystem(systemName);
+            registry->unregisterSystemSave(systemName);
+        }
 
         // The script registry keeps this system as a compile context for hot
         // reloads; clear it so a reload after our destruction can't use a

@@ -10,6 +10,7 @@
 #include "Compiler/vm.h"
 #include "ECS/entitysystem.h"
 #include "ECS/system.h"
+#include "ECS/standardevent.h"
 #include "Systems/coresystems.h"
 
 #include "mocklogger.h"
@@ -48,6 +49,11 @@ namespace pg
 
                 SystemFixture()
                 {
+                    // Script systems save by default: each test saves into a fresh file of its own, not the shared save/systems.sz
+                    auto saveFile = fs::temp_directory_path() / (std::string("pg_standardsystem_") + ::testing::UnitTest::GetInstance()->current_test_info()->name() + ".sz");
+                    fs::remove(saveFile);
+                    ecs.getComponentRegistry()->setSystemSaveFile(saveFile.string());
+
                     ecs.setupVm(*vm);
                 }
 
@@ -173,6 +179,78 @@ namespace pg
                 ASSERT_TRUE(velocity->has("vy")) << global;
                 EXPECT_DOUBLE_EQ(velocity->get<double>("vy"), 2.5) << global;
             }
+        }
+
+        namespace
+        {
+            // Build Keeper from scripts in `folder`: count set by init, raised by Add, loaded marked by onLoad
+            void buildKeeper(SystemFixture& fixture, const fs::path& folder, bool save)
+            {
+                auto init = writeScript(folder, "init.pg", "sysData.count = 0\nsysData.loaded = false\n");
+                auto add = writeScript(folder, "add.pg", "sysData.count = sysData.count + 7\n");
+                auto load = writeScript(folder, "load.pg", "sysData.loaded = true\n");
+
+                auto result = fixture.vm->interpretFromText(
+                    "import \"ecs\"\n"
+                    "var keeper = createSystem(\"Keeper\")\n"
+                    "keeper.onInit(\"" + init + "\").onEvent(\"Add\", \"" + add + "\").onLoad(\"" + load + "\")" + (save ? "" : ".noSave()") + ".build()\n");
+
+                ASSERT_EQ(result, InterpretResult::OK);
+            }
+
+            void expectKeeper(SystemFixture& fixture, int count, bool loaded)
+            {
+                auto system = fixture.systemOf("keeper");
+                ASSERT_NE(system, nullptr);
+
+                auto& data = system->getSystemData();
+                EXPECT_EQ(data["count"].get<int>(), count);
+                EXPECT_EQ(data["loaded"].get<bool>(), loaded);
+            }
+
+            // First life: nothing saved yet, Add raises the count to 7; then the system goes away
+            void firstKeeperLife(SystemFixture& fixture, const fs::path& folder, bool save)
+            {
+                buildKeeper(fixture, folder, save);
+
+                fixture.ecs.sendEvent(StandardEvent("Add"));
+                fixture.step();
+
+                expectKeeper(fixture, 7, false);
+
+                fixture.ecs.deleteSystem(fixture.systemOf("keeper")->_id);
+            }
+        }
+
+        TEST(standard_system_test, sysdata_survives_a_rebuild)
+        {
+            MockLogger logger;
+
+            SystemFixture fixture;
+            auto folder = makeFolder("keeper");
+
+            firstKeeperLife(fixture, folder, true);
+
+            // Init set 0, the load put the saved 7 back, then onLoad ran
+            buildKeeper(fixture, folder, true);
+            expectKeeper(fixture, 7, true);
+
+            fs::remove_all(folder);
+        }
+
+        TEST(standard_system_test, no_save_starts_fresh)
+        {
+            MockLogger logger;
+
+            SystemFixture fixture;
+            auto folder = makeFolder("keeper_nosave");
+
+            firstKeeperLife(fixture, folder, false);
+
+            buildKeeper(fixture, folder, false);
+            expectKeeper(fixture, 0, false);
+
+            fs::remove_all(folder);
         }
     }
 }

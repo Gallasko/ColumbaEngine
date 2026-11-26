@@ -296,6 +296,30 @@ namespace pg
                 LOG_INFO("StandardSystemImpl", "Calling compiled init script for system: " << systemName);
                 compiledInitScriptCallback(&handle);
             }
+
+            // Then the saved data goes over what the init set, and the load hook sees it
+            if (saveable and registry)
+            {
+                const bool loaded = registry->loadSystem([this](const UnserializedObject& serialized) { load(serialized); }, systemName);
+
+                if (loaded)
+                {
+                    if (compiledLoadScriptCallback)
+                        compiledLoadScriptCallback(&handle);
+                }
+                else
+                {
+                    firstLoad();
+                }
+
+                registry->registerSystemSaveSystem(systemName, [this](Archive& archive) {
+                    archive.startSerialization(systemName);
+
+                    save(archive);
+
+                    archive.endSerialization();
+                });
+            }
         }
 
         virtual void execute() override
@@ -364,6 +388,14 @@ namespace pg
                     serialize(archive, key, value);
                 }
             }
+            else
+            {
+                // No callback: the system's data is what is saved
+                for (const auto& [key, value] : systemData)
+                {
+                    serialize(archive, key, value);
+                }
+            }
         }
 
         void load(const UnserializedObject& serializedData)
@@ -376,28 +408,39 @@ namespace pg
                 return;
             }
 
+            ElementMap loadData;
+
+            // Iterate through all children in the serialized object
+            // Each child is a key-value pair that was saved
+            for (const auto& child : serializedData.children)
+            {
+                const std::string& key = child.getObjectName();
+
+                // Deserialize the ElementType value
+                ElementType value;
+                defaultDeserialize(serializedData, key, value);
+
+                loadData[key] = value;
+            }
+
+            LOG_INFO("StandardSystemImpl", "Loaded " << loadData.size() << " values from save data");
+
             if (loadCallback)
             {
-                ElementMap loadData;
-
-                // Iterate through all children in the serialized object
-                // Each child is a key-value pair that was saved
-                for (const auto& child : serializedData.children)
-                {
-                    const std::string& key = child.getObjectName();
-
-                    // Deserialize the ElementType value
-                    ElementType value;
-                    defaultDeserialize(serializedData, key, value);
-
-                    loadData[key] = value;
-                }
-
-                LOG_INFO("StandardSystemImpl", "Loaded " << loadData.size() << " values from save data");
-
                 loadCallback(&handle, loadData);
             }
+            else
+            {
+                // No callback: the saved data goes back into the system's data
+                for (const auto& [key, value] : loadData)
+                {
+                    systemData[key] = value;
+                }
+            }
         }
+
+        /** @brief The script run after the init when saved data was loaded (a script system's onLoad) */
+        void setLoadScript(const std::string& path) { loadScript = path; }
 
         void firstLoad()
         {
@@ -424,6 +467,9 @@ namespace pg
         _S_InitCallback initCallback;
         std::string initScript;
         _S_InitCallback compiledInitScriptCallback;
+
+        std::string loadScript;
+        _S_InitCallback compiledLoadScriptCallback;
 
         _S_EventMap eventCallbackList;
         _S_EventScriptMap eventScriptCallbackList;

@@ -53,6 +53,9 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+    // The engine saves the program's systems in save/ next to it
+    fs::create_directories("save", fsError);
+
     pg::ColumbaApp app(options, script.string(), engineRoot);
 
     return app.exec();

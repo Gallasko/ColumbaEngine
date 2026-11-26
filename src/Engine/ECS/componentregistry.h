@@ -518,7 +518,15 @@ namespace pg
 
             if (it != map.end())
             {
-                f(UnserializedObject(it->second, objectName));
+                // A system read from the file keeps its "<name>: " prefix, one saved since this run started
+                // does not (Serializer::readData's TODO) and would read as null: give it the prefix back
+                const std::string prefix = objectName + ": ";
+
+                if (it->second.compare(0, prefix.size(), prefix) == 0)
+                    f(UnserializedObject(it->second, objectName));
+                else
+                    f(UnserializedObject(prefix + it->second, objectName));
+
                 return true;
             }
             else
@@ -596,6 +604,9 @@ namespace pg
         }
 
         void saveRegistry() const { systemSerializer.save(); }
+
+        /** @brief Read and write the systems' saved data in `path` instead of save/systems.sz (what was read before is dropped) */
+        void setSystemSaveFile(const std::string& path) { systemSerializer.setFile(path); }
 
     private:
         // Trampolines stored through ErasedCallback, the context is the listener, the owner or the registry itself

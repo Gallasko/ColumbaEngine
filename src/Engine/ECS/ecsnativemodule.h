@@ -223,6 +223,34 @@ namespace pg
                 return vm->retainValue(args[0]);
             });
 
+            // onLoad(scriptPath) - runs after the init when saved data of the system was loaded
+            vm->addNativeMethod(klass, "onLoad", [](VM* vm, int argCount, Value* args) -> Value {
+                if (argCount < 2)
+                {
+                    throw std::runtime_error("onLoad expects 1 argument (scriptPath string)");
+                }
+
+                ObjInstance* self = vm->asInstance(args[0]);
+
+                if (not IS_STRING(args[1]))
+                {
+                    throw std::runtime_error("onLoad expects a string script path");
+                }
+
+                self->setField("__loadScript", vm->retainValue(args[1]));
+
+                return vm->retainValue(args[0]);
+            });
+
+            // noSave() - the system's sysData is not saved nor loaded
+            vm->addNativeMethod(klass, "noSave", [](VM* vm, int, Value* args) -> Value {
+                ObjInstance* self = vm->asInstance(args[0]);
+
+                self->setField("__noSave", makeBoolValue(true));
+
+                return vm->retainValue(args[0]);
+            });
+
             // onExecute(scriptPath) - sets the execute script (runs every frame)
             vm->addNativeMethod(klass, "onExecute", [](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 2)
@@ -384,6 +412,10 @@ namespace pg
                 std::string initScript = vm->asString(self->getField("__initScript"));
                 std::string executeScript = vm->asString(self->getField("__executeScript"));
                 std::string deltaScript = vm->asString(self->getField("__deltaScript"));
+                std::string loadScript = vm->asString(self->getField("__loadScript"));
+
+                // A script system saves and loads its sysData unless told not to
+                const bool saveLoadEnabled = not AS_BOOL(self->getField("__noSave"));
 
                 // Build event script map
                 _S_EventScriptMap eventScriptMap;
@@ -416,7 +448,7 @@ namespace pg
                     systemName,
                     componentNames,
                     defaultComponentValues,
-                    false, // saveLoadEnabled
+                    saveLoadEnabled,
                     nullptr, // initCallback
                     initScript, // initScriptPath
                     {}, // eventCallbackMap - empty, using scripts instead
@@ -430,6 +462,8 @@ namespace pg
                     nullptr, // deltaCallback
                     deltaScript // deltaScriptPath
                 );
+
+                systemImpl->setLoadScript(loadScript);
 
                 // Register the system with the ECS
                 ecsRefCopy->registerSystem(systemImpl);
@@ -774,6 +808,8 @@ namespace pg
 
                 // Create fields for script paths (stored as strings)
                 systemInstance->setField("__initScript", vm->createString(""));
+                systemInstance->setField("__loadScript", vm->createString(""));
+                systemInstance->setField("__noSave", makeBoolValue(false));
                 systemInstance->setField("__executeScript", vm->createString(""));
                 systemInstance->setField("__deltaScript", vm->createString(""));
                 systemInstance->setField("__eventScripts", vm->createVector()); // Vector of [eventName, scriptPath] pairs
