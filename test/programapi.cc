@@ -404,6 +404,25 @@ namespace pg
             EXPECT_EQ(system->getSystemData()["clicked"].get<std::string>(), "save");
         }
 
+        TEST(program_api_test, a_tree_builds_without_errors)
+        {
+            MockLogger<KeepSink> logger;
+            KeepSink::messages().clear();
+
+            TreeFixture fixture;
+
+            auto result = fixture.vm->interpretFromText(
+                "import \"ui\"\n"
+                "var root = buildTree({kind: \"Panel\", flow: \"vertical\", children: [{kind: \"Text\", text: \"a\", font: \"default\"}, {kind: \"Button\", name: \"b\"}]})\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+
+            fixture.settle();
+
+            for (const auto& message : KeepSink::messages())
+                EXPECT_EQ(message.find("id 0"), std::string::npos) << message;
+        }
+
         TEST(program_api_test, a_bad_tree_is_an_error_naming_the_node)
         {
             MockLogger<KeepSink> logger;

@@ -424,7 +424,7 @@ namespace pg
             // A slot routes every child into the factory's layout instead of the sibling path
             EntityRef slot = leaf.slot;
 
-            if (slot and not slot->has<VerticalLayout>() and not slot->has<HorizontalLayout>())
+            if (slot.id != 0 and not slot->has<VerticalLayout>() and not slot->has<HorizontalLayout>())
             {
                 LOG_ERROR(DOM, "Kind '" << spec.kind << "' returned a slot without a layout component; children are anchored as siblings instead");
 
@@ -522,7 +522,7 @@ namespace pg
 
                     if (spec.flow == Flow::Horizontal)
                     {
-                        if (prevFlow)
+                        if (prevFlow.id != 0)
                         {
                             b.anchors.emplace_back(prevFlow.id, AnchorType::Top, AnchorType::Top, 0.0f);
                             b.anchors.emplace_back(prevFlow.id, AnchorType::Left, AnchorType::Right, spec.spacing);
@@ -535,7 +535,7 @@ namespace pg
                     }
                     else
                     {
-                        if (prevFlow)
+                        if (prevFlow.id != 0)
                         {
                             b.anchors.emplace_back(prevFlow.id, AnchorType::Left, AnchorType::Left, 0.0f);
                             b.anchors.emplace_back(prevFlow.id, AnchorType::Top, AnchorType::Bottom, spec.spacing);
