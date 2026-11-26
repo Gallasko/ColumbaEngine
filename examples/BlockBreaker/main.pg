@@ -17,12 +17,13 @@
 // invokes ball_paddle_collision.pg / ball_brick_collision.pg (registered in
 // application.cpp) with ent1/ent2 globals on each contact.
 //
-// Caution: a hook script must never sendEvent() an event handled by its own
-// system (directly or through a chain that loops back to it). Event handlers
-// run nested inside the sending script, and the sender's sysData write-back
-// then clobbers whatever the nested handler stored. That is why wall spawning
-// uses the needSpawn flag instead of a "SpawnWall" event, and why mutable
-// ball state lives on the Ball component (live setters) instead of sysData.
+// Wall spawning uses the needSpawn flag and the mutable ball state lives on the
+// Ball component (live setters). A hook may also send an event handled by its
+// own system: sysData is live, the nested handler's writes are seen by the
+// sender.
+//
+// The systems do not save their sysData (noSave): each game starts afresh,
+// with a new wall, score and lives.
 //
 // Controls: Left/Right (or A/D) to move, Space to launch the ball.
 
@@ -32,14 +33,14 @@ print("BlockBreaker: registering game systems")
 
 var paddleSys = createSystem("PaddleSystem")
 
-paddleSys.ownComponent("Paddle").onInit("examples/BlockBreaker/scripts/init_paddle.pg").onDelta("examples/BlockBreaker/scripts/update_paddle.pg").build()
+paddleSys.ownComponent("Paddle").onInit("examples/BlockBreaker/scripts/init_paddle.pg").onDelta("examples/BlockBreaker/scripts/update_paddle.pg").noSave().build()
 
 var brickSys = createSystem("BrickSystem")
 
-brickSys.ownComponent("Brick").onInit("examples/BlockBreaker/scripts/init_bricks.pg").onExecute("examples/BlockBreaker/scripts/update_bricks.pg").onEvent("BrickHit", "examples/BlockBreaker/scripts/brick_hit.pg").onEvent("ResetWall", "examples/BlockBreaker/scripts/reset_wall.pg").build()
+brickSys.ownComponent("Brick").onInit("examples/BlockBreaker/scripts/init_bricks.pg").onExecute("examples/BlockBreaker/scripts/update_bricks.pg").onEvent("BrickHit", "examples/BlockBreaker/scripts/brick_hit.pg").onEvent("ResetWall", "examples/BlockBreaker/scripts/reset_wall.pg").noSave().build()
 
 var ballSys = createSystem("BallSystem")
 
-ballSys.ownComponent("Ball").onInit("examples/BlockBreaker/scripts/init_ball.pg").onDelta("examples/BlockBreaker/scripts/update_ball.pg").onEvent("ResetBall", "examples/BlockBreaker/scripts/reset_ball.pg").build()
+ballSys.ownComponent("Ball").onInit("examples/BlockBreaker/scripts/init_ball.pg").onDelta("examples/BlockBreaker/scripts/update_ball.pg").onEvent("ResetBall", "examples/BlockBreaker/scripts/reset_ball.pg").noSave().build()
 
 print("BlockBreaker: game systems registered")
