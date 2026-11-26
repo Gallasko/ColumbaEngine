@@ -14,6 +14,7 @@
 #include "Renderer/renderernativemodule.h"
 #include "Input/input.h"
 #include "UI/themesystem.h"
+#include "Systems/windowrequests.h"
 #include "logger.h"
 
 #include "mocklogger.h"
@@ -30,6 +31,7 @@ namespace pg
                 EntitySystem ecs;
                 MasterRenderer renderer;
                 Input input;
+                WindowRequests window;
                 std::shared_ptr<Logger::LogSink> sink = std::make_shared<TerminalSink>();
                 std::unique_ptr<VM> bootVm = std::make_unique<VM>();
 
@@ -40,7 +42,7 @@ namespace pg
                     // The window's VM is set up before the modules exist
                     ecs.setupVm(*bootVm);
 
-                    registerScriptModules(&ecs, bootVm.get(), &renderer, &input, sink);
+                    registerScriptModules(&ecs, bootVm.get(), &renderer, &input, sink, &window);
                 }
             };
         }
@@ -63,6 +65,30 @@ namespace pg
 
             ASSERT_EQ(result, InterpretResult::OK);
             EXPECT_TRUE(IS_INT(vm->findGlobal("k")));
+        }
+
+        TEST(script_modules_test, every_vm_reaches_the_window)
+        {
+            MockLogger logger;
+
+            ModulesFixture fixture;
+            fixture.window.setCurrentSize(640, 480);
+
+            auto vm = std::make_unique<VM>();
+            fixture.ecs.setupVm(*vm);
+
+            auto result = vm->interpretFromText(
+                "import \"window\"\n"
+                "setTitle(\"Hooks\")\n"
+                "var s = size()\n"
+                "var w = s.width\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+            EXPECT_EQ(AS_INT(vm->findGlobal("w")), 640);
+
+            auto title = fixture.window.takeTitle();
+            ASSERT_TRUE(title.has_value());
+            EXPECT_EQ(*title, "Hooks");
         }
 
         TEST(script_modules_test, the_boot_vm_gets_input_and_theme)

@@ -14,6 +14,8 @@
 #include "Helpers/inputmodule_vm.h"
 #include "Input/input.h"
 #include "Systems/coresystems.h"
+#include "Systems/windowmodule.h"
+#include "Systems/windowrequests.h"
 #include "UI/ttftext.h"
 #include "UI/prefab.h"
 #include "UI/prefabfactory.h"
@@ -427,6 +429,63 @@ namespace pg
 
             fixture.settle();
             EXPECT_EQ(fixture.ecs.getNbEntities(), before);
+        }
+    
+        TEST(program_api_test, requests_wait_for_the_frame)
+        {
+            MockLogger logger;
+
+            WindowRequests requests;
+
+            auto vm = std::make_unique<VM>();
+            vm->addNativeModule("window", WindowModule{&requests});
+
+            auto result = vm->interpretFromText(
+                "import \"window\"\n"
+                "setTitle(\"Tiles\")\n"
+                "setSize(800, 600)\n"
+                "setClearColor(10, 20, 30)\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+
+            auto title = requests.takeTitle();
+            ASSERT_TRUE(title.has_value());
+            EXPECT_EQ(*title, "Tiles");
+
+            auto size = requests.takeSize();
+            ASSERT_TRUE(size.has_value());
+            EXPECT_EQ(size->first, 800);
+            EXPECT_EQ(size->second, 600);
+
+            auto color = requests.clearColor();
+            EXPECT_FLOAT_EQ(color[0], 10.0f / 255.0f);
+            EXPECT_FLOAT_EQ(color[1], 20.0f / 255.0f);
+            EXPECT_FLOAT_EQ(color[2], 30.0f / 255.0f);
+
+            // Taken once: the window applies a request one time
+            EXPECT_FALSE(requests.takeTitle().has_value());
+            EXPECT_FALSE(requests.takeSize().has_value());
+        }
+
+        TEST(program_api_test, size_is_what_the_window_said)
+        {
+            MockLogger logger;
+
+            WindowRequests requests;
+            requests.setCurrentSize(1280, 720);
+
+            auto vm = std::make_unique<VM>();
+            vm->addNativeModule("window", WindowModule{&requests});
+
+            auto result = vm->interpretFromText(
+                "import \"window\"\n"
+                "var s = size()\n"
+                "var w = s.width\n"
+                "var h = s.height\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+            EXPECT_EQ(AS_INT(vm->findGlobal("w")), 1280);
+            EXPECT_EQ(AS_INT(vm->findGlobal("h")), 720);
         }
     }
 }

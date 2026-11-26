@@ -173,6 +173,8 @@ namespace pg
         this->width = width;
         this->height = height;
 
+        windowRequests.setCurrentSize(width, height);
+
         // Todo put back SDL_WINDOW_RESIZABLE flag
         int flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN;
         // int flags = SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN;
@@ -356,7 +358,7 @@ namespace pg
         }
 
         // Every script VM made from now on (hooks, script runners, a host's own VM) gets renderer, input, log and theme
-        registerScriptModules(ecs, vm, masterRenderer, inputHandler, *static_cast<std::shared_ptr<pg::Logger::LogSink>*>(terminalSink));
+        registerScriptModules(ecs, vm, masterRenderer, inputHandler, *static_cast<std::shared_ptr<pg::Logger::LogSink>*>(terminalSink), &windowRequests);
 
         // Script to configure all the users systems
         {
@@ -517,6 +519,8 @@ namespace pg
         this->width = width;
         this->height = height;
 
+        windowRequests.setCurrentSize(width, height);
+
         // std::lock_guard<std::mutex> lock(renderMutex);
 
         // The window is measured in the page's units, and drawn on the pixels it has: more of
@@ -624,13 +628,27 @@ namespace pg
 
         masterRenderer->setCurrentTime(currentTime);
 
+        // What scripts asked of the window since the last frame: SDL is called here, on the main thread
+        if (auto title = windowRequests.takeTitle(); title and window)
+            SDL_SetWindowTitle(window, title->c_str());
+
+        if (auto size = windowRequests.takeSize(); size and window)
+        {
+            SDL_SetWindowSize(window, size->first, size->second);
+            resize(size->first, size->second);
+        }
+
+        if (windowRequests.takeColorChange())
+            masterRenderer->requestRender();
+
         masterRenderer->setWindowSize(this->width, this->height);
 
         bool shouldRedraw = masterRenderer->needRedraw();
 
         if (shouldRedraw)
         {
-            glClearColor(0.0513f, 0.0501f, 0.123f, 1.0f);
+            const auto clear = windowRequests.clearColor();
+            glClearColor(clear[0], clear[1], clear[2], 1.0f);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
 #ifdef PROFILE

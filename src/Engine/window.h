@@ -25,6 +25,7 @@
 #include <ECS/entityref.h>
 
 #include <Profiler/framelimiter.h>
+#include <Systems/windowrequests.h>
 
 namespace pg
 {
@@ -85,6 +86,9 @@ namespace pg
         /** Paces the render loop when a target FPS is set (0 = uncapped).
          *  Wired to EngineConfig::targetFPS; runtime-adjustable. */
         FrameLimiter renderFrameLimiter;
+
+        /** What scripts ask of the window (the window module): applied at the start of each frame */
+        WindowRequests windowRequests;
 
     protected:
         void swapBuffer();

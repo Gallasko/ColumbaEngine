@@ -1,0 +1,84 @@
+#pragma once
+
+#include <stdexcept>
+
+#include "Compiler/native_module.h"
+#include "Compiler/vm.h"
+#include "Systems/windowrequests.h"
+
+namespace pg
+{
+    /**
+     * Window Module
+     * Sets the window's title, size and clear colour, and reads its size
+     *
+     * A change is a request the window applies at its next frame, on the main thread: a hook may ask from
+     * any thread. size() is what the window last told, so it reads the new size once the frame applied it.
+     */
+    class WindowModule : public NativeModule
+    {
+    public:
+        WindowModule(WindowRequests* requestsRef)
+        {
+            WindowRequests* requests = requestsRef;
+
+            /** setTitle(text) */
+            addNativeFunction("setTitle", [requests](VM* vm, int argCount, Value* args) -> Value {
+                if (argCount != 1 or not IS_STRING(args[0]))
+                    throw std::runtime_error("setTitle expects 1 argument: the title, a string");
+
+                requests->setTitle(vm->asString(args[0]));
+
+                return makeNoneValue();
+            });
+
+            /** setSize(width, height) */
+            addNativeFunction("setSize", [requests](VM*, int argCount, Value* args) -> Value {
+                if (argCount != 2 or not IS_INT(args[0]) or not IS_INT(args[1]) or AS_INT(args[0]) <= 0 or AS_INT(args[1]) <= 0)
+                    throw std::runtime_error("setSize expects 2 arguments: a width and a height, positive integers");
+
+                requests->setSize(static_cast<int>(AS_INT(args[0])), static_cast<int>(AS_INT(args[1])));
+
+                return makeNoneValue();
+            });
+
+            /** setClearColor(r, g, b), each 0..255 */
+            addNativeFunction("setClearColor", [requests](VM*, int argCount, Value* args) -> Value {
+                if (argCount != 3)
+                    throw std::runtime_error("setClearColor expects 3 arguments: r, g, b (0..255)");
+
+                float channels[3];
+
+                for (int i = 0; i < 3; ++i)
+                {
+                    if (IS_INT(args[i]))
+                        channels[i] = static_cast<float>(AS_INT(args[i]));
+                    else if (IS_DOUBLE(args[i]))
+                        channels[i] = static_cast<float>(AS_DOUBLE(args[i]));
+                    else
+                        throw std::runtime_error("setClearColor: r, g and b must be numbers (0..255)");
+                }
+
+                requests->setClearColor(channels[0], channels[1], channels[2]);
+
+                return makeNoneValue();
+            });
+
+            /** size() gives {width, height} */
+            addNativeFunction("size", [requests](VM* vm, int argCount, Value*) -> Value {
+                if (argCount != 0)
+                    throw std::runtime_error("size expects no argument");
+
+                const auto [width, height] = requests->currentSize();
+
+                Value table = vm->createTable();
+                ObjInstance* instance = vm->asInstance(table);
+
+                instance->setField("width", makeIntValue(width), vm);
+                instance->setField("height", makeIntValue(height), vm);
+
+                return table;
+            });
+        }
+    };
+}
