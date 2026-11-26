@@ -20,6 +20,16 @@ namespace pg
      */
     class UIModule : public NativeModule
     {
+        // The kinds that draw a text, and the nodes of them (anywhere in the tree) that name no font get "default"
+        static void giveDefaultFont(NodeSpec& node)
+        {
+            if ((node.kind == "Text" or node.kind == "TTFText" or node.kind == "TitleBar" or node.kind == "Button") and node.props.find("font") == node.props.end())
+                node.props["font"] = std::string("default");
+
+            for (auto& child : node.children)
+                giveDefaultFont(child);
+        }
+
     public:
         UIModule(EntitySystem* ecsRef)
         {
@@ -45,6 +55,11 @@ namespace pg
                 if (not registry)
                     throw std::runtime_error("ui.buildTree: the host must create the prefab factories");
 
+                // From onDelta or onExecute the entities would only exist from the next pass: find would not see them.
+                // main.pg and the onEvent handlers run alone, and what they make exists at once
+                if (ecsRefCopy->isRunning())
+                    throw std::runtime_error("ui.buildTree builds at once: call it in main.pg or an onEvent handler, not in onDelta or onExecute");
+
                 auto knownKind = [registry](const std::string& kind) {
                     return registry->hasFactory(kind) or kind == "Layout:Horizontal" or kind == "Layout:Vertical";
                 };
@@ -61,6 +76,10 @@ namespace pg
 
                     throw std::runtime_error(message);
                 }
+
+                // A text given no font draws nothing: it gets the host's "default" one when there is one
+                if (auto ttf = ecsRefCopy->getSystem<TTFTextSystem>(); ttf and ttf->hasFont("default"))
+                    giveDefaultFont(spec);
 
                 EntityRef root = buildTree(ecsRefCopy, spec);
 
@@ -129,8 +148,10 @@ namespace pg
                 if (not ttf)
                     throw std::runtime_error("ui.loadFont: no text system: the host must create a TTFTextSystem");
 
+                // Systems run side by side in onDelta and onExecute: the text system may be reading its fonts.
+                // main.pg and the onEvent handlers run alone
                 if (ecsRefCopy->isRunning())
-                    throw std::runtime_error("ui.loadFont loads at once: call it in main.pg, before the program runs");
+                    throw std::runtime_error("ui.loadFont loads at once: call it in main.pg or an onEvent handler, not in onDelta or onExecute");
 
                 const std::string path = vm->asString(args[0]);
                 const std::string name = vm->asString(args[1]);

@@ -125,7 +125,7 @@ Keep the entity in a `var` first: `getEntity(id)["TTFText"].text = "x"` on the t
 
 **The mouse.** `mousePosition()` gives `{x, y}` in window pixels, from the top-left corner. `isMouseDown(MOUSE_LEFT)` is true while the button is held (`MOUSE_MIDDLE`, `MOUSE_RIGHT` too). A click is also the event `OnMouseClick` (`event.values.x`, `event.values.y`), and the wheel is the event `OnSDLMouseWheel` (`event.values.x`, `event.values.y`).
 
-**Fonts.** `columba` loads one font under the name `"default"`. `loadFont(path, name, size)` adds one (`size` is the glyphs' pixel size, 48 if left out); texts then give `name` as their font. Load fonts in `main.pg`, before the program runs: from a system's hook it is an error.
+**Fonts.** `columba` loads one font under the name `"default"`. `loadFont(path, name, size)` adds one (`size` is the glyphs' pixel size, 48 if left out); texts then give `name` as their font. Load fonts in `main.pg` or in an `onEvent` handler, which runs while no other system does. From `onDelta`, `onExecute` or `onProcessEvent` it is an error.
 
 ```
 import "ui"
@@ -138,7 +138,7 @@ createText("mono", "Score 0", 20, 20)
 ```
 var root = buildTree({kind: "Panel", x: 20, y: 30, width: 220, height: 140,
     flow: "vertical", padding: 10, spacing: 8,
-    children: [{kind: "Text", name: "title", text: "Tiles", font: "default"},
+    children: [{kind: "Text", name: "title", text: "Tiles"},
                {kind: "Button", name: "save", text: "Save", scale: 0.5}]})
 
 var title = find(root, "title")
@@ -154,10 +154,10 @@ A node is a table:
 | Kind | What it is | Settings |
 |---|---|---|
 | `Panel` | a backdrop | `width`, `height`, `r`, `g`, `b`, `a`, `z` |
-| `Text` | a text | `text`, `font`, `scale`, `r`, `g`, `b`, `a`, `x`, `y`, `z` |
+| `Text` | a text | `text`, `font` (`"default"`), `scale`, `r`, `g`, `b`, `a`, `x`, `y`, `z` |
 | `Shape2D` | a square or a circle (`shape`) | `width`, `height`, `r`, `g`, `b`, `a` |
 | `Texture` | a loaded texture (`texture`) | `width`, `height` |
-| `TitleBar` | a backdrop with a title at its top-left | `text`, `font`, `width`, `height`, `padding` |
+| `TitleBar` | a backdrop with a title at its top-left | `text`, `font` (`"default"`), `width`, `height`, `padding` |
 | `Button` | a backdrop with its text centred | `text`, `font` (`"default"`), `scale`, `width` (120), `height` (36), `r`, `g`, `b`, `a`, `textR`, `textG`, `textB`, `textA`, `event` |
 | `Layout:Vertical`, `Layout:Horizontal` | a list its children are added to | `width`, `height`, `spacing`, `scrollable` |
 
@@ -171,7 +171,9 @@ tools.onEvent("OnButton", fun() {
 tools.build()
 ```
 
-A tree with a mistake builds nothing: the error names each bad node, as `tree.children[2]: a node must be a map`. A node needs a `kind`.
+A tree with a mistake builds nothing: the error names each bad node, as `tree.children[2]: a node must be a map`. A node needs a `kind`. A text that names no `font` gets `"default"`.
+
+Build trees in `main.pg` or in an `onEvent` handler: their nodes exist at once, so `find` reaches them. From `onDelta`, `onExecute` or `onProcessEvent`, where systems run side by side, `buildTree` is an error. To show a panel later, send an event and build it in that event's handler.
 
 **The window.** `setTitle(text)`, `setSize(width, height)` and `setClearColor(r, g, b)` (0 to 255, the colour behind everything) change the window at its next frame. `size()` gives `{width, height}`, what the window has now: a size asked for shows there from the next frame. `--width` and `--height` set the size it opens with.
 

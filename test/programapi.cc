@@ -506,5 +506,102 @@ namespace pg
             EXPECT_EQ(AS_INT(vm->findGlobal("w")), 1280);
             EXPECT_EQ(AS_INT(vm->findGlobal("h")), 720);
         }
+    
+        TEST(program_api_test, a_font_from_an_event_handler_loads)
+        {
+            MockLogger logger;
+
+            FontFixture fixture;
+
+            // Event handlers run alone (no other system runs then): a font may load there
+            auto main = writeProgram("font_from_event",
+                "import \"ecs\"\n"
+                "import \"ui\"\n"
+                "createSystem(\"Fonts\").onEvent(\"Load\", fun() { loadFont(\"" + fs::absolute("fonts/Inter-Regular.ttf").string() + "\", \"ev\") }).build()\n");
+
+            ASSERT_EQ(fixture.vm->interpretFromFile(main), InterpretResult::OK);
+
+            fixture.ecs.sendEvent(StandardEvent("Load"));
+            fixture.ecs.executeOnce();
+
+            EXPECT_TRUE(fixture.ttf->hasFont("ev"));
+        }
+
+        TEST(program_api_test, a_tree_from_a_delta_hook_is_refused)
+        {
+            MockLogger logger;
+
+            TreeFixture fixture;
+
+            // A delta hook runs alongside other systems: what it builds would only exist from the next pass
+            auto main = writeProgram("tree_from_delta",
+                "import \"ecs\"\n"
+                "import \"ui\"\n"
+                "var maker = createSystem(\"Maker\")\n"
+                "maker.onInit(fun() { sysData.step = 0 })\n"
+                "maker.onDelta(fun() { sysData.step = 1; var root = buildTree({kind: \"Panel\"}); sysData.step = 2 })\n"
+                "maker.build()\n");
+
+            ASSERT_EQ(fixture.vm->interpretFromFile(main), InterpretResult::OK);
+
+            fixture.settle();
+            const size_t before = fixture.ecs.getNbEntities();
+
+            fixture.ecs.sendEvent(TickEvent{16.0f});
+            fixture.settle();
+
+            auto system = fixture.systemOf("maker");
+            ASSERT_NE(system, nullptr);
+            EXPECT_EQ(system->getSystemData()["step"].get<int>(), 1);
+            EXPECT_EQ(fixture.ecs.getNbEntities(), before);
+        }
+
+        TEST(program_api_test, a_tree_from_an_event_handler_is_found_at_once)
+        {
+            MockLogger logger;
+
+            TreeFixture fixture;
+
+            auto main = writeProgram("tree_from_event",
+                "import \"ecs\"\n"
+                "import \"ui\"\n"
+                "var maker = createSystem(\"Maker\")\n"
+                "maker.onInit(fun() { sysData.text = \"\" })\n"
+                "maker.onEvent(\"Make\", fun() {\n"
+                "    var root = buildTree({kind: \"Panel\", children: [{kind: \"Text\", name: \"title\", text: \"Tiles\"}]})\n"
+                "    var title = find(root, \"title\")\n"
+                "    sysData.text = title[\"TTFText\"].text\n"
+                "})\n"
+                "maker.build()\n");
+
+            ASSERT_EQ(fixture.vm->interpretFromFile(main), InterpretResult::OK);
+
+            fixture.ecs.sendEvent(StandardEvent("Make"));
+            fixture.settle();
+
+            auto system = fixture.systemOf("maker");
+            ASSERT_NE(system, nullptr);
+            EXPECT_EQ(system->getSystemData()["text"].get<std::string>(), "Tiles");
+        }
+
+        TEST(program_api_test, a_text_without_a_font_uses_the_default)
+        {
+            MockLogger logger;
+
+            TreeFixture fixture;
+
+            auto result = fixture.vm->interpretFromText(
+                "import \"ui\"\n"
+                "var root = buildTree({kind: \"Panel\", children: [{kind: \"Text\", name: \"t\", text: \"Hi\"},\n"
+                "                                                  {kind: \"Text\", name: \"own\", text: \"Hi\", font: \"mine\"}]})\n"
+                "var t = find(root, \"t\")\n"
+                "var font = t[\"TTFText\"].fontPath\n"
+                "var own = find(root, \"own\")\n"
+                "var ownFont = own[\"TTFText\"].fontPath\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+            EXPECT_EQ(fixture.vm->asString(fixture.vm->findGlobal("font")), "default");
+            EXPECT_EQ(fixture.vm->asString(fixture.vm->findGlobal("ownFont")), "mine");
+        }
     }
 }
