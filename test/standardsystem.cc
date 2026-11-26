@@ -486,5 +486,35 @@ namespace pg
 
             EXPECT_EQ(result, InterpretResult::RUNTIME_ERROR);
         }
+
+        TEST(standard_system_test, sysdata_knows_its_keys_and_none_removes_one)
+        {
+            MockLogger logger;
+
+            SystemFixture fixture;
+            auto folder = makeFolder("contain");
+
+            auto init = writeScript(folder, "init.pg",
+                "import \"algorithm\"\n"
+                "sysData.k = 5\n"
+                "sysData.had = contain(sysData, \"k\")\n"
+                "sysData.k = none\n"
+                "sysData.gone = not contain(sysData, \"k\")\n");
+
+            auto result = fixture.vm->interpretFromText(
+                "import \"ecs\"\n"
+                "var keys = createSystem(\"Keys\")\n"
+                "keys.onInit(\"" + init + "\").build()\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+
+            auto& data = fixture.systemOf("keys")->getSystemData();
+
+            EXPECT_TRUE(data["had"].get<bool>());
+            EXPECT_TRUE(data["gone"].get<bool>());
+            EXPECT_TRUE(data.find("k") == data.end());
+
+            fs::remove_all(folder);
+        }
     }
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Compiler/native_module.h"
+#include "Compiler/componentproxy.h"
 
 #include <cctype>
 #include <cmath>
@@ -75,6 +76,12 @@ namespace pg
             if (argCount != 2)
             {
                 throw std::runtime_error("contain expects exactly 2 arguments (table, key)");
+            }
+
+            // A proxy (sysData, a component) has its keys behind it, not in fields: it has a key it gives a value for
+            if (IS_INSTANCE(args[0]) and vm->asInstance(args[0])->proxyMeta != nullptr and IS_STRING(args[1]))
+            {
+                return makeBoolValue(not IS_NONE(ComponentProxy::getProperty(vm, vm->asInstance(args[0]), vm->asString(args[1]))));
             }
 
             // First argument must be an instance (table): a string or an integer key

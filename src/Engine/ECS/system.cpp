@@ -39,9 +39,15 @@ namespace pg
             return vm->elementToValue(it->second);
         }
 
+        // sysData.key = none removes the key
         void setSystemDataEntry(void* data, const std::string& name, VM* vm, Value value)
         {
-            (*static_cast<ElementMap*>(data))[name] = vm->valueToElement(value);
+            auto map = static_cast<ElementMap*>(data);
+
+            if (IS_NONE(value))
+                map->erase(name);
+            else
+                (*map)[name] = vm->valueToElement(value);
         }
 
         const ComponentProxyMetadata* systemDataMetadata()
