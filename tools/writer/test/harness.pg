@@ -86,6 +86,8 @@ fun tempSite()
     config.notes = site + "/notes"
     config.site = site
     config.author = "PigeonCodeur"
+    // Never the real Chrome: a figure's picture comes from the stand-in
+    config.chrome = tool + "/test/fake-chrome.sh"
     config.models = {ideas: "opus", plan: "opus", draft: "sonnet", code: "sonnet", stitch: "opus", share: "sonnet"}
     os.makeDir(site + "/notes")
     writeJson(site + "/writer/config.json", config)

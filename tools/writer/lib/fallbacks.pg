@@ -81,7 +81,7 @@ fun commandVisualClaude(config, slug, args)
     {
         told = "The author's note (follow it): " + note
     }
-    var values = {marker: f.marker, n: toString(f.chapter), title: chapter.title, facts: toString(chapter.facts), text: text, note: told}
+    var values = {marker: f.marker, n: toString(f.chapter), title: chapter.title, facts: toString(chapter.facts), text: text, note: told, svgRules: prompt(config, "svgrules")}
     var promptText = fill(prompt(config, "visualsvg"), values)
     var schema = {type: "object", properties: {svg: {type: "string"}, caption: {type: "string"}, alt: {type: "string"}}, required: ["svg", "caption", "alt"]}
     var answer = askClaude(config, "visualsvg", promptText, schema, "", [])
@@ -91,11 +91,17 @@ fun commandVisualClaude(config, slug, args)
         recordStep(config, slug, "visual-claude", "claude", {id: f.id, note: note, prompt: promptText, model: modelFor(config, "visualsvg"), svg: answer.svg, refused: cleaned.problem}, [])
         fail("Claude's SVG cannot be used: " + cleaned.problem)
     }
+    // Looked at on its picture, and fixed, before the author sees it
+    var checked = checkDrawing(config, slug, f, cleaned.svg, note)
     var k = nextCandidate(f)
-    writeText(figureDir(config, slug, f.id) + "/" + toString(k) + ".svg", cleaned.svg)
+    writeText(figureDir(config, slug, f.id) + "/" + toString(k) + ".svg", checked.svg)
     push(f.candidates, {n: k, kind: "svg", source: "claude", caption: answer.caption, alt: answer.alt, flags: []})
     saveFigure(config, slug, f)
-    recordStep(config, slug, "visual-claude", "claude", {id: f.id, n: k, note: note, prompt: promptText, model: modelFor(config, "visualsvg"), svg: answer.svg}, [])
+    recordStep(config, slug, "visual-claude", "claude", {id: f.id, n: k, note: note, prompt: promptText, model: modelFor(config, "visualsvg"), svg: answer.svg, checked: checked.problems}, [])
+    for (var problem : checked.problems)
+    {
+        print(f.id + ": fixed on its picture: " + problem)
+    }
     print(f.id + ": Claude's SVG is candidate " + toString(k))
 }
 

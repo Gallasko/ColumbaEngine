@@ -84,26 +84,20 @@ fun renderHeight(svg)
     return min2(2000, toInt(760.0 * h / w) + 80)
 }
 
-// The candidate drawn as a PNG the way the site shows it; its path, or none (no Chrome, a raster)
-fun renderCandidate(config, slug, figure, c)
+// An SVG drawn as a PNG the way the site shows it, in renderDir as <name>.png; its path, or none
+// (no Chrome)
+fun renderSvg(config, renderDir, name, svg)
 {
-    var dir = figureDir(config, slug, figure.id)
-    if (typeOf(c.file) == "string")
-    {
-        return dir + "/" + c.file
-    }
-    var svg = exactText(dir + "/" + toString(c.n) + ".svg")
     var chrome = chromeOf(config)
     if (typeOf(svg) == "none" or typeOf(chrome) == "none")
     {
         return none
     }
-    var renderDir = dir + "/render"
     os.makeDir(renderDir)
     var css = ""
-    for (var name : ["global.css", "prose.css"])
+    for (var sheet : ["global.css", "prose.css"])
     {
-        var text = fileText(config.site + "/src/styles/" + name)
+        var text = fileText(config.site + "/src/styles/" + sheet)
         if (typeOf(text) == "string")
         {
             css = css + text + "\n"
@@ -113,9 +107,9 @@ fun renderCandidate(config, slug, figure, c)
     {
         css = FIGURE_CSS
     }
-    var html = renderDir + "/" + toString(c.n) + ".html"
+    var html = renderDir + "/" + name + ".html"
     writeText(html, "<!doctype html><html><head><meta charset=\"utf-8\"><style>" + css + "body{margin:16px;background:var(--bg-primary)}</style></head><body><div class=\"prose\"><figure class=\"article-figure\">" + svg + "</figure></div></body></html>")
-    var png = renderDir + "/" + toString(c.n) + ".png"
+    var png = renderDir + "/" + name + ".png"
     os.call(["rm", "-f", png])
     // Chrome's profile in a folder of its own, removed after (and the one renders once left here)
     os.call(["rm", "-rf", renderDir + "/chrome"])
@@ -130,6 +124,17 @@ fun renderCandidate(config, slug, figure, c)
         return none
     }
     return png
+}
+
+// The candidate drawn as a PNG the way the site shows it; its path, or none (no Chrome, a raster)
+fun renderCandidate(config, slug, figure, c)
+{
+    var dir = figureDir(config, slug, figure.id)
+    if (typeOf(c.file) == "string")
+    {
+        return dir + "/" + c.file
+    }
+    return renderSvg(config, dir + "/render", toString(c.n), exactText(dir + "/" + toString(c.n) + ".svg"))
 }
 
 // What the console's prompt says of a figure: {text, files, dirs}
@@ -390,4 +395,49 @@ fun handDrawn(config, slug, kept, dropped)
         push(out, {file: rel, before: exactText(articleDir(config, slug) + "/" + rel), after: json.stringify(records[id], 2) + "\n"})
     }
     return out
+}
+
+// An SVG Claude drew, checked on its picture before the author sees it: rendered, looked at by
+// Claude, fixed when something is wrong, `config.figureChecks` times at most (1 when unset; none
+// without Chrome). `asked` is what the author asked for, or "". {svg, problems: [text]}
+fun checkDrawing(config, slug, figure, svg, asked)
+{
+    var passes = 1
+    if (typeOf(config.figureChecks) == "int")
+    {
+        passes = config.figureChecks
+    }
+    var problems = []
+    var told = ""
+    if (asked != "")
+    {
+        told = "What the author asked for: " + asked
+    }
+    var renderDir = figureDir(config, slug, figure.id) + "/render"
+    var schema = {type: "object", properties: {problems: {type: "string"}, svg: {type: "string"}}, required: ["problems", "svg"], allowEmpty: ["problems", "svg"]}
+    var pass = 1
+    while (pass <= passes)
+    {
+        var png = renderSvg(config, renderDir, "check-" + toString(pass), svg)
+        if (typeOf(png) == "none")
+        {
+            return {svg: svg, problems: problems}
+        }
+        var values = {marker: figure.marker, asked: told, svg: svg, png: png, svgRules: prompt(config, "svgrules")}
+        var answer = askClaude(config, "visualcheck", fill(prompt(config, "visualcheck"), values), schema, "Read", [renderDir])
+        if (answer.svg == "")
+        {
+            return {svg: svg, problems: problems}
+        }
+        var cleaned = cleanSvg(answer.svg)
+        if (typeOf(cleaned.problem) == "string")
+        {
+            push(problems, "a fix that could not be used (" + cleaned.problem + "): " + answer.problems)
+            return {svg: svg, problems: problems}
+        }
+        push(problems, answer.problems)
+        svg = cleaned.svg
+        pass++
+    }
+    return {svg: svg, problems: problems}
 }

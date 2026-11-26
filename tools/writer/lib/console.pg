@@ -106,7 +106,7 @@ fun conversationTurns(config, slug)
             {
                 file = e.file
             }
-            var turn = {request: e.request, reply: e.reply, file: file, selection: selected, proposal: none, outcome: ""}
+            var turn = {request: e.request, reply: e.reply, file: file, selection: selected, figure: textOr(e.figure, ""), proposal: none, outcome: ""}
             push(turns, turn)
             byAsk[e.id] = turn
         }
@@ -261,6 +261,17 @@ fun commandAsk(config, slug, request, options)
     var changeable = changeableFiles(config, slug)
     // A figure asked about: its source and a picture of it; its source files changeable
     var figureText = "(none)"
+    // Off its marker, the conversation is still about the figure it last asked about
+    if (options.figure == "")
+    {
+        for (var turn : conversationTurns(config, slug))
+        {
+            if (turn.figure != "" and typeOf(loadFigure(config, slug, turn.figure)) == "table")
+            {
+                options.figure = turn.figure
+            }
+        }
+    }
     var dirs = [config.engine]
     if (options.figure != "")
     {
@@ -281,7 +292,7 @@ fun commandAsk(config, slug, request, options)
         push(listed, "- " + rel)
     }
     var accepted = acceptedProposals(config, slug)
-    var values = {plan: exactText(dir + "/plan.md"), fileName: fileName, file: fileBody, selection: selected, conversation: conversationText(conversationTurns(config, slug)), changeable: join(listed, "\n"), request: request, figure: figureText, accepted: acceptedText(accepted)}
+    var values = {plan: exactText(dir + "/plan.md"), fileName: fileName, file: fileBody, selection: selected, conversation: conversationText(conversationTurns(config, slug)), changeable: join(listed, "\n"), request: request, figure: figureText, svgRules: prompt(config, "svgrules"), accepted: acceptedText(accepted)}
     var text = fill(prompt(config, "ask"), values)
     var answer = askClaude(config, "ask", text, askSchema(), "Read,Grep,Glob", dirs)
 
@@ -325,7 +336,7 @@ fun commandAsk(config, slug, request, options)
         }
     }
 
-    var asked = appendEvent(config, slug, {kind: "ask", by: "author", request: request, file: options.file, selection: selection, prompt: text, model: modelFor(config, "ask"), reply: reply, revert: revert})
+    var asked = appendEvent(config, slug, {kind: "ask", by: "author", request: request, file: options.file, figure: options.figure, selection: selection, prompt: text, model: modelFor(config, "ask"), reply: reply, revert: revert})
     print("claude: " + reply)
 
     if (typeOf(reverting) == "table")
@@ -393,7 +404,48 @@ fun commandAsk(config, slug, request, options)
         i++
     }
 
-    var proposal = appendEvent(config, slug, {kind: "proposal", by: "claude", ask: asked.id, why: answer.why, changes: kept, dropped: dropped})
+    // A figure's SVG as the proposal leaves it, looked at on its picture and fixed before the
+    // author sees it
+    var checks = []
+    if (len(kept) > 0)
+    {
+        var drawn = proposalResult(config, slug, {changes: kept})
+        if (typeOf(drawn.problem) == "none")
+        {
+            for (var file : drawn.files)
+            {
+                var parts = split(file, "/")
+                if (len(parts) == 3 and parts[0] == "visuals" and endsWith(file, ".svg"))
+                {
+                    var checked = checkDrawing(config, slug, loadFigure(config, slug, parts[1]), drawn.applied[file], request)
+                    if (len(checked.problems) > 0)
+                    {
+                        var others = []
+                        for (var c : kept)
+                        {
+                            if (c.file != file)
+                            {
+                                push(others, c)
+                            }
+                        }
+                        push(others, {file: file, before: drawn.current[file], after: checked.svg})
+                        kept = others
+                        for (var problem : checked.problems)
+                        {
+                            push(checks, problem)
+                            print("fixed on its picture: " + file + ": " + problem)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (len(checks) > 0)
+    {
+        reply = reply + "\n\n(Checked on its picture and fixed: " + join(checks, "; ") + ")"
+    }
+
+    var proposal = appendEvent(config, slug, {kind: "proposal", by: "claude", ask: asked.id, why: answer.why, changes: kept, dropped: dropped, checked: checks})
     if (len(kept) == 0)
     {
         appendEvent(config, slug, {kind: "failed", by: "tool", proposal: proposal.id, why: "no change matched"})

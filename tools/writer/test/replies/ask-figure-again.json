@@ -1,0 +1,1 @@
+{"reply": "Outlined now.", "why": "The box outlined.", "changes": [{"file": "visuals/02-1/1.svg", "before": "class=\"fig-accent\"", "after": "class=\"fig-node\""}]}
