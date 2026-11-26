@@ -70,6 +70,19 @@ namespace pg
             return 0x0;
         }
 
+        // The host's transform sees the program it asked for, not the modules that program imports
+        if (vm->astTransform and vm->astCompileDepth == 1)
+        {
+            std::string transformError;
+
+            if (not vm->astTransform(statements, transformError))
+            {
+                LOG_ERROR(DOM, transformError);
+                hadError = true;
+                return 0x0;
+            }
+        }
+
         // AST optimization passes: structure-level transformations only this
         // front-end can do (loop-invariant hoisting; later entity-loop and
         // component-access lowering). O0 / --no-opt disables them together
@@ -179,6 +192,12 @@ namespace pg
 
         compiler.initCompiler(type, name);
         compiler.beginScope();
+
+        {
+            auto function = vm->asFunction(Compiler::current->currentFunction);
+            function->sourceLine = static_cast<int>(token.line);
+            function->sourceColumn = static_cast<int>(token.column);
+        }
 
         setLine(token);
 

@@ -556,6 +556,11 @@ namespace pg
         // The file its source was compiled from, for the profile by source; empty when made from bytecode
         std::string sourceFile;
 
+        // Where it starts in that file: the `fun` keyword of an anonymous function, the name of a declared one.
+        // 0 when unknown (the Pratt front end, or bytecode); not serialized
+        int sourceLine = 0;
+        int sourceColumn = 0;
+
         ~ObjFunction();
     };
 }

@@ -177,6 +177,23 @@ namespace pg
         return interpret(tokens, compileOnly, dumpByteCode);
     }
 
+    bool VM::compileToBytecode(const std::queue<Token>& tokens, std::vector<char>& out)
+    {
+        std::ostringstream stream(std::ios::binary);
+
+        bytecodeSink = &stream;
+        auto result = interpret(tokens, true);
+        bytecodeSink = nullptr;
+
+        if (result != InterpretResult::OK)
+            return false;
+
+        const auto bytes = stream.str();
+        out.assign(bytes.begin(), bytes.end());
+
+        return true;
+    }
+
     InterpretResult VM::interpret(const std::queue<Token>& tokens, bool compileOnly, const std::string& dumpByteCode)
     {
         // Record start time for pre-run profiling (everything before run())
@@ -303,6 +320,18 @@ namespace pg
             {
                 // Store function for profiling reports
                 compiledFunctions.push_back(func);
+            }
+        }
+
+        // The bytecode to a stream (compileToBytecode)
+        if (bytecodeSink)
+        {
+            ChunkSerializer serializer;
+
+            if (not serializer.serialize(asFunction(function)->chunk, *bytecodeSink, this))
+            {
+                LOG_ERROR("VM", "Failed to write the bytecode to memory");
+                return InterpretResult::COMPILE_ERROR;
             }
         }
 

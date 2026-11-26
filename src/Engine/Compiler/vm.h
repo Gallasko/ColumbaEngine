@@ -37,6 +37,8 @@
 
 namespace pg
 {
+    struct Statement;
+
     // How deep calls go (about Python's 1000): a frame is a few pointers, and script calls never
     // recurse on the C++ stack
     static constexpr size_t FRAMES_MAX = 1024;
@@ -320,6 +322,9 @@ namespace pg
         InterpretResult interpretFromFile(const std::string& filename, bool compileOnly = false, const std::string& dumpByteCode = "");
 
         InterpretResult interpret(const std::queue<Token>& tokens, bool compileOnly = false, const std::string& dumpByteCode = "");
+
+        /** @brief Compile like interpret(tokens, true, path), the passes included, the bytecode into `out` instead of a file */
+        bool compileToBytecode(const std::queue<Token>& tokens, std::vector<char>& out);
 
         InterpretResult interpretFromBytecodeFile(const std::string& filename);
 
@@ -887,6 +892,14 @@ namespace pg
         // How many AstCompiler::compile calls are running: 1 for a script, more for the modules it
         // imports (compiled while it is). A pass that reads the whole program reads it at depth 1
         int astCompileDepth = 0;
+
+        // Set by a host to change the program the AST front end parsed before it is compiled (a hook program
+        // made from one function, for example). Only the top-level program, not the modules it imports.
+        // A false return is a compile error, logged with the error message. Empty for every ordinary compile.
+        std::function<bool(std::queue<std::shared_ptr<Statement>>& statements, std::string& error)> astTransform;
+
+        // Where interpret writes the script's bytecode when set (compileToBytecode)
+        std::ostream* bytecodeSink = nullptr;
 
         // Decode-time superinstruction fusion (see decoded_fusion.h). On by
         // default — part of decoding, applies to compiled AND deserialized
