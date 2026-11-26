@@ -33,6 +33,14 @@ namespace pg
                 return nativeIsKeyGrabbed(vm, argCount, args, inputPtr);
             });
 
+            addNativeFunction("mousePosition", [inputPtr](VM* vm, int argCount, Value* args) -> Value {
+                return nativeMousePosition(vm, argCount, args, inputPtr);
+            });
+
+            addNativeFunction("isMouseDown", [inputPtr](VM* vm, int argCount, Value* args) -> Value {
+                return nativeIsMouseDown(vm, argCount, args, inputPtr);
+            });
+
             // Debug function to test if input module is working
             addNativeFunction("testInput", [inputPtr](VM* vm, int, Value*) -> Value {
                 if (not inputPtr)
@@ -97,11 +105,69 @@ namespace pg
             addNativeVariable("KEY_RSHIFT", static_cast<int>(SDL_SCANCODE_RSHIFT));
             addNativeVariable("KEY_LCTRL", static_cast<int>(SDL_SCANCODE_LCTRL));
             addNativeVariable("KEY_RCTRL", static_cast<int>(SDL_SCANCODE_RCTRL));
+            // The SDL mouse button numbers
+            addNativeVariable("MOUSE_LEFT", 1);
+            addNativeVariable("MOUSE_MIDDLE", 2);
+            addNativeVariable("MOUSE_RIGHT", 3);
+
             addNativeVariable("KEY_LALT", static_cast<int>(SDL_SCANCODE_LALT));
             addNativeVariable("KEY_RALT", static_cast<int>(SDL_SCANCODE_RALT));
         }
 
     private:
+        /**
+         * Where the mouse is, in window coordinates (origin top-left)
+         * Usage: var p = mousePosition()   // p.x, p.y
+         */
+        static Value nativeMousePosition(VM* vm, int argCount, Value*, Input* inputHandler)
+        {
+            if (argCount != 0)
+            {
+                throw std::runtime_error("mousePosition expects no argument");
+            }
+
+            if (!inputHandler)
+            {
+                throw std::runtime_error("Input system not initialized");
+            }
+
+            const Point2D& pos = inputHandler->getMousePos();
+
+            Value table = vm->createTable();
+            ObjInstance* instance = vm->asInstance(table);
+
+            instance->setField("x", makeDoubleValue(pos.x), vm);
+            instance->setField("y", makeDoubleValue(pos.y), vm);
+
+            return table;
+        }
+
+        /**
+         * Whether a mouse button is held (pressed this frame or grabbed)
+         * Usage: isMouseDown(MOUSE_LEFT)
+         */
+        static Value nativeIsMouseDown(VM*, int argCount, Value* args, Input* inputHandler)
+        {
+            if (argCount != 1)
+            {
+                throw std::runtime_error("isMouseDown expects exactly 1 argument (button)");
+            }
+
+            if (!inputHandler)
+            {
+                throw std::runtime_error("Input system not initialized");
+            }
+
+            if (!IS_INT(args[0]) or AS_INT(args[0]) < 0 or AS_INT(args[0]) > 255)
+            {
+                throw std::runtime_error("isMouseDown expects a button (e.g., MOUSE_LEFT)");
+            }
+
+            const MouseButton button = static_cast<MouseButton>(AS_INT(args[0]));
+
+            return makeBoolValue(inputHandler->isButtonPressed(button) or inputHandler->isButtonGrabbed(button));
+        }
+
         /**
          * Check if a key is currently pressed
          * Usage: isKeyPressed(KEY_K)
