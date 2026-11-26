@@ -1,10 +1,12 @@
 import "ecs"
 import "input"
+import "window"
 
-// Squares delta: move every square, bounce on the edges; Space freezes them
+// Squares delta: move every square, bounce on the window's edges; Space freezes them
 
-var width = 1280
-var height = 720
+var bounds = size()
+var width = bounds.width
+var height = bounds.height
 // Change it and save while the window is open: the running program picks it up
 var speed = 1.0
 
@@ -21,9 +23,12 @@ for (var square : getEntities("Square"))
     var x = pos.x + move.vx * speed * deltaTime
     var y = pos.y + move.vy * speed * deltaTime
 
+    // A square the window left outside (it was made smaller) comes back to the edge it crossed
     if (x < 0 or x > width - pos.width)
     {
         move.vx = -move.vx
+
+        if (x < 0) { pos.x = 0 } else { pos.x = width - pos.width }
     }
     else
     {
@@ -33,6 +38,8 @@ for (var square : getEntities("Square"))
     if (y < 0 or y > height - pos.height)
     {
         move.vy = -move.vy
+
+        if (y < 0) { pos.y = 0 } else { pos.y = height - pos.height }
     }
     else
     {
