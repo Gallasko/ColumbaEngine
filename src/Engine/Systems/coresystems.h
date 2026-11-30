@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 
 #include "ECS/entitysystem.h"
@@ -141,16 +142,17 @@ namespace pg
         registerComponents(system, registry, comps...);
     }
 
+    /**
+     * @brief Sends a TickEvent of tickDuration ms for each tickDuration ms that passed
+     *
+     * Time that is less than a tick stays for the next pass, so the ticks add up to the time that
+     * passed however long the passes are.
+     */
     struct TickingSystem : public System<>
     {
-
-        TickingSystem(int16_t duration = TickRateMilliseconds) : tickDuration(duration), reminder(0)
+        TickingSystem(int16_t duration = TickRateMilliseconds) : tickDuration(duration), lastMs(nowMs())
         {
             LOG_THIS_MEMBER("Ticking System");
-
-            // firstTickTime = std::chrono::high_resolution_clock::now();
-            firstTickTime = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-            secondTickTime = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
         }
 
         ~TickingSystem() { LOG_THIS_MEMBER("Ticking System"); stop(); }
@@ -173,65 +175,55 @@ namespace pg
             paused = true;
         }
 
+        /** The time paused does not count */
         inline void resume()
         {
             LOG_THIS_MEMBER("Ticking System");
 
-            firstTickTime = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-            secondTickTime = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+            lastMs = nowMs();
+            reminder = 0;
 
             paused = false;
         }
 
-        // Todo test this step by step to see if the reminder is correctly calculated
         virtual void execute() override
         {
             if (paused)
                 return;
 
-            bool triggered = false;
+            const int64_t ticks = advanceTo(nowMs());
 
-            secondTickTime = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-
-            // To prevent for an overflow
-            if (secondTickTime < firstTickTime)
-            {
-                LOG_MILE("Ticking System", "Overflow detected, reset counters");
-
-                firstTickTime = secondTickTime;
-                reminder = 0;
-                return;
-            }
-
-            auto delta = secondTickTime - firstTickTime - reminder;
-
-            while (delta >= tickDuration)
-            {
-                triggered = true;
-
-                delta -= tickDuration;
-
+            for (int64_t i = 0; i < ticks; ++i)
                 ecsRef->sendEvent(TickEvent{static_cast<float>(tickDuration)});
-            }
+        }
 
-            if (triggered)
-            {
-                firstTickTime = secondTickTime;
+        /**
+         * @brief The ticks due when the clock reads `now` (ms), keeping what is left of a tick for the next call
+         *
+         * execute() calls it with the steady clock; tests call it with a clock of their own.
+         */
+        int64_t advanceTo(int64_t now)
+        {
+            // The steady clock never goes back; a clock given by a caller might: nothing passed then
+            const int64_t passed = std::max<int64_t>(0, now - lastMs) + reminder;
 
-                reminder = delta;
+            lastMs = now;
 
-                // This should never happend
-                if (reminder < 0)
-                {
-                    LOG_ERROR("Ticking System", "Anormal reminder of less than 0 (" << reminder << ")");
-                    reminder = 0;
-                }
-            }
+            reminder = passed % tickDuration;
+
+            return passed / tickDuration;
         }
 
         int16_t tickDuration;
 
-        int16_t firstTickTime, secondTickTime, reminder;
+    private:
+        static int64_t nowMs()
+        {
+            return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
+
+        int64_t lastMs;
+        int64_t reminder = 0;
         bool paused = false;
     };
 

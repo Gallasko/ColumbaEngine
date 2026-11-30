@@ -6,6 +6,7 @@
 #include "Profiler/passtimer.h"
 
 #include "ECS/entitysystem.h"
+#include "Systems/coresystems.h"
 
 namespace pg
 {
@@ -219,6 +220,53 @@ namespace pg
             ecs.executeOnce();
 
             EXPECT_EQ(ecs.passTimer.take().count, 2);
+        }
+
+        TEST(ticking_test, the_ticks_of_a_second_at_60_fps_add_up_to_it)
+        {
+            TickingSystem ticking(8);
+
+            // A clock of the test's own, from 0
+            ticking.advanceTo(0);
+
+            int64_t ticks = 0;
+
+            for (int frame = 1; frame <= 60; ++frame)
+            {
+                const auto due = ticking.advanceTo(frame * 1000 / 60);
+
+                // 16 or 17 ms a frame: two ticks, three when the leftovers make one more
+                EXPECT_TRUE(due == 2 or due == 3) << "frame " << frame << " got " << due;
+
+                ticks += due;
+            }
+
+            EXPECT_EQ(ticks, 125);
+        }
+
+        TEST(ticking_test, time_short_of_a_tick_waits_for_the_next_pass)
+        {
+            TickingSystem ticking(8);
+
+            ticking.advanceTo(0);
+
+            EXPECT_EQ(ticking.advanceTo(5), 0);
+            EXPECT_EQ(ticking.advanceTo(10), 1);   // 10 ms: one tick, 2 left
+            EXPECT_EQ(ticking.advanceTo(16), 1);   // 6 + 2
+            EXPECT_EQ(ticking.advanceTo(40), 3);   // 24
+            EXPECT_EQ(ticking.advanceTo(41), 0);
+        }
+
+        TEST(ticking_test, a_clock_going_back_gives_no_tick)
+        {
+            TickingSystem ticking(8);
+
+            ticking.advanceTo(100);
+
+            EXPECT_EQ(ticking.advanceTo(50), 0);
+
+            // Counted again from where the clock is now
+            EXPECT_EQ(ticking.advanceTo(58), 1);
         }
     }
 }
