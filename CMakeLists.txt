@@ -13,6 +13,7 @@ option(BUILD_EDITOR "Build the ColumbaEngineEditor scene editor (native builds o
 option(USE_CCACHE "Use ccache to speed up rebuilds" ON)
 option(WEB_THREADS "Web builds run the ecs on threads, which needs a cross-origin isolated page. OFF: everything on the main thread, saves kept in IndexedDB" ON)
 option(SKIP_COMPONENT_GENERATION "Skip regeneration of component files (use existing generated files)" OFF)
+option(CHRONICLE_TESTS "Register the Chronicle game's tests with ctest (else run test_chronicle itself)" OFF)
 option(PGE_BUILD_COMPARISON_BENCHMARKS "Build cross-engine comparison benchmarks (PgEngine vs EnTT/flecs/Bevy)" OFF)
 option(PG_UNITY_BUILD "Compile the engine libraries as unity batches: faster full builds, slower one-file rebuilds" OFF)
 set(PG_UNITY_BATCH_SIZE 8 CACHE STRING "Source files per unity batch (PG_UNITY_BUILD)")
@@ -1820,6 +1821,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         gtest_discover_tests(t1
             PROPERTIES
             FAIL_REGULAR_EXPRESSION "FAILED"
+            LABELS engine
         )
 
         ###  Chronicle
@@ -1953,9 +1955,13 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/res/chronicle/tokens.json ${CMAKE_CURRENT_BINARY_DIR}/chronicle/tokens.json
             COMMENT "Copying the Chronicle rule scripts, pages and tokens beside test_chronicle")
         add_dependencies(test_chronicle chronicle_test_rules)
-        gtest_discover_tests(test_chronicle
-            WORKING_DIRECTORY $<TARGET_FILE_DIR:test_chronicle>
-            PROPERTIES FAIL_REGULAR_EXPRESSION "FAILED")
+        # The game's tests are not the engine's: ctest runs them only when asked. Run as one binary
+        # they compile the rules once; ctest's process a test would compile them for each
+        if(CHRONICLE_TESTS)
+            gtest_discover_tests(test_chronicle
+                WORKING_DIRECTORY $<TARGET_FILE_DIR:test_chronicle>
+                PROPERTIES FAIL_REGULAR_EXPRESSION "FAILED" LABELS chronicle)
+        endif()
 
         # The rules compiled as the game compiles them, for the web build to ship the .pgc
         # instead of compiling them at every start: its CHRONICLE_RULES_COMPILER is this tool
@@ -2072,6 +2078,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         gtest_discover_tests(test_compiler
             WORKING_DIRECTORY $<TARGET_FILE_DIR:test_compiler>
             PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:test_compiler>"
+            LABELS compiler
         )
     endif()
 endif()
