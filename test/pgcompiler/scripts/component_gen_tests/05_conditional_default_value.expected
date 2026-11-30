@@ -1,5 +1,5 @@
     std::string textureName = "default.png";
-    float opacity = 1;
+    float opacity = 1.000000;
     int width = 100;
     bool visible;
 

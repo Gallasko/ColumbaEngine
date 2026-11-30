@@ -35,6 +35,10 @@ class ScriptTestBench : public ::testing::Test
 protected:
     VM *vm;
 
+    // Read the script by its file name, as the CLI does, so its imports resolve from its folder
+    // (an example's `import "../common.pg"`); the scripts folder imports from the working directory
+    bool readAsFile = false;
+
     void registerNativeFunctions(VM* vmInstance)
     {
         // Register native modules for testing
@@ -116,6 +120,8 @@ protected:
 
         if (scriptPath.find(".pgc") != std::string::npos)
             result = vm->interpretFromBytecodeFile(scriptPath);
+        else if (readAsFile)
+            result = vm->interpretFromFile(scriptPath, false, scriptPath + ".compiled.pgc");
         else
             result = vm->interpretFromText(source, false, scriptPath + ".compiled.pgc");
 
@@ -148,6 +154,8 @@ protected:
         // Clear previous test output
         if (scriptPath.find(".pgc") != std::string::npos)
             result = optimizedVM.interpretFromBytecodeFile(scriptPath);
+        else if (readAsFile)
+            result = optimizedVM.interpretFromFile(scriptPath, false, scriptPath + ".compiled.pgc");
         else
             result = optimizedVM.interpretFromText(source, false, scriptPath + ".compiled.pgc");
 
@@ -278,6 +286,7 @@ protected:
         ASSERT_TRUE(std::filesystem::exists(scriptPath))
             << "Script file not found: " << scriptPath;
 
+        readAsFile = true;
         executeScript(scriptPath, expectedPath, scriptName);
     }
 

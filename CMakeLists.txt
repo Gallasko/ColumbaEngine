@@ -2056,12 +2056,15 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         # target_compile_definitions(test_compiler PRIVATE DEBUG_CHECK_STACK)
         target_compile_definitions(test_compiler PRIVATE IN_PGCOMPILER_TESTS_BUILD)
 
-        # Copy test script files to build directory
+        # Copy test script files to build directory, emptied first: a script removed from the source
+        # must not stay there (the differential test runs every .pg it finds, with its old .pgc)
         add_custom_command(TARGET test_compiler POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E rm -rf $<TARGET_FILE_DIR:test_compiler>/test/pgcompiler/scripts
             COMMAND ${CMAKE_COMMAND} -E copy_directory
                     ${CMAKE_SOURCE_DIR}/test/pgcompiler/scripts $<TARGET_FILE_DIR:test_compiler>/test/pgcompiler/scripts)
 
         add_custom_command(TARGET test_compiler POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E rm -rf $<TARGET_FILE_DIR:test_compiler>/test/pgcompiler/examples
             COMMAND ${CMAKE_COMMAND} -E copy_directory
                     ${CMAKE_SOURCE_DIR}/test/pgcompiler/examples $<TARGET_FILE_DIR:test_compiler>/test/pgcompiler/examples)
 

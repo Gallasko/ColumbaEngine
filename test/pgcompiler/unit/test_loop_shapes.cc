@@ -1425,7 +1425,8 @@ TEST_F(DecodedPairs, AReturnGivesWhatWasRead)
         "3\n7\n100000\ntrue\nfalse\nnone\nnone\n5\n-1\n6\na string long enough for the heap!\n9\n610\n");
 }
 
-// `o.f = x;`: the write and its Pop, a __set it runs coming back to the Pop
+// `o.f = x;`: the write and its Pop, a __set it runs coming back to the Pop. A write from outside
+// goes to __set even for a field the object has (`s.log = ...`); only the class's own methods write past it
 TEST_F(DecodedPairs, AFieldWrittenAsAStatementWrites)
 {
     MockLogger<TerminalSink> logger;
@@ -1437,7 +1438,7 @@ TEST_F(DecodedPairs, AFieldWrittenAsAStatementWrites)
         "fun run()\n{\n    var t = {}\n    t.a = 1\n    t.b = t.a + 1\n    t.a = 5\n"
         "    var s = S()\n    s.x = 5\n    s.y = 6\n    s.log = s.log + \"end\"\n"
         "    __dprint(t.a + t.b)\n    __dprint(s.log)\n    __dprint(s.x)\n}\nrun()\n",
-        "7\nx=5;y=6;end\nnone\n");
+        "7\nx=5;y=6;log=x=5;y=6;end;\nnone\n");
 }
 
 // A for-in's element of a list read where it is (fusedTableAtLocals), a table's keys left to Table_At,
