@@ -18,6 +18,18 @@ Parked on 2026-11-30, for later. Plan: `/docs/superpowers/plans/2026-11-30-colum
 - `window.setSize` keeps the asked size even when SDL refuses it (maximised, fullscreen).
 - Tests to add: a 3-value vector proxy, float vectors, a bad colour leaving the field unchanged, a button over a button.
 
+## Small things left from the samples (phase 3c)
+
+- A texture or atlas loaded from an `onEvent` handler is uploaded at once on an ECS worker thread: `canUploadNow()` only asks whether the ECS runs, and it is marked not running while event handlers run. GL calls belong to the main thread. Older than 3c, and `loadTexture` has it too.
+- `atlasMap` is written by the render pass (a queued atlas) while ECS threads read it to build draw calls: a data race for an atlas loaded from a hook (`loadAtlasTexture`, `loadGridAtlas`).
+- `queueRegisterGridAtlas` captures with `[=, this]` (C++20 syntax in a C++17 project) and has no guard of its own for a frame size of 0.
+- `loadGridAtlas`: the frame-size error does not name the file; a name holding a `.` is accepted, but its frames can never be shown (`Texture2D` splits on the `.`); a file with a good header and a broken body passes.
+- A runner option written after `main.pg` goes to the program without a word (`columba main.pg --quit-after 3` never quits). A note on stderr when a program argument looks like a runner option would help.
+- The atlas sample: a frame width given without a height is ignored; an absolute path is found by its leading `/` only (not `C:\`); a huge sheet stops halving at 0.1875; any mouse button picks a frame.
+- The boids' neighbour grid does not wrap, so a flock loses its neighbours across an edge for a moment.
+- A `const` made from `args` breaks in a handler (handlers see consts, not `args`): worth a line in the README.
+- Tests to add: a non-image file given to `imageSize`; `args` and `launchFolder` reaching `main.pg` (checked by hand).
+
 ## Phase 4
 
 - The web build and the export command (spec section 6), when the author says go.

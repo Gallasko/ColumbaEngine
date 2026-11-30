@@ -224,9 +224,20 @@ namespace pg
             return textureList.find(name) != textureList.end();
         }
 
+        // An atlas not registered yet (one queued from a hook is added by the next render pass) gives an empty frame
         const AtlasTexture& getAtlasTexture(const std::string& textureName, const std::string& atlasTextureName) const
         {
-            return atlasMap.at(textureName).getTexture(atlasTextureName);
+            auto it = atlasMap.find(textureName);
+
+            if (it == atlasMap.end())
+            {
+                static const AtlasTexture empty;
+
+                LOG_ERROR("Renderer", "No atlas named '" << textureName << "': load an atlas in main.pg, before the program runs");
+                return empty;
+            }
+
+            return it->second.getTexture(atlasTextureName);
         }
 
         const Material& getMaterial(const std::string& name) const

@@ -3,7 +3,7 @@
 `columba` runs a PgScript program in a window: `columba path/to/main.pg`. Write the program in PgScript, with no C++ and no CMake. It gets the engine's ECS, renderer and input.
 
 ```
-usage: columba [options] <main.pg>
+usage: columba [options] <main.pg> [program arguments]
   --width W --height H   window size (default 1280x720)
   -O0 -O1 -O2 -O3        script optimization level
   --no-watch             do not reload changed scripts
@@ -74,7 +74,7 @@ If a handler uses one of those variables, `build()` stops the program with an er
 
 **Arguments.** The words after `main.pg` on the command line are the program's, in the list `args`: `columba main.pg atlas.png 16 16` gives `["atlas.png", "16", "16"]`. Runner options go before `main.pg`; after it, `--width` is an argument like any other. A relative path given there is relative to where `columba` was started, which `main.pg` reads as `launchFolder`. Hooks don't see `args`; `main.pg` hands on what a system needs, through a component.
 
-**Images and grid atlases.** `imageSize(path)` gives an image's `{width, height}`. `loadGridAtlas(name, path, frameWidth, frameHeight)` cuts an image into frames named `"<name>.<i>"`, row by row, for a `Texture2D`'s `textureName`, and gives `{columns, rows, count}`. A frame larger than the image is an error.
+**Images and grid atlases.** `imageSize(path)` gives an image's `{width, height}`. `loadGridAtlas(name, path, frameWidth, frameHeight)` cuts an image into frames named `"<name>.<i>"`, row by row, for a `Texture2D`'s `textureName`, and gives `{columns, rows, count}`. A frame larger than the image is an error. Load atlases in `main.pg`, before the program runs: one loaded from a hook is added by the next frame, and a texture made from it before then draws nothing.
 
 **Modules.** Every script of a program, `main.pg` and every hook, can import these:
 

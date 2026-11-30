@@ -81,5 +81,15 @@ namespace pg
             EXPECT_EQ(fixture.run("var a = loadGridAtlas(\"g\", \"res/sprites/bazooka.png\", 256, 16)\n"), InterpretResult::RUNTIME_ERROR);
             EXPECT_EQ(fixture.run("var b = loadGridAtlas(\"g\", \"res/sprites/bazooka.png\", 0, 16)\n"), InterpretResult::RUNTIME_ERROR);
         }
+    
+        // A frame asked before its atlas is in (an atlas loaded from a hook is added by the next render pass)
+        TEST(render_module_test, an_unknown_atlas_gives_an_empty_frame)
+        {
+            MockLogger logger;
+
+            MasterRenderer renderer;
+
+            EXPECT_NO_THROW(renderer.getAtlasTexture("nope", "3"));
+        }
     }
 }
