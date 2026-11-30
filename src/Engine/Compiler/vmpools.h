@@ -77,35 +77,32 @@ namespace pg
         std::unordered_map<_unique_id, std::vector<void *>> customPointerPool;
 
         // ====================================================================
-        // Reference Count Vectors
+        // Reference Counts
         // ====================================================================
 
-        /** Reference counts for string pool */
-        std::vector<uint32_t> stringRefCounts;
+        // A refcounted value's tag is its pool (TAG_STRING .. TAG_VECTOR, value_nanbox.h): its count
+        // is refCounts[GET_TAG(v)][GET_INDEX(v)], one load from the pools, where a table of member
+        // pointers took two. Every heap value has its count, which VM::trackNewValue makes
+        static_assert(TAG_STRING == 0 and TAG_CLOSURE == 1 and TAG_FUNCTION == 2 and TAG_UPVALUE == 3 and
+                      TAG_CLASS == 4 and TAG_INSTANCE == 5 and TAG_BOUND_METHOD == 6 and TAG_VECTOR == 7,
+                      "refCounts is indexed by the tags of the refcounted pools");
 
-        /** Reference counts for closure pool */
-        std::vector<uint32_t> closureRefCounts;
-
-        /** Reference counts for function pool */
-        std::vector<uint32_t> functionRefCounts;
-
-        /** Reference counts for upvalue pool */
-        std::vector<uint32_t> upvalueRefCounts;
-
-        /** Reference counts for class pool */
-        std::vector<uint32_t> classRefCounts;
+        /** Reference counts of the refcounted pools, by tag */
+        std::vector<uint32_t> refCounts[8];
 
         /** Reference counts for native function pool */
         std::vector<uint32_t> nativeFuncRefCounts;
 
-        /** Reference counts for instance pool */
-        std::vector<uint32_t> instanceRefCounts;
+        /** A constant's count (freezeConstantIndices): retains and releases move it as any other and
+         *  never take it to 0, so neither looks for constants */
+        static constexpr uint32_t immortalCount = 0x80000000u;
 
-        /** Reference counts for bound method pool */
-        std::vector<uint32_t> boundMethodRefCounts;
+        /** A count at or above this is a constant's */
+        static constexpr uint32_t immortalFloor = 0x40000000u;
 
-        /** Reference counts for vector pool */
-        std::vector<uint32_t> vectorRefCounts;
+        /** What each frozen slot held when it was frozen, by tag: what VM::cleanupFunction gives back
+         *  when the function whose constant it is goes */
+        std::vector<uint32_t> frozenCounts[8];
 
         // ====================================================================
         // Max Constant Indices - values at or below these indices are constants
@@ -139,46 +136,10 @@ namespace pg
         /** Max constant index for vector pool */
         uint32_t maxConstantVectorIndex = UINT32_MAX;
 
-        // A refcounted value's tag is its pool (TAG_STRING .. TAG_VECTOR, value_nanbox.h): its
-        // refcounts and its pool's last constant index are found by the tag in one look, where every
-        // retain and release tested each type in turn, twice. Members, not pointers: a copy stays right
-        using RefCounts = std::vector<uint32_t> VMPools::*;
-        using MaxConstant = uint32_t VMPools::*;
-
-        static_assert(TAG_STRING == 0 and TAG_CLOSURE == 1 and TAG_FUNCTION == 2 and TAG_UPVALUE == 3 and
-                      TAG_CLASS == 4 and TAG_INSTANCE == 5 and TAG_BOUND_METHOD == 6 and TAG_VECTOR == 7,
-                      "refCountsOf and maxConstantOf list the pools in the order of their tags");
-
-        static RefCounts refCountsOf(uint8_t tag)
+        /** The count of a heap value (requiresRefCount) */
+        inline uint32_t& countOf(Value v)
         {
-            static constexpr RefCounts byTag[8] = {
-                &VMPools::stringRefCounts,      // TAG_STRING
-                &VMPools::closureRefCounts,     // TAG_CLOSURE
-                &VMPools::functionRefCounts,    // TAG_FUNCTION
-                &VMPools::upvalueRefCounts,     // TAG_UPVALUE
-                &VMPools::classRefCounts,       // TAG_CLASS
-                &VMPools::instanceRefCounts,    // TAG_INSTANCE
-                &VMPools::boundMethodRefCounts, // TAG_BOUND_METHOD
-                &VMPools::vectorRefCounts,      // TAG_VECTOR
-            };
-
-            return byTag[tag];
-        }
-
-        static MaxConstant maxConstantOf(uint8_t tag)
-        {
-            static constexpr MaxConstant byTag[8] = {
-                &VMPools::maxConstantStringIndex,
-                &VMPools::maxConstantClosureIndex,
-                &VMPools::maxConstantFunctionIndex,
-                &VMPools::maxConstantUpvalueIndex,
-                &VMPools::maxConstantClassIndex,
-                &VMPools::maxConstantInstanceIndex,
-                &VMPools::maxConstantBoundMethodIndex,
-                &VMPools::maxConstantVectorIndex,
-            };
-
-            return byTag[tag];
+            return refCounts[GET_TAG(v)][GET_INDEX(v)];
         }
 
         // ====================================================================
@@ -216,15 +177,15 @@ namespace pg
             vectorPool.reserve(instanceCount);
 
             // Reserve refcount vectors
-            stringRefCounts.reserve(stringCount);
-            closureRefCounts.reserve(closureCount);
-            functionRefCounts.reserve(functionCount);
-            upvalueRefCounts.reserve(upvalueCount);
-            classRefCounts.reserve(classCount);
+            refCounts[TAG_STRING].reserve(stringCount);
+            refCounts[TAG_CLOSURE].reserve(closureCount);
+            refCounts[TAG_FUNCTION].reserve(functionCount);
+            refCounts[TAG_UPVALUE].reserve(upvalueCount);
+            refCounts[TAG_CLASS].reserve(classCount);
             nativeFuncRefCounts.reserve(functionCount);
-            instanceRefCounts.reserve(instanceCount);
-            boundMethodRefCounts.reserve(instanceCount);
-            vectorRefCounts.reserve(instanceCount);
+            refCounts[TAG_INSTANCE].reserve(instanceCount);
+            refCounts[TAG_BOUND_METHOD].reserve(instanceCount);
+            refCounts[TAG_VECTOR].reserve(instanceCount);
         }
 
         /**
@@ -247,6 +208,57 @@ namespace pg
             maxConstantInstanceIndex = instancePool.getNbElements() > 0 ? instancePool.getNbElements() - 1 : 0;
             maxConstantBoundMethodIndex = boundMethodPool.getNbElements() > 0 ? boundMethodPool.getNbElements() - 1 : 0;
             maxConstantVectorIndex = vectorPool.getNbElements() > 0 ? vectorPool.getNbElements() - 1 : 0;
+
+            // Every slot holds a constant from now on, as every index up to the max did: what each held
+            // is kept aside for cleanupFunction, the count itself becomes immortal. All of them, not
+            // only those past the last freeze: a constant made since may have taken a slot freed below
+            // it (a function cleaned up, then another prepared), and OP_Constant pushes a constant
+            // without retaining it, so a counted one is freed at its first use. A free slot takes a
+            // count of 1 again when it is reused (trackNewValue)
+            for (uint8_t tag = 0; tag < 8; ++tag)
+            {
+                auto& counts = refCounts[tag];
+                auto& held = frozenCounts[tag];
+
+                held.resize(counts.size(), 0);
+
+                for (size_t index = 0; index < counts.size(); ++index)
+                {
+                    if (counts[index] >= immortalFloor)
+                        continue;
+
+                    held[index] = counts[index];
+                    counts[index] = immortalCount;
+                }
+            }
+        }
+
+        /**
+         * @brief Release one of a function's constants as the function goes (VM::cleanupFunction)
+         *
+         * A frozen constant gives back what it held when it was frozen; a value counted since (a
+         * constant made after the freeze) gives back its own count.
+         *
+         * @return true when the value is to be deleted
+         */
+        bool releaseConstant(Value v)
+        {
+            const uint32_t index = GET_INDEX(v);
+            auto& counts = refCounts[GET_TAG(v)];
+
+            if (index >= counts.size() or counts[index] == 0)
+                return false;
+
+            if (counts[index] < immortalFloor)
+                return --counts[index] == 0;
+
+            uint32_t& held = frozenCounts[GET_TAG(v)][index];
+
+            if (held == 0 or --held != 0)
+                return false;
+
+            counts[index] = 0;
+            return true;
         }
 
         /**
@@ -257,11 +269,13 @@ namespace pg
          */
         inline bool isConstant(Value v) const
         {
-            // A refcounted value: its pool's last constant index, found by its tag
+            // A refcounted value: a constant holds an immortal count (freezeConstantIndices)
             if (IS_POS_TAGGED(v))
             {
-                const uint32_t max = this->*maxConstantOf(GET_TAG(v));
-                return max != UINT32_MAX and GET_INDEX(v) <= max;
+                const auto& counts = refCounts[GET_TAG(v)];
+                const uint32_t index = GET_INDEX(v);
+
+                return index < counts.size() and counts[index] >= immortalFloor;
             }
 
             // Interned strings are ALWAYS constants (they live in VM's constantStrings vector)
@@ -329,34 +343,14 @@ namespace pg
         {
             // A refcounted value: its pool's refcounts, found by its tag
             if (IS_POS_TAGGED(v))
-                return this->*refCountsOf(GET_TAG(v));
+                return refCounts[GET_TAG(v)];
 
+            // The other tags are not refcounted: only the string and native checks can hold here
             if (IS_STRING(v))
-                return stringRefCounts;
-
-            if (IS_CLOSURE(v))
-                return closureRefCounts;
-
-            if (IS_FUNC(v))
-                return functionRefCounts;
-
-            if (IS_UPVALUE(v))
-                return upvalueRefCounts;
-
-            if (IS_CLASS(v))
-                return classRefCounts;
+                return refCounts[TAG_STRING];
 
             if (IS_NAT_FUNC(v))
                 return nativeFuncRefCounts;
-
-            if (IS_INSTANCE(v))
-                return instanceRefCounts;
-
-            if (IS_BOUND_METHOD(v))
-                return boundMethodRefCounts;
-
-            if (IS_VECTOR(v))
-                return vectorRefCounts;
 
             throw std::runtime_error("Invalid value type for refcount");
         }
@@ -369,11 +363,11 @@ namespace pg
          */
         inline void ensureRefCountCapacity(Value v, uint32_t index)
         {
-            auto& refCounts = getRefCountVector(v);
+            auto& counts = getRefCountVector(v);
 
-            if (index >= refCounts.size())
+            if (index >= counts.size())
             {
-                refCounts.resize(index + 1, 0);
+                counts.resize(index + 1, 0);
             }
         }
 

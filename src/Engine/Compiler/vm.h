@@ -1273,22 +1273,14 @@ namespace pg
         if (not requiresRefCount(v))
             return v;
 
-        // Constants are never ref-counted (they live forever in the constant table)
-        if (pools.isConstant(v))
-            return v;
-
-        // Increment refcount in appropriate pool vector
-        uint32_t index = GET_INDEX(v);
-        auto& refCounts = pools.getRefCountVector(v);
-
-        if (index < refCounts.size())
-        {
-            refCounts[index]++;
+        // Every heap value has its count (trackNewValue), and a constant's is immortal
+        // (freezeConstantIndices): no bounds and no constant to test
+        uint32_t& count = pools.countOf(v);
+        ++count;
 
 #ifdef DEBUG_RUNTIME_MEMORY
-            std::cout << "Retained " << valueTypeName(v) << "[" << index << "], count: " << refCounts[index] << std::endl;
+        std::cout << "Retained " << valueTypeName(v) << "[" << GET_INDEX(v) << "], count: " << count << std::endl;
 #endif
-        }
 
         return v;
     }
@@ -1299,23 +1291,17 @@ namespace pg
         if (not requiresRefCount(v))
             return false;
 
-        // Constants are never released (they live forever in the constant table)
-        if (pools.isConstant(v))
+        // A constant's count is immortal: it never reaches 0. One already at 0 (released once too
+        // often) stays there and is not deleted twice
+        uint32_t& count = pools.countOf(v);
+
+        if (count == 0)
             return false;
 
-        // Decrement refcount in appropriate pool vector
-        uint32_t index = GET_INDEX(v);
-        auto& refCounts = pools.getRefCountVector(v);
-
-        if (index >= refCounts.size() or refCounts[index] == 0)
-            return false;
-
-        refCounts[index]--;
-
-        if (refCounts[index] == 0)
+        if (--count == 0)
         {
 #ifdef DEBUG_RUNTIME_MEMORY
-            std::cout << "Releasing " << valueTypeName(v) << "[" << index << "]" << std::endl;
+            std::cout << "Releasing " << valueTypeName(v) << "[" << GET_INDEX(v) << "]" << std::endl;
 #endif
             return true; // Should delete - refcount reached zero
         }
@@ -1331,8 +1317,12 @@ namespace pg
 
         // For newly created objects, start with refcount=1
         uint32_t index = GET_INDEX(v);
-        pools.ensureRefCountCapacity(v, index);
-        pools.getRefCountVector(v)[index] = 1;
+        auto& counts = pools.refCounts[GET_TAG(v)];
+
+        if (index >= counts.size())
+            counts.resize(index + 1, 0);
+
+        counts[index] = 1;
 
 #ifdef DEBUG_RUNTIME_MEMORY
         std::cout << "Tracking new " << valueTypeName(v) << "[" << index << "]" << std::endl;

@@ -228,11 +228,10 @@ TEST_F(VMMemoryTest, ChunkConstantsNotRefCounted) {
     Chunk chunk;
     Value str = vm->createString("constant in chunk");
 
-    // Mark string as constant by setting the max index
-    uint32_t index = GET_INDEX(str);
-    vm->pools.maxConstantStringIndex = index;
-
     chunk.constants.push_back(str);
+
+    // What exists when the VM freezes is a constant, as before it runs
+    vm->pools.freezeConstantIndices();
 
     // Should be marked as constant
     EXPECT_TRUE(vm->pools.isConstant(str));
@@ -242,6 +241,11 @@ TEST_F(VMMemoryTest, ChunkConstantsNotRefCounted) {
     // Release should also be a no-op for constants
     bool shouldDelete = vm->releaseValue(str);
     EXPECT_FALSE(shouldDelete);
+
+    // OP_Constant pushes a constant without retaining it and its consumer releases it: a constant
+    // released more often than retained is still not deleted
+    EXPECT_FALSE(vm->releaseValue(str));
+    EXPECT_FALSE(vm->releaseValue(str));
 }
 
 // ===================================================================
