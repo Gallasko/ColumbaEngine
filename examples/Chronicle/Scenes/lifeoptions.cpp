@@ -681,14 +681,8 @@ namespace chronicle
 
         if (not opt.noSave)
         {
-            std::error_code ec;
-
-            // One copy of the chronicle it replaces, beside it, replaced each time
-            if (std::filesystem::exists(opt.savePath, ec))
-                std::filesystem::copy_file(opt.savePath, opt.savePath + ".bak", std::filesystem::copy_options::overwrite_existing, ec);
-
-            if (ec)
-                LOG_ERROR(DOM, "Could not keep " << opt.savePath << ".bak: " << ec.message());
+            // One copy of the chronicle it replaces, beside it
+            LifeSave::keepCopy(opt.savePath);
 
             // The life is the file's; the settings stay this machine's
             if (not loaded.save(opt.savePath, &settings))

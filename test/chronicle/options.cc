@@ -297,6 +297,65 @@ namespace pg
         // ----------------------------------------------------------------------------------------
         // ---------------------------        Test separator        -------------------------------
         // ----------------------------------------------------------------------------------------
+        // The game's own save at start takes a life of this build or an older one, finds none in a
+        // file without one, and refuses one it cannot play on: a newer build's, or one with no name
+        TEST(options_test, the_save_at_start_takes_refuses_or_finds_none)
+        {
+            MockLogger logger;
+            const auto folder = scratch();
+            const auto path = folder / "life.sz";
+
+            LifeSave life = boyOfSeven();
+            life.name = "Wenna of the Mill";
+            ASSERT_TRUE(life.save(path.string()));
+
+            const std::string text = readAll(path);
+            const std::regex versionLine("\\n(\\s*)version: __PGSA int \\{" + std::to_string(LifeSave::SaveVersion) + "\\},");
+
+            LifeSave read = freshLife();
+            EXPECT_EQ(read.take(path.string()), LifeSave::Taken::Ok);
+            EXPECT_EQ(read.name, "Wenna of the Mill");
+
+            // From before the version field: taken, the scene brings it up
+            writeAll(path, std::regex_replace(text, versionLine, ""));
+            EXPECT_EQ(read.take(path.string()), LifeSave::Taken::Ok);
+            EXPECT_EQ(read.version, 0);
+
+            // A newer build's: refused, and nothing of it read
+            LifeSave untouched = freshLife();
+            writeAll(path, std::regex_replace(text, versionLine, "\n$1version: __PGSA int {99},"));
+            EXPECT_EQ(untouched.take(path.string()), LifeSave::Taken::Refused);
+            EXPECT_EQ(untouched.name, freshLife().name);
+
+            // A life without a name
+            LifeSave nameless = boyOfSeven();
+            nameless.name = "";
+            ASSERT_TRUE(nameless.save(path.string()));
+            EXPECT_EQ(untouched.take(path.string()), LifeSave::Taken::Refused);
+
+            // No life in it: burnt (the settings alone), a file of another kind, no file
+            Settings settings;
+            ASSERT_TRUE(settings.save(path.string()));
+            EXPECT_EQ(untouched.take(path.string()), LifeSave::Taken::NoLife);
+
+            writeAll(path, "<html>not this</html>");
+            EXPECT_EQ(untouched.take(path.string()), LifeSave::Taken::NoLife);
+            EXPECT_EQ(untouched.take((folder / "nothing.sz").string()), LifeSave::Taken::NoLife);
+            EXPECT_EQ(untouched.name, freshLife().name);
+
+            // The copy beside a file is what it holds, replaced each time; of no file, none
+            writeAll(path, "kept as it was");
+            ASSERT_TRUE(LifeSave::keepCopy(path.string()));
+            writeAll(path, "kept as it is now");
+            ASSERT_TRUE(LifeSave::keepCopy(path.string()));
+            EXPECT_EQ(readAll(path.string() + ".bak"), "kept as it is now");
+            EXPECT_FALSE(LifeSave::keepCopy((folder / "nothing.sz").string()));
+            EXPECT_FALSE(std::filesystem::exists(folder / "nothing.sz.bak"));
+        }
+
+        // ----------------------------------------------------------------------------------------
+        // ---------------------------        Test separator        -------------------------------
+        // ----------------------------------------------------------------------------------------
         // A switch turns over on a click, or on Enter with the keyboard on it, and says so; set by
         // the scene it says nothing. On, its track is verdigris and its knob at the right
         TEST(options_test, switch_turns_over)

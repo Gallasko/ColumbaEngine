@@ -152,7 +152,19 @@ namespace chronicle
         // own save: one file for everything). Without, the life alone (an export). Whatever else the
         // file held is gone: the two objects are written from memory, never carried over from it
         bool save(const std::string& path, const Settings* settings = nullptr) const;
+
+        // The game's own save at start: a life of any version up to this build's (the scene brings
+        // an old one up). NoLife: no file, or one without a life (burnt, or of another kind).
+        // Refused: a life it cannot take, from a newer build or broken. Read into this life on Ok alone
+        enum class Taken { Ok, NoLife, Refused };
+        Taken take(const std::string& path);
+
+        // take() is Ok
         bool load(const std::string& path);
+
+        // A copy of the file beside it, `path`.bak, replaced each time: what the save at `path` was
+        // before it is written over
+        static bool keepCopy(const std::string& path);
 
         // The version of the save's own format, written with every save. A save read from a file
         // keeps the one it was written with in `version`: 0 for a save from before the field.

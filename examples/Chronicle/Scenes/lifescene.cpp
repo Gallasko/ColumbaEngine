@@ -1159,8 +1159,17 @@ namespace chronicle
         }
         else if (opt.noSave)
             save = firstLife();
-        else if (not save.load(opt.savePath))
-            save = opt.freshWithoutSave ? freshLife() : firstLife();
+        else
+        {
+            const LifeSave::Taken taken = save.take(opt.savePath);
+
+            // A life it cannot take is kept beside the file, before the one begun here writes over it
+            if (taken == LifeSave::Taken::Refused)
+                LifeSave::keepCopy(opt.savePath);
+
+            if (taken != LifeSave::Taken::Ok)
+                save = opt.freshWithoutSave ? freshLife() : firstLife();
+        }
 
         rules.done = save.terms();
         rules.world = save.world;

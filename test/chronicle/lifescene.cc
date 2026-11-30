@@ -14802,6 +14802,78 @@ namespace pg
         // ----------------------------------------------------------------------------------------
         // ---------------------------        Test separator        -------------------------------
         // ----------------------------------------------------------------------------------------
+        // A save the game cannot take at start (here a newer build's) is kept beside it, as it was,
+        // before the life begun in its place writes over it. A save taken, or a burnt one (the
+        // settings alone), makes no copy
+        TEST(lifescene_test, a_save_refused_at_start_is_kept_beside_it)
+        {
+            MockLogger logger;
+            LifeFixture f;
+
+            const auto folder = optionsScratch();
+            const std::string copy = (folder / "life.sz.bak").string();
+
+            LifeSceneOptions opt = LifeFixture::mockup();
+            opt.noSave = false;
+            opt.savePath = (folder / "life.sz").string();
+
+            auto readAll = [](const std::string& path) {
+                std::ifstream file(path);
+                std::stringstream text;
+                text << file.rdbuf();
+                return text.str();
+            };
+
+            LifeSave newer = boyOfSeven();
+            newer.name = "Wenna of the Mill";
+            ASSERT_TRUE(newer.save(opt.savePath));
+
+            const std::regex versionLine("\\n(\\s*)version: __PGSA int \\{" + std::to_string(LifeSave::SaveVersion) + "\\},");
+            const std::string written = std::regex_replace(readAll(opt.savePath), versionLine, "\n$1version: __PGSA int {99},");
+
+            {
+                std::ofstream file(opt.savePath, std::ios::trunc);
+                file << written;
+            }
+
+            LifeScene* life = f.life(opt);
+            ASSERT_NE(life, nullptr);
+            EXPECT_NE(life->save.name, "Wenna of the Mill");
+
+            ASSERT_TRUE(life->saveNow());
+
+            EXPECT_EQ(readAll(copy), written);
+
+            LifeSave now;
+            ASSERT_TRUE(now.load(opt.savePath));
+            EXPECT_EQ(now.name, life->save.name);
+
+            f.load<EmptyScene>();
+
+            // The life written here is taken: no copy
+            std::filesystem::remove(copy);
+
+            LifeScene* again = f.life(opt);
+            ASSERT_NE(again, nullptr);
+            EXPECT_EQ(again->save.name, now.name);
+            EXPECT_FALSE(std::filesystem::exists(copy));
+
+            f.load<EmptyScene>();
+
+            // Burnt: the settings alone, nothing to keep
+            Settings settings;
+            ASSERT_TRUE(settings.save(opt.savePath));
+
+            LifeScene* burnt = f.life(opt);
+            ASSERT_NE(burnt, nullptr);
+            EXPECT_FALSE(std::filesystem::exists(copy));
+
+            f.load<EmptyScene>();
+        }
+
+        // ----------------------------------------------------------------------------------------
+        // ---------------------------        Test separator        -------------------------------
+        // ----------------------------------------------------------------------------------------
         // The light of the page: the card chosen lights every screen at once and is written; the T
         // key goes the same way
         TEST(lifescene_test, options_theme_is_lit_and_kept)

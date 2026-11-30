@@ -659,10 +659,10 @@ namespace chronicle
         return UniversalFileAccessor::exists(path);
     }
 
-    bool LifeSave::load(const std::string& path)
+    LifeSave::Taken LifeSave::take(const std::string& path)
     {
         if (not UniversalFileAccessor::exists(path))
-            return false;
+            return Taken::NoLife;
 
         Serializer serializer(false);
         serializer.setFile(path);
@@ -671,18 +671,58 @@ namespace chronicle
         {
             // Burnt: the file keeps the settings alone
             LOG_INFO(DOM, path << " holds no life");
-            return false;
+            return Taken::NoLife;
         }
 
-        LifeSave loaded = serializer.deserializeObject<LifeSave>(ObjectName);
+        LifeSave loaded;
+
+        try
+        {
+            loaded = serializer.deserializeObject<LifeSave>(ObjectName);
+        }
+        catch (const std::exception& e)
+        {
+            LOG_ERROR(DOM, path << ": " << e.what());
+            return Taken::Refused;
+        }
 
         if (loaded.name.empty())
         {
             LOG_ERROR(DOM, path << ": the life it holds has no name");
-            return false;
+            return Taken::Refused;
+        }
+
+        // Played on in this build, it would be written back without what the newer one knew
+        if (loaded.version > SaveVersion)
+        {
+            LOG_ERROR(DOM, path << ": a save of version " << loaded.version << ", from a newer build than this one (" << SaveVersion << ")");
+            return Taken::Refused;
         }
 
         *this = std::move(loaded);
+
+        return Taken::Ok;
+    }
+
+    bool LifeSave::load(const std::string& path)
+    {
+        return take(path) == Taken::Ok;
+    }
+
+    bool LifeSave::keepCopy(const std::string& path)
+    {
+        std::error_code ec;
+
+        if (not std::filesystem::exists(path, ec))
+            return false;
+
+        std::filesystem::copy_file(path, path + ".bak", std::filesystem::copy_options::overwrite_existing, ec);
+
+        if (ec)
+        {
+            LOG_ERROR(DOM, "Could not keep " << path << ".bak: " << ec.message());
+            return false;
+        }
 
         return true;
     }
