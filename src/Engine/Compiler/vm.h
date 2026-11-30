@@ -1085,7 +1085,7 @@ namespace pg
 
             Klass* klass = asClass(classValue);
             Value nativeFunc = createNativeFunction(function);
-            klass->methods[methodName] = nativeFunc;
+            klass->setMethod(methodName, nativeFunc);
         }
 
         // Native module system - per VM instance

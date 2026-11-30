@@ -1440,5 +1440,34 @@ TEST_F(DecodedPairs, AFieldWrittenAsAStatementWrites)
         "7\nx=5;y=6;end\nnone\n");
 }
 
+// A method call keeps what it found for the shape and class it ran on (InvokeCache): two classes
+// in turn at one call, a field added that hides the method, a new instance of the first class, a
+// table's len and a list's, each as without the cache
+TEST_F(LoopShapes, AMethodCallKnowsTheClassAndShapeItRanOn)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "import \"string\"\n"
+        "class A\n{\n    init()\n    {\n        this.v = 1\n    }\n\n    m()\n    {\n        return \"A\" + toString(this.v)\n    }\n}\n"
+        "class B\n{\n    init()\n    {\n        this.v = 2\n    }\n\n    m()\n    {\n        return \"B\" + toString(this.v)\n    }\n}\n"
+        "fun call(o)\n{\n    return o.m()\n}\n"
+        "fun shadow()\n{\n    return \"field\"\n}\n"
+        "fun run()\n{\n    var a = A()\n    var b = B()\n    var out = \"\"\n"
+        "    for (var i = 0; i < 3; i++)\n        out = out + call(a) + call(b) + \",\"\n"
+        "    a.m = shadow\n    out = out + call(a) + call(b) + \",\"\n"
+        "    var a2 = A()\n    out = out + call(a2) + \",\"\n"
+        "    var t = {x: 1, y: 2}\n    out = out + toString(t.len()) + \",\"\n"
+        "    var v = [1, 2, 3]\n    out = out + toString(v.len())\n"
+        "    __dprint(out)\n}\nrun()\n";
+
+    for (const bool fusion : {true, false})
+    {
+        std::string output;
+        EXPECT_EQ(runScript(source, fusion, output), InterpretResult::OK);
+        EXPECT_EQ(output, "A1B2,A1B2,A1B2,fieldB2,A1,2,3\n");
+    }
+}
+
 } // namespace test
 } // namespace pg

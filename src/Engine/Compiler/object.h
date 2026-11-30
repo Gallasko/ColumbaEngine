@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -138,6 +139,23 @@ namespace pg
 
         std::string name;
         std::unordered_map<std::string, Value> methods;
+
+        // What an OP_Invoke learned of this class holds while the stamp is the same: a new one for
+        // every class made and every method set, so a class made where a freed one was is not it
+        uint64_t stamp = newStamp();
+
+        // Write a method through this, not into `methods`: the stamp has to change with it
+        inline void setMethod(const std::string& methodName, Value method)
+        {
+            methods[methodName] = method;
+            stamp = newStamp();
+        }
+
+        static inline uint64_t newStamp()
+        {
+            static std::atomic<uint64_t> next{1};
+            return next.fetch_add(1, std::memory_order_relaxed);
+        }
 
         // Whether it has a __set or a __get metamethod: looked for again only when its methods
         // have changed (a method is only ever added: the count says it)

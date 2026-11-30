@@ -89,11 +89,10 @@ namespace pg
             stack[stack.size() - argCount - 1] = instanceValue;
 
             // Call initializer if it exists
-            if (klass->methods.find("init") != klass->methods.end())
+            // One lookup of the initializer, where finding it then reading it hashed "init" twice
+            if (auto initializer = klass->methods.find("init"); initializer != klass->methods.end())
             {
-                auto initializer = klass->methods["init"];
-
-                return callBound(asClosure(initializer), argCount);
+                return callBound(asClosure(initializer->second), argCount);
             }
             else if (argCount != 0)
             {

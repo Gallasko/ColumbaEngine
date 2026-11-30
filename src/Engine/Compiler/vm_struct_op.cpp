@@ -92,15 +92,61 @@ namespace pg
         return vm->raiseError("Method '" + methodName + "' not found.");
     }
 
+    // What a call of a script method on this instance can keep (InvokeCache): its shape says it has no
+    // field of the name, and its class has the method. Anything else (no shape, a field, a native
+    // method, a table's `len`) is left to invoke every time
+    static void learnInvoke(VM* vm, InvokeCache& cache, const ObjInstance* instance)
+    {
+        Klass* klass = instance->klass;
+        const Shape* shape = instance->layout();
+
+        if (klass == nullptr or shape == nullptr or instance->findField(*cache.name) != ObjInstance::npos)
+            return;
+
+        if (*cache.name == "len" and klass->name == "__Table")
+            return;
+
+        auto it = klass->methods.find(*cache.name);
+
+        if (it == klass->methods.end() or not IS_CLOSURE(it->second))
+            return;
+
+        cache.shape = shape;
+        cache.klass = klass;
+        cache.stamp = klass->stamp;
+        cache.method = vm->asClosure(it->second);
+    }
+
     const DecodedInstruction* op_invoke_decoded(VM* vm, const DecodedInstruction& instr)
     {
         const uint8_t argCount = instr.operands.indexed.byte2;
-        const std::string& methodName = *instr.propertyNamePtr;
+        InvokeCache* cache = instr.invokeCache;
+        const std::string& methodName = *cache->name;
 
         const int frameCountBefore = vm->frameCount;
 
         // Resume point for op_return_decoded if invoke pushes a frame.
         vm->pendingCallResume = &instr + 1;
+
+        const Value receiver = vm->peek(argCount);
+
+        if (IS_INSTANCE(receiver))
+        {
+            const ObjInstance* instance = vm->asInstance(receiver);
+
+            // An instance of the shape and class the last call was on: the method it found, without
+            // looking the name up in the fields and then in the methods
+            if (instance->layout() == cache->shape and cache->shape != nullptr
+                and instance->klass == cache->klass and cache->klass->stamp == cache->stamp)
+            {
+                if (not vm->callBound(cache->method, argCount))
+                    return methodNotFound(vm, methodName);
+
+                return vm->completeDecodedFrameSwitch(frameCountBefore, &instr + 1);
+            }
+
+            learnInvoke(vm, *cache, instance);
+        }
 
         if (not invoke(vm, methodName, argCount))
             return methodNotFound(vm, methodName);
@@ -1552,7 +1598,7 @@ namespace pg
             return nullptr;
         }
 
-        klass->methods[methodName] = methodValue;
+        klass->setMethod(methodName, methodValue);
         return &instr + 1;
     }
 

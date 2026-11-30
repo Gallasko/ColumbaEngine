@@ -14,6 +14,7 @@ namespace pg
     struct DecodedInstruction;
     struct Shape;
     struct Klass;
+    struct Closure;
 
     // What a field read or write learned the last time it ran, for one shape (object.h): the next
     // table of that shape is read or written at the slot, without looking the name up
@@ -34,6 +35,19 @@ namespace pg
         std::vector<Value> keys;
         uint32_t epoch = 0;                 // The VM's cacheEpoch when learned: a freed function's
                                             // constants may come back as other strings
+    };
+
+    // What a method call learned the last time it ran: an instance of this shape has no field of the
+    // name (a field is never removed, so the shape says it), and its class, while its stamp is the
+    // same, has this script method. The next call on an instance of that shape and class goes
+    // straight to the method, where each looked the name up in the fields and then in the methods
+    struct InvokeCache
+    {
+        const std::string* name = nullptr;  // The method
+        const Shape* shape = nullptr;
+        const Klass* klass = nullptr;
+        uint64_t stamp = 0;                 // Klass::stamp when learned
+        Closure* method = nullptr;
     };
 
     // Decoded handlers return the next instruction to execute. The dispatch
@@ -84,6 +98,9 @@ namespace pg
 
             // OP_Build_Table
             LiteralCache* literalCache;
+
+            // OP_Invoke: the name and what was learned of it
+            InvokeCache* invokeCache;
         };
 
         // Operand storage (union to save space)
@@ -214,6 +231,7 @@ namespace pg
         // point at its elements, which never move)
         std::deque<PropertyCache> propertyCaches;
         std::deque<LiteralCache> literalCaches;
+        std::deque<InvokeCache> invokeCaches;
 
         // Back-reference to original bytecode chunk
         const Chunk* originalChunk;
