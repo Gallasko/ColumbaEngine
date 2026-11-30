@@ -233,6 +233,38 @@ fun renderApply(op, indent)
     return code
 }
 
+// The inline kernels that need no VM, for the arithmetic handlers' fast path: what they leave goes
+// to the handler's slow form, out of line and as a tail call. apply ends in a call into the VM that
+// returns to the handler, and that call made every handler save its registers, numbers too.
+fun renderTryApply(op, indent)
+{
+    var code = ""
+    code += indent + "// The kernels without the VM: true and the result in `out`, false for what apply leaves to the helper.\n"
+    code += indent + "PG_FUSION_INLINE static bool tryApply(const Value& a, const Value& b, Value& out)\n"
+    code += indent + "{\n"
+
+    var kernels = kernelsWhere(op, "inline")
+    for (var i = 0; i < len(kernels); i = i + 1)
+    {
+        var kernel = kernels[i]
+        if (contains(kernel[2], "$vm") or contains(kernel[3], "$vm"))
+        {
+            continue
+        }
+
+        var expr = substKernel(kernel[2], kernel[0], kernel[1], "vm")
+        code += indent + "    if (" + kernelCond(kernel, "vm") + ")\n"
+        code += indent + "    {\n"
+        code += indent + "        out = " + boxResult(op, kernel, expr) + ";\n"
+        code += indent + "        return true;\n"
+        code += indent + "    }\n"
+    }
+
+    code += indent + "    return false;\n"
+    code += indent + "}\n"
+    return code
+}
+
 fun renderApplyCond(op, indent)
 {
     var code = ""
@@ -320,6 +352,11 @@ fun renderFunctor(op)
     code += "    struct " + name + "\n"
     code += "    {\n"
     code += renderApply(op, "        ")
+    if (op["kind"] == "arith")
+    {
+        code += "\n"
+        code += renderTryApply(op, "        ")
+    }
     if (op["kind"] == "cmp")
     {
         code += "\n"
@@ -357,6 +394,11 @@ fun renderFunctorsFile(ops)
         var name = functorName(ops[i])
         code += "    static_assert(std::is_invocable_r_v<Value, decltype(&" + name + "::apply), VM*, const Value&, const Value&>,\n"
         code += "                  \"generated functor " + name + "::apply has the wrong signature\");\n"
+        if (ops[i]["kind"] == "arith")
+        {
+            code += "    static_assert(std::is_invocable_r_v<bool, decltype(&" + name + "::tryApply), const Value&, const Value&, Value&>,\n"
+            code += "                  \"generated functor " + name + "::tryApply has the wrong signature\");\n"
+        }
         if (ops[i]["kind"] == "cmp")
         {
             code += "    static_assert(std::is_invocable_r_v<bool, decltype(&" + name + "::applyCond), VM*, const Value&, const Value&>,\n"

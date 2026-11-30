@@ -18,6 +18,32 @@
             return vm->addValues(a, b);
         }
 
+        // The kernels without the VM: true and the result in `out`, false for what apply leaves to the helper.
+        PG_FUSION_INLINE static bool tryApply(const Value& a, const Value& b, Value& out)
+        {
+            if (IS_INT(a) and IS_INT(b))
+            {
+                out = INT_VAL(checkedInt(AS_INT(a) + AS_INT(b)));
+                return true;
+            }
+            if (IS_DOUBLE(a) and IS_DOUBLE(b))
+            {
+                out = FLOAT_VAL(AS_DOUBLE(a) + AS_DOUBLE(b));
+                return true;
+            }
+            if (IS_INT(a) and IS_DOUBLE(b))
+            {
+                out = FLOAT_VAL(static_cast<double>(AS_INT(a)) + AS_DOUBLE(b));
+                return true;
+            }
+            if (IS_DOUBLE(a) and IS_INT(b))
+            {
+                out = FLOAT_VAL(AS_DOUBLE(a) + static_cast<double>(AS_INT(b)));
+                return true;
+            }
+            return false;
+        }
+
         // The operands this op does not commute on: they keep their order.
         PG_FUSION_INLINE static bool isOrdered(const Value& a, const Value& b)
         {
@@ -40,6 +66,32 @@
                 return FLOAT_VAL(AS_DOUBLE(a) - static_cast<double>(AS_INT(b)));
             return vm->subtractValues(a, b);
         }
+
+        // The kernels without the VM: true and the result in `out`, false for what apply leaves to the helper.
+        PG_FUSION_INLINE static bool tryApply(const Value& a, const Value& b, Value& out)
+        {
+            if (IS_INT(a) and IS_INT(b))
+            {
+                out = INT_VAL(checkedInt(AS_INT(a) - AS_INT(b)));
+                return true;
+            }
+            if (IS_DOUBLE(a) and IS_DOUBLE(b))
+            {
+                out = FLOAT_VAL(AS_DOUBLE(a) - AS_DOUBLE(b));
+                return true;
+            }
+            if (IS_INT(a) and IS_DOUBLE(b))
+            {
+                out = FLOAT_VAL(static_cast<double>(AS_INT(a)) - AS_DOUBLE(b));
+                return true;
+            }
+            if (IS_DOUBLE(a) and IS_INT(b))
+            {
+                out = FLOAT_VAL(AS_DOUBLE(a) - static_cast<double>(AS_INT(b)));
+                return true;
+            }
+            return false;
+        }
     };
 
     // op: multiply (arith, commutative; helper: multiplyValues)
@@ -57,6 +109,32 @@
                 return FLOAT_VAL(AS_DOUBLE(a) * static_cast<double>(AS_INT(b)));
             return vm->multiplyValues(a, b);
         }
+
+        // The kernels without the VM: true and the result in `out`, false for what apply leaves to the helper.
+        PG_FUSION_INLINE static bool tryApply(const Value& a, const Value& b, Value& out)
+        {
+            if (IS_INT(a) and IS_INT(b))
+            {
+                out = INT_VAL(checkedMultiply(AS_INT(a), AS_INT(b)));
+                return true;
+            }
+            if (IS_DOUBLE(a) and IS_DOUBLE(b))
+            {
+                out = FLOAT_VAL(AS_DOUBLE(a) * AS_DOUBLE(b));
+                return true;
+            }
+            if (IS_INT(a) and IS_DOUBLE(b))
+            {
+                out = FLOAT_VAL(static_cast<double>(AS_INT(a)) * AS_DOUBLE(b));
+                return true;
+            }
+            if (IS_DOUBLE(a) and IS_INT(b))
+            {
+                out = FLOAT_VAL(AS_DOUBLE(a) * static_cast<double>(AS_INT(b)));
+                return true;
+            }
+            return false;
+        }
     };
 
     // op: divide (arith; helper: divideValues)
@@ -70,6 +148,22 @@
                 return FLOAT_VAL(AS_DOUBLE(a) / static_cast<double>(AS_INT(b)));
             return vm->divideValues(a, b);
         }
+
+        // The kernels without the VM: true and the result in `out`, false for what apply leaves to the helper.
+        PG_FUSION_INLINE static bool tryApply(const Value& a, const Value& b, Value& out)
+        {
+            if (IS_INT(a) and IS_INT(b) and (AS_INT(b) != 0))
+            {
+                out = INT_VAL(checkedInt(AS_INT(a) / AS_INT(b)));
+                return true;
+            }
+            if (IS_DOUBLE(a) and IS_INT(b) and (AS_INT(b) != 0))
+            {
+                out = FLOAT_VAL(AS_DOUBLE(a) / static_cast<double>(AS_INT(b)));
+                return true;
+            }
+            return false;
+        }
     };
 
     // op: modulo (arith; helper: moduloValues)
@@ -80,6 +174,17 @@
             if (IS_INT(a) and IS_INT(b) and (AS_INT(b) != 0))
                 return INT_VAL(AS_INT(a) % AS_INT(b));
             return vm->moduloValues(a, b);
+        }
+
+        // The kernels without the VM: true and the result in `out`, false for what apply leaves to the helper.
+        PG_FUSION_INLINE static bool tryApply(const Value& a, const Value& b, Value& out)
+        {
+            if (IS_INT(a) and IS_INT(b) and (AS_INT(b) != 0))
+            {
+                out = INT_VAL(AS_INT(a) % AS_INT(b));
+                return true;
+            }
+            return false;
         }
     };
 
@@ -441,14 +546,24 @@
     // here, not by silently falling back to the non-applyCond path.
     static_assert(std::is_invocable_r_v<Value, decltype(&FAdd::apply), VM*, const Value&, const Value&>,
                   "generated functor FAdd::apply has the wrong signature");
+    static_assert(std::is_invocable_r_v<bool, decltype(&FAdd::tryApply), const Value&, const Value&, Value&>,
+                  "generated functor FAdd::tryApply has the wrong signature");
     static_assert(std::is_invocable_r_v<Value, decltype(&FSubtract::apply), VM*, const Value&, const Value&>,
                   "generated functor FSubtract::apply has the wrong signature");
+    static_assert(std::is_invocable_r_v<bool, decltype(&FSubtract::tryApply), const Value&, const Value&, Value&>,
+                  "generated functor FSubtract::tryApply has the wrong signature");
     static_assert(std::is_invocable_r_v<Value, decltype(&FMultiply::apply), VM*, const Value&, const Value&>,
                   "generated functor FMultiply::apply has the wrong signature");
+    static_assert(std::is_invocable_r_v<bool, decltype(&FMultiply::tryApply), const Value&, const Value&, Value&>,
+                  "generated functor FMultiply::tryApply has the wrong signature");
     static_assert(std::is_invocable_r_v<Value, decltype(&FDivide::apply), VM*, const Value&, const Value&>,
                   "generated functor FDivide::apply has the wrong signature");
+    static_assert(std::is_invocable_r_v<bool, decltype(&FDivide::tryApply), const Value&, const Value&, Value&>,
+                  "generated functor FDivide::tryApply has the wrong signature");
     static_assert(std::is_invocable_r_v<Value, decltype(&FModulo::apply), VM*, const Value&, const Value&>,
                   "generated functor FModulo::apply has the wrong signature");
+    static_assert(std::is_invocable_r_v<bool, decltype(&FModulo::tryApply), const Value&, const Value&, Value&>,
+                  "generated functor FModulo::tryApply has the wrong signature");
     static_assert(std::is_invocable_r_v<Value, decltype(&FEqual::apply), VM*, const Value&, const Value&>,
                   "generated functor FEqual::apply has the wrong signature");
     static_assert(std::is_invocable_r_v<bool, decltype(&FEqual::applyCond), VM*, const Value&, const Value&>,

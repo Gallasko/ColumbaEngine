@@ -587,8 +587,32 @@ namespace fusion
     // no side effects). Both Stack sources consume their stack reference,
     // so both are released after the op (borrowed sources are no-ops).
 
+    // An operand read where it is, nothing consumed: the stack's is peeked, not popped. For a fast
+    // path that may still hand the instruction to its slow form, which reads the operands again
+    template <Src S>
+    PG_FUSION_INLINE Value peekSrc(VM* vm, const DecodedInstruction& instr, uint8_t byteVal, size_t depth = 0)
+    {
+        if constexpr (S == Src::Stack)
+            return vm->peek(depth);
+        else
+            return readSrc<S>(vm, instr, byteVal);
+    }
+
+    // Op has the VM-free kernels (generated tryApply, the arithmetic ops)
+    template <typename Op, typename = void>
+    struct HasTryApply : std::false_type {};
+
+    template <typename Op>
+    struct HasTryApply<Op, std::void_t<decltype(
+        Op::tryApply(Value{}, Value{}, std::declval<Value&>()))>>
+        : std::true_type {};
+
+    // The arithmetic handlers below are a fast path over their body: numbers done inline, anything
+    // else handed, nothing consumed yet, to the body out of line (*Slow) by a tail call. The body
+    // inline gave every handler, numbers too, a frame for the call into the VM its helper makes
+
     template <typename Op, Src A, Src B>
-    const DecodedInstruction* fusedBinaryPush(VM* vm, const DecodedInstruction& instr)
+    PG_FUSION_INLINE const DecodedInstruction* binaryPushBody(VM* vm, const DecodedInstruction& instr)
     {
         if constexpr (B == Src::Stack)
         {
@@ -626,10 +650,41 @@ namespace fusion
         return &instr + 1;
     }
 
+    template <typename Op, Src A, Src B>
+    [[gnu::noinline]] const DecodedInstruction* binaryPushSlow(VM* vm, const DecodedInstruction& instr)
+    {
+        return binaryPushBody<Op, A, B>(vm, instr);
+    }
+
+    template <typename Op, Src A, Src B>
+    const DecodedInstruction* fusedBinaryPush(VM* vm, const DecodedInstruction& instr)
+    {
+        if constexpr (HasTryApply<Op>::value)
+        {
+            // At most one operand is on the stack (Stack/Stack is the base op): its place takes the
+            // result, as a number it has nothing to release
+            const Value a = peekSrc<A>(vm, instr, instr.operands.indexed.byte1);
+            const Value b = peekSrc<B>(vm, instr, instr.operands.indexed.byte2);
+            Value r;
+
+            if (not Op::tryApply(a, b, r))
+                return binaryPushSlow<Op, A, B>(vm, instr);
+
+            if constexpr (A == Src::Stack or B == Src::Stack)
+                vm->stack.changeTop(r);
+            else
+                vm->push(r);
+
+            return &instr + 1;
+        }
+        else
+            return binaryPushBody<Op, A, B>(vm, instr);
+    }
+
     // Mirrors push + op + Set_Local_Pop: the result's reference moves into
     // the slot, the slot's old value is released.
     template <typename Op, Src A, Src B>
-    const DecodedInstruction* fusedBinaryStore(VM* vm, const DecodedInstruction& instr)
+    PG_FUSION_INLINE const DecodedInstruction* binaryStoreBody(VM* vm, const DecodedInstruction& instr)
     {
         Value b = readSrc<B>(vm, instr, instr.operands.indexed.byte2);
         Value a = readSrc<A>(vm, instr, instr.operands.indexed.byte1);
@@ -646,6 +701,42 @@ namespace fusion
         return &instr + 1;
     }
 
+    template <typename Op, Src A, Src B>
+    [[gnu::noinline]] const DecodedInstruction* binaryStoreSlow(VM* vm, const DecodedInstruction& instr)
+    {
+        return binaryStoreBody<Op, A, B>(vm, instr);
+    }
+
+    template <typename Op, Src A, Src B>
+    const DecodedInstruction* fusedBinaryStore(VM* vm, const DecodedInstruction& instr)
+    {
+        if constexpr (HasTryApply<Op>::value)
+        {
+            // B is the stack top when both are on the stack (pushed last), A the one under it
+            constexpr size_t depthOfA = (A == Src::Stack and B == Src::Stack) ? 1 : 0;
+
+            const Value b = peekSrc<B>(vm, instr, instr.operands.indexed.byte2);
+            const Value a = peekSrc<A>(vm, instr, instr.operands.indexed.byte1, depthOfA);
+            Value& dst = vm->currentFrame->slots[instr.operands.indexed.byte3];
+            Value r;
+
+            // Numbers, and a slot that holds nothing to release: nothing out of line
+            if (requiresRefCount(dst) or not Op::tryApply(a, b, r))
+                return binaryStoreSlow<Op, A, B>(vm, instr);
+
+            // The stack's operands are numbers: popped, nothing to release
+            if constexpr (A == Src::Stack)
+                vm->stack.pop();
+            if constexpr (B == Src::Stack)
+                vm->stack.pop();
+
+            dst = r;
+            return &instr + 1;
+        }
+        else
+            return binaryStoreBody<Op, A, B>(vm, instr);
+    }
+
     // In-place compound assignment: slot = slot <op> operand.
     // The destination local is ALSO the left operand, so it is read and written
     // in place — no re-read of the slot as a separate store destination, no
@@ -654,7 +745,7 @@ namespace fusion
     // dst==srcA case: the local's old value is released once, a Stack operand is
     // consumed once, borrowed Local/Const/ShortInt operands are no-ops.
     template <typename Op, Src B>
-    const DecodedInstruction* fusedLocalCompound(VM* vm, const DecodedInstruction& instr)
+    PG_FUSION_INLINE const DecodedInstruction* localCompoundBody(VM* vm, const DecodedInstruction& instr)
     {
         const uint8_t slot = instr.operands.indexed.byte1; // local == dst == src A
         Value& val = vm->currentFrame->slots[slot];
@@ -667,11 +758,40 @@ namespace fusion
         return &instr + 1;
     }
 
+    template <typename Op, Src B>
+    [[gnu::noinline]] const DecodedInstruction* localCompoundSlow(VM* vm, const DecodedInstruction& instr)
+    {
+        return localCompoundBody<Op, B>(vm, instr);
+    }
+
+    template <typename Op, Src B>
+    const DecodedInstruction* fusedLocalCompound(VM* vm, const DecodedInstruction& instr)
+    {
+        if constexpr (HasTryApply<Op>::value)
+        {
+            Value& val = vm->currentFrame->slots[instr.operands.indexed.byte1];
+            const Value b = peekSrc<B>(vm, instr, instr.operands.indexed.byte2);
+            Value r;
+
+            // A number in the slot (tryApply took it): nothing to release
+            if (not Op::tryApply(val, b, r))
+                return localCompoundSlow<Op, B>(vm, instr);
+
+            if constexpr (B == Src::Stack)
+                vm->stack.pop();
+
+            val = r;
+            return &instr + 1;
+        }
+        else
+            return localCompoundBody<Op, B>(vm, instr);
+    }
+
     // slot = operand <op> slot, for a commutative op that has operand types it
     // does not commute on (Op::isOrdered: add on strings). Those keep the operand
     // on the left; every other type runs swapped, as slot <op> operand.
     template <typename Op, Src A>
-    const DecodedInstruction* fusedLocalCompoundSwapped(VM* vm, const DecodedInstruction& instr)
+    PG_FUSION_INLINE const DecodedInstruction* localCompoundSwappedBody(VM* vm, const DecodedInstruction& instr)
     {
         const uint8_t slot = instr.operands.indexed.byte1; // local == dst == src B
         Value& val = vm->currentFrame->slots[slot];
@@ -682,6 +802,36 @@ namespace fusion
             vm->releaseAndDelete(val);
         val = r;
         return &instr + 1;
+    }
+
+    template <typename Op, Src A>
+    [[gnu::noinline]] const DecodedInstruction* localCompoundSwappedSlow(VM* vm, const DecodedInstruction& instr)
+    {
+        return localCompoundSwappedBody<Op, A>(vm, instr);
+    }
+
+    template <typename Op, Src A>
+    const DecodedInstruction* fusedLocalCompoundSwapped(VM* vm, const DecodedInstruction& instr)
+    {
+        if constexpr (HasTryApply<Op>::value)
+        {
+            // Numbers are not of the operand types the op keeps the order of (Op::isOrdered): they
+            // run swapped, as slot <op> operand
+            Value& val = vm->currentFrame->slots[instr.operands.indexed.byte1];
+            const Value a = peekSrc<A>(vm, instr, instr.operands.indexed.byte2);
+            Value r;
+
+            if (not Op::tryApply(val, a, r))
+                return localCompoundSwappedSlow<Op, A>(vm, instr);
+
+            if constexpr (A == Src::Stack)
+                vm->stack.pop();
+
+            val = r;
+            return &instr + 1;
+        }
+        else
+            return localCompoundSwappedBody<Op, A>(vm, instr);
     }
 
     // Comparison + popping conditional jump: the condition value never
