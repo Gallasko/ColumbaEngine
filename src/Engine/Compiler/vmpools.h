@@ -93,8 +93,8 @@ namespace pg
         /** Reference counts for native function pool */
         std::vector<uint32_t> nativeFuncRefCounts;
 
-        /** A constant's count (freezeConstantIndices): retains and releases move it as any other and
-         *  never take it to 0, so neither looks for constants */
+        /** A constant's count (freezeConstantIndices): retains and releases read its high bit and
+         *  leave it as it is, which no other index lookup or test costs them */
         static constexpr uint32_t immortalCount = 0x80000000u;
 
         /** A count at or above this is a constant's */

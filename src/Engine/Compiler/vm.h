@@ -1273,10 +1273,13 @@ namespace pg
         if (not requiresRefCount(v))
             return v;
 
-        // Every heap value has its count (trackNewValue), and a constant's is immortal
-        // (freezeConstantIndices): no bounds and no constant to test
+        // Every heap value has its count (trackNewValue): no bounds to test. A constant's is immortal
+        // (freezeConstantIndices) and only read: written, a constant shared by every pass of a loop
+        // chained each retain to the store of the one before
         uint32_t& count = pools.countOf(v);
-        ++count;
+
+        if (count < VMPools::immortalCount)
+            ++count;
 
 #ifdef DEBUG_RUNTIME_MEMORY
         std::cout << "Retained " << valueTypeName(v) << "[" << GET_INDEX(v) << "], count: " << count << std::endl;
@@ -1291,11 +1294,11 @@ namespace pg
         if (not requiresRefCount(v))
             return false;
 
-        // A constant's count is immortal: it never reaches 0. One already at 0 (released once too
-        // often) stays there and is not deleted twice
+        // A constant's count is immortal and only read. One already at 0 (released once too often)
+        // stays there and is not deleted twice. Both in one test: 0 - 1 wraps past every immortal count
         uint32_t& count = pools.countOf(v);
 
-        if (count == 0)
+        if (count - 1u >= VMPools::immortalCount - 1u)
             return false;
 
         if (--count == 0)
