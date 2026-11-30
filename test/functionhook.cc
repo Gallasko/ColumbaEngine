@@ -434,5 +434,53 @@ namespace pg
             auto hookVm = fixture.run(hook);
             EXPECT_EQ(resultOf(*hookVm), 2);
         }
+    
+        TEST(function_hook_test, system_declarations_keep_only_the_systems)
+        {
+            MockLogger logger;
+
+            namespace fs = std::filesystem;
+
+            auto folder = fs::temp_directory_path() / "pg_functionhook_declarations";
+            fs::remove_all(folder);
+            fs::create_directories(folder);
+
+            auto main = folder / "main.pg";
+            std::ofstream(main) <<
+                "import \"ecs\"\n"
+                "var speed = 2\n"
+                "var made = createEntity()\n"
+                "var s = createSystem(\"Kept\")\n"
+                "s.onDelta(fun() { sysData.n = 1 })\n"
+                "s.build()\n"
+                "createSystem(\"Chained\").build()\n"
+                "var count = 0\n"
+                "count = count + 5\n"
+                "fun f() { return 1 }\n";
+
+            EntitySystem ecs;
+            ecs.getComponentRegistry()->setSystemSaveFile((folder / "systems.sz").string());
+
+            auto vm = std::make_unique<VM>();
+            ecs.setupVm(*vm);
+            vm->astTransform = keepSystemDeclarations;
+
+            const size_t before = ecs.getNbEntities();
+
+            ASSERT_EQ(vm->interpretFromFile(main.string()), InterpretResult::OK);
+
+            EXPECT_EQ(AS_INT(vm->findGlobal("speed")), 2);
+            EXPECT_TRUE(IS_UNDEFINED(vm->findGlobal("made")));
+            EXPECT_EQ(AS_INT(vm->findGlobal("count")), 0);
+            EXPECT_EQ(ecs.getNbEntities(), before);
+
+            std::vector<std::string> names;
+            for (const auto& [id, system] : ecs.getSystems())
+                if (system)
+                    names.push_back(system->getSystemName());
+
+            EXPECT_NE(std::find(names.begin(), names.end(), "Kept"), names.end());
+            EXPECT_NE(std::find(names.begin(), names.end(), "Chained"), names.end());
+        }
     }
 }

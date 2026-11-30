@@ -62,4 +62,13 @@ namespace pg
      * run, not for each call of a handler.
      */
     bool keepModuleDeclarations(std::queue<std::shared_ptr<Statement>>& statements, std::string& error);
+
+    /**
+     * @brief Turn a program's main file into its system declarations (an AST transform, for a reload)
+     *
+     * Keeps the top-level imports, functions and classes, the variables whose value calls nothing, and every
+     * top-level statement that calls createSystem or onCollision or reads a variable holding a builder
+     * (`var s = createSystem("A")` makes `s` one). Drops the rest: asset loads, entities, trees.
+     */
+    bool keepSystemDeclarations(std::queue<std::shared_ptr<Statement>>& statements, std::string& error);
 }

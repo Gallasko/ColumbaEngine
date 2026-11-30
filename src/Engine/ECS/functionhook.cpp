@@ -320,6 +320,97 @@ namespace pg
         return true;
     }
 
+    bool keepSystemDeclarations(std::queue<StatementPtr>& statements, std::string&)
+    {
+        std::queue<StatementPtr> kept;
+        std::set<std::string> builders;
+
+        // What a statement does that matters here: a call of createSystem or onCollision, a call at all,
+        // a read of a variable holding a builder
+        struct Seen
+        {
+            bool declares = false;
+            bool calls = false;
+            bool usesBuilder = false;
+        };
+
+        const auto look = [&builders](const StatementPtr& stmt) {
+            Seen seen;
+
+            walkStatement(stmt,
+                [&](const ExprPtr& expr) {
+                    if (expr->kind() == AstKind::Var and builders.count(std::static_pointer_cast<Var>(expr)->name.text))
+                        seen.usesBuilder = true;
+
+                    if (expr->kind() != AstKind::CallExpression)
+                        return;
+
+                    seen.calls = true;
+
+                    const auto caller = std::static_pointer_cast<CallExpression>(expr)->caller;
+                    std::string name;
+
+                    if (caller->kind() == AstKind::Var)
+                        name = std::static_pointer_cast<Var>(caller)->name.text;
+                    else if (caller->kind() == AstKind::Get)
+                        name = std::static_pointer_cast<Get>(caller)->name.text;
+
+                    if (name == "createSystem" or name == "onCollision")
+                        seen.declares = true;
+                },
+                [](const StatementPtr&) {});
+
+            return seen;
+        };
+
+        while (not statements.empty())
+        {
+            auto stmt = statements.front();
+            statements.pop();
+
+            switch (stmt->kind())
+            {
+                case AstKind::ImportStatement:
+                case AstKind::FunctionStatement:
+                case AstKind::ClassStatement:
+                    kept.push(stmt);
+                    break;
+
+                case AstKind::VariableStatement:
+                {
+                    auto variable = std::static_pointer_cast<VariableStatement>(stmt);
+                    const auto seen = look(stmt);
+
+                    if (seen.declares)
+                    {
+                        builders.insert(variable->name.text);
+                        kept.push(stmt);
+                    }
+                    else if (not seen.calls or seen.usesBuilder)
+                    {
+                        kept.push(stmt);
+                    }
+
+                    break;
+                }
+
+                default:
+                {
+                    const auto seen = look(stmt);
+
+                    if (seen.declares or seen.usesBuilder)
+                        kept.push(stmt);
+
+                    break;
+                }
+            }
+        }
+
+        statements = std::move(kept);
+
+        return true;
+    }
+
     std::string functionHookKey(const FunctionHookRef& ref)
     {
         return ref.file + "#" + std::to_string(ref.line) + ":" + std::to_string(ref.column);
