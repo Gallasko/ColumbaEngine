@@ -122,10 +122,11 @@ namespace pg
         // Handle closures (script-defined methods) - create bound method
         if (IS_CLOSURE(methodValue))
         {
-            auto bound = vm->createBoundMethod(vm->peek(0), vm->asClosure(methodValue));  // Already tracked
-
-            auto instance = vm->pop(); // Remove the instance
-            vm->releaseAndDelete(instance);
+            // The bound method holds its receiver: the stack's reference to the instance moves into
+            // it, and deleteValue gives it back. It held none, so a method read as a value outlived
+            // its instance (`var m = c.get; return m`) and called it freed
+            auto instance = vm->pop();
+            auto bound = vm->createBoundMethod(instance, vm->asClosure(methodValue));  // Already tracked
             vm->push(bound);
 
             return true;

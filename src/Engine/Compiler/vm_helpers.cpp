@@ -324,10 +324,12 @@ namespace pg
         {
             auto *boundMethod = asBoundMethod(value);
 
-            // Don't release receiver here - it will be released when the bound method is released
-            // releaseAndDelete(boundMethod->receiver);
+            // The reference to its receiver it took when it was made (bindMethod)
+            const Value receiver = boundMethod->receiver;
 
             pools.boundMethodPool.release(boundMethod);
+
+            releaseAndDelete(receiver);
         }
         else if (IS_VECTOR(value))
         {
