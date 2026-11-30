@@ -265,6 +265,48 @@ namespace pg
             EXPECT_TRUE(IS_UNDEFINED(hookVm->findGlobal("marker")));
         }
 
+        // A file that ends with an if/else or a loop gets an empty last statement from the parser
+        TEST(hook_program_test, a_file_ending_with_an_else_makes_a_hook)
+        {
+            MockLogger logger;
+
+            HookFixture fixture("ending_else");
+            std::string error;
+
+            auto hook = fixture.hookOf(
+                "var h = fun() { result = 4 }\n"
+                "capture(h)\n"
+                "if (1 == 1) { var b = 2 } else { var c = 3 }\n", error);
+
+            ASSERT_NE(hook, nullptr) << error;
+
+            auto hookVm = fixture.run(hook);
+            EXPECT_EQ(resultOf(*hookVm), 4);
+        }
+
+        TEST(hook_program_test, a_module_ending_with_a_loop_is_imported)
+        {
+            MockLogger logger;
+
+            HookFixture fixture("ending_loop");
+            std::string error;
+
+            fixture.write("lib.pg",
+                "fun five() { return 5 }\n"
+                "var s = 3.0\n"
+                "while (s > 1.0) { s = s / 2.0 }\n");
+
+            auto hook = fixture.hookOf(
+                "import \"lib\"\n"
+                "var h = fun() { result = five() }\n"
+                "capture(h)\n", error);
+
+            ASSERT_NE(hook, nullptr) << error;
+
+            auto hookVm = fixture.run(hook);
+            EXPECT_EQ(resultOf(*hookVm), 5);
+        }
+
         TEST(hook_program_test, a_top_level_variable_is_refused)
         {
             MockLogger logger;
@@ -456,7 +498,9 @@ namespace pg
                 "createSystem(\"Chained\").build()\n"
                 "var count = 0\n"
                 "count = count + 5\n"
-                "fun f() { return 1 }\n";
+                "fun f() { return 1 }\n"
+                "var s = 3.0\n"
+                "while (s > 1.0) { s = s / 2.0 }\n";
 
             EntitySystem ecs;
             ecs.getComponentRegistry()->setSystemSaveFile((folder / "systems.sz").string());

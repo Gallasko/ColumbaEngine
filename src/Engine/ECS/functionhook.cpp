@@ -301,6 +301,10 @@ namespace pg
             auto stmt = statements.front();
             statements.pop();
 
+            // The parser gives an empty statement for what ends a file after an if/else or a loop
+            if (not stmt)
+                continue;
+
             switch (stmt->kind())
             {
                 case AstKind::ImportStatement:
@@ -368,6 +372,10 @@ namespace pg
             auto stmt = statements.front();
             statements.pop();
 
+            // The parser gives an empty statement for what ends a file after an if/else or a loop
+            if (not stmt)
+                continue;
+
             switch (stmt->kind())
             {
                 case AstKind::ImportStatement:
@@ -432,6 +440,10 @@ namespace pg
         {
             auto stmt = statements.front();
             statements.pop();
+
+            // The parser gives an empty statement for what ends a file after an if/else or a loop
+            if (not stmt)
+                continue;
 
             // The handler, wherever it is written
             walkStatement(stmt,
