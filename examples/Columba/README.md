@@ -70,14 +70,18 @@ If a handler uses one of those variables, `build()` stops the program with an er
 
 **Paths.** Every path a program uses resolves from the folder of `main.pg`: textures, hook scripts, files, imports. `columba` changes into that folder before the program starts, so a program's `save/` folder and the `.pgc` files compiled from its scripts also land there.
 
-**Hot reload.** On desktop builds a hook file that changes on disk is reloaded while the program runs. `--no-watch` turns this off.
+**Hot reload.** On desktop builds a hook file that changes on disk is reloaded while the program runs. `--no-watch` turns this off. A change to `main.pg`, or to a file holding handler functions, needs a restart for now (see `TODO.md`).
+
+**Arguments.** The words after `main.pg` on the command line are the program's, in the list `args`: `columba main.pg atlas.png 16 16` gives `["atlas.png", "16", "16"]`. Runner options go before `main.pg`; after it, `--width` is an argument like any other. A relative path given there is relative to where `columba` was started, which `main.pg` reads as `launchFolder`. Hooks don't see `args`; `main.pg` hands on what a system needs, through a component.
+
+**Images and grid atlases.** `imageSize(path)` gives an image's `{width, height}`. `loadGridAtlas(name, path, frameWidth, frameHeight)` cuts an image into frames named `"<name>.<i>"`, row by row, for a `Texture2D`'s `textureName`, and gives `{columns, rows, count}`. A frame larger than the image is an error.
 
 **Modules.** Every script of a program, `main.pg` and every hook, can import these:
 
 | Module | What it does |
 |---|---|
 | `ecs` | `createEntity`, `getEntity`, `getEntities`, `attachComp`, `sendEvent`, `createSystem` |
-| `renderer` | `loadTexture`, `loadAtlasTexture`, `loadShader` |
+| `renderer` | `loadTexture`, `loadAtlasTexture`, `loadGridAtlas`, `imageSize`, `loadShader` |
 | `texture` | `createTexture(name, w, h)` |
 | `ui` | `createText`, `loadFont`, `buildTree`, `find` |
 | `input` | `isKeyPressed`, `isKeyReleased`, `isKeyGrabbed`, `KEY_*`, `mousePosition`, `isMouseDown`, `MOUSE_*` |
@@ -190,3 +194,18 @@ Run it with `columba examples/Columba/samples/hooks/main.pg`.
 - a component with defaults,
 - a click counter kept in `sysData` and saved from one run to the next,
 - a text label showing the count.
+
+`samples/boids/` is a flock flying by separation, alignment and cohesion:
+- a boid finds its neighbours through a grid written in the script (`flock.pg`), not an engine query;
+- a click adds a flock of 50;
+- the count and the frame time show at the top left.
+
+It starts with 2,000 boids, which held 60 fps (80 fps) on the machine it was written on; 2,500 ran at 48 fps.
+
+`samples/tiles/` is a grid editor:
+- hold the left button over the grid to paint;
+- the palette's buttons pick the tile;
+- the map is saved by the engine (the system's `sysData`) and comes back on the next run;
+- `E` writes it to `map.json` next to `main.pg`.
+
+`samples/atlas/` is a frame picker for grid atlases, the engine's AtlasPicker tool written in PgScript: `columba examples/Columba/samples/atlas/main.pg sheet.png 16 16`. The sheet is shown as a grid of frames, and a click shows a frame's id (the `<id>` of `"atlas.<id>"`), its column and its row.
