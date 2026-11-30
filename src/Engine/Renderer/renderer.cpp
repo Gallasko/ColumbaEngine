@@ -671,7 +671,8 @@ namespace pg
         const unsigned int count = cols * static_cast<unsigned int>(imageH / frameH);
 
         std::function<OpenGLTexture(size_t)> f = [=, this](size_t oldId) {
-            atlasMap.emplace(name, GridAtlasLoader(fileName, imageW, imageH, frameW, frameH, cols, count));
+            // Assigned, not emplaced: an atlas is not copied (its copy constructor says so)
+            atlasMap[name] = GridAtlasLoader(fileName, imageW, imageH, frameW, frameH, cols, count);
 
             return registerTextureHelper(name, texturePath.c_str(), oldId, false);
         };

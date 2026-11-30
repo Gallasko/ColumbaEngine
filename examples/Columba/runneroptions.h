@@ -28,6 +28,9 @@ namespace pg
 
         /** @brief The words after the script: the program reads them as `args` */
         std::vector<std::string> programArgs;
+
+        /** @brief The folder columba was started from (main.pg's `launchFolder`): a relative path in `args` is relative to it */
+        std::string launchFolder;
     };
 
     /** @brief Fill `out` from the command line; false and a one-line message in `error` when it is wrong */

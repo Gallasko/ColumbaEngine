@@ -44,6 +44,9 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+    // A program argument naming a file is relative to where columba was started: main.pg reads that folder as launchFolder
+    options.launchFolder = cwd.string();
+
     // The program's paths (textures, fonts, files, hook scripts) are relative to its own folder
     fs::current_path(script.parent_path(), fsError);
 

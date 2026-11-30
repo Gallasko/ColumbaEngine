@@ -1,0 +1,114 @@
+// The atlas sample: AtlasPicker, the frame picker of a grid atlas, in PgScript.
+//
+//   columba samples/atlas/main.pg <image.png> [frameWidth frameHeight]
+//
+// The image is cut in frames (16x16 by default) and shown as a grid; a click on
+// a frame shows its id, the number the engine names it by ("atlas.<id>"), with
+// its column and row.
+//
+// The click handler cannot see this file's variables: the grid's geometry is
+// given to it as a component, Geometry, on an entity of its own.
+
+import "ecs"
+import "ui"
+import "renderer"
+import "window"
+import "string"
+import "algorithm"
+import "math"
+
+const MAX_WIDTH = 1600
+const MAX_HEIGHT = 1000
+const LABEL_HEIGHT = 48
+const MIN_WIDTH = 480
+
+fun showOnLabel(text)
+{
+    for (var label : getEntities("PickerLabel"))
+    {
+        label["TTFText"].text = text
+    }
+}
+
+var picker = createSystem("Picker")
+picker.ownComponent("Geometry", "frameWidth", 16, "frameHeight", 16, "columns", 1, "count", 0, "scale", 1.0)
+picker.ownComponent("PickerLabel")
+picker.noSave()
+
+picker.onEvent("OnMouseClick", fun()
+{
+    for (var holder : getEntities("Geometry"))
+    {
+        var grid = holder["Geometry"]
+
+        var column = toInt(floor(event.values.x / (grid.frameWidth * grid.scale)))
+        var row = toInt(floor(event.values.y / (grid.frameHeight * grid.scale)))
+        var id = row * grid.columns + column
+
+        if (column >= 0 and row >= 0 and column < grid.columns and id < grid.count)
+        {
+            showOnLabel("id " + toString(id) + "   (column " + toString(column) + ", row " + toString(row) + ")")
+        }
+    }
+})
+
+picker.build()
+
+if (len(args) == 0)
+{
+    setTitle("Atlas")
+    setSize(980, 80)
+    createText("default", "usage: columba samples/atlas/main.pg <image.png> [frameWidth frameHeight]", 20, 24, 0.45, 230, 230, 240, 255)
+}
+else
+{
+    // A relative path is relative to where columba was started
+    var path = args[0]
+
+    if (not startsWith(path, "/")) { path = launchFolder + "/" + path }
+
+    var frameWidth = 16
+    var frameHeight = 16
+
+    if (len(args) >= 3)
+    {
+        frameWidth = toInt(args[1])
+        frameHeight = toInt(args[2])
+    }
+
+    var atlas = loadGridAtlas("atlas", path, frameWidth, frameHeight)
+
+    // Three times bigger, halved until the grid fits on the screen
+    var scale = 3.0
+
+    while (scale > 0.25 and (atlas.columns * frameWidth * scale > MAX_WIDTH or atlas.rows * frameHeight * scale > MAX_HEIGHT - LABEL_HEIGHT))
+    {
+        scale = scale / 2.0
+    }
+
+    var shownWidth = frameWidth * scale
+    var shownHeight = frameHeight * scale
+
+    var parts = split(path, "/")
+    setTitle("Atlas: " + parts[len(parts) - 1])
+    // Wide enough for the label under a small atlas
+    var windowWidth = toInt(atlas.columns * shownWidth)
+
+    if (windowWidth < MIN_WIDTH) { windowWidth = MIN_WIDTH }
+
+    setSize(windowWidth, toInt(atlas.rows * shownHeight) + LABEL_HEIGHT)
+
+    for (var i = 0; i < atlas.count; i++)
+    {
+        var frame = createEntity()
+        frame.attachComp("Position", "x", (i % atlas.columns) * shownWidth, "y", (i / atlas.columns) * shownHeight, "width", shownWidth, "height", shownHeight)
+        frame.attachComp("Viewport")
+        frame.attachComp("Texture2D", "textureName", "atlas." + toString(i))
+    }
+
+    var label = createText("default", "Click a frame to see its id", 12, atlas.rows * shownHeight + 12, 0.45, 255, 230, 90, 255)
+    label.attachComp("PickerLabel")
+
+    var geometry = createEntity()
+    geometry.attachComp("Geometry", "frameWidth", frameWidth, "frameHeight", frameHeight, "columns", atlas.columns, "count", atlas.count, "scale", scale)
+}

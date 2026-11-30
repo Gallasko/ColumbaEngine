@@ -112,6 +112,7 @@ namespace pg
                 programVm->asVector(programArgs)->fields.push_back(programVm->createString(word));
 
             programVm->defineGlobal("args", programArgs);
+            programVm->defineGlobal("launchFolder", programVm->createString(this->options.launchFolder));
 
             LOG_INFO(DOM, "Running " << this->scriptPath);
 
