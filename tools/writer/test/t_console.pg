@@ -39,6 +39,8 @@ if (wants("console"))
     check("ask: the plan in the prompt", contains(logged, "# Why integer keys"))
     check("ask: the file in the prompt", contains(logged, "First it looks in the run."))
     check("ask: the changeable files", contains(logged, "- chapters/01.md"))
+    check("ask: Claude may read the article's files", contains(logged, "arg: " + dir + "\n"))
+    check("ask: told where they are", contains(logged, "The article's files are in " + dir))
 
     // A selection; the first proposal is superseded
     writeFile(log, "")

@@ -272,7 +272,8 @@ fun commandAsk(config, slug, request, options)
             }
         }
     }
-    var dirs = [config.engine]
+    // The engine's code, and the article's files so Claude can copy a file's text exactly
+    var dirs = [config.engine, dir]
     if (options.figure != "")
     {
         var context = figureContext(config, slug, needFigure(config, slug, options.figure))
@@ -292,7 +293,7 @@ fun commandAsk(config, slug, request, options)
         push(listed, "- " + rel)
     }
     var accepted = acceptedProposals(config, slug)
-    var values = {plan: exactText(dir + "/plan.md"), fileName: fileName, file: fileBody, selection: selected, conversation: conversationText(conversationTurns(config, slug)), changeable: join(listed, "\n"), request: request, figure: figureText, svgRules: prompt(config, "svgrules"), accepted: acceptedText(accepted)}
+    var values = {plan: exactText(dir + "/plan.md"), fileName: fileName, file: fileBody, selection: selected, conversation: conversationText(conversationTurns(config, slug)), changeable: join(listed, "\n"), articleDir: dir, request: request, figure: figureText, svgRules: prompt(config, "svgrules"), accepted: acceptedText(accepted)}
     var text = fill(prompt(config, "ask"), values)
     var answer = askClaude(config, "ask", text, askSchema(), "Read,Grep,Glob", dirs)
 

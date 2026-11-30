@@ -35,6 +35,10 @@ The files a change may name (paths relative to the article; nothing else, never 
 
 {{changeable}}
 
+The article's files are in {{articleDir}}: Read a file there before you change it (the open
+one is above), so its `before` is copied from it exactly. The engine's code is in the working
+directory: look a path or a name up there instead of leaving a placeholder.
+
 How to propose:
 - `changes` is a list of `{file, before, after}`: `before` is text copied exactly from that file
   (every character, spaces and line breaks included) and found only once in it; `after` replaces it.
