@@ -9,6 +9,22 @@
 namespace pg
 {
     /**
+     * @brief How the program kept up over the last second, for timings()
+     *
+     * The ECS runs its passes on its own threads and the window draws on the main thread: a frame shows
+     * what the last finished pass made, so the window can draw more frames than there are new pictures.
+     */
+    struct FrameTimings
+    {
+        double framesPerSecond = 0.0;    // frames the window drew
+        double picturesPerSecond = 0.0;  // of them, those that showed a new picture from the ECS
+        double drawMs = 0.0;             // a frame's drawing calls, swap left out
+        double passesPerSecond = 0.0;    // passes of the ECS
+        double passMs = 0.0;             // a pass, from its start to its end
+        double passMaxMs = 0.0;          // the longest pass
+    };
+
+    /**
      * @brief What scripts ask of the window: a title, a size, a clear colour
      *
      * Thread safe: a script sets a request from any thread (a hook runs on an ECS worker), and the
@@ -83,6 +99,19 @@ namespace pg
             return current;
         }
 
+        /** @brief The window tells the last second's timings, once a second */
+        void setTimings(const FrameTimings& timings)
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            lastTimings = timings;
+        }
+
+        FrameTimings timings() const
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            return lastTimings;
+        }
+
     private:
         mutable std::mutex mutex;
 
@@ -93,5 +122,7 @@ namespace pg
         bool colorChanged = false;
 
         std::pair<int, int> current = {0, 0};
+
+        FrameTimings lastTimings;
     };
 }

@@ -10,7 +10,7 @@ namespace pg
 {
     /**
      * Window Module
-     * Sets the window's title, size and clear colour, and reads its size
+     * Sets the window's title, size and clear colour, and reads its size and its timings
      *
      * A change is a request the window applies at its next frame, on the main thread: a hook may ask from
      * any thread. size() is what the window last told, so it reads the new size once the frame applied it.
@@ -76,6 +76,26 @@ namespace pg
 
                 instance->setField("width", makeIntValue(width), vm);
                 instance->setField("height", makeIntValue(height), vm);
+
+                return table;
+            });
+
+            /** timings() gives how the last second went: the window's frames, the new pictures, the ECS passes */
+            addNativeFunction("timings", [requests](VM* vm, int argCount, Value*) -> Value {
+                if (argCount != 0)
+                    throw std::runtime_error("timings expects no argument");
+
+                const auto timings = requests->timings();
+
+                Value table = vm->createTable();
+                ObjInstance* instance = vm->asInstance(table);
+
+                instance->setField("framesPerSecond", makeDoubleValue(timings.framesPerSecond), vm);
+                instance->setField("picturesPerSecond", makeDoubleValue(timings.picturesPerSecond), vm);
+                instance->setField("drawMs", makeDoubleValue(timings.drawMs), vm);
+                instance->setField("passesPerSecond", makeDoubleValue(timings.passesPerSecond), vm);
+                instance->setField("passMs", makeDoubleValue(timings.passMs), vm);
+                instance->setField("passMaxMs", makeDoubleValue(timings.passMaxMs), vm);
 
                 return table;
             });

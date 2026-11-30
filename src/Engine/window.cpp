@@ -645,6 +645,8 @@ namespace pg
 
         bool shouldRedraw = masterRenderer->needRedraw();
 
+        int64_t drawUs = 0;
+
         if (shouldRedraw)
         {
             const auto clear = windowRequests.clearColor();
@@ -655,7 +657,11 @@ namespace pg
             {
                 PROFILE_SCOPE("Render", "Render");
 #endif
+                const auto drawStart = std::chrono::steady_clock::now();
+
                 masterRenderer->renderAll();
+
+                drawUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - drawStart).count();
 #ifdef PROFILE
             }
 #endif
@@ -665,6 +671,8 @@ namespace pg
         }
 
         nbFrame++;
+
+        tallyTimings(drawUs);
 
         lastTime = currentTime;
 
@@ -684,6 +692,46 @@ namespace pg
         // (the browser's requestAnimationFrame already paces Emscripten builds)
         renderFrameLimiter.pace();
 #endif
+    }
+
+    void Window::tallyTimings(int64_t drawUs)
+    {
+        const auto now = std::chrono::steady_clock::now();
+
+        if (timingStart == std::chrono::steady_clock::time_point{})
+        {
+            timingStart = now;
+            timingShownAtStart = masterRenderer->getNbShownFrames();
+            ecs->passTimer.take();
+
+            return;
+        }
+
+        timingFrames++;
+        timingDrawUs += drawUs;
+
+        const double seconds = std::chrono::duration<double>(now - timingStart).count();
+
+        if (seconds < 1.0)
+            return;
+
+        const auto passes = ecs->passTimer.take();
+        const size_t shown = masterRenderer->getNbShownFrames();
+
+        FrameTimings timings;
+        timings.framesPerSecond = timingFrames / seconds;
+        timings.picturesPerSecond = (shown - timingShownAtStart) / seconds;
+        timings.drawMs = timingDrawUs / 1000.0 / timingFrames;
+        timings.passesPerSecond = passes.count / seconds;
+        timings.passMs = passes.count > 0 ? passes.totalUs / 1000.0 / passes.count : 0.0;
+        timings.passMaxMs = passes.maxUs / 1000.0;
+
+        windowRequests.setTimings(timings);
+
+        timingStart = now;
+        timingFrames = 0;
+        timingDrawUs = 0;
+        timingShownAtStart = shown;
     }
 
     void Window::swapBuffer()

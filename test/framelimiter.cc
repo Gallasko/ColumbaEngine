@@ -3,6 +3,9 @@
 #include "gtest/gtest.h"
 
 #include "Profiler/framelimiter.h"
+#include "Profiler/passtimer.h"
+
+#include "ECS/entitysystem.h"
 
 namespace pg
 {
@@ -177,6 +180,45 @@ namespace pg
             limiter.setTargetFPS(100);
             EXPECT_EQ(limiter.nextDelay(at(100000)).count(), 0);
             EXPECT_EQ(limiter.nextDelay(at(102000)).count(), 8000);
+        }
+
+        TEST(passtimer_test, a_take_gives_the_passes_since_the_last)
+        {
+            PassTimer timer;
+
+            timer.record(4000);
+            timer.record(10000);
+            timer.record(1000);
+
+            auto totals = timer.take();
+
+            EXPECT_EQ(totals.count, 3);
+            EXPECT_EQ(totals.totalUs, 15000);
+            EXPECT_EQ(totals.maxUs, 10000);
+
+            // Taken: the next take starts from none
+            timer.record(2000);
+
+            totals = timer.take();
+
+            EXPECT_EQ(totals.count, 1);
+            EXPECT_EQ(totals.totalUs, 2000);
+            EXPECT_EQ(totals.maxUs, 2000);
+
+            totals = timer.take();
+
+            EXPECT_EQ(totals.count, 0);
+            EXPECT_EQ(totals.maxUs, 0);
+        }
+
+        TEST(passtimer_test, each_pass_of_the_ecs_is_timed)
+        {
+            EntitySystem ecs;
+
+            ecs.executeOnce();
+            ecs.executeOnce();
+
+            EXPECT_EQ(ecs.passTimer.take().count, 2);
         }
     }
 }

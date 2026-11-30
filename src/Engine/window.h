@@ -3,6 +3,7 @@
 #include <cstdarg>
 #include <mutex>
 #include <memory>
+#include <chrono>
 
 // Todo see if we support multiple window rendering in which case we need to correctly send the events to correct window
 
@@ -93,6 +94,9 @@ namespace pg
     protected:
         void swapBuffer();
 
+        /** Adds a frame to the second being timed; a second spent, gives windowRequests its timings */
+        void tallyTimings(int64_t drawUs);
+
     private:
         SDL_Window* window = nullptr;
         SDL_GLContext context;
@@ -103,6 +107,12 @@ namespace pg
         uint64_t currentTime = 0;
 
         uint32_t nbFrame = 0;
+
+        // The second being timed (render thread): its start, its frames, its drawing time, the pictures shown before it
+        std::chrono::steady_clock::time_point timingStart{};
+        int64_t timingFrames = 0;
+        int64_t timingDrawUs = 0;
+        size_t timingShownAtStart = 0;
 
         int width = 1, height = 1;
 

@@ -520,6 +520,8 @@ namespace pg
             currentRenderList ^= 1;
 
             inSwap = false;
+
+            nbShownFrames++;
         }
 
         if (newMaterialRegistered)

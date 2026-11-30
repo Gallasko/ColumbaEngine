@@ -774,7 +774,11 @@ namespace pg
 
         running = true;
 
+        const auto start = std::chrono::steady_clock::now();
+
         taskflowImpl->executor.run(taskflowImpl->taskflow).wait();
+
+        passTimer.record(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
 
         running = keepRunning;
     }
@@ -818,7 +822,11 @@ namespace pg
         // then), so pacing there caps the ECS loop without holding a
         // worker mid-graph. The pass pacer (N passes phase-locked to the
         // render frame) takes precedence over the free-running FPS cap.
-        taskflowImpl->executor.run_until(taskflowImpl->taskflow, [this, &running = running]() {
+        // The predicate is also where a pass ends and the next starts: it times them
+        taskflowImpl->executor.run_until(taskflowImpl->taskflow, [this, &running = running, passStart = std::chrono::steady_clock::time_point{}, timing = false]() mutable {
+            if (timing)
+                passTimer.record(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - passStart).count());
+
             if (not running)
                 return true;
 
@@ -826,6 +834,9 @@ namespace pg
                 ecsPassPacer.pace();
             else
                 ecsFrameLimiter.pace();
+
+            passStart = std::chrono::steady_clock::now();
+            timing = true;
 
             return not running.load();
         });

@@ -1,7 +1,9 @@
 // The boids sample: a flock that flies by three rules (see flock.pg).
 //
 //   - START boids at first; a click adds a flock of 50 where it lands
-//   - the frame time and the count are shown at the top left
+//   - the count and the window's timings() are shown at the top left: how long
+//     a pass of the ECS takes (the longest is one that stepped the flock) and
+//     how many new pictures the window shows a second, of the frames it draws
 //
 // One system, "Flock", owns the Boid component (a boid's velocity and the
 // heading its colour was last set for) and runs the rules every frame.
@@ -31,7 +33,6 @@ flock.onInit(fun()
     var stats = createText("default", "", 10, 10, 0.4, 230, 230, 240, 255)
     stats.attachComp("Stats")
 
-    sysData.frames = 0
     sysData.seconds = 0.0
 })
 
@@ -39,21 +40,19 @@ flock.onDelta(fun()
 {
     step(deltaTime)
 
-    // Every half second: the mean frame time since the last update
-    sysData.frames = sysData.frames + 1
+    // Every half second: the window's timings of the last second
     sysData.seconds = sysData.seconds + deltaTime
 
     if (sysData.seconds >= 0.5)
     {
-        var ms = 1000.0 * sysData.seconds / toFloat(sysData.frames)
-        var line = toString(len(getEntities("Boid"))) + " boids   " + formatNumber(ms, 1) + " ms/frame   " + toString(toInt(1000.0 / ms)) + " fps"
+        var t = timings()
+        var line = toString(len(getEntities("Boid"))) + " boids   ECS pass " + formatNumber(t.passMs, 1) + " ms (longest " + formatNumber(t.passMaxMs, 1) + "), " + toString(toInt(t.passesPerSecond)) + " a second   window " + toString(toInt(t.picturesPerSecond)) + " new pictures of " + toString(toInt(t.framesPerSecond)) + " fps"
 
         for (var stats : getEntities("Stats"))
         {
             stats["TTFText"].text = line
         }
 
-        sysData.frames = 0
         sysData.seconds = 0.0
     }
 })

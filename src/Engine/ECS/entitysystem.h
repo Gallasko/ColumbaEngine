@@ -27,6 +27,7 @@
 // Always included: the PROFILE_* macros are no-ops without -DPROFILE
 #include "Profiler/profiler.h"
 #include "Profiler/framelimiter.h"
+#include "Profiler/passtimer.h"
 #include "Helpers/demangle.h"
 
 #ifdef PROFILE
@@ -786,6 +787,9 @@ namespace pg
         /** Frame-start signal source for the pass pacer (render thread calls
          *  frameStarted() on it once per frame) */
         FramePassPacer ecsPassPacer;
+
+        /** How long each pass of the graph took, from its start to its end (pacing left out) */
+        PassTimer passTimer;
 
         /** Return the registry of the ECS, mainly for testing purposes */
         inline constexpr const ComponentRegistry* getComponentRegistry() const noexcept { return &registry; }

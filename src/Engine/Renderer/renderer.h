@@ -376,6 +376,9 @@ namespace pg
 
         inline size_t getNbRenderedFrames() const { return nbRenderedFrames; }
 
+        /** @brief The pictures the ECS made that were drawn: a frame drawn again with nothing new does not count. Render thread. */
+        inline size_t getNbShownFrames() const { return nbShownFrames; }
+
         inline size_t getNbRenderCall() const { return renderCallList[currentRenderList.load()].size(); }
 
         void printAllDrawCalls();
@@ -458,6 +461,8 @@ namespace pg
         size_t nbGeneratedFrames = 0;
 
         size_t nbRenderedFrames = 0;
+
+        size_t nbShownFrames = 0;
 
         std::vector<BaseAbstractRenderer*> renderers;
 

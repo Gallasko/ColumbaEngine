@@ -506,7 +506,38 @@ namespace pg
             EXPECT_EQ(AS_INT(vm->findGlobal("w")), 1280);
             EXPECT_EQ(AS_INT(vm->findGlobal("h")), 720);
         }
-    
+
+        TEST(program_api_test, timings_are_what_the_window_measured)
+        {
+            MockLogger logger;
+
+            WindowRequests requests;
+
+            FrameTimings measured;
+            measured.framesPerSecond = 60.0;
+            measured.picturesPerSecond = 45.0;
+            measured.passMs = 12.5;
+            measured.passMaxMs = 20.0;
+            requests.setTimings(measured);
+
+            auto vm = std::make_unique<VM>();
+            vm->addNativeModule("window", WindowModule{&requests});
+
+            auto result = vm->interpretFromText(
+                "import \"window\"\n"
+                "var t = timings()\n"
+                "var fps = t.framesPerSecond\n"
+                "var pictures = t.picturesPerSecond\n"
+                "var pass = t.passMs\n"
+                "var longest = t.passMaxMs\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+            EXPECT_DOUBLE_EQ(AS_DOUBLE(vm->findGlobal("fps")), 60.0);
+            EXPECT_DOUBLE_EQ(AS_DOUBLE(vm->findGlobal("pictures")), 45.0);
+            EXPECT_DOUBLE_EQ(AS_DOUBLE(vm->findGlobal("pass")), 12.5);
+            EXPECT_DOUBLE_EQ(AS_DOUBLE(vm->findGlobal("longest")), 20.0);
+        }
+
         TEST(program_api_test, a_font_from_an_event_handler_loads)
         {
             MockLogger logger;
