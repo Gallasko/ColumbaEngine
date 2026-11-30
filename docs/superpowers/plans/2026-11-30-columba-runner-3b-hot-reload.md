@@ -1,5 +1,7 @@
 # Columba Runner, Phase 3b (hot reload that keeps the state) Implementation Plan
 
+> **Parked 2026-11-30** (the author: not needed now, later). Task 1 is done (209312d5). Task 2 was started; its work in progress is saved outside git, see `/examples/Columba/TODO.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Saving a program file while `columba` runs swaps in the new code and keeps the state. F5 restarts the program from scratch.
