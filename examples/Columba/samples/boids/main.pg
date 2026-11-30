@@ -1,0 +1,66 @@
+// The boids sample: a flock that flies by three rules (see flock.pg).
+//
+//   - START boids at first; a click adds a flock of 50 where it lands
+//   - the frame time and the count are shown at the top left
+//
+// One system, "Flock", owns the Boid component (a boid's velocity and the
+// heading its colour was last set for) and runs the rules every frame.
+
+import "ecs"
+import "ui"
+import "window"
+import "string"
+import "algorithm"
+import "flock"
+
+const START = 2000
+
+setTitle("Boids")
+setClearColor(12, 14, 24)
+
+var flock = createSystem("Flock")
+flock.ownComponent("Boid", "vx", 0.0, "vy", 0.0, "heading", 0.0)
+flock.ownComponent("Stats")
+flock.noSave()
+
+flock.onInit(fun()
+{
+    var bounds = size()
+    spawn(START, toFloat(bounds.width) / 2.0, toFloat(bounds.height) / 2.0, 300.0)
+
+    var stats = createText("default", "", 10, 10, 0.4, 230, 230, 240, 255)
+    stats.attachComp("Stats")
+
+    sysData.frames = 0
+    sysData.seconds = 0.0
+})
+
+flock.onDelta(fun()
+{
+    step(deltaTime)
+
+    // Every half second: the mean frame time since the last update
+    sysData.frames = sysData.frames + 1
+    sysData.seconds = sysData.seconds + deltaTime
+
+    if (sysData.seconds >= 0.5)
+    {
+        var ms = 1000.0 * sysData.seconds / toFloat(sysData.frames)
+        var line = toString(len(getEntities("Boid"))) + " boids   " + formatNumber(ms, 1) + " ms/frame   " + toString(toInt(1000.0 / ms)) + " fps"
+
+        for (var stats : getEntities("Stats"))
+        {
+            stats["TTFText"].text = line
+        }
+
+        sysData.frames = 0
+        sysData.seconds = 0.0
+    }
+})
+
+flock.onEvent("OnMouseClick", fun()
+{
+    spawn(50, event.values.x, event.values.y, 20.0)
+})
+
+flock.build()
