@@ -51,7 +51,7 @@ fun pushNewValue(table, value, listSize)
             return
         }
 
-        if(table[i] != none and table[i].dist > value.dist)
+        if (table[i] != none and table[i].dist > value.dist)
         {
             temp = table[i]
             table[i] = value
