@@ -82,12 +82,22 @@ fun step(dt)
 
     var n = len(xs)
 
-    // The grid: each cell lists the boids in it
+    // The grid: each cell lists the boids in it. A boid's cell is kept: the
+    // second loop reads it rather than working it out again
     var grid = {}
+    var cxs = []
+    var cys = []
 
     for (var i = 0; i < n; i++)
     {
-        var key = cellKey(toInt(floor(xs[i] / RADIUS)), toInt(floor(ys[i] / RADIUS)))
+        // Positions are wrapped into the window, never negative: toInt is the floor
+        var cx = toInt(xs[i] / RADIUS)
+        var cy = toInt(ys[i] / RADIUS)
+
+        cxs.push(cx)
+        cys.push(cy)
+
+        var key = cellKey(cx, cy)
         var cell = grid[key]
 
         if (cell == none)
@@ -109,8 +119,8 @@ fun step(dt)
         var vx = vxs[i]
         var vy = vys[i]
 
-        var cx = toInt(floor(x / RADIUS))
-        var cy = toInt(floor(y / RADIUS))
+        var cx = cxs[i]
+        var cy = cys[i]
 
         var count = 0
         var meanVx = 0.0
@@ -120,42 +130,52 @@ fun step(dt)
         var awayX = 0.0
         var awayY = 0.0
 
+        // The nine cells around the boid's own. The boid finds itself there
+        // too: it is counted like a neighbour and taken out after the loop,
+        // cheaper than asking "is it me" of each of the tens of thousands of
+        // boids a frame looks at
         for (var dx = -1; dx <= 1; dx++)
         {
+            var column = cellKey(cx + dx, cy)
+
             for (var dy = -1; dy <= 1; dy++)
             {
-                var cell = grid[cellKey(cx + dx, cy + dy)]
+                var cell = grid[column + dy]
 
                 if (cell != none)
                 {
                     for (var j : cell)
                     {
-                        if (j != i)
+                        var ox = xs[j] - x
+                        var oy = ys[j] - y
+                        var d2 = ox * ox + oy * oy
+
+                        if (d2 < radius2)
                         {
-                            var ox = xs[j] - x
-                            var oy = ys[j] - y
-                            var d2 = ox * ox + oy * oy
+                            count++
+                            meanVx = meanVx + vxs[j]
+                            meanVy = meanVy + vys[j]
+                            centreX = centreX + xs[j]
+                            centreY = centreY + ys[j]
 
-                            if (d2 < radius2)
+                            // Two boids at one place push nothing: there is no direction to push along
+                            if (d2 < separation2 and d2 > 0.0001)
                             {
-                                count++
-                                meanVx = meanVx + vxs[j]
-                                meanVy = meanVy + vys[j]
-                                centreX = centreX + xs[j]
-                                centreY = centreY + ys[j]
-
-                                // Two boids at one place push nothing: there is no direction to push along
-                                if (d2 < separation2 and d2 > 0.0001)
-                                {
-                                    awayX = awayX - ox / d2
-                                    awayY = awayY - oy / d2
-                                }
+                                awayX = awayX - ox / d2
+                                awayY = awayY - oy / d2
                             }
                         }
                     }
                 }
             }
         }
+
+        // The boid itself, counted above
+        count = count - 1
+        meanVx = meanVx - vx
+        meanVy = meanVy - vy
+        centreX = centreX - x
+        centreY = centreY - y
 
         if (count > 0)
         {

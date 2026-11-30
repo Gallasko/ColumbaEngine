@@ -85,7 +85,7 @@ If a handler uses one of those variables, `build()` stops the program with an er
 | `texture` | `createTexture(name, w, h)` |
 | `ui` | `createText`, `loadFont`, `buildTree`, `find` |
 | `input` | `isKeyPressed`, `isKeyReleased`, `isKeyGrabbed`, `KEY_*`, `mousePosition`, `isMouseDown`, `MOUSE_*` |
-| `window` | `setTitle`, `setSize`, `setClearColor`, `size` |
+| `window` | `setTitle`, `setSize`, `setClearColor`, `size`, `timings` |
 | `log` | log filters |
 | `theme` | the UI theme |
 | `math`, `algorithm`, `string`, `random` | the usual |
@@ -181,6 +181,18 @@ Build trees in `main.pg` or in an `onEvent` handler: their nodes exist at once, 
 
 **The window.** `setTitle(text)`, `setSize(width, height)` and `setClearColor(r, g, b)` (0 to 255, the colour behind everything) change the window at its next frame. `size()` gives `{width, height}`, what the window has now: a size asked for shows there from the next frame. `--width` and `--height` set the size it opens with.
 
+**Timings.** The ECS runs its passes on threads of its own, and the window draws on the main thread what the last finished pass made. `timings()` tells how the last second went, measured by the engine:
+
+| Field | What it is |
+|---|---|
+| `framesPerSecond` | frames the window drew |
+| `picturesPerSecond` | of them, those that showed something new from the ECS |
+| `drawMs` | a frame's drawing calls, on average |
+| `passesPerSecond` | passes of the ECS |
+| `passMs`, `passMaxMs` | a pass, on average and the longest |
+
+An `onDelta` hook runs in a pass only when time has passed since its last run, so the passes between are short: when one is, `passMaxMs` is closer to a pass that ran it than `passMs` is.
+
 ## Samples
 
 `samples/hooks/` shows a system with one file per hook:
@@ -198,9 +210,9 @@ Run it with `columba examples/Columba/samples/hooks/main.pg`.
 `samples/boids/` is a flock flying by separation, alignment and cohesion:
 - a boid finds its neighbours through a grid written in the script (`flock.pg`), not an engine query;
 - a click adds a flock of 50;
-- the count and the frame time show at the top left.
+- the count and the window's `timings()` show at the top left.
 
-It starts with 2,000 boids, which held 60 fps (80 fps) on the machine it was written on; 2,500 ran at 48 fps.
+It starts with 2,000 boids. On the machine it was written on a step of the flock takes about 11 ms at that count.
 
 `samples/tiles/` is a grid editor:
 - hold the left button over the grid to paint;
