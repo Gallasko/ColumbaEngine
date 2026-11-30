@@ -102,13 +102,16 @@ namespace pg
                 error = "unknown option " + word;
                 return false;
             }
-            else if (not out.script.empty())
-            {
-                error = "one script only: got '" + out.script + "' and '" + word + "'";
-                return false;
-            }
             else
+            {
+                // The script, then what is after it is the program's own (options too, as they are)
                 out.script = word;
+
+                for (int j = i + 1; j < argc; ++j)
+                    out.programArgs.push_back(argv[j]);
+
+                break;
+            }
         }
 
         if (out.script.empty())
@@ -122,7 +125,7 @@ namespace pg
 
     std::string runnerUsage()
     {
-        return "usage: columba [options] <main.pg>\n"
+        return "usage: columba [options] <main.pg> [program arguments]\n"
                "  --width W --height H   window size (default 1280x720)\n"
                "  -O0 -O1 -O2 -O3        script optimization level\n"
                "  --no-watch             do not reload changed scripts\n"

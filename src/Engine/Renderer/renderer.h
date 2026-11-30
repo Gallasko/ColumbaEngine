@@ -40,6 +40,9 @@ namespace pg
 
     // Todo fix crash on renderer when failure to grab a missing texture or shader
 
+    /** @brief The size of an image file, read from its header; false when it cannot be read as an image */
+    bool readImageSize(const std::string& path, int& width, int& height);
+
     class MasterRenderer : public System<Own<BaseCamera2D>, Listener<OnSDLScanCode>, Listener<SkipRenderPass>, Listener<ReRendererAll>, Listener<SaveCurrentFrameEvent>>
     {
     private:
@@ -121,6 +124,13 @@ namespace pg
 
             queueRegisterTexture(name, f);
         }
+
+        /**
+         * @brief A grid atlas: the image cut in frameW x frameH frames, named "<name>.<i>" row by row
+         *
+         * Queued as queueRegisterAtlasTexture is; the image's size is given (readImageSize) to cut it.
+         */
+        void queueRegisterGridAtlas(const std::string& name, const std::string& texturePath, int imageW, int imageH, int frameW, int frameH);
 
         /** @brief True when a GL upload may happen on the calling thread: attached to an ECS that is not running yet (setup) */
         bool canUploadNow() const;

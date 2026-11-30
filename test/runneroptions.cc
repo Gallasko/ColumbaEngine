@@ -84,14 +84,31 @@ namespace pg
             EXPECT_NE(error.find("--width"), std::string::npos);
         }
 
-        TEST(runner_options_test, two_scripts)
+        TEST(runner_options_test, two_words_are_a_script_and_an_argument)
         {
             MockLogger logger;
 
             RunnerOptions options;
             std::string error;
 
-            EXPECT_FALSE(parse({"columba", "a.pg", "b.pg"}, options, error));
+            ASSERT_TRUE(parse({"columba", "a.pg", "b.pg"}, options, error));
+
+            EXPECT_EQ(options.script, "a.pg");
+            EXPECT_EQ(options.programArgs, (std::vector<std::string>{"b.pg"}));
+        }
+
+        TEST(runner_options_test, words_after_the_script_are_the_programs)
+        {
+            MockLogger logger;
+
+            RunnerOptions options;
+            std::string error;
+
+            ASSERT_TRUE(parse({"columba", "--width", "800", "main.pg", "atlas.png", "--width", "3"}, options, error));
+
+            EXPECT_EQ(options.script, "main.pg");
+            EXPECT_EQ(options.width, 800);
+            EXPECT_EQ(options.programArgs, (std::vector<std::string>{"atlas.png", "--width", "3"}));
         }
 
         TEST(runner_options_test, unknown_option)

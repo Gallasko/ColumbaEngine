@@ -17,6 +17,7 @@ namespace fs = std::filesystem;
 #include "Helpers/openglobject.h"
 
 #include "Loaders/stb_image.h"
+#include "Loaders/gridatlasloader.h"
 
 #include "Memory/concurrentqueue.h"
 
@@ -652,6 +653,30 @@ namespace pg
     void MasterRenderer::registerTexture(const std::string& name, const char* texturePath)
     {
         registerTextureHelper(name, texturePath);
+    }
+
+    bool readImageSize(const std::string& path, int& width, int& height)
+    {
+        int channels = 0;
+
+        return stbi_info(path.c_str(), &width, &height, &channels) == 1;
+    }
+
+    void MasterRenderer::queueRegisterGridAtlas(const std::string& name, const std::string& texturePath, int imageW, int imageH, int frameW, int frameH)
+    {
+        const auto slash = texturePath.find_last_of("/\\");
+        const std::string fileName = slash == std::string::npos ? texturePath : texturePath.substr(slash + 1);
+
+        const unsigned int cols = static_cast<unsigned int>(imageW / frameW);
+        const unsigned int count = cols * static_cast<unsigned int>(imageH / frameH);
+
+        std::function<OpenGLTexture(size_t)> f = [=, this](size_t oldId) {
+            atlasMap.emplace(name, GridAtlasLoader(fileName, imageW, imageH, frameW, frameH, cols, count));
+
+            return registerTextureHelper(name, texturePath.c_str(), oldId, false);
+        };
+
+        queueRegisterTexture(name, f);
     }
 
     void MasterRenderer::registerAtlasTexture(const std::string& name, const char* texturePath, const char* atlasFilePath, std::unique_ptr<LoadedAtlas> atlas)

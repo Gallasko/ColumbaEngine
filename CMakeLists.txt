@@ -1768,6 +1768,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/standardsystem.cc
             test/functionhook.cc
             test/programapi.cc
+            test/rendermodule.cc
             examples/Columba/runneroptions.cpp
             test/ecssystem.cc
             test/filemanager.cc

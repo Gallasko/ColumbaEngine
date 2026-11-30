@@ -79,6 +79,56 @@ namespace pg
 
                 return makeBoolValue(true);
             });
+
+            // imageSize(path): {width, height} of an image file
+            addNativeFunction("imageSize", [](VM* vm, int argCount, Value* args) -> Value {
+                if (argCount != 1 or not IS_STRING(args[0]))
+                    throw std::runtime_error("imageSize expects 1 argument: the image's path");
+
+                const std::string path = vm->asString(args[0]);
+                int width = 0, height = 0;
+
+                if (not readImageSize(path, width, height))
+                    throw std::runtime_error("imageSize: cannot read " + path + " as an image");
+
+                Value table = vm->createTable();
+                vm->asInstance(table)->setField("width", makeIntValue(width), vm);
+                vm->asInstance(table)->setField("height", makeIntValue(height), vm);
+
+                return table;
+            });
+
+            // loadGridAtlas(name, path, frameWidth, frameHeight): the image cut in frames "<name>.<i>", row by row;
+            // gives {columns, rows, count}
+            addNativeFunction("loadGridAtlas", [masterRenderer](VM* vm, int argCount, Value* args) -> Value {
+                if (argCount != 4 or not IS_STRING(args[0]) or not IS_STRING(args[1]) or not IS_INT(args[2]) or not IS_INT(args[3]))
+                    throw std::runtime_error("loadGridAtlas expects 4 arguments: a name, the image's path, a frame width and height (whole numbers)");
+
+                const std::string name = vm->asString(args[0]);
+                const std::string path = vm->asString(args[1]);
+                const int64_t frameW = AS_INT(args[2]);
+                const int64_t frameH = AS_INT(args[3]);
+
+                int width = 0, height = 0;
+
+                if (not readImageSize(path, width, height))
+                    throw std::runtime_error("loadGridAtlas: cannot read " + path + " as an image");
+
+                if (frameW <= 0 or frameH <= 0 or frameW > width or frameH > height)
+                    throw std::runtime_error("loadGridAtlas: a " + std::to_string(frameW) + "x" + std::to_string(frameH) + " frame does not fit in " + std::to_string(width) + "x" + std::to_string(height));
+
+                masterRenderer->queueRegisterGridAtlas(name, path, width, height, static_cast<int>(frameW), static_cast<int>(frameH));
+
+                const int64_t columns = width / frameW;
+                const int64_t rows = height / frameH;
+
+                Value table = vm->createTable();
+                vm->asInstance(table)->setField("columns", makeIntValue(columns), vm);
+                vm->asInstance(table)->setField("rows", makeIntValue(rows), vm);
+                vm->asInstance(table)->setField("count", makeIntValue(columns * rows), vm);
+
+                return table;
+            });
         }
     };
 }

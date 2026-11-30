@@ -105,6 +105,14 @@ namespace pg
             programVm = std::make_unique<VM>();
             ecs.setupVm(*programVm);
 
+            // The words after the script on the command line, for main.pg
+            Value programArgs = programVm->createVector();
+
+            for (const auto& word : this->options.programArgs)
+                programVm->asVector(programArgs)->fields.push_back(programVm->createString(word));
+
+            programVm->defineGlobal("args", programArgs);
+
             LOG_INFO(DOM, "Running " << this->scriptPath);
 
             auto result = programVm->interpretFromFile(this->scriptPath);

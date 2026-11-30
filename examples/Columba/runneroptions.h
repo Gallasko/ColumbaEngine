@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "ECS/entitysystem.h"
 
@@ -24,6 +25,9 @@ namespace pg
 
         /** @brief --quit-after S: close the window after S seconds, 0 = never (for tests) */
         double quitAfter = 0.0;
+
+        /** @brief The words after the script: the program reads them as `args` */
+        std::vector<std::string> programArgs;
     };
 
     /** @brief Fill `out` from the command line; false and a one-line message in `error` when it is wrong */
