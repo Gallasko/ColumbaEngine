@@ -1440,6 +1440,24 @@ TEST_F(DecodedPairs, AFieldWrittenAsAStatementWrites)
         "7\nx=5;y=6;end\nnone\n");
 }
 
+// A for-in's element of a list read where it is (fusedTableAtLocals), a table's keys left to Table_At,
+// a list grown as it is walked (a for-in walks the length it had at the start); a local tested by a
+// popping jump (fusedLocalJumpIfFalse); a loop body's locals popped then back to its test
+TEST_F(DecodedPairs, AForInAndAWhileOnALocalRunAsBefore)
+{
+    MockLogger<TerminalSink> logger;
+
+    expectSameWithPairs(
+        "import \"string\"\n"
+        "import \"algorithm\"\n"
+        "fun run()\n{\n    var list = [1, 2, 3]\n    var s = 0\n    for (var x : list)\n    {\n        var y = x * 2\n        s = s + y\n    }\n"
+        "    var t = {a: 1, b: 2}\n    var keys = \"\"\n    for (var k : t)\n        keys = keys + k\n"
+        "    var grow = [1]\n    var seen = 0\n    for (var g : grow)\n    {\n        seen = seen + g\n        if (len(grow) < 4)\n            grow.push(g + 1)\n    }\n"
+        "    var going = true\n    var n = 0\n    while (going)\n    {\n        var step = 1\n        n = n + step\n        going = n < 5\n    }\n"
+        "    __dprint(s)\n    __dprint(keys)\n    __dprint(seen)\n    __dprint(n)\n}\nrun()\n",
+        "12\nab\n1\n5\n");
+}
+
 // A method call keeps what it found for the shape and class it ran on (InvokeCache): two classes
 // in turn at one call, a field added that hides the method, a new instance of the first class, a
 // table's len and a list's, each as without the cache

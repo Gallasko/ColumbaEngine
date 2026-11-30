@@ -1491,6 +1491,9 @@ namespace pg
                 tripleStepPop<&fusedIncrDecrLocal<true>, &op_pop_decoded>(r);
                 tripleStepPop<&fusedIncrDecrLocal<false>, &op_pop_decoded>(r);
 
+                // A for-in's element of a list, read where it is
+                r[{&op_get_local_decoded, &op_get_local_decoded, &op_table_at_decoded}] = &fusedTableAtLocals;
+
                 return r;
             }();
 
@@ -1541,6 +1544,13 @@ namespace pg
 
                 // `o.f = x;`: the write and its Pop (a __set it runs resumes at the Pop)
                 pairOf<&fusedSetPropertyLocal, &op_pop_decoded>(r);
+
+                // `while (going)`, a for-in's test: the local tested where it stands
+                r[{&op_get_local_decoded, &op_jump_if_false_popping_decoded}] = &fusedLocalJumpIfFalse;
+
+                // The end of a loop's body: its locals popped, then back to its test
+                pairOf<&op_pop_n_decoded, &op_loop_decoded>(r);
+                pairOf<&op_pop_decoded, &op_loop_decoded>(r);
 
                 return r;
             }();

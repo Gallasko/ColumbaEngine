@@ -205,6 +205,21 @@ namespace fusion
         return op_get_index_decoded(vm, instr);
     }
 
+    // t[k], an integer key a table has: read where it is, as the generic read does (no __get for a
+    // key that is there); any other the generic way. Out of line for the same reason: inline, the
+    // table's lookup made the list reads beside it slower
+    [[gnu::noinline]] inline const DecodedInstruction* getIntKeyOrPushing(VM* vm, const DecodedInstruction& instr,
+        Value target, Value index, bool retainIndex)
+    {
+        if (const Value* found = vm->asInstance(target)->findInt(AS_INT(index)))
+        {
+            vm->push(vm->retainValue(*found));
+            return &instr + 1;
+        }
+
+        return getIndexPushing(vm, instr, target, index, retainIndex);
+    }
+
     [[gnu::noinline]] inline const DecodedInstruction* getIndexOnTarget(VM* vm, const DecodedInstruction& instr, Value index)
     {
         vm->push(vm->retainValue(index));
@@ -258,16 +273,9 @@ namespace fusion
             return &instr + 1;
         }
 
-        // t[k], an integer key the table has: read where it is, as the generic read does (no
-        // __get for a key that is there). An integer index holds no reference
+        // t[k], an integer key of a table (an integer index holds no reference)
         if (IS_INSTANCE(target) and IS_INT(index))
-        {
-            if (const Value* found = vm->asInstance(target)->findInt(AS_INT(index)))
-            {
-                vm->push(vm->retainValue(*found));
-                return &instr + 1;
-            }
-        }
+            return getIntKeyOrPushing(vm, instr, target, index, false);
 
         return getIndexPushing(vm, instr, target, index, false);
     }
@@ -306,16 +314,9 @@ namespace fusion
             return &instr + 1;
         }
 
-        // t[k], an integer key the table has: read where it is, as the generic read does (no
-        // __get for a key that is there)
+        // t[k], an integer key of a table
         if (IS_INSTANCE(target) and IS_INT(index))
-        {
-            if (const Value* found = vm->asInstance(target)->findInt(AS_INT(index)))
-            {
-                vm->push(vm->retainValue(*found));
-                return &instr + 1;
-            }
-        }
+            return getIntKeyOrPushing(vm, instr, target, index, true);
 
         return getIndexPushing(vm, instr, target, index, true);
     }
@@ -406,6 +407,33 @@ namespace fusion
         return next;
     }
 
+    // t[k] = x, an integer key on a table no __set watches (neither its class's nor a field's): the
+    // key's value replaced or the key added, as the generic write does, taking the stack's reference
+    // to x, the old value let go of once the key holds the new one; any other the generic way. Out
+    // of line: inline, it made the list writes beside it save twice the registers
+    [[gnu::noinline]] inline const DecodedInstruction* setIntKeyOrGeneral(VM* vm, const DecodedInstruction& instr,
+        Value target, Value index, Value value)
+    {
+        ObjInstance* inst = vm->asInstance(target);
+
+        if ((inst->klass != nullptr and inst->klass->hasSetMeta())
+            or (inst->fieldCount() != 0 and inst->hasField("__set")))
+            return setIndexLocalGeneral(vm, instr, target, index, value);
+
+        if (Value* found = inst->findInt(AS_INT(index)))
+        {
+            const Value old = *found;
+            *found = value;
+            vm->releaseAndDelete(old);
+        }
+        else
+        {
+            inst->addInt(AS_INT(index), value);
+        }
+
+        return &instr + 1;
+    }
+
     inline const DecodedInstruction* fusedSetIndexLocal(VM* vm, const DecodedInstruction& instr)
     {
         const Value target = vm->currentFrame->slots[instr.operands.indexed.byte1];
@@ -435,30 +463,8 @@ namespace fusion
             }
         }
 
-        // t[k] = x, an integer key on a table no __set watches (neither its class's nor a field's):
-        // the key's value replaced or the key added, as the generic write does, taking the stack's
-        // reference to x. The old value is let go of once the key holds the new one
         if (IS_INSTANCE(target) and IS_INT(index))
-        {
-            ObjInstance* inst = vm->asInstance(target);
-
-            if ((inst->klass == nullptr or not inst->klass->hasSetMeta())
-                and (inst->fieldCount() == 0 or not inst->hasField("__set")))
-            {
-                if (Value* found = inst->findInt(AS_INT(index)))
-                {
-                    const Value old = *found;
-                    *found = value;
-                    vm->releaseAndDelete(old);
-                }
-                else
-                {
-                    inst->addInt(AS_INT(index), value);
-                }
-
-                return &instr + 1;
-            }
-        }
+            return setIntKeyOrGeneral(vm, instr, target, index, value);
 
         return setIndexLocalGeneral(vm, instr, target, index, value);
     }
@@ -992,6 +998,40 @@ namespace fusion
             static_cast<uint16_t>(cmp.operands.indexed.byte3)
             | (static_cast<uint16_t>(cmp.operands.indexed.byte4) << 8));
         return &cmp + rel;
+    }
+
+    // `while (going)`, a for-in's test: Get_Local and the popping jump after it, the local tested
+    // where it stands, never pushed nor popped. What jumps to the jump runs it by itself
+    PG_FUSION_FLATTEN inline const DecodedInstruction* fusedLocalJumpIfFalse(VM* vm, const DecodedInstruction& instr)
+    {
+        const DecodedInstruction& jump = *(&instr + 1);
+
+        return isValueTrue(vm->currentFrame->slots[instr.operands.byte]) ? &jump + 1 : jump.jumpTargetPtr;
+    }
+
+    // A for-in's element of a list: Get_Local (the list), Get_Local (the position), Table_At, the
+    // element read where it is, the list neither pushed nor retained (its count touched every pass
+    // made each wait on the last). Anything else (a table's key, a position out of the list) runs
+    // the three
+    PG_FUSION_FLATTEN inline const DecodedInstruction* fusedTableAtLocals(VM* vm, const DecodedInstruction& instr)
+    {
+        const DecodedInstruction& position = *(&instr + 1);
+        const Value target = vm->currentFrame->slots[instr.operands.byte];
+        const Value index = vm->currentFrame->slots[position.operands.byte];
+
+        if (IS_VECTOR(target) and IS_INT(index))
+        {
+            const ObjVector* vec = vm->asVector(target);
+            const int64_t at = AS_INT(index);
+
+            if (at >= 0 and static_cast<uint64_t>(at) < vec->fields.size())
+            {
+                vm->push(vm->retainValue(vec->fields[at]));
+                return &instr + 3;
+            }
+        }
+
+        return fusedThen3<&op_get_local_decoded, &op_get_local_decoded, &op_table_at_decoded>(vm, instr);
     }
 
     // A field this read has learned the slot of, looked at where it stands: false for every other
