@@ -230,7 +230,8 @@ namespace pg
         bool hasGetMethod = false;
         bool isDynamicGet = false;
 
-        auto getMetaIt = instance->klass->methods.find("__get");
+        // Looked up by name only when the class has one (Klass::hasGetMeta keeps the answer)
+        auto getMetaIt = instance->klass->hasGetMeta() ? instance->klass->methods.find("__get") : instance->klass->methods.end();
         if (getMetaIt != instance->klass->methods.end())
         {
             getMethod = getMetaIt->second;
@@ -528,7 +529,9 @@ namespace pg
 
         if (not isInternalAccess)
         {
-            auto setMetaIt = instance->klass->methods.find("__set");
+            // Looked up by name only when the class has one (Klass::hasSetMeta keeps the answer):
+            // each field an init adds comes here
+            auto setMetaIt = instance->klass->hasSetMeta() ? instance->klass->methods.find("__set") : instance->klass->methods.end();
             if (setMetaIt != instance->klass->methods.end())
             {
                 setMethod = setMetaIt->second;
@@ -832,7 +835,7 @@ namespace pg
         // without fields
         if (inst->klass)
         {
-            auto getMetaIt = inst->klass->methods.empty() ? inst->klass->methods.end() : inst->klass->methods.find("__get");
+            auto getMetaIt = inst->klass->hasGetMeta() ? inst->klass->methods.find("__get") : inst->klass->methods.end();
             if (getMetaIt != inst->klass->methods.end())
             {
                 getMethod = getMetaIt->second;
@@ -1072,7 +1075,7 @@ namespace pg
             // without fields (one of integer keys only, a list or a map)
             if (not isInternalField and inst->klass)
             {
-                auto setMetaIt = inst->klass->methods.empty() ? inst->klass->methods.end() : inst->klass->methods.find("__set");
+                auto setMetaIt = inst->klass->hasSetMeta() ? inst->klass->methods.find("__set") : inst->klass->methods.end();
                 if (setMetaIt != inst->klass->methods.end())
                 {
                     setMethod = setMetaIt->second;

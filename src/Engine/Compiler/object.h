@@ -149,7 +149,17 @@ namespace pg
         {
             methods[methodName] = method;
             stamp = newStamp();
+
+            if (methodName == "init")
+            {
+                initializer = method;
+                hasInitializer = true;
+            }
         }
+
+        // Its `init`, kept by setMethod: making an instance looked it up by name each time
+        Value initializer = 0;
+        bool hasInitializer = false;
 
         static inline uint64_t newStamp()
         {

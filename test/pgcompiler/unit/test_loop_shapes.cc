@@ -1469,5 +1469,34 @@ TEST_F(LoopShapes, AMethodCallKnowsTheClassAndShapeItRanOn)
     }
 }
 
+// An integer key of a table read and written where it is (fusedGetIndexLocal(s), fusedSetIndexLocal):
+// replaced and added keys, one far from the run and one below it, and the writes a __set takes (its
+// class's, a field's) or a read of a key not there that a __get answers, each as the generic ops do
+TEST_F(LoopShapes, AnIntegerKeyOfATableIsReadAndWrittenWhereItIs)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "import \"string\"\n"
+        "class W\n{\n    init()\n    {\n        this.log = \"\"\n    }\n\n"
+        "    __set(name, value)\n    {\n        this.log = this.log + toString(name) + \"=\" + toString(value) + \";\"\n        return value\n    }\n\n"
+        "    __get(name)\n    {\n        return \"got\" + toString(name)\n    }\n}\n"
+        "fun hook(self, name, value)\n{\n    __dprint(\"hook \" + toString(name))\n    return value\n}\n"
+        "fun run()\n{\n    var t = {}\n    for (var i = 0; i < 4; i++)\n        t[i] = i * 10\n"
+        "    t[2] = \"two\"\n    t[100] = \"far\"\n    t[-1] = \"neg\"\n    var s = \"\"\n"
+        "    for (var i = -1; i < 5; i++)\n        s = s + toString(t[i]) + \",\"\n    __dprint(s + toString(t[100]))\n"
+        "    var w = W()\n    var k = 7\n    w[k] = 1\n    w[k] = 2\n    __dprint(w.log)\n    __dprint(w[k])\n"
+        "    var h = {a: 1}\n    h.__set = hook\n    var j = 3\n    h[j] = 9\n    __dprint(h[j])\n"
+        "    var big = {}\n    for (var i = 0; i < 1000; i++)\n        big[i] = toString(i)\n"
+        "    for (var i = 0; i < 1000; i++)\n        big[i] = big[i] + \"!\"\n    __dprint(big[999])\n}\nrun()\n";
+
+    for (const bool fusion : {true, false})
+    {
+        std::string output;
+        EXPECT_EQ(runScript(source, fusion, output), InterpretResult::OK);
+        EXPECT_EQ(output, "neg,0,10,two,30,none,far\n7=1;7=2;\ngot7\nhook 3\nnone\n999!\n");
+    }
+}
+
 } // namespace test
 } // namespace pg

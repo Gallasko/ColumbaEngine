@@ -258,6 +258,17 @@ namespace fusion
             return &instr + 1;
         }
 
+        // t[k], an integer key the table has: read where it is, as the generic read does (no
+        // __get for a key that is there). An integer index holds no reference
+        if (IS_INSTANCE(target) and IS_INT(index))
+        {
+            if (const Value* found = vm->asInstance(target)->findInt(AS_INT(index)))
+            {
+                vm->push(vm->retainValue(*found));
+                return &instr + 1;
+            }
+        }
+
         return getIndexPushing(vm, instr, target, index, false);
     }
 
@@ -293,6 +304,17 @@ namespace fusion
                 vm->push(makeNoneValue());
 
             return &instr + 1;
+        }
+
+        // t[k], an integer key the table has: read where it is, as the generic read does (no
+        // __get for a key that is there)
+        if (IS_INSTANCE(target) and IS_INT(index))
+        {
+            if (const Value* found = vm->asInstance(target)->findInt(AS_INT(index)))
+            {
+                vm->push(vm->retainValue(*found));
+                return &instr + 1;
+            }
         }
 
         return getIndexPushing(vm, instr, target, index, true);
@@ -409,6 +431,31 @@ namespace fusion
                 // Append-at-end (push_back behaviour), as in the generic op.
                 vec->fields.push_back(vm->retainValue(value));
                 vm->releaseAndDelete(value);
+                return &instr + 1;
+            }
+        }
+
+        // t[k] = x, an integer key on a table no __set watches (neither its class's nor a field's):
+        // the key's value replaced or the key added, as the generic write does, taking the stack's
+        // reference to x. The old value is let go of once the key holds the new one
+        if (IS_INSTANCE(target) and IS_INT(index))
+        {
+            ObjInstance* inst = vm->asInstance(target);
+
+            if ((inst->klass == nullptr or not inst->klass->hasSetMeta())
+                and (inst->fieldCount() == 0 or not inst->hasField("__set")))
+            {
+                if (Value* found = inst->findInt(AS_INT(index)))
+                {
+                    const Value old = *found;
+                    *found = value;
+                    vm->releaseAndDelete(old);
+                }
+                else
+                {
+                    inst->addInt(AS_INT(index), value);
+                }
+
                 return &instr + 1;
             }
         }
