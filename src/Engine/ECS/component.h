@@ -158,11 +158,15 @@ namespace pg
             ElementType newValue{value};
             properties[key] = newValue;
 
-            // Send change event if we have access to the ECS
+            // Send change event if we have access to the ECS and something listens to it
             if (ecsRef)
             {
                 // Create event name: "Changed" + typeName (e.g., "ChangedPosition", "ChangedHealth")
                 std::string eventName = "Changed" + typeName;
+
+                // A script writing fields every frame would otherwise queue an event per write for no one
+                if (not hasStandardEventListener(eventName))
+                    return;
 
                 // Build the event with all relevant information
                 StandardEvent changeEvent(eventName);
@@ -180,6 +184,8 @@ namespace pg
         }
 
         void sendStandardEvent(const StandardEvent& event);
+
+        bool hasStandardEventListener(const std::string& name) const;
 
         template<typename T>
         T get(const std::string& key) const

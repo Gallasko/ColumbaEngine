@@ -59,6 +59,11 @@ namespace pg
         ecsRef->sendEvent(event);
     }
 
+    bool StandardComponent::hasStandardEventListener(const std::string& name) const
+    {
+        return ecsRef->getComponentRegistry()->hasStandardEventListener(name);
+    }
+
     template <>
     void serialize(Archive& archive, const StandardComponent& value)
     {
@@ -139,7 +144,12 @@ namespace pg
         ProfileScope _eventScope(event.name, "Event");
 #endif
 
-        for (auto& eventListener : standardEventStorageMap[event.name])
+        auto it = standardEventStorageMap.find(event.name);
+
+        if (it == standardEventStorageMap.end())
+            return;
+
+        for (auto& eventListener : it->second)
         {
             eventListener.second(event);
         }

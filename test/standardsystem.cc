@@ -358,6 +358,73 @@ namespace pg
             EXPECT_EQ(system->getSystemData()["seen"].get<std::string>(), "me");
         }
 
+        TEST(standard_system_test, a_change_reaches_its_listener)
+        {
+            MockLogger logger;
+
+            SystemFixture fixture;
+
+            auto result = runProgram(fixture, "changed_listened",
+                "import \"ecs\"\n"
+                "var scores = createSystem(\"Scores\")\n"
+                "scores.ownComponent(\"Score\", \"value\", 0)\n"
+                "scores.onInit(fun() { sysData.seen = 0 })\n"
+                "scores.onDelta(fun() {\n"
+                "    for (var e : getEntities(\"Score\"))\n"
+                "    {\n"
+                "        var score = e[\"Score\"]\n"
+                "        score.value = 7\n"
+                "    }\n"
+                "})\n"
+                "scores.onEvent(\"ChangedScore\", fun() { sysData.seen = event.values.newValue })\n"
+                "scores.noSave()\n"
+                "scores.build()\n"
+                "createEntity().attachComp(\"Score\")\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+
+            auto system = fixture.systemOf("scores");
+            ASSERT_NE(system, nullptr);
+
+            // The entity is made, the delta writes the score, the change is handled
+            fixture.step();
+            fixture.step();
+            fixture.step();
+
+            EXPECT_EQ(intData(system, "seen"), 7);
+        }
+
+        TEST(standard_system_test, a_change_nobody_listens_to_sends_nothing)
+        {
+            MockLogger logger;
+
+            SystemFixture fixture;
+
+            auto result = runProgram(fixture, "changed_unheard",
+                "import \"ecs\"\n"
+                "var scores = createSystem(\"Scores\")\n"
+                "scores.ownComponent(\"Score\", \"value\", 0)\n"
+                "scores.onDelta(fun() {\n"
+                "    for (var e : getEntities(\"Score\"))\n"
+                "    {\n"
+                "        var score = e[\"Score\"]\n"
+                "        score.value = score.value + 1\n"
+                "    }\n"
+                "})\n"
+                "scores.noSave()\n"
+                "scores.build()\n"
+                "createEntity().attachComp(\"Score\")\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+
+            fixture.step();
+            fixture.step();
+            fixture.step();
+
+            // The pass wrote the score; no one listens to ChangedScore, so nothing waits for the next pass
+            EXPECT_FALSE(fixture.ecs.hasPendingWork());
+        }
+
         TEST(standard_system_test, a_named_function_is_a_handler)
         {
             MockLogger logger;

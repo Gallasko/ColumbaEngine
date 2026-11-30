@@ -204,6 +204,19 @@ namespace pg
             }
         }
 
+        /**
+         * @brief Whether a system or an entity listens to the standard event of this name
+         *
+         * Listeners are added and removed while no system runs (at setup, or in the pass's basic task), so a
+         * system may ask during its run.
+         */
+        bool hasStandardEventListener(const std::string& name) const
+        {
+            auto it = standardEventStorageMap.find(name);
+
+            return it != standardEventStorageMap.end() and not it->second.empty();
+        }
+
         void addStandardEventListener(EntityRef entity, const std::string& name, std::function<void(const StandardEvent&)> callback)
         {
             LOG_THIS_MEMBER("Component Registry");
