@@ -1,0 +1,210 @@
+// The tiles sample: a grid editor.
+//
+//   - hold the left button over the grid to paint it with the selected tile
+//   - the palette's buttons, on the right, pick the tile
+//   - the map is saved by the engine (the system's sysData) and comes back on
+//     the next run
+//   - E writes it to map.json, next to this file
+//
+// One system, "Map", owns the Cell component (a cell's index in the grid). The
+// map itself is a string in sysData, a character a cell, row by row.
+
+import "ecs"
+import "ui"
+import "input"
+import "window"
+import "string"
+import "algorithm"
+import "math"
+import "json"
+import "file"
+
+const COLUMNS = 20
+const ROWS = 14
+const CELL = 32
+const LEFT = 16
+const TOP = 16
+
+// A tile: its name, its colour, its character in the saved map, the colour of its label
+const TILES = [
+    {name: "empty", colour: [40, 40, 50], char: ".", ink: [230, 230, 240]},
+    {name: "grass", colour: [90, 170, 80], char: "g", ink: [20, 30, 20]},
+    {name: "water", colour: [60, 120, 210], char: "w", ink: [235, 240, 255]},
+    {name: "sand", colour: [220, 200, 130], char: "s", ink: [40, 35, 20]},
+    {name: "stone", colour: [130, 130, 140], char: "r", ink: [20, 20, 25]}
+]
+
+fun tileOfChar(c)
+{
+    for (var tile : TILES)
+    {
+        if (tile.char == c) { return tile }
+    }
+
+    return TILES[0]
+}
+
+fun tileNamed(name)
+{
+    for (var tile : TILES)
+    {
+        if (tile.name == name) { return tile }
+    }
+
+    return TILES[0]
+}
+
+// The index of the cell under (x, y), or -1 outside the grid
+fun cellAt(x, y)
+{
+    var column = toInt(floor((x - LEFT) / toFloat(CELL)))
+    var row = toInt(floor((y - TOP) / toFloat(CELL)))
+
+    if (column < 0 or row < 0 or column >= COLUMNS or row >= ROWS) { return -1 }
+
+    return row * COLUMNS + column
+}
+
+// The colour of cell i's entity, from the map
+fun colourCell(cell, i)
+{
+    cell["Simple2DObject"].colors = tileOfChar(charAt(sysData.map, i)).colour
+}
+
+// Cell i becomes tile character c, in the map and on screen; an index outside the grid does nothing
+fun paint(i, c)
+{
+    if (i < 0 or i >= COLUMNS * ROWS or charAt(sysData.map, i) == c) { return }
+
+    sysData.map = substring(sysData.map, 0, i) + c + substring(sysData.map, i + 1, len(sysData.map))
+
+    for (var cell : getEntities("Cell"))
+    {
+        if (cell["Cell"].i == i)
+        {
+            colourCell(cell, i)
+            return
+        }
+    }
+}
+
+fun showOnLabel(text)
+{
+    for (var label : getEntities("PaletteLabel"))
+    {
+        label["TTFText"].text = text
+    }
+}
+
+// The map as JSON, next to main.pg: its size and the tiles' names, row by row
+fun exportMap()
+{
+    var rows = []
+
+    for (var row = 0; row < ROWS; row++)
+    {
+        var names = []
+
+        for (var column = 0; column < COLUMNS; column++)
+        {
+            names.push(tileOfChar(charAt(sysData.map, row * COLUMNS + column)).name)
+        }
+
+        rows.push(names)
+    }
+
+    writeFile("map.json", stringify({width: COLUMNS, height: ROWS, tiles: rows}, 2))
+
+    showOnLabel("saved map.json")
+}
+
+setTitle("Tiles")
+setSize(LEFT + COLUMNS * CELL + 200, TOP + ROWS * CELL + TOP)
+
+var map = createSystem("Map")
+map.ownComponent("Cell", "i", 0)
+map.ownComponent("PaletteLabel")
+
+map.onInit(fun()
+{
+    var empty = ""
+
+    for (var i = 0; i < COLUMNS * ROWS; i++)
+    {
+        empty = empty + "."
+    }
+
+    sysData.map = empty
+    sysData.selected = "grass"
+    sysData.shown = "grass"
+    sysData.eDown = false
+
+    for (var i = 0; i < COLUMNS * ROWS; i++)
+    {
+        var cell = createEntity()
+        cell.attachComp("Position", "x", LEFT + (i % COLUMNS) * CELL, "y", TOP + (i / COLUMNS) * CELL, "width", CELL - 1, "height", CELL - 1)
+        cell.attachComp("Viewport")
+        cell.attachComp("Simple2DObject", "shape", "Square", "colors", TILES[0].colour)
+        cell.attachComp("Cell", "i", i)
+    }
+})
+
+// The saved map came back: every cell takes its colour from it
+map.onLoad(fun()
+{
+    sysData.eDown = false
+
+    // The label is made after the system: the delta writes the loaded selection on it
+    sysData.shown = ""
+
+    for (var cell : getEntities("Cell"))
+    {
+        colourCell(cell, cell["Cell"].i)
+    }
+})
+
+map.onEvent("OnButton", fun() { sysData.selected = event.values.name })
+
+map.onDelta(fun()
+{
+    if (sysData.shown != sysData.selected)
+    {
+        showOnLabel("selected: " + sysData.selected)
+        sysData.shown = sysData.selected
+    }
+
+    if (isMouseDown(MOUSE_LEFT))
+    {
+        var mouse = mousePosition()
+        var i = cellAt(mouse.x, mouse.y)
+
+        if (i >= 0) { paint(i, tileNamed(sysData.selected).char) }
+    }
+
+    // E, once a press
+    var eDown = isKeyPressed(KEY_E)
+
+    if (eDown and not sysData.eDown) { exportMap() }
+
+    sysData.eDown = eDown
+})
+
+map.build()
+
+// The palette: a button a tile, and a label under them
+var buttons = []
+
+for (var tile : TILES)
+{
+    buttons.push({kind: "Button", name: tile.name, text: tile.name, scale: 0.45, width: 150, height: 30,
+                  r: tile.colour[0], g: tile.colour[1], b: tile.colour[2],
+                  textR: tile.ink[0], textG: tile.ink[1], textB: tile.ink[2]})
+}
+
+buttons.push({kind: "Text", name: "status", text: "selected: grass", scale: 0.4})
+
+var palette = buildTree({kind: "Panel", x: LEFT + COLUMNS * CELL + 24, y: TOP, width: 166, height: 236,
+                         flow: "vertical", padding: 8, spacing: 6, children: buttons})
+
+var label = find(palette, "status")
+label.attachComp("PaletteLabel")
