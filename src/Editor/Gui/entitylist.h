@@ -68,6 +68,21 @@ namespace pg
 
             virtual void execute() override
             {
+                // A scene loaded or entities made since the last refresh: the count tells
+                if (not refreshOnNextUpdate and not refreshEventReceived)
+                {
+                    size_t count = 0;
+
+                    for (const auto& elem : viewGroup<SceneElement>())
+                    {
+                        (void)elem;
+                        ++count;
+                    }
+
+                    if (count != sceneEntities.size())
+                        refreshEventReceived = true;
+                }
+
                 if (refreshOnNextUpdate)
                 {
                     refreshEntityList();

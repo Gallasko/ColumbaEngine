@@ -186,6 +186,51 @@ namespace pg
                 ASSERT_EQ(ids.size(), 1u);
                 EXPECT_FLOAT_EQ(fixture.x(ids[0]), 44.0f);
             }
+
+            TEST(scene_session_test, a_saved_scene_has_world_positions_and_viewport_0)
+            {
+                MockLogger logger;
+                auto folder = emptyFolder("viewport");
+
+                EditorProject project;
+                std::string error;
+                ASSERT_TRUE(createProject(folder, "x", project, error)) << error;
+
+                {
+                    EditorFixture fixture;
+                    auto id = fixture.makeSprite(40);
+
+                    // In the editor a scene entity draws through the editor camera's viewport
+                    auto viewport = fixture.ecs.getComponent<ViewportComponent>(id);
+                    ASSERT_NE(viewport, nullptr);
+                    viewport->setViewport(1);
+                    fixture.run();
+
+                    History history(fixture.ecs);
+                    SceneSession session;
+                    session.name = "main";
+
+                    saveScene(fixture.ecs, project, session, history);
+                    fixture.run();
+
+                    // Saving leaves the editor's view as it was
+                    EXPECT_EQ(fixture.ecs.getComponent<ViewportComponent>(id)->viewport, 1u);
+                }
+
+                // What the runner gets: the world position, viewport 0
+                EditorFixture reader;
+                SceneSession session;
+                loadScene(reader.ecs, project, session, "main");
+                reader.run(12);
+
+                auto ids = reader.sceneIds();
+                ASSERT_EQ(ids.size(), 1u);
+                EXPECT_FLOAT_EQ(reader.x(ids[0]), 40.0f);
+
+                auto viewport = reader.ecs.getComponent<ViewportComponent>(ids[0]);
+                ASSERT_NE(viewport, nullptr);
+                EXPECT_EQ(viewport->viewport, 0u);
+            }
         }
     }
 }

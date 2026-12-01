@@ -1405,6 +1405,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
                 test/editor/history.cc
                 test/editor/editorcore.cc
                 test/editor/project.cc
+                test/editor/snapping.cc
                 src/Editor/Gui/sceneview.cpp
             )
 

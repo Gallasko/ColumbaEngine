@@ -17,6 +17,11 @@
 #include "UI/utils.h"
 
 #include "Core/editorcore.h"
+#include "Core/snapping.h"
+#include "2D/simple2dobject.h"
+#include "Renderer/camera.h"
+#include "Renderer/renderer.h"
+#include "Input/input.h"
 #include "Gui/entitylist.h"
 
 #ifdef __linux__
@@ -34,7 +39,309 @@ namespace sceneview
     static const char* const DOM = "Scene view";
 }
 
-using sceneview::DOM;
+
+/** @brief Drawn through the scene camera with the scene (the selection outline, the grid, the game frame); never saved */
+struct EditorWorldOverlay : public Component
+{
+    DEFAULT_COMPONENT_MEMBERS(EditorWorldOverlay)
+};
+
+/** @brief The game's window size, outlined in the scene view */
+struct GameFrameSize { float width, height; };
+
+/** @brief Grid settings changed (View menu) */
+struct GridSettings { float step; bool snap; };
+
+/**
+ * @brief The scene view's camera: wheel zoom at the mouse, middle-drag pan, Home back to the game frame
+ *
+ * Scene entities and the overlays draw through its viewport; the editor's panels stay on the screen's.
+ * Also draws the game frame and the grid.
+ */
+struct SceneCameraSystem : public System<
+    Listener<OnSDLMouseWheel>, Listener<OnMouseClick>, Listener<OnMouseMove>, Listener<OnMouseRelease>,
+    Listener<ResizeEvent>, Listener<OnSDLScanCode>, Listener<GameFrameSize>, Listener<GridSettings>,
+    Own<EditorWorldOverlay>, Ref<SceneElement>, Ref<ViewportComponent>, InitSys>
+{
+    SceneCameraSystem(MasterRenderer* renderer, float screenWidth, float screenHeight) :
+        renderer(renderer), screenWidth(screenWidth), screenHeight(screenHeight) {}
+
+    virtual std::string getSystemName() const override { return "Scene Camera"; }
+
+    virtual void init() override
+    {
+        registerGroup<SceneElement, ViewportComponent>();
+        registerGroup<EditorWorldOverlay, ViewportComponent>();
+
+        cameraEntity = ecsRef->createEntity();
+        camera = ecsRef->_attach<BaseCamera2D>(cameraEntity).operator->();
+        worldViewport = renderer->queueRegisterCamera(cameraEntity.id);
+
+        // The game frame: four thin lines
+        for (int i = 0; i < 4; ++i)
+            frameLines.push_back(makeOverlayLine({120.0f, 200.0f, 255.0f, 255.0f}, 1.0f));
+
+        applyCamera();
+    }
+
+    virtual void execute() override
+    {
+        // Scene entities (made, loaded or brought back) and overlays draw through the scene camera
+        for (const auto& elem : viewGroup<SceneElement, ViewportComponent>())
+        {
+            auto viewport = elem->get<ViewportComponent>();
+
+            if (viewport->viewport != worldViewport)
+                viewport->setViewport(worldViewport);
+        }
+
+        for (const auto& elem : viewGroup<EditorWorldOverlay, ViewportComponent>())
+        {
+            auto viewport = elem->get<ViewportComponent>();
+
+            if (viewport->viewport != worldViewport)
+                viewport->setViewport(worldViewport);
+        }
+
+        // The lines exist from the pass after they were made: placed once they do
+        if (changed and ecsRef->getEntity(frameLines.back().id))
+        {
+            changed = false;
+            applyCamera();
+            placeFrame();
+            placeGrid();
+        }
+    }
+
+    virtual void onEvent(const OnSDLMouseWheel& event) override
+    {
+        if (event.y == 0)
+            return;
+
+        view = zoomAt(view, view.zoom * (event.y > 0 ? 1.1f : 1.0f / 1.1f), mouseX, mouseY);
+        changed = true;
+    }
+
+    virtual void onEvent(const OnMouseClick& event) override
+    {
+        if (event.button == SDL_BUTTON_MIDDLE)
+        {
+            panning = true;
+            mouseX = event.pos.x;
+            mouseY = event.pos.y;
+        }
+    }
+
+    virtual void onEvent(const OnMouseMove& event) override
+    {
+        if (panning)
+        {
+            view.x -= (event.pos.x - mouseX) / view.zoom;
+            view.y -= (event.pos.y - mouseY) / view.zoom;
+            changed = true;
+        }
+
+        mouseX = event.pos.x;
+        mouseY = event.pos.y;
+    }
+
+    virtual void onEvent(const OnMouseRelease& event) override
+    {
+        if (event.button == SDL_BUTTON_MIDDLE)
+            panning = false;
+    }
+
+    virtual void onEvent(const ResizeEvent& event) override
+    {
+        screenWidth = event.width;
+        screenHeight = event.height;
+        changed = true;
+    }
+
+    virtual void onEvent(const OnSDLScanCode& event) override
+    {
+        // Home: the game frame at zoom 1, a margin around it
+        if (event.key == SDL_SCANCODE_HOME)
+        {
+            view = homeView;
+            changed = true;
+        }
+    }
+
+    virtual void onEvent(const GameFrameSize& event) override
+    {
+        frameWidth = event.width;
+        frameHeight = event.height;
+        changed = true;
+    }
+
+    virtual void onEvent(const GridSettings& event) override
+    {
+        gridStep = event.step;
+        gridSnap = event.snap;
+        changed = true;
+
+        if (auto core = ecsRef->getSystem<EditorCore>())
+            core->duplicateStep = gridSnap and gridStep > 0.0f ? gridStep : 16.0f;
+    }
+
+    constant::Vector2D toWorld(float x, float y) const { return screenToWorld(view, x, y); }
+
+    /** @brief A moved or resized edge lands on the grid, unless snapping is off or Alt is held */
+    float snapValue(float value, const Input* input) const
+    {
+        const bool alt = input and (input->isKeyPressed(SDL_SCANCODE_LALT) or input->isKeyPressed(SDL_SCANCODE_RALT));
+
+        return gridSnap and not alt ? snap(value, gridStep) : value;
+    }
+
+    // The game frame's top-left just inside the area the panels leave (left list 200 px wide, top bar 40 px)
+    static constexpr EditorCameraView homeView{-220.0f, -60.0f, 1.0f};
+
+    EditorCameraView view = homeView;
+
+    float gridStep = 16.0f;
+    bool gridSnap = true;
+
+    size_t worldViewport = 1;
+
+private:
+    EntityRef makeOverlayLine(const constant::Vector4D& colors, float z)
+    {
+        auto line = makeSimple2DShape(ecsRef, Shape2D::Square, 1.0f, 1.0f, colors);
+        line.get<PositionComponent>()->setZ(z);
+        ecsRef->attach<EditorWorldOverlay>(line.entity);
+
+        return line.entity;
+    }
+
+    void applyCamera()
+    {
+        camera->x = view.x;
+        camera->y = view.y;
+        camera->setWidth(screenWidth / view.zoom);
+        camera->setHeight(screenHeight / view.zoom);
+        camera->dirty = true;
+    }
+
+    void setLine(EntityRef line, float x, float y, float width, float height)
+    {
+        // By id: the handle made with the entity may not be the one the pool holds
+        auto pos = ecsRef->getComponent<PositionComponent>(line.id);
+
+        if (not pos)
+            return;
+
+        pos->setX(x);
+        pos->setY(y);
+        pos->setWidth(width);
+        pos->setHeight(height);
+        pos->setVisibility(true);
+    }
+
+    // The world part of the screen the panels leave free (left list, top bar, right inspector): overlays stay in it
+    void freeArea(float& left, float& top, float& right, float& bottom) const
+    {
+        const auto topLeft = toWorld(200.0f, 40.0f);
+        const auto bottomRight = toWorld(std::max(200.0f, screenWidth - 300.0f), screenHeight);
+
+        left = topLeft.x;
+        top = topLeft.y;
+        right = bottomRight.x;
+        bottom = bottomRight.y;
+    }
+
+    // A line cut to the free area, hidden when none of it is in
+    void setClippedLine(EntityRef line, float x, float y, float width, float height)
+    {
+        float left, top, right, bottom;
+        freeArea(left, top, right, bottom);
+
+        const float x0 = std::max(x, left), y0 = std::max(y, top);
+        const float x1 = std::min(x + width, right), y1 = std::min(y + height, bottom);
+
+        if (x1 <= x0 or y1 <= y0)
+        {
+            if (auto pos = ecsRef->getComponent<PositionComponent>(line.id))
+                pos->setVisibility(false);
+
+            return;
+        }
+
+        setLine(line, x0, y0, x1 - x0, y1 - y0);
+    }
+
+    void placeFrame()
+    {
+        const float t = 2.0f / view.zoom;
+
+        setClippedLine(frameLines[0], 0.0f, -t, frameWidth, t);
+        setClippedLine(frameLines[1], 0.0f, frameHeight, frameWidth, t);
+        setClippedLine(frameLines[2], -t, -t, t, frameHeight + 2.0f * t);
+        setClippedLine(frameLines[3], frameWidth, -t, t, frameHeight + 2.0f * t);
+    }
+
+    // Lines every grid step over what the view shows, reused frame to frame; none when they would be closer than 6 pixels
+    void placeGrid()
+    {
+        size_t used = 0;
+        const size_t before = gridLines.size();
+
+        if (gridStep > 0.0f and gridStep * view.zoom >= 6.0f)
+        {
+            float left, top, right, bottom;
+            freeArea(left, top, right, bottom);
+
+            const float t = 1.0f / view.zoom;
+
+            auto line = [&](float x, float y, float width, float height) {
+                if (used == gridLines.size())
+                    gridLines.push_back(makeOverlayLine({255.0f, 255.0f, 255.0f, 60.0f}, 0.0f));
+
+                setLine(gridLines[used++], x, y, width, height);
+            };
+
+            for (float x = std::ceil(left / gridStep) * gridStep; x <= right; x += gridStep)
+                line(x, top, t, bottom - top);
+
+            for (float y = std::ceil(top / gridStep) * gridStep; y <= bottom; y += gridStep)
+                line(left, y, right - left, t);
+        }
+
+        for (size_t i = used; i < gridLines.size(); ++i)
+        {
+            if (auto pos = ecsRef->getComponent<PositionComponent>(gridLines[i].id))
+                pos->setVisibility(false);
+        }
+
+        // Lines made now exist from the next pass: placed again then
+        if (gridLines.size() != before)
+            changed = true;
+    }
+
+    MasterRenderer* renderer;
+    EntityRef cameraEntity;
+    BaseCamera2D* camera = nullptr;
+
+    float screenWidth, screenHeight;
+    float frameWidth = 1280.0f, frameHeight = 720.0f;
+
+    float mouseX = 0.0f, mouseY = 0.0f;
+    bool panning = false;
+    bool changed = true;
+
+    std::vector<EntityRef> frameLines;
+    std::vector<EntityRef> gridLines;
+};
+
+/** @brief The mouse in the scene's world: through the scene camera when there is one */
+inline constant::Vector2D sceneWorld(EntitySystem* ecs, float x, float y)
+{
+    if (auto camera = ecs->getSystem<SceneCameraSystem>())
+        return camera->toWorld(x, y);
+
+    return {x, y};
+}
 
 struct SelectedEntity
 {
@@ -59,6 +366,15 @@ struct EntityFinder : public System<Listener<OnMouseClick>, Listener<EditorHisto
         outline.get<PositionComponent>()->setZ(25.f);
 
         selectionOutline = outline.entity;
+
+        // Drawn with the scene it wraps
+        ecsRef->attach<EditorWorldOverlay>(selectionOutline);
+
+        for (auto child : outline.get<Prefab>()->childrenIds)
+        {
+            if (auto entity = ecsRef->getEntity(child))
+                ecsRef->attach<EditorWorldOverlay>(entity);
+        }
         ecsRef->attach<EntityName>(selectionOutline, "SelectionOutline");
         ecsRef->_attach<SelectedEntity>(selectionOutline);
     }
@@ -94,20 +410,23 @@ struct EntityFinder : public System<Listener<OnMouseClick>, Listener<EditorHisto
     {
         bool hit = false;
 
+        // The scene, the outline and its handles are in the world the scene camera shows
+        const auto world = sceneWorld(ecsRef, event.pos.x, event.pos.y);
+
         // First, check for rotation handle clicks (highest priority)
         for (const auto& elem : viewGroup<PositionComponent, RotationHandleComponent>())
         {
-            if (inClipBound(elem->entity, event.pos.x, event.pos.y))
+            if (inClipBound(elem->entity, world.x, world.y))
             {
                 hit = true;
 
-                LOG_INFO(DOM, "Clicked on rotation handle");
+                LOG_INFO(sceneview::DOM, "Clicked on rotation handle");
 
                 auto selectedId = selectionOutline.get<SelectedEntity>()->id;
                 if (selectedId != 0)
                 {
                     // Send rotation start event
-                    ecsRef->sendEvent(StartRotation{ selectedId, elem->get<RotationHandleComponent>()->handle, event.pos.x, event.pos.y });
+                    ecsRef->sendEvent(StartRotation{ selectedId, elem->get<RotationHandleComponent>()->handle, world.x, world.y });
                 }
 
                 break;
@@ -119,17 +438,17 @@ struct EntityFinder : public System<Listener<OnMouseClick>, Listener<EditorHisto
         {
             for (const auto& elem : viewGroup<PositionComponent, ResizeHandleComponent>())
         {
-            if (inClipBound(elem->entity, event.pos.x, event.pos.y))
+            if (inClipBound(elem->entity, world.x, world.y))
             {
                 hit = true;
 
-                LOG_INFO(DOM, "Clicked on resize handle: " << static_cast<int>(elem->get<ResizeHandleComponent>()->handle));
+                LOG_INFO(sceneview::DOM, "Clicked on resize handle: " << static_cast<int>(elem->get<ResizeHandleComponent>()->handle));
 
                 auto selectedId = selectionOutline.get<SelectedEntity>()->id;
                 if (selectedId != 0)
                 {
                     // Send resize start event
-                    ecsRef->sendEvent(StartResize{ selectedId, elem->get<ResizeHandleComponent>()->handle, event.pos.x, event.pos.y });
+                    ecsRef->sendEvent(StartResize{ selectedId, elem->get<ResizeHandleComponent>()->handle, world.x, world.y });
                 }
 
                 break;
@@ -142,11 +461,11 @@ struct EntityFinder : public System<Listener<OnMouseClick>, Listener<EditorHisto
         {
             for (const auto& elem : viewGroup<PositionComponent, SceneElement>())
             {
-                if (inClipBound(elem->entity, event.pos.x, event.pos.y))
+                if (inClipBound(elem->entity, world.x, world.y))
             {
                 hit = true;
 
-                LOG_INFO(DOM, "Clicked on entity: " << elem->entityId);
+                LOG_INFO(sceneview::DOM, "Clicked on entity: " << elem->entityId);
 
                 // send inspect event
                 ecsRef->sendEvent(InspectEvent{ elem->entityId });
@@ -209,6 +528,9 @@ struct DragSystem : public System<Listener<OnMouseClick>, Listener<OnMouseMove>,
 
     float startX = 0.f, startY = 0.f;  // For dragging
 
+    // The input of the last mouse move: Alt held turns snapping off
+    const Input* lastInput = nullptr;
+
     virtual std::string getSystemName() const override { return "Drag System"; }
 
     // The outline wrapping the selection; none without an entity finder
@@ -227,7 +549,7 @@ struct DragSystem : public System<Listener<OnMouseClick>, Listener<OnMouseMove>,
 
     virtual void onEvent(const StartResize& e) override
     {
-        LOG_INFO(DOM, "Starting resize on entity: " << e.entityId << " with handle: " << static_cast<int>(e.handle));
+        LOG_INFO(sceneview::DOM, "Starting resize on entity: " << e.entityId << " with handle: " << static_cast<int>(e.handle));
 
         isResizing = true;
         resizingEntity = e.entityId;
@@ -248,7 +570,7 @@ struct DragSystem : public System<Listener<OnMouseClick>, Listener<OnMouseMove>,
 
     virtual void onEvent(const StartRotation& e) override
     {
-        LOG_INFO(DOM, "Starting rotation on entity: " << e.entityId);
+        LOG_INFO(sceneview::DOM, "Starting rotation on entity: " << e.entityId);
 
         isRotating = true;
         rotatingEntity = e.entityId;
@@ -276,21 +598,23 @@ struct DragSystem : public System<Listener<OnMouseClick>, Listener<OnMouseMove>,
         if (isResizing)
             return;
 
+        const auto world = sceneWorld(ecsRef, e.pos.x, e.pos.y);
+
         // find topmost element under cursor
         for (const auto& elem : viewGroup<PositionComponent, SceneElement>())
         {
             auto pos = elem->get<PositionComponent>();
-            if (inClipBound(elem->entity, e.pos.x, e.pos.y))
+            if (inClipBound(elem->entity, world.x, world.y))
             {
-                LOG_INFO(DOM, "Dragging entity: " << elem->entityId);
+                LOG_INFO(sceneview::DOM, "Dragging entity: " << elem->entityId);
                 draggingEntity = elem->entity.id;
 
                 startX = pos->x;
                 startY = pos->y;
 
                 // remember offset so entity doesn't jump under cursor
-                offsetX = e.pos.x - pos->x;
-                offsetY = e.pos.y - pos->y;
+                offsetX = world.x - pos->x;
+                offsetY = world.y - pos->y;
 
                 // Check for UiAnchor constraints
                 lockX = false;
@@ -303,19 +627,19 @@ struct DragSystem : public System<Listener<OnMouseClick>, Listener<OnMouseMove>,
                     if (anchor->hasTopAnchor or anchor->hasBottomAnchor)
                     {
                         lockY = true;
-                        LOG_INFO(DOM, "Y-axis locked due to top/bottom anchor");
+                        LOG_INFO(sceneview::DOM, "Y-axis locked due to top/bottom anchor");
                     }
 
                     // If left or right anchor is set, lock X movement
                     if (anchor->hasLeftAnchor or anchor->hasRightAnchor)
                     {
                         lockX = true;
-                        LOG_INFO(DOM, "X-axis locked due to left/right anchor");
+                        LOG_INFO(sceneview::DOM, "X-axis locked due to left/right anchor");
                     }
 
                     if (lockX && lockY)
                     {
-                        LOG_INFO(DOM, "Entity fully constrained - no dragging allowed");
+                        LOG_INFO(sceneview::DOM, "Entity fully constrained - no dragging allowed");
                     }
                 }
 
@@ -326,15 +650,18 @@ struct DragSystem : public System<Listener<OnMouseClick>, Listener<OnMouseMove>,
 
     virtual void onEvent(const OnMouseMove& e) override
     {
+        const auto world = sceneWorld(ecsRef, e.pos.x, e.pos.y);
+        lastInput = e.inputHandler;
+
         if (isResizing)
         {
-            performResize(e.pos.x, e.pos.y);
+            performResize(world.x, world.y);
             return;
         }
 
         if (isRotating)
         {
-            performRotation(e.pos.x, e.pos.y);
+            performRotation(world.x, world.y);
             return;
         }
 
@@ -347,8 +674,18 @@ struct DragSystem : public System<Listener<OnMouseClick>, Listener<OnMouseMove>,
             return;
 
         // Apply movement constraints based on UiAnchor settings
-        float newX = lockX ? pos->x : (e.pos.x - offsetX);
-        float newY = lockY ? pos->y : (e.pos.y - offsetY);
+        float newX = lockX ? pos->x : (world.x - offsetX);
+        float newY = lockY ? pos->y : (world.y - offsetY);
+
+        // On the grid, unless it is off or Alt is held
+        if (auto camera = ecsRef->getSystem<SceneCameraSystem>())
+        {
+            if (not lockX)
+                newX = camera->snapValue(newX, e.inputHandler);
+
+            if (not lockY)
+                newY = camera->snapValue(newY, e.inputHandler);
+        }
 
         pos->setX(newX);
         pos->setY(newY);
@@ -425,6 +762,18 @@ struct DragSystem : public System<Listener<OnMouseClick>, Listener<OnMouseMove>,
                 break;
             default:
                 return;
+        }
+
+        // The moved edges on the grid, unless it is off or Alt is held
+        if (auto camera = ecsRef->getSystem<SceneCameraSystem>())
+        {
+            const float right = camera->snapValue(newX + newWidth, lastInput);
+            const float bottom = camera->snapValue(newY + newHeight, lastInput);
+
+            newX = camera->snapValue(newX, lastInput);
+            newY = camera->snapValue(newY, lastInput);
+            newWidth = right - newX;
+            newHeight = bottom - newY;
         }
 
         // Enforce minimum size

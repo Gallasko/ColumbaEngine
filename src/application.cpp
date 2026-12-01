@@ -203,6 +203,9 @@ EditorApp::EditorApp(const std::string &appName, const std::string& projectFolde
 
         ecs.attach<OnEventComponent>(ent, callback);
 
+        // The scene view's camera, game frame and grid: scene entities draw through it
+        ecs.createSystem<SceneCameraSystem>(window.masterRenderer, 1280.0f, 720.0f);
+
         ecs.createSystem<EntityFinder>();
         ecs.createSystem<DragSystem>();
         ecs.createSystem<EntityListSystem>();

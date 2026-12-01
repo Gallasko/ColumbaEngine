@@ -10,7 +10,7 @@ namespace pg
     {
         void EntityListSystem::init()
         {
-            registerGroup<EntityName, SceneElement>();
+            registerGroup<SceneElement>();
 
             auto windowEnt = ecsRef->getEntity("__MainWindow");
             auto windowUi = windowEnt->get<UiAnchor>();
@@ -98,7 +98,7 @@ namespace pg
             sceneEntities.clear();
 
             // Collect all entities with SceneElement component
-            for (const auto& elem : viewGroup<EntityName, SceneElement>())
+            for (const auto& elem : viewGroup<SceneElement>())
             {
                 auto info = createEntityInfo(elem->entity);
                 sceneEntities.push_back(info);

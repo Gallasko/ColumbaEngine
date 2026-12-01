@@ -63,6 +63,12 @@ namespace editor
         auto save = makeEditorText(ecsRef, themeManager, 70.0f, 5.0f, 12.0f, "light", "Save", 0.5);
         ecsRef->attach<MouseLeftClickComponent>(save.entity, makeCallable<EditorSaveRequested>());
 
+        auto grid = makeEditorText(ecsRef, themeManager, 130.0f, 5.0f, 12.0f, "light", "Grid", 0.5);
+        ecsRef->attach<MouseLeftClickComponent>(grid.entity, makeCallable<ToggleGridSnap>());
+
+        auto step = makeEditorText(ecsRef, themeManager, 190.0f, 5.0f, 12.0f, "light", "Step", 0.5);
+        ecsRef->attach<MouseLeftClickComponent>(step.entity, makeCallable<AskGridStep>());
+
         parent = ecsRef->createEntity();
         parentPos = ecsRef->attach<PositionComponent>(parent);
 

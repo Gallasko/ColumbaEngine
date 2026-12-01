@@ -18,6 +18,7 @@
 #include "UI/ttftext.h"
 
 #include "Gui/editortheme.h"
+#include "Gui/sceneview.h"
 
 namespace pg
 {
@@ -164,7 +165,45 @@ namespace pg
             addRecent(preferences, project->folder);
             savePreferences(preferencesPath(), preferences);
 
+            ecsRef->sendEvent(GameFrameSize{static_cast<float>(opened.file.width), static_cast<float>(opened.file.height)});
+            applyGrid();
+
             titleShown = false;
+        }
+
+        void ProjectSystem::onEvent(const ToggleGridSnap&)
+        {
+            preferences.gridSnap = not preferences.gridSnap;
+            applyGrid();
+        }
+
+        void ProjectSystem::onEvent(const AskGridStep&)
+        {
+            const char* answer = tinyfd_inputBox("Grid step", "World pixels between grid lines:", std::to_string(static_cast<int>(preferences.gridStep)).c_str());
+
+            if (not answer)
+                return;
+
+            try
+            {
+                const float step = std::stof(answer);
+
+                if (step > 0.0f)
+                {
+                    preferences.gridStep = step;
+                    applyGrid();
+                }
+            }
+            catch (const std::exception&)
+            {
+                LOG_ERROR(DOM, "Not a grid step: " << answer);
+            }
+        }
+
+        void ProjectSystem::applyGrid()
+        {
+            ecsRef->sendEvent(GridSettings{preferences.gridStep, preferences.gridSnap});
+            savePreferences(preferencesPath(), preferences);
         }
 
         bool ProjectSystem::askToSave()

@@ -34,6 +34,12 @@ namespace pg
         /** @brief Back to the start screen (relaunches the editor with no project) */
         struct CloseProjectEvent {};
 
+        /** @brief View > Grid: snapping on or off */
+        struct ToggleGridSnap {};
+
+        /** @brief View > Grid step...: ask for the step */
+        struct AskGridStep {};
+
         /**
          * @brief The open project, its scene and the start screen
          *
@@ -42,7 +48,8 @@ namespace pg
          */
         struct ProjectSystem : public System<
             Listener<OpenProjectEvent>, Listener<NewProjectDialog>, Listener<OpenProjectDialog>,
-            Listener<CloseProjectEvent>, Listener<EditorSaveRequested>, InitSys>
+            Listener<CloseProjectEvent>, Listener<EditorSaveRequested>,
+            Listener<ToggleGridSnap>, Listener<AskGridStep>, InitSys>
         {
             ProjectSystem(MasterRenderer* renderer, WindowRequests* window) : renderer(renderer), window(window) {}
 
@@ -57,6 +64,8 @@ namespace pg
             void onEvent(const OpenProjectDialog& event) override;
             void onEvent(const CloseProjectEvent& event) override;
             void onEvent(const EditorSaveRequested& event) override;
+            void onEvent(const ToggleGridSnap& event) override;
+            void onEvent(const AskGridStep& event) override;
 
             std::optional<EditorProject> project;
             SceneSession session;
@@ -74,6 +83,9 @@ namespace pg
             void hideStartScreen();
 
             void updateTitle();
+
+            /** @brief The grid preferences to the scene view, and saved */
+            void applyGrid();
 
             MasterRenderer* renderer;
             WindowRequests* window;

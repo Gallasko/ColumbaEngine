@@ -42,6 +42,7 @@ namespace pg
                         "import \"ecs\"\n"
                         "var e = createEntity()\n"
                         "e.attachComp(\"Position\", \"x\", " + std::to_string(x) + ", \"width\", 20, \"height\", 20)\n"
+                        "e.attachComp(\"Viewport\")\n"
                         "e.attachComp(\"Simple2DObject\", \"shape\", \"Square\", \"colors\", [10, 20, 30, 255])\n"
                         "var id = e.__entityId\n");
 
