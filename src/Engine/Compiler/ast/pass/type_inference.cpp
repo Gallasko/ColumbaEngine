@@ -8,6 +8,8 @@
 
 #include "Compiler/vm.h"
 
+#include <functional>
+#include <map>
 #include <set>
 
 namespace pg
@@ -167,10 +169,13 @@ namespace pg
             }
         }
 
-        // One type, or none, or nothing yet (code a round never reached): what C++ can hold
+        // One kind (none aside), or none, or nothing yet (code a round never reached): what C++ can hold.
+        // A list or table holds its elements boxed whatever they are: a read of one is told where it is made
         bool holdable(const Type& t)
         {
-            return t.kinds == 0 or t.kinds == Type::None or t.isOne();
+            const uint16_t k = t.kinds & static_cast<uint16_t>(~Type::None);
+
+            return k == 0 or ((k & (k - 1)) == 0 and k != Type::Unknown);
         }
 
         // What a typed list holds takes what is written: its kinds, none aside, and the same elements
@@ -300,6 +305,12 @@ namespace pg
             return ast::lineOf(ExprPtr(ExprPtr(), const_cast<Expression*>(e)));
         }
 
+        // A local's key as the source names it ("x#2" is a second declaration of x)
+        std::string nameOf(const std::string& key)
+        {
+            return key.substr(0, key.find('#'));
+        }
+
         // Everything in one specialization that C++ could not be written for, in the order of the design
         void check(const FunctionTypes& types, Reporter& report)
         {
@@ -315,19 +326,19 @@ namespace pg
                     report.tell(ast::lineOf(e), "this cannot be compiled");
             });
 
-            // Calls of values, of what cannot be compiled, of natives with no signature
-            std::set<const Expression*> toldCalls;
+            // Calls of values, of what cannot be compiled, of natives with no signature or not these arguments
+            std::set<const Expression*> told;
 
             for (const auto& call : types.calls)
             {
                 if (call.what == CallFact::What::Value)
                     report.tell(lineAt(call.call), "a call of a value cannot be compiled");
-                else if (call.what == CallFact::What::Unknown)
+                else if (call.what == CallFact::What::Unknown or (call.what == CallFact::What::Native and not call.why.empty()))
                     report.tell(lineAt(call.call), "'" + call.name + "' " + call.why);
                 else
                     continue;
 
-                toldCalls.insert(call.call);
+                told.insert(call.call);
             }
 
             if (types.recursive)
@@ -340,41 +351,76 @@ namespace pg
                     report.tell(lineAt(write.at), "'" + describe(valueWritten(write.at)) + "' is " + write.written.withoutNone().text() + " but the list holds " + write.element.withoutNone().text() + ": convert it first");
             }
 
-            // Values of more than one type, or of none known: the locals first, then where the others are made
+            // Values of more than one type, or of none known: the locals first
             std::set<std::string> toldLocals;
 
-            for (const auto& [name, type] : types.locals)
+            for (const auto& [key, type] : types.locals)
             {
-                if (not holdable(type))
-                {
-                    report.tell(lineOfLocal(f, name), "'" + name + "' is " + type.text() + ": give it a specifier");
-                    toldLocals.insert(name);
-                }
+                if (holdable(type))
+                    continue;
+
+                const auto line = types.localLines.find(key);
+
+                report.tell(line != types.localLines.end() ? line->second : static_cast<int>(f.name.line), "'" + nameOf(key) + "' is " + type.text() + ": give it a specifier");
+                toldLocals.insert(nameOf(key));
             }
+
+            // Then where each other value is made: an expression made from one already told is not told again
+            std::map<const Expression*, bool> memo;
+
+            std::function<bool(const Expression*)> settled = [&](const Expression* e) -> bool {
+                const auto known = memo.find(e);
+
+                if (known != memo.end())
+                    return known->second;
+
+                memo[e] = false;
+
+                const auto typed = types.expressions.find(e);
+
+                if (typed == types.expressions.end())
+                    return false;
+
+                bool result = false;
+
+                if (told.count(e))
+                    result = true;
+                else if (e->kind() == AstKind::Var and not types.globalReads.count(e))
+                    result = toldLocals.count(static_cast<const Var*>(e)->name.text) > 0;
+                else if (e->kind() == AstKind::Assign)
+                    result = toldLocals.count(static_cast<const Assign*>(e)->name.text) > 0 or settled(static_cast<const Assign*>(e)->expr.get());
+                else if (not holdable(typed->second))
+                {
+                    bool fromTold = false;
+
+                    for (const Expression* operand : operandsOf(e))
+                        fromTold = settled(operand) or fromTold;
+
+                    if (not fromTold)
+                        report.tell(lineAt(e), "'" + describe(e) + "' is " + typed->second.text() + ": give it a specifier");
+
+                    result = true;
+                }
+
+                memo[e] = result;
+                return result;
+            };
 
             for (const auto& [e, type] : types.expressions)
-            {
-                if (holdable(type) or toldCalls.count(e))
-                    continue;
+                settled(e);
+        }
 
-                // A local's value, told with the local
-                if (e->kind() == AstKind::Var or e->kind() == AstKind::Assign)
-                    continue;
+        // The specializations a native fun runs, through the calls of the last round
+        void reachable(const FunctionTypes* from, std::vector<const FunctionTypes*>& out, std::set<const FunctionTypes*>& seen)
+        {
+            if (not from or not seen.insert(from).second)
+                return;
 
-                // Made from a value already not one type: told where that one was made
-                bool fromAnother = false;
+            out.push_back(from);
 
-                for (const Expression* operand : operandsOf(e))
-                {
-                    const auto it = types.expressions.find(operand);
-                    fromAnother = fromAnother or (it != types.expressions.end() and not holdable(it->second));
-                }
-
-                if (fromAnother)
-                    continue;
-
-                report.tell(lineAt(e), "'" + describe(e) + "' is " + type.text() + ": give it a specifier");
-            }
+            for (const auto& call : from->calls)
+                if (call.what == CallFact::What::Script)
+                    reachable(call.callee, out, seen);
         }
     }
 
@@ -416,18 +462,24 @@ namespace pg
 
         // Each native fun with what it reaches: the specializations typed while typing it (one reached
         // by an earlier native fun was checked under that one)
+        // Each native fun with what it runs (a specialization reached by an earlier one was checked there)
+        std::set<const FunctionTypes*> checked;
+
         for (const auto& f : marked)
         {
-            const size_t before = programTypes->all().size();
-
-            programTypes->typeOf(*f, {});
-
-            const auto all = programTypes->all();
+            const FunctionTypes& types = programTypes->typeOf(*f, {});
 
             Reporter report{file, f->name.text, errors, {}};
 
-            for (size_t i = before; i < all.size(); ++i)
-                check(*all[i], report);
+            // What it returns must be one type too: its specifier says it, or what it returns
+            if (not f->returnType and not holdable(types.returns))
+                report.tell(static_cast<int>(f->name.line), "'" + f->name.text + "' returns " + types.returns.text() + ": give it a return type");
+
+            std::vector<const FunctionTypes*> runs;
+            reachable(&types, runs, checked);
+
+            for (const auto* run : runs)
+                check(*run, report);
         }
 
         return false;

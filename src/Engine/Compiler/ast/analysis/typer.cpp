@@ -3,6 +3,7 @@
 #include "typer.h"
 
 #include "../pass/program_view.h"
+#include "../pass/ast_analysis.h"
 #include "Interpreter/expression.h"
 #include "Interpreter/statement.h"
 #include "Interpreter/typespec.h"
@@ -26,6 +27,8 @@ namespace pg
                 {
                     Type type;
                     bool specified = false;  // `name: type`: whatever it is given, it holds its specifier's type
+                    Type declared;           // that type, when specified
+                    std::string key;         // its entry in FunctionTypes::locals: the name, "name#2" for a second declaration
                 };
 
                 using Scope = std::map<std::string, Local>;
@@ -139,18 +142,15 @@ namespace pg
                                 const std::string name = std::static_pointer_cast<Var>(p)->name.text;
                                 const TypeSpecPtr spec = index < f.parameterTypes.size() ? f.parameterTypes[index] : nullptr;
 
-                                Local local;
-                                local.specified = spec != nullptr;
-                                local.type = spec ? Type::fromSpec(*spec) : (index < out.parameters.size() ? out.parameters[index] : Type::of(Type::Unknown));
+                                const Type type = spec ? Type::fromSpec(*spec) : (index < out.parameters.size() ? out.parameters[index] : Type::of(Type::Unknown));
 
                                 if (index >= out.parameters.size())
-                                    out.parameters.push_back(local.type);
+                                    out.parameters.push_back(type);
                                 else
-                                    out.parameters[index] = local.type;
+                                    out.parameters[index] = type;
 
-                                env.scopes.back()[name] = local;
-                                note(name, local.type);
-                                record(p.get(), local.type);
+                                declare(name, type, spec != nullptr, p.get(), static_cast<int>(f.name.line));
+                                record(p.get(), type);
                             }
 
                             statement(f.body);
@@ -161,6 +161,16 @@ namespace pg
 
                             if (out.sites == sitesBefore and returns == returnsBefore)
                                 break;
+
+                            // Still changing at the last round: any site may still change (a chain longer
+                            // than the rounds reaches the ones not changed yet), so none is known
+                            if (round == MaxRounds - 1)
+                            {
+                                for (uint32_t site = 0; site < out.sites.size(); ++site)
+                                    escaped.insert(site);
+
+                                returns = Type::of(Type::Unknown);
+                            }
                         }
 
                         out.returns = returnSpec ? Type::fromSpec(*returnSpec) : returns;
@@ -177,6 +187,9 @@ namespace pg
 
                     std::unordered_map<const void*, uint32_t> siteOf;  // A literal's site id, the same each round
                     std::set<uint32_t> escaped;
+
+                    std::unordered_map<const void*, std::string> keyOfDeclaration;  // A declaration's key in out.locals
+                    std::map<std::string, int> declarationsOf;                     // How many declarations of a name
 
                     // ---- Facts
 
@@ -237,13 +250,19 @@ namespace pg
                         out.typedWrites.push_back(TypedWrite{at, element, written});
                     }
 
-                    void callFact(const CallExpression* c, CallFact::What what, const std::string& name, const std::string& why = "")
+                    // The last round's word wins: a call seen first before what it is given was known
+                    void callFact(const CallExpression* c, CallFact::What what, const std::string& name, const std::string& why = "", const FunctionTypes* callee = nullptr)
                     {
-                        for (const auto& f : out.calls)
+                        for (auto& f : out.calls)
+                        {
                             if (f.call == c)
+                            {
+                                f = CallFact{c, what, name, why, callee};
                                 return;
+                            }
+                        }
 
-                        out.calls.push_back(CallFact{c, what, name, why});
+                        out.calls.push_back(CallFact{c, what, name, why, callee});
                     }
 
                     void escape(const Type& value)
@@ -295,10 +314,27 @@ namespace pg
 
                     // ---- Locals
 
-                    void declare(const std::string& name, const Type& t, bool specified)
+                    // A local declared by `by` (its statement or its parameter), on `line`: keyed apart from
+                    // any other declaration of the name, the same key every round
+                    void declare(const std::string& name, const Type& t, bool specified, const void* by, int line)
                     {
-                        env.scopes.back()[name] = Local{t, specified};
-                        note(name, t);
+                        auto known = keyOfDeclaration.find(by);
+
+                        if (known == keyOfDeclaration.end())
+                        {
+                            const int seen = ++declarationsOf[name];
+                            known = keyOfDeclaration.emplace(by, seen == 1 ? name : name + "#" + std::to_string(seen)).first;
+                            out.localLines[known->second] = line;
+                        }
+
+                        Local local;
+                        local.type = t;
+                        local.specified = specified;
+                        local.declared = specified ? t : Type();
+                        local.key = known->second;
+
+                        env.scopes.back()[name] = local;
+                        note(local.key, t);
                     }
 
                     // What a name is given: a local takes it (its specifier's type when it has one); a
@@ -307,10 +343,19 @@ namespace pg
                     {
                         if (Local* local = env.find(name))
                         {
-                            if (not local->specified)
+                            if (local->specified)
+                            {
+                                // Converted: its specifier's type, whatever narrowing said before; a list
+                                // converted where it stands holds the specifier's elements
+                                if (local->declared.element)
+                                    writeInto(value, *local->declared.element, nullptr);
+
+                                local->type = local->declared;
+                            }
+                            else
                                 local->type = value;
 
-                            note(name, local->type);
+                            note(local->key, local->type);
                             return local->type;
                         }
 
@@ -397,6 +442,7 @@ namespace pg
                                 if (Local* local = env.find(std::static_pointer_cast<Var>(e)->name.text))
                                     return local->type;
 
+                                out.globalReads.insert(e.get());
                                 return global(std::static_pointer_cast<Var>(e)->name.text);
                             }
 
@@ -586,13 +632,7 @@ namespace pg
                                 return typeOfElement(it->second.type);
                         }
 
-                        const Value value = program.vm()->findGlobal(name);
-
-                        if (IS_INT(value))    return Type::of(Type::Int);
-                        if (IS_DOUBLE(value)) return Type::of(Type::Float);
-                        if (IS_BOOL(value))   return Type::of(Type::Bool);
-                        if (IS_STRING(value)) return Type::of(Type::String);
-
+                        // A global the host defined may be written by any script: unknown
                         return Type::of(Type::Unknown);
                     }
 
@@ -621,16 +661,17 @@ namespace pg
                     // push, insert, pop, removeAt, len on a list: what they give, the list not escaping
                     std::optional<Type> listNative(const std::string& name, const Type& list, const std::vector<Type>& rest, const Expression* at)
                     {
+                        // Both give the list back
                         if (name == "push" and rest.size() == 1)
                         {
                             writeInto(list, rest[0], at);
-                            return Type::of(Type::None);
+                            return list;
                         }
 
                         if (name == "insert" and rest.size() == 2)
                         {
                             writeInto(list, rest[1], at);
-                            return Type::of(Type::None);
+                            return list;
                         }
 
                         if ((name == "pop" and rest.empty()) or (name == "removeAt" and rest.size() == 1))
@@ -722,23 +763,31 @@ namespace pg
                                 return Type::of(Type::Unknown);
                             }
 
-                            callFact(c.get(), CallFact::What::Script, name);
-
                             std::vector<Type> parameters;
 
                             for (const auto& g : given)
                             {
                                 // What it is given is not known yet (a loop's first round): wait for it
                                 if (g.kinds == 0)
+                                {
+                                    callFact(c.get(), CallFact::What::Script, name);
                                     return Type();
+                                }
 
                                 parameters.push_back(passed(g));
                             }
 
                             const FunctionStatement& callee = *fn->second;
 
+                            // A list of this function given away: the callee may keep it, or convert it in
+                            // place (a `[T]` parameter), so what it holds is not known here from then on
+                            for (const auto& g : given)
+                                escape(g);
+
                             if (FunctionTypes* running = program.typing(callee, parameters))
                             {
+                                callFact(c.get(), CallFact::What::Script, name, "", running);
+
                                 if (callee.returnType)
                                     return Type::fromSpec(*callee.returnType);
 
@@ -746,7 +795,20 @@ namespace pg
                                 return Type::of(Type::Unknown);
                             }
 
-                            return program.typeOf(callee, parameters).returns;
+                            const FunctionTypes& typed = program.typeOf(callee, parameters);
+                            callFact(c.get(), CallFact::What::Script, name, "", &typed);
+                            return typed.returns;
+                        }
+
+                        // A native's name given something else somewhere: what it calls is not known
+                        if (view.poisoned.count(name))
+                        {
+                            callFact(c.get(), CallFact::What::Unknown, name, "is not a function it can compile");
+
+                            for (const auto& g : given)
+                                escape(g);
+
+                            return Type::of(Type::Unknown);
                         }
 
                         // push(xs, v), __push(xs, v) and the other list natives
@@ -780,22 +842,32 @@ namespace pg
                             return Type::of(Type::Unknown);
                         }
 
-                        callFact(c.get(), CallFact::What::Native, name);
-
                         for (const auto& overload : signature->overloads)
                         {
-                            if (overload.parameters.size() != given.size())
+                            const size_t count = overload.parameters.size();
+
+                            // A variadic overload's last parameter takes any number of arguments, none too
+                            if (overload.variadic ? given.size() + 1 < count : given.size() != count)
                                 continue;
 
                             bool fits = true;
 
                             for (size_t i = 0; i < given.size() and fits; ++i)
-                                fits = accepts(overload.parameters[i], given[i]);
+                                fits = accepts(overload.parameters[std::min(i, count - 1)], given[i]);
 
                             if (fits)
+                            {
+                                callFact(c.get(), CallFact::What::Native, name);
                                 return overload.result;
+                            }
                         }
 
+                        std::string types;
+
+                        for (const auto& g : given)
+                            types += (types.empty() ? "" : ", ") + g.text();
+
+                        callFact(c.get(), CallFact::What::Native, name, "does not take (" + types + ")");
                         return Type::of(Type::Unknown);
                     }
 
@@ -828,10 +900,10 @@ namespace pg
                                     if (spec.element)
                                         writeInto(value, *spec.element, nullptr);
 
-                                    declare(v->name.text, spec, true);
+                                    declare(v->name.text, spec, true, s.get(), ast::lineOf(s));
                                 }
                                 else
-                                    declare(v->name.text, value, false);
+                                    declare(v->name.text, value, false, s.get(), ast::lineOf(s));
 
                                 return;
                             }
@@ -965,18 +1037,25 @@ namespace pg
 
                             if (forIn)
                             {
-                                const Type iterable = expression(forIn->iterable);
+                                const Type iterable = expression(forIn->iterable).withoutNone();
                                 Type element;
 
-                                if (iterable.withoutNone().kinds & (Type::List | Type::Table))
-                                    element = elementOf(iterable.withoutNone()).withoutNone();
-                                else if (iterable.withoutNone().kinds == Type::String)
-                                    element = Type::of(Type::String);
-                                else
+                                // A list gives its elements as they are (none among them), a table its keys,
+                                // a string its characters
+                                if (iterable.kinds & Type::List)
+                                    element = element.join(elementOf(iterable));
+
+                                if (iterable.kinds & Type::Table)
+                                    element = element.join(Type::of(Type::Int | Type::String));
+
+                                if (iterable.kinds & Type::String)
+                                    element = element.join(Type::of(Type::String));
+
+                                if (iterable.kinds & ~(Type::List | Type::Table | Type::String))
                                     element = Type::of(Type::Unknown);
 
                                 env.scopes.emplace_back();
-                                declare(forIn->varName.text, element, false);
+                                declare(forIn->varName.text, element, false, forIn, static_cast<int>(forIn->varName.line));
                             }
 
                             statement(body);
@@ -1077,7 +1156,29 @@ namespace pg
                 if (not statements)
                     return;
 
-                // A top-level `const NAME = <literal>`: a const promises it never changes
+                // A name the file assigns anywhere, or declares more than once at its top, may hold
+                // another value than its first
+                std::map<std::string, int> declarations;
+                std::set<std::string> written;
+
+                for (auto scan = *statements; not scan.empty(); scan.pop())
+                {
+                    const auto& s = scan.front();
+
+                    if (s and s->kind() == AstKind::VariableStatement)
+                        ++declarations[std::static_pointer_cast<VariableStatement>(s)->name.text];
+
+                    ast::eachExpr(s, [&written](const ExprPtr& e) {
+                        if (e->kind() == AstKind::Assign)
+                            written.insert(std::static_pointer_cast<Assign>(e)->name.text);
+                        else if (e->kind() == AstKind::PreFixExpression)
+                            written.insert(std::static_pointer_cast<PreFixExpression>(e)->name.text);
+                        else if (e->kind() == AstKind::PostFixExpression)
+                            written.insert(std::static_pointer_cast<PostFixExpression>(e)->name.text);
+                    }, true);
+                }
+
+                // A top-level `const NAME = <literal>` nothing else writes
                 for (auto scan = *statements; not scan.empty(); scan.pop())
                 {
                     const auto& s = scan.front();
@@ -1087,7 +1188,9 @@ namespace pg
 
                     auto v = std::static_pointer_cast<VariableStatement>(s);
 
-                    if (v->isConst and v->expr and v->expr->kind() == AstKind::Atom)
+                    // Written `const`: ProgramConstsPass infers more at O3 only, and whether a native fun
+                    // compiles must not depend on the level
+                    if (v->isConst and not v->inferredConst and v->expr and v->expr->kind() == AstKind::Atom and declarations[v->name.text] == 1 and not written.count(v->name.text))
                     {
                         Type t;
 

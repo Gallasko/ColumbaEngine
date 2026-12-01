@@ -40,6 +40,8 @@ namespace pg
         namespace analysis
         {
             // What a call of the function runs, as far as the typer can tell
+            struct FunctionTypes;
+
             struct CallFact
             {
                 enum class What { Script, Native, ListNative, Value, Unknown };
@@ -47,7 +49,8 @@ namespace pg
                 const CallExpression* call = nullptr;
                 What what = What::Unknown;
                 std::string name;  // the function called, or the method's name
-                std::string why;   // Unknown only: "is not a function it can compile", "has no signature"
+                std::string why;   // Unknown: "is not a function it can compile", "has no signature"; Native: "does not take (int, string)"
+                const FunctionTypes* callee = nullptr;  // Script: the specialization the last round called
             };
 
             // A write into a list or table whose element type a specifier fixed: what it holds, what is written
@@ -69,6 +72,8 @@ namespace pg
                 bool recursive = false;                                   // it reached itself with no return type
                 std::vector<CallFact> calls;                              // each call once, in the order first met
                 std::vector<TypedWrite> typedWrites;                      // each write once, `written` joined over rounds
+                std::map<std::string, int> localLines;                    // each local's line ("name#2": a second declaration of name)
+                std::set<const Expression*> globalReads;                  // the names read that are not locals
             };
 
             class ProgramTypes

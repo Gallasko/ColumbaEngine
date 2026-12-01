@@ -63,12 +63,13 @@ namespace pg
                 {
                     Type result;
                     std::vector<Type> parameters;
+                    bool variadic = false;  // its last parameter, written `T...`, takes any number of arguments
                 };
 
                 std::vector<Overload> overloads;
             };
 
-            // "float(float)", "int(int)|float(float)", "none(any)", "float(float, float)": overloads
+            // "float(float)", "int(int)|float(float)", "none(any...)", "float(float, float)": overloads
             // separated by `|`, each `result(parameter, ...)` in type specifier text, `none` as a result.
             // nullopt for a text that is not one
             std::optional<NativeSignature> parseSignature(const std::string& text);

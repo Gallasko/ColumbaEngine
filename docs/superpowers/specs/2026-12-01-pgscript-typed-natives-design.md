@@ -308,31 +308,49 @@ effects analysis has `BodyIR::dump()`.
 - Each list or table literal of a function is a site. Every variable holding it shares the site's
   element type, which is how `grid[k] = cell; cell.push(i)` types `grid[k]` as `[int]?`.
 - A site escapes, and its elements become `unknown`, when it is assigned to a global, stored into a
-  list or table not made in the function, or given to a call that isn't a script function or a list
-  native.
-- A script function given a site sees it as a fixed `[element]`. Its pushes don't flow back to the
-  caller's site.
+  list or table not made in the function, or given to any call but a list native.
+  - Given to a script function, it escapes too, because the callee may keep it or convert it in
+    place. The callee sees it as a fixed `[element]`.
+  - A specifier's conversion writes the specifier's element into the site, at a `var` and at an
+    assignment to a typed local.
+- A list or table is one type whatever its elements: C++ holds it boxed. A read of an unknown element
+  is told where it's read.
+- **Loop variables.** `for (var x : list)` gives the elements as they are, none included. Over a table
+  it gives the keys (`int|string`); over a string, strings.
 
 **Rounds.**
 - A loop is walked until its header stops changing, at most 8 rounds; what still changes after
   that is unknown.
-- The whole body is walked again until its sites and returns settle, also at most 8 rounds.
+- The whole body is walked again until its sites and returns settle, also at most 8 rounds. At the
+  cap, every site escapes and the returns are unknown.
+- **Locals are kept by declaration:** a second `var x` is `x#2`, so a shadowed or reused name is
+  typed on its own.
+- **Assigning a typed local** gives it its specifier's type again, which ends any narrowing.
 
 **Calls.**
 - A script function defined once and never written is typed once for each set of argument types,
   keyed by its effective parameter types (specifier, else given).
 - Recursion needs a return type.
 - A native is typed by its signature, declared where it is registered (`"float(float)"`,
-  `"int(int)|float(float)"`). A `float` parameter takes an int.
+  `"int(int)|float(float)"`, `print`'s `"none(any...)"`).
+  - A `float` parameter takes an int.
+  - Arguments no overload takes are told (`'sqrt' does not take (float, float)`).
+  - A name the program rebinds (`var len = ...`) is not that native.
+- `push`/`insert` give the list back.
+- Only the specializations the last round calls are checked, through `CallFact::callee`.
 
 **Globals.**
-- A top-level `const NAME = <literal>` of the file has the literal's type.
-  `ProgramView::poisoned` can't say "never assigned", so the `const` keyword's promise is trusted.
-- A native variable (`PI`) has its value's type. Anything else is unknown.
+- A top-level `const NAME = <literal>` of the file has the literal's type, but only when the file
+  declares it once and assigns it nowhere, and when it was written `const` rather than inferred by
+  ProgramConstsPass (which runs at O3 only).
+- A native variable (`PI`) has its value's type. Anything else is unknown, including a global the
+  host defined. A read of an unknown global is told.
 
 **The pass.**
 - It changes nothing, and returns at once for a file with no `native fun`.
 - A `native fun` with an unspecified parameter is left to the compiler's own phase 1 message.
+- A `native fun` without a return type must return one type (`'f' returns int|float: give it a
+  return type`).
 - **Messages** read `<file>:<line>: native fun '<f>': <what>`, with expressions written as in the
   source. A union is told on the local first, and again only where it was made, not on every
   expression made from it.

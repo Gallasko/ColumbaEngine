@@ -106,7 +106,7 @@ namespace pg
             EXPECT_EQ(vm.nativeSignatureOf("abs"), "int(int)|float(float)");
             EXPECT_EQ(vm.nativeSignatureOf("len"), "int(any)");
             EXPECT_EQ(vm.nativeSignatureOf("toString"), "string(any)");
-            EXPECT_EQ(vm.nativeSignatureOf("print"), "none(any)");
+            EXPECT_EQ(vm.nativeSignatureOf("print"), "none(any...)");
         }
 
         TEST(NativeSignatures, GlobalsDeclareTheirs)
@@ -152,9 +152,12 @@ namespace pg
                 std::unique_ptr<ProgramTypes> types;
                 const FunctionTypes* f = nullptr;
 
-                Typed(const std::string& source, const std::string& name)
+                Typed(const std::string& source, const std::string& name, const std::function<void(VM&)>& setup = {})
                 {
                     ecs.setupVm(vm);
+
+                    if (setup)
+                        setup(vm);
 
                     Lexer lexer;
                     lexer.readFromText(source);
@@ -617,6 +620,118 @@ namespace pg
             // With no note, the dump is what it was
             EXPECT_EQ(ir.dump({}), ir.dump());
             EXPECT_EQ(ir.dump().find("   : "), std::string::npos);
+        }
+
+        // ---------------------------------------------------------------------------------------
+        // The final review's findings (each a run that contradicted a type, or valid code refused)
+        // ---------------------------------------------------------------------------------------
+
+        TEST(TypeReview, AGlobalReadIsTold)
+        {
+            expectRefused("var G = 5\nnative fun f(): int { return G + 1 }\n", "'G' is unknown: give it a specifier");
+        }
+
+        TEST(TypeReview, AListGivenToATypedParameterIsNotKnownAfter)
+        {
+            Typed t("fun g(xs: [float]) { }\nfun f() { var a = [1]\ng(a)\nreturn a[0] }\n", "f");
+            EXPECT_EQ(t.returns(), "unknown");
+        }
+
+        TEST(TypeReview, AListAssignedToATypedLocalTakesItsElements)
+        {
+            Typed t("fun f() { var b = [1]\nvar xs: [float] = [2.0]\nxs = b\nreturn b[0] }\n", "f");
+            EXPECT_EQ(t.returns(), "int|float|none");
+        }
+
+        TEST(TypeReview, ALoopOverATableGivesItsKeys)
+        {
+            Typed t("fun f() { var last = 0\nfor (var k : {a: 1, b: 2}) { last = k }\nreturn last }\n", "f");
+            EXPECT_EQ(t.returns(), "int|string");
+        }
+
+        TEST(TypeReview, ALoopOverAListKeepsItsNones)
+        {
+            Typed t("fun f() { var last = 0\nfor (var x : [1, none, 2]) { last = x }\nreturn last }\n", "f");
+            EXPECT_EQ(t.returns(), "int?");
+        }
+
+        TEST(TypeReview, AListGivenToAScriptFunctionEscapes)
+        {
+            Typed t("fun store(t, xs) { t.k = xs }\nfun f() { var t = {}\nvar a = []\nstore(t, a)\nreturn a[0] }\n", "f");
+            EXPECT_EQ(t.returns(), "unknown");
+        }
+
+        TEST(TypeReview, SitesStillChangingAtTheLastRoundAreUnknown)
+        {
+            std::string body = "fun f() { var a0 = [1.5]\n";
+
+            for (int i = 1; i <= 10; ++i)
+                body += "var a" + std::to_string(i) + " = []\n";
+
+            body += "for (var i = 0; i < 1; i++) {\n";
+
+            for (int i = 10; i >= 1; --i)
+                body += "a" + std::to_string(i) + ".push(a" + std::to_string(i - 1) + "[0])\n";
+
+            body += "}\nreturn a10[0] }\n";
+
+            Typed t(body, "f");
+            EXPECT_EQ(t.returns(), "unknown");
+        }
+
+        TEST(TypeReview, ANativeFunsReturnIsChecked)
+        {
+            expectRefused("native fun f(a: bool) { if (a) { return 1 }\nreturn 1.5 }\n", "'f' returns int|float: give it a return type");
+        }
+
+        TEST(TypeReview, AssigningASpecifiedLocalEndsItsNarrowing)
+        {
+            Typed t("fun id(v) { return v }\nfun f(x: float?) { if (x != none) { x = none\nreturn id(x) }\nreturn 0.0 }\n", "f");
+            EXPECT_EQ(t.returns(), "float?");
+        }
+
+        TEST(TypeReview, PushGivesTheList)
+        {
+            Typed t("fun f() { var xs = [1]\nvar r = xs.push(2)\nreturn r }\n", "f");
+            EXPECT_EQ(t.returns(), "[int]");
+        }
+
+        TEST(TypeReview, AConstWrittenSomewhereIsNotKnown)
+        {
+            Typed assigned("const N = 1\nfun bump() { N = 1.5 }\nfun f() { return N }\n", "f");
+            EXPECT_EQ(assigned.returns(), "unknown");
+
+            Typed redeclared("const N = 1\nvar N = 2.5\nfun f() { return N }\n", "f");
+            EXPECT_EQ(redeclared.returns(), "unknown");
+        }
+
+        TEST(TypeReview, ARenamedNativeHasNoSignature)
+        {
+            Typed t("fun myLen(x) { return \"long\" }\nvar len = myLen\nfun f() { return len([1]) }\n", "f");
+            EXPECT_EQ(t.returns(), "unknown");
+        }
+
+        TEST(TypeReview, AHostGlobalIsNotKnown)
+        {
+            Typed t("fun f() { return HOST }\n", "f", [](VM& vm) { vm.defineNative("unused", [](VM*, int, Value*) -> Value { return makeNoneValue(); }); vm.interpretFromText("var HOST = 5\n"); });
+            EXPECT_EQ(t.returns(), "unknown");
+        }
+
+        TEST(TypeReview, ShadowedAndReusedNamesCompile)
+        {
+            expectCompiles("native fun f(n: int): int { var x = 1\n{ var x = \"s\" }\nreturn x }\n");
+            expectCompiles("native fun f(n: int): float { var t = 0.0\nfor (var i = 0; i < n; i++) { t = t + 1 }\nfor (var i = 0.5; i < 3.0; i = i + 1.0) { t = t + i }\nreturn t }\n");
+        }
+
+        TEST(TypeReview, OnlyTheLastRoundsCalleesAreChecked)
+        {
+            expectCompiles("fun fill(xs) { xs.push(1) }\nnative fun f(n: int): int { var a = []\nfor (var i = 0; i < n; i++) { fill(a)\na.push(2) }\nreturn len(a) }\n");
+        }
+
+        TEST(TypeReview, PrintTakesSeveralAndAWrongCountIsTold)
+        {
+            expectCompiles("native fun f(a: int, b: float) { print(a, b) }\n");
+            expectRefused("native fun f(a: float): float { return sqrt(a, a) }\n", "'sqrt' does not take (float, float)");
         }
     }
 }

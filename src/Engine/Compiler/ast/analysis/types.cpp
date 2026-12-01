@@ -224,7 +224,19 @@ namespace pg
                         if (comma == std::string::npos)
                             comma = inside.size();
 
-                        auto parameter = typeOfText(trim(inside.substr(from, comma - from)));
+                        std::string text = trim(inside.substr(from, comma - from));
+
+                        // `T...`: the last parameter repeats
+                        if (text.size() > 3 and text.compare(text.size() - 3, 3, "...") == 0)
+                        {
+                            if (comma != inside.size())
+                                return std::nullopt;
+
+                            parsed.variadic = true;
+                            text = trim(text.substr(0, text.size() - 3));
+                        }
+
+                        auto parameter = typeOfText(text);
 
                         if (not parameter)
                             return std::nullopt;
