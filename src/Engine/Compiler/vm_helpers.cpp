@@ -466,6 +466,8 @@ namespace pg
         register_operation(static_cast<uint8_t>(OpCode::OP_Get_Index), op_get_index_decoded, 0);
         register_operation(static_cast<uint8_t>(OpCode::OP_Peek), op_peek_decoded, 0);
         register_operation(static_cast<uint8_t>(OpCode::OP_Drop_Under), op_drop_under_decoded, 0);
+        register_operation(static_cast<uint8_t>(OpCode::OP_Convert), op_convert_decoded, 0);
+        register_operation(static_cast<uint8_t>(OpCode::OP_Check_Distinct), op_check_distinct_decoded, 0);
         register_operation(static_cast<uint8_t>(OpCode::OP_Set_Index), op_set_index_decoded, 0);
 
         // Iterator operations

@@ -51,6 +51,7 @@ namespace pg
     // OpDecodedHandler typedef come from decoded_chunk.h (single source of
     // truth for the handler calling convention).
     struct VM;
+    struct TypeSpec;
 
     // The AST and the lexer are only used inside the VM sources, they stay out of this header
     class AstPass;
@@ -213,6 +214,8 @@ namespace pg
     const DecodedInstruction* op_get_index_decoded(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_peek_decoded(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_drop_under_decoded(VM* vm, const DecodedInstruction& instr);
+    const DecodedInstruction* op_convert_decoded(VM* vm, const DecodedInstruction& instr);
+    const DecodedInstruction* op_check_distinct_decoded(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_set_index_decoded(VM* vm, const DecodedInstruction& instr);
 
     const DecodedInstruction* op_negate_decoded(VM* vm, const DecodedInstruction& instr);
@@ -572,6 +575,13 @@ namespace pg
         Value createInstance(Klass* klass);
         Value createBoundMethod(const Value& receiver, Closure* method);
         Value createVector();
+
+        // `v` converted in place to `type` (vm_convert.cpp), a list or table's elements where they stand:
+        // true when it could, else false and `error` set ("cannot convert string to float", "element 2: ...")
+        bool convertValue(Value& v, const TypeSpec& type, std::string& error);
+
+        // A value's kind for messages: int, float, bool, string, none, list, table, object, function, class, value
+        const char* kindName(Value v);
 
         // Create an empty instance of the built-in __Table class. Throws if the class is missing.
         Value createTable();

@@ -473,6 +473,10 @@ namespace pg
                 return byteInstruction("OP_Peek", chunk, offset);
             case OpCode::OP_Drop_Under:
                 return byteInstruction("OP_Drop_Under", chunk, offset);
+            case OpCode::OP_Convert:
+                return nameInstruction("OP_Convert", chunk, offset);
+            case OpCode::OP_Check_Distinct:
+                return twoBytesInstruction("OP_Check_Distinct", chunk, offset);
 
             case OpCode::OP_Set_Upvalue:
                 return byteInstruction("OP_Set_Upvalue", chunk, offset);
@@ -694,6 +698,8 @@ namespace pg
             case OpCode::OP_Get_Upvalue: return "OP_Get_Upvalue";
             case OpCode::OP_Peek: return "OP_Peek";
             case OpCode::OP_Drop_Under: return "OP_Drop_Under";
+            case OpCode::OP_Convert: return "OP_Convert";
+            case OpCode::OP_Check_Distinct: return "OP_Check_Distinct";
             case OpCode::OP_Set_Upvalue: return "OP_Set_Upvalue";
             case OpCode::OP_Close_Upvalue: return "OP_Close_Upvalue";
             case OpCode::OP_Class: return "OP_Class";

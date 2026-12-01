@@ -244,6 +244,7 @@ set(MINIMAL_ENGINESOURCE
     src/Engine/Compiler/vm_helpers.cpp
     src/Engine/Compiler/vm_binary_op.cpp
     src/Engine/Compiler/vm_struct_op.cpp
+    src/Engine/Compiler/vm_convert.cpp
     src/Engine/Compiler/vm_profiler.cpp
     src/Engine/Compiler/compiler.cpp
     src/Engine/Compiler/decoded_chunk.cpp
@@ -347,6 +348,7 @@ set(ENGINESOURCE
     src/Engine/Compiler/vm_helpers.cpp
     src/Engine/Compiler/vm_binary_op.cpp
     src/Engine/Compiler/vm_struct_op.cpp
+    src/Engine/Compiler/vm_convert.cpp
     src/Engine/Compiler/vm_profiler.cpp
     src/Engine/Compiler/vmreaders.cpp
     src/Engine/Compiler/compiler.cpp
@@ -2091,6 +2093,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/pgcompiler/unit/test_number_natives.cc
             test/pgcompiler/unit/test_typespec.cc
             test/pgcompiler/unit/test_typed_syntax.cc
+            test/pgcompiler/unit/test_typed_conversions.cc
         )
 
         # Include directories for compiler tests

@@ -143,6 +143,8 @@ namespace pg
         OP_Has_Next,         // Pop a value, push true when it is an instance whose class has a __next method (for-in)
         OP_Peek,             // Push a copy of what stands <distance> below the top of the stack (`f()[0] += 1`)
         OP_Drop_Under,       // Remove the <count> values below the top of the stack, the top staying (`f()[0]++`)
+        OP_Convert,          // Convert the top of the stack in place to a type: <constantStrings index of its text> (a specifier)
+        OP_Check_Distinct,   // Stop when the top of the stack and a local are the same list or table: <slot> <constantStrings index of the message>
 
         OP_Custom = 255, // Custom opcode for extensions (not used by core VM)
     };
@@ -407,6 +409,7 @@ namespace pg
             case OpCode::OP_Short_Int:
             case OpCode::OP_Peek:
             case OpCode::OP_Drop_Under:
+            case OpCode::OP_Convert:
                 return 2; // opcode + 1 byte operand
 
             case OpCode::OP_Define_Global:
@@ -481,6 +484,7 @@ namespace pg
             case OpCode::OP_SubtractCL:
             case OpCode::OP_LessEqualLL:
             case OpCode::OP_LessLL:
+            case OpCode::OP_Check_Distinct:
                 return 3; // opcode + 2 byte operands (local variable indices)
 
             case OpCode::OP_Set_Local_Pop:

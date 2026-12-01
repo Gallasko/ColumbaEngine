@@ -4,6 +4,7 @@
 #include "logger.h"
 #include "compiler_debug.h"
 #include "decoded_fusion.h"
+#include "Interpreter/typespec.h"
 
 #include <array>
 #include <map>
@@ -327,6 +328,13 @@ namespace pg
             case OpCode::OP_Invoke:
                 if (instr.operands.indexed.byte1 < chunk.constantStrings.size())
                     instr.propertyNamePtr = &chunk.constantStrings[instr.operands.indexed.byte1];
+                break;
+            case OpCode::OP_Convert:
+                instr.convertType = instr.operands.byte < chunk.constantStrings.size() ? internType(chunk.constantStrings[instr.operands.byte]) : nullptr;
+                break;
+            case OpCode::OP_Check_Distinct:
+                if (instr.operands.indexed.byte2 < chunk.constantStrings.size())
+                    instr.propertyNamePtr = &chunk.constantStrings[instr.operands.indexed.byte2];
                 break;
             default:
                 break;

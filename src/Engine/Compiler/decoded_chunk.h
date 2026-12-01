@@ -12,6 +12,7 @@ namespace pg
     // Forward declarations
     struct VM;
     struct DecodedInstruction;
+    struct TypeSpec;
     struct Shape;
     struct Klass;
     struct Closure;
@@ -116,6 +117,9 @@ namespace pg
 
             // OP_Call: what was learned of the function it called
             CallCache* callCache;
+
+            // OP_Convert: the type its operand's text names (internType)
+            const TypeSpec* convertType;
         };
 
         // Operand storage (union to save space)
