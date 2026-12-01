@@ -1,0 +1,49 @@
+#pragma once
+
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+
+#include "Compiler/native_module.h"
+#include "Compiler/vm.h"
+#include "ECS/entitysystem.h"
+#include "Scene/scenemanager.h"
+
+namespace pg
+{
+    /**
+     * Scene Module
+     * Loads a scene of the program's scenes/ folder: load("main") loads scenes/main.sz.
+     *
+     * Loading replaces the scene entities that stand (the scene system removes every SceneElement
+     * entity first), so loading the current scene again rebuilds it.
+     */
+    class SceneModule : public NativeModule
+    {
+    public:
+        explicit SceneModule(EntitySystem* ecsRef)
+        {
+            EntitySystem* ecs = ecsRef;
+
+            /** load(name) */
+            addNativeFunction("load", [ecs](VM* vm, int argCount, Value* args) -> Value {
+                if (argCount != 1 or not IS_STRING(args[0]))
+                    throw std::runtime_error("scene.load expects 1 argument: the scene's name, a string");
+
+                if (not ecs->getSystem<SceneElementSystem>())
+                    throw std::runtime_error("scene.load: no scene system");
+
+                const std::string path = "scenes/" + vm->asString(args[0]) + ".sz";
+
+                std::error_code error;
+
+                if (not std::filesystem::is_regular_file(path, error))
+                    throw std::runtime_error("scene.load: no file " + path);
+
+                ecs->sendEvent(LoadScene{path});
+
+                return makeNoneValue();
+            });
+        }
+    };
+}

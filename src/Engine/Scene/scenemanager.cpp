@@ -502,7 +502,8 @@ namespace pg
         {
             namingSceneFlag = false;
 
-            if (not (currentLoadedScene == SceneToLoadFlag::None) or not (currentLoadedScene == SceneToLoadFlag::FileScene))
+            // A file scene, or none loaded yet: a system scene has no file to rename
+            if (currentLoadedScene == SceneToLoadFlag::SystemScene)
             {
                 LOG_ERROR(DOM, "Rename are only possible on file scenes !");
                 return;

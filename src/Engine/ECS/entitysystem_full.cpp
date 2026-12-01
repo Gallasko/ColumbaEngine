@@ -16,6 +16,7 @@
 #include "2D/collisionsystem.h"
 #include "2D/texturemodule.h"
 #include "UI/uimodule.h"
+#include "Scene/scenemodule.h"
 
 namespace pg
 {
@@ -67,6 +68,7 @@ namespace pg
         vm.addNativeModule("random", RandomModule{});
         vm.addNativeModule("texture", TextureModule{this});
         vm.addNativeModule("ui", UIModule{this});
+        vm.addNativeModule("scene", SceneModule{this});
 
         // Todo change this
         // Get the Input handler from the MouseClickSystem
