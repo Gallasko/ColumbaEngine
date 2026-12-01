@@ -96,6 +96,7 @@ namespace
 #include "Compiler/ast/pass/row_hoisting.h"
 #include "Compiler/ast/pass/run_once.h"
 #include "Compiler/ast/pass/program_consts.h"
+#include "Compiler/ast/pass/type_inference.h"
 #include "Compiler/ast/pass/useless_statements.h"
 #include "Compiler/ast/pass/settled_conditions.h"
 #include "Compiler/pass/comparison_local_indexing.h"
@@ -1128,6 +1129,10 @@ namespace pg
         // What the whole program makes once, read before anything rewrites it. Below O3 only for a
         // constexpr, which is proved at every level
         vm.addAstPass(std::make_unique<ProgramConstsPass>(wholeProgramAnalysis));
+
+        // A native fun types fully or the program does not compile, at every level: what it means
+        // cannot depend on the level. Before anything rewrites the code it reads
+        vm.addAstPass(std::make_unique<TypeInferencePass>());
 
         if (vmOptimizationLevel >= VmOptimizationLevel::O2)
         {

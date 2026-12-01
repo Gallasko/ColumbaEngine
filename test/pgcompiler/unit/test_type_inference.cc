@@ -3,6 +3,7 @@
 #include "Compiler/ast/analysis/types.h"
 #include "Compiler/ast/analysis/typer.h"
 #include "Compiler/ast/pass/program_view.h"
+#include "Compiler/ast/pass/type_inference.h"
 #include "Interpreter/lexer.h"
 #include "Interpreter/parser.h"
 #include "Interpreter/statement.h"
@@ -12,6 +13,7 @@
 
 #include "../../mocklogger.h"
 
+#include <functional>
 #include <string>
 
 namespace pg
@@ -398,6 +400,198 @@ namespace pg
             EXPECT_EQ(t.local("a"), "float");
             EXPECT_EQ(t.local("b"), "float");
             EXPECT_EQ(t.local("c"), "unknown");
+        }
+
+        // ---------------------------------------------------------------------------------------
+        // The pass: a native fun types fully or does not compile
+        // ---------------------------------------------------------------------------------------
+
+        namespace
+        {
+            std::string loggedErrors;
+
+            struct ErrorCollector : public Logger::LogSink
+            {
+                virtual void processLog(const Logger::Info& info) override
+                {
+                    if (info.level == Logger::InfoLevel::error)
+                        loggedErrors += info.message + "\n";
+                }
+            };
+
+            // Every error logged compiling and running `source` at a level, and what it gave
+            InterpretResult compileAt(const std::string& source, VmOptimizationLevel level, std::string& errors, const std::function<void(VM&)>& setup = {})
+            {
+                MockLogger<ErrorCollector> logger;
+                loggedErrors.clear();
+
+                EntitySystem ecs;
+                ecs.setVMOptimizationLevel(level);
+                ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+                VM vm;
+                ecs.setupVm(vm);
+
+                if (setup)
+                    setup(vm);
+
+                const InterpretResult result = vm.interpretFromText(source);
+                errors = loggedErrors;
+                return result;
+            }
+
+            void expectRefused(const std::string& source, const std::string& what, const std::function<void(VM&)>& setup = {})
+            {
+                for (auto level : { VmOptimizationLevel::O0, VmOptimizationLevel::O3 })
+                {
+                    std::string errors;
+
+                    EXPECT_EQ(compileAt(source, level, errors, setup), InterpretResult::COMPILE_ERROR) << source;
+                    EXPECT_NE(errors.find("native fun 'f': " + what), std::string::npos) << source << "\n" << errors;
+                }
+            }
+
+            void expectCompiles(const std::string& source)
+            {
+                for (auto level : { VmOptimizationLevel::O0, VmOptimizationLevel::O3 })
+                {
+                    std::string errors;
+
+                    EXPECT_EQ(compileAt(source, level, errors), InterpretResult::OK) << source << "\n" << errors;
+                }
+            }
+        }
+
+        TEST(TypeInferencePass, AUnionIsRefused)
+        {
+            expectRefused("native fun f(n: int) { var pi = 0\nfor (var i = 0; i < n; i++) { pi = pi + 0.5 }\nreturn pi }\n", "'pi' is int|float: give it a specifier");
+        }
+
+        TEST(TypeInferencePass, AClosureIsRefused)
+        {
+            expectRefused("native fun f(n: int) { var g = fun() { return 1 }\nreturn n }\n", "a closure or nested fun cannot be compiled");
+        }
+
+        TEST(TypeInferencePass, AValueCallIsRefused)
+        {
+            expectRefused("native fun f(n: int) { var p = n\nreturn p(1) }\n", "a call of a value cannot be compiled");
+        }
+
+        TEST(TypeInferencePass, AReassignedCalleeIsRefused)
+        {
+            expectRefused("fun g(x) { return x }\ng = 5\nnative fun f(n: int) { return g(n) }\n", "'g' is not a function it can compile");
+        }
+
+        TEST(TypeInferencePass, ANativeWithoutSignatureIsRefused)
+        {
+            expectRefused("native fun f(n: int) { return nosig(n) }\n", "'nosig' has no signature", [](VM& vm) {
+                vm.defineNative("nosig", [](VM*, int, Value* args) -> Value { return args[0]; });
+            });
+        }
+
+        TEST(TypeInferencePass, AWrongWriteIsRefused)
+        {
+            expectRefused("native fun f(xs: [float]) { xs.push(1) }\n", "'1' is int but the list holds float: convert it first");
+        }
+
+        TEST(TypeInferencePass, RecursionIsRefused)
+        {
+            expectRefused("native fun f(n: int) { if (n < 1) { return 0 }\nreturn f(n - 1) }\n", "'f' calls itself: give it a return type");
+        }
+
+        TEST(TypeInferencePass, TypedCodeCompiles)
+        {
+            // typed_specifiers.pg's mean
+            expectCompiles(
+                "native fun mean(xs: [float], n: int): float\n{\n    var total: float = 0\n    for (var i = 0; i < n; i++)\n    {\n        total = total + xs[i]\n    }\n    return total / n\n}\n"
+                "var data = [1, 2, 3, 4]\nmean(data, 4)\n");
+
+            // compute_pi
+            std::string pi = computePiTyped;
+            pi.replace(0, 3, "native fun");
+            expectCompiles(pi + "computePi(100)\n");
+
+            // matmul
+            expectCompiles("native " + multiply);
+
+            // The boids neighbour loop (benchmark/aot_experiment/bench_boids.pg's flockStep)
+            expectCompiles(
+                "import \"math\"\nimport \"algorithm\"\n"
+                "const RADIUS = 40.0\nconst SEPARATION_RADIUS = 16.0\nconst SEPARATION = 2400.0\nconst ALIGNMENT = 1.0\nconst COHESION = 0.8\nconst MIN_SPEED = 60.0\nconst MAX_SPEED = 160.0\n"
+                "fun cellKey(cx: int, cy: int): int\n{\n    return cx * 10000 + cy\n}\n"
+                "native fun flockStep(xs: [float], ys: [float], vxs: [float], vys: [float], cxs: [int], cys: [int], grid: {[int]}, n: int, dt: float, width: float, height: float, outX: [float], outY: [float], outVx: [float], outVy: [float])\n"
+                "{\n"
+                "    var radius2 = RADIUS * RADIUS\n"
+                "    var separation2 = SEPARATION_RADIUS * SEPARATION_RADIUS\n"
+                "    for (var i = 0; i < n; i++)\n"
+                "    {\n"
+                "        var x = xs[i]\n        var y = ys[i]\n        var vx = vxs[i]\n        var vy = vys[i]\n"
+                "        var cx = cxs[i]\n        var cy = cys[i]\n"
+                "        var count = 0\n        var meanVx = 0.0\n        var meanVy = 0.0\n        var centreX = 0.0\n        var centreY = 0.0\n        var awayX = 0.0\n        var awayY = 0.0\n"
+                "        for (var dx = -1; dx <= 1; dx++)\n"
+                "        {\n"
+                "            var column = cellKey(cx + dx, cy)\n"
+                "            for (var dy = -1; dy <= 1; dy++)\n"
+                "            {\n"
+                "                var cell = grid[column + dy]\n"
+                "                if (cell != none)\n"
+                "                {\n"
+                "                    for (var j : cell)\n"
+                "                    {\n"
+                "                        var ox = xs[j] - x\n                        var oy = ys[j] - y\n                        var d2 = ox * ox + oy * oy\n"
+                "                        if (d2 < radius2)\n"
+                "                        {\n"
+                "                            count++\n"
+                "                            meanVx = meanVx + vxs[j]\n                            meanVy = meanVy + vys[j]\n"
+                "                            centreX = centreX + xs[j]\n                            centreY = centreY + ys[j]\n"
+                "                            if (d2 < separation2 and d2 > 0.0001)\n"
+                "                            {\n"
+                "                                awayX = awayX - ox / d2\n                                awayY = awayY - oy / d2\n"
+                "                            }\n"
+                "                        }\n"
+                "                    }\n"
+                "                }\n"
+                "            }\n"
+                "        }\n"
+                "        count = count - 1\n        meanVx = meanVx - vx\n        meanVy = meanVy - vy\n        centreX = centreX - x\n        centreY = centreY - y\n"
+                "        if (count > 0)\n"
+                "        {\n"
+                "            var c = toFloat(count)\n"
+                "            var ax = ALIGNMENT * (meanVx / c - vx) + COHESION * (centreX / c - x) + SEPARATION * awayX\n"
+                "            var ay = ALIGNMENT * (meanVy / c - vy) + COHESION * (centreY / c - y) + SEPARATION * awayY\n"
+                "            vx = vx + ax * dt\n            vy = vy + ay * dt\n"
+                "        }\n"
+                "        var speed = sqrt(vx * vx + vy * vy)\n"
+                "        if (speed > MAX_SPEED)\n        {\n            vx = vx * MAX_SPEED / speed\n            vy = vy * MAX_SPEED / speed\n        }\n"
+                "        else if (speed < MIN_SPEED and speed > 0.0001)\n        {\n            vx = vx * MIN_SPEED / speed\n            vy = vy * MIN_SPEED / speed\n        }\n"
+                "        x = x + vx * dt\n        y = y + vy * dt\n"
+                "        if (x < 0.0) { x = x + width }\n        if (x >= width) { x = x - width }\n        if (y < 0.0) { y = y + height }\n        if (y >= height) { y = y - height }\n"
+                "        outX[i] = x\n        outY[i] = y\n        outVx[i] = vx\n        outVy[i] = vy\n"
+                "    }\n"
+                "}\n");
+        }
+
+        TEST(TypeInferencePass, NoNativeFunNoWork)
+        {
+            MockLogger<MockSink> logger;
+            EntitySystem ecs;
+            VM vm;
+            ecs.setupVm(vm);
+
+            std::string source;
+
+            for (int i = 0; i < 2000; ++i)
+                source += "fun f" + std::to_string(i) + "(a) { return a + " + std::to_string(i) + " }\n";
+
+            Lexer lexer;
+            lexer.readFromText(source);
+            Parser parser(lexer.getTokens());
+            auto statements = parser.parse();
+
+            TypeInferencePass pass;
+            EXPECT_FALSE(pass.runPass(&vm, statements));
+            EXPECT_EQ(pass.types(), nullptr);
+            EXPECT_TRUE(pass.takeErrors().empty());
         }
     }
 }
