@@ -29,6 +29,7 @@ namespace pg
             {EditorKeyConfig::Redo,      {"Redo", SDL_SCANCODE_Y, KMOD_CTRL}},
             {EditorKeyConfig::Duplicate, {"Duplicate", SDL_SCANCODE_D, KMOD_CTRL}},
             {EditorKeyConfig::Delete,    {"Delete", SDL_SCANCODE_DELETE}},
+            {EditorKeyConfig::Save,      {"Save", SDL_SCANCODE_S, KMOD_CTRL}},
         };
 
         void EditorCore::init()
@@ -63,6 +64,7 @@ namespace pg
                 case EditorKeyConfig::Redo: redo(); break;
                 case EditorKeyConfig::Duplicate: duplicateSelection(); break;
                 case EditorKeyConfig::Delete: deleteSelection(); break;
+                case EditorKeyConfig::Save: ecsRef->sendEvent(EditorSaveRequested{}); break;
             }
         }
 

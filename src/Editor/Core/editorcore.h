@@ -24,6 +24,7 @@ namespace pg
             Redo,
             Duplicate,
             Delete,
+            Save,
         };
 
         extern std::map<EditorKeyConfig, DefaultScancode> scancodeMap;
@@ -66,6 +67,9 @@ namespace pg
 
         /** @brief After an undo, a redo or an edit made through the history: what shows the scene refreshes */
         struct EditorHistoryChanged {};
+
+        /** @brief Save the open scene (Ctrl+S, File > Save) */
+        struct EditorSaveRequested {};
 
         /**
          * @brief The editor's state: the one history and the selection

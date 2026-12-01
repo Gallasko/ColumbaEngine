@@ -28,9 +28,7 @@ namespace pg
 
 namespace editor
 {
-    struct OpenFile {};
 
-    struct SaveFile {};
 
     struct ShowContextMenu
     {
@@ -44,7 +42,7 @@ namespace editor
     struct CreateElement { CreateElement(const UiComponentType& type) : type(type) {} UiComponentType type; };
 
     // Todo make the context menu a generic Ui element !
-    struct ContextMenu : System<QueuedListener<HideContextMenu>, QueuedListener<ShowContextMenu>, QueuedListener<CreateElement>, Listener<OpenFile>, Listener<SaveFile>, InitSys>
+    struct ContextMenu : System<QueuedListener<HideContextMenu>, QueuedListener<ShowContextMenu>, QueuedListener<CreateElement>, InitSys>
     {
         ContextMenu();
         ~ContextMenu();
@@ -70,8 +68,6 @@ namespace editor
         virtual void onProcessEvent(const HideContextMenu& event) override;
         virtual void onProcessEvent(const ShowContextMenu& event) override;
         virtual void onProcessEvent(const CreateElement& event) override;
-        virtual void onEvent(const OpenFile& event) override;
-        virtual void onEvent(const SaveFile& event) override;
 
         virtual void execute() override;
 

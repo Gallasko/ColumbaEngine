@@ -325,6 +325,13 @@ namespace pg
 
             currentEnt = ecsRef->getEntity(currentId);
 
+            // Nothing selected, or the selection is gone (a scene loaded, an entity deleted): nothing to show
+            if (not currentEnt)
+            {
+                eventRequested = false;
+                return;
+            }
+
             LOG_INFO("Inspector", "Working on entity: " << currentId);
 
             for (const auto& compRef : currentEnt->componentList)

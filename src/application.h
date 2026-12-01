@@ -6,7 +6,7 @@
 class EditorApp
 {
 public:
-    EditorApp(const std::string& appName);
+    EditorApp(const std::string& appName, const std::string& projectFolder = "");
     ~EditorApp();
 
     int exec();

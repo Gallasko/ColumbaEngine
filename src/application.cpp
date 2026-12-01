@@ -21,6 +21,7 @@
 #include "Gui/projectmanager.h"
 #include "Gui/entitylist.h"
 #include "Gui/sceneview.h"
+#include "Gui/startscreen.h"
 
 #include "Scene/scenemanager.h"
 
@@ -79,9 +80,9 @@ EntityRef make9squarePrefab(EntitySystem* ecsRef)
     return prefabEnt;
 }
 
-EditorApp::EditorApp(const std::string &appName) : engine(appName)
+EditorApp::EditorApp(const std::string &appName, const std::string& projectFolder) : engine(appName)
 {
-    engine.setSetupFunction([this](EntitySystem& ecs, Window& window)
+    engine.setSetupFunction([this, projectFolder](EntitySystem& ecs, Window& window)
     {
         auto ttfSys = ecs.createSystem<TTFTextSystem>(window.masterRenderer);
 
@@ -111,6 +112,12 @@ EditorApp::EditorApp(const std::string &appName) : engine(appName)
 
         // The one history and the selection: before every system that edits through them
         ecs.createSystem<EditorCore>();
+
+        // The open project and its scene; the start screen until one is open
+        ecs.createSystem<ProjectSystem>(window.masterRenderer, &window.windowRequests);
+
+        if (not projectFolder.empty())
+            ecs.sendEvent(OpenProjectEvent{projectFolder});
 
         ecs.createSystem<ConfiguredKeySystem<EditorKeyConfig>>(scancodeMap);
 

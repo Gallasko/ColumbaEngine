@@ -14,6 +14,7 @@
 #include "2D/simple2dobject.h"
 
 #include "inspector.h"
+#include "startscreen.h"
 
 #include "Systems/coresystems.h"
 
@@ -57,10 +58,10 @@ namespace editor
         actionAnchor->setRightAnchor(windowUi->right);
 
         auto file = makeEditorText(ecsRef, themeManager, 10.0f, 5.0f, 12.0f, "light", "Open", 0.5);
-        ecsRef->attach<MouseLeftClickComponent>(file.entity, makeCallable<OpenFile>());
+        ecsRef->attach<MouseLeftClickComponent>(file.entity, makeCallable<OpenProjectDialog>());
 
         auto save = makeEditorText(ecsRef, themeManager, 70.0f, 5.0f, 12.0f, "light", "Save", 0.5);
-        ecsRef->attach<MouseLeftClickComponent>(save.entity, makeCallable<SaveFile>());
+        ecsRef->attach<MouseLeftClickComponent>(save.entity, makeCallable<EditorSaveRequested>());
 
         parent = ecsRef->createEntity();
         parentPos = ecsRef->attach<PositionComponent>(parent);
@@ -217,49 +218,6 @@ namespace editor
         ecsRef->sendEvent(InspectEvent{entity.id});
 
         hide();
-    }
-
-    void ContextMenu::onEvent(const OpenFile&)
-    {
-        LOG_INFO("Context Menu", "Open file");
-
-        char * lTheOpenFileName;
-    	char const * lFilterPatterns[1] = { "*.sc" };
-
-        lTheOpenFileName = tinyfd_openFileDialog(
-            "Open a scene file",
-            "", // Starting path
-            1, // Number of patterns
-            lFilterPatterns, // List of patterns
-            "Scene files (.sc)",
-            1);
-
-        if (lTheOpenFileName)
-        {
-            LOG_INFO("Context Menu", lTheOpenFileName);
-            ecsRef->sendEvent(LoadScene{lTheOpenFileName});
-        }
-    }
-
-    void ContextMenu::onEvent(const SaveFile&)
-    {
-        LOG_INFO("Context Menu", "Save file");
-
-        char * lTheSaveFileName;
-    	char const * lFilterPatterns[1] = { "*.sc" };
-
-        lTheSaveFileName = tinyfd_saveFileDialog(
-            "Save a scene file",
-            "./scene.sc",
-            1,
-            lFilterPatterns,
-            NULL);
-
-        if (lTheSaveFileName)
-        {
-            LOG_INFO("Context Menu", lTheSaveFileName);
-            ecsRef->sendEvent(SaveScene{lTheSaveFileName});
-        }
     }
 
     void ContextMenu::execute()

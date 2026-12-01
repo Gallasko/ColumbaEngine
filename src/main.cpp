@@ -35,7 +35,8 @@ int main(int argc, char *argv[])
 #ifdef __EMSCRIPTEN__
     printf("Starting program...\n");
 #endif
-    EditorApp app("Pg Engine");
+    // ColumbaEngineEditor [project folder]: opens the project, or the start screen without one
+    EditorApp app("Columba editor", argc > 1 ? argv[1] : "");
 
     return app.exec();
 }
