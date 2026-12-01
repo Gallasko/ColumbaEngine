@@ -1002,10 +1002,10 @@ namespace pg
         return &instr + 1;
     }
 
-    // op_return_decoded: tears down the returning frame and, on a non-final
+    // returnFull: tears down the returning frame and, on a non-final
     // return, hands the dispatch loop the caller's resume instruction
-    // (captured at frame-push time).
-    const DecodedInstruction* op_return_decoded(VM* vm, const DecodedInstruction&)
+    // (captured at frame-push time). Every return op_return_decoded does not take itself
+    [[gnu::noinline]] static const DecodedInstruction* returnFull(VM* vm, const DecodedInstruction&)
     {
 #ifdef DEBUG_CHECK_STACK
         if (vm->stack.empty())
@@ -1077,6 +1077,54 @@ namespace pg
         return resume;
     }
 
+    // A return to a caller that keeps the result, no upvalue open, and no slot of the frame holding
+    // the last reference to its value: the counts lowered in place, nothing called, so the handler
+    // saves no register. A slot that would be freed hands the rest to returnFull, the slots above it
+    // already released and taken off the stack, the result moved down to just above it
+    const DecodedInstruction* op_return_decoded(VM* vm, const DecodedInstruction& instr)
+    {
+        CallFrame* const frame = vm->currentFrame;
+        const DecodedInstruction* const resume = frame->callerResume;
+
+        if (vm->openUpvalues != nullptr or vm->frameCount == 1 or dropsResult(resume)) [[unlikely]]
+            return returnFull(vm, instr);
+
+        Value* const data = vm->stack.data();
+        Value* const base = frame->stackBase;
+        Value* slot = data + vm->stack.size() - 1;
+        const Value result = *slot;
+
+        while (slot > base)
+        {
+            --slot;
+
+            if (not requiresRefCount(*slot))
+                continue;
+
+            uint32_t& count = vm->pools.countOf(*slot);
+
+            if (count == 1)
+            {
+                slot[1] = result;
+                vm->stack.truncateTo(static_cast<size_t>(slot + 2 - data));
+
+                return returnFull(vm, instr);
+            }
+
+            // Not an immortal count, nor one at 0 (releaseValue leaves both)
+            if (count - 1u < VMPools::immortalCount - 1u)
+                --count;
+        }
+
+        *base = result;
+        vm->stack.truncateTo(static_cast<size_t>(base + 1 - data));
+
+        vm->frameCount--;
+        vm->currentFrame = &vm->frames[vm->frameCount - 1];
+
+        return resume;
+    }
+
     // op_call_decoded: self-managing decoded variant of OP_Call. Reads
     // argCount directly from the pre-decoded instruction (no *ip++).
     // Native calls fall through; closure/bound calls switch to the callee's
@@ -1107,8 +1155,9 @@ namespace pg
 
     // A script function with the right count of arguments and room for its frame pushes the frame
     // here, as VM::call does, and runs from its first instruction: no callValue, no call, no
-    // completeDecodedFrameSwitch on the way
-    const DecodedInstruction* op_call_decoded(VM* vm, const DecodedInstruction& instr)
+    // completeDecodedFrameSwitch on the way. The shared closure of a function without upvalues is
+    // learned by the call (CallCache)
+    [[gnu::noinline]] static const DecodedInstruction* callUncached(VM* vm, const DecodedInstruction& instr)
     {
         const int argCount = instr.operands.byte;
         const Value function = vm->peek(argCount);
@@ -1120,6 +1169,16 @@ namespace pg
             if (argCount == closure->function->arity and vm->frameCount != FRAMES_MAX
                 and vm->stack.size() + FRAME_ROOM <= IndexableStack::capacity)
             {
+                if (closure->function->sharedClosure == function)
+                {
+                    CallCache* cache = instr.callCache;
+
+                    cache->callee = function;
+                    cache->closure = closure;
+                    cache->ip = closure->function->chunk.code.data();
+                    cache->entry = closure->function->decodedChunk->instructions.data();
+                }
+
                 CallFrame* frame = &vm->frames[vm->frameCount++];
 
                 frame->closure = closure;
@@ -1134,6 +1193,31 @@ namespace pg
         }
 
         return callNotPlain(vm, instr);
+    }
+
+    // The function the call learned, called again: the frame pushed from the cache
+    const DecodedInstruction* op_call_decoded(VM* vm, const DecodedInstruction& instr)
+    {
+        const int argCount = instr.operands.byte;
+        const Value function = vm->peek(argCount);
+        const CallCache* cache = instr.callCache;
+
+        if (function == cache->callee and vm->frameCount != FRAMES_MAX
+            and vm->stack.size() + FRAME_ROOM <= IndexableStack::capacity)
+        {
+            CallFrame* frame = &vm->frames[vm->frameCount++];
+
+            frame->closure = cache->closure;
+            frame->ip = cache->ip;
+            frame->slots = vm->stack.data() + vm->stack.size() - argCount;
+            frame->stackBase = frame->slots - 1;
+            frame->callerResume = &instr + 1;
+
+            vm->currentFrame = frame;
+            return cache->entry;
+        }
+
+        return callUncached(vm, instr);
     }
 
     const DecodedInstruction* op_debug_print_decoded(VM* vm, const DecodedInstruction& instr)

@@ -158,6 +158,11 @@ namespace pg
                 decoded->invokeCaches.back().name = at.propertyNamePtr;
                 at.invokeCache = &decoded->invokeCaches.back();
             }
+            else if (op == OpCode::OP_Call)
+            {
+                decoded->callCaches.emplace_back();
+                at.callCache = &decoded->callCaches.back();
+            }
         }
 
         // Guarantee the no-fall-through terminator the dispatch loop relies

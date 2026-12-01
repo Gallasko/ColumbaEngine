@@ -1529,6 +1529,22 @@ namespace pg
         }
 
         ObjFunction* function = vm->asFunction(functionValue);
+
+        // Nothing captured: the function's one closure. Its count is immortal, so the calls through
+        // it (a recursive `fib` read from its global) no longer chain an increment and a decrement on
+        // one count. It lives as long as the VM: values made before a hot reload may still name it
+        if (function->upvalueCount == 0)
+        {
+            if (function->sharedClosure == 0)
+            {
+                function->sharedClosure = vm->createClosure(function);
+                vm->pools.countOf(function->sharedClosure) = VMPools::immortalCount;
+            }
+
+            vm->push(function->sharedClosure);
+            return &instr + 1;
+        }
+
         auto closure = vm->createClosure(function);
         vm->push(closure);
 

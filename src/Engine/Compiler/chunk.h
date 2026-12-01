@@ -547,6 +547,10 @@ namespace pg
         std::string name;
         int upvalueCount = 0;
 
+        // Without upvalues, every closure of it is the same: the one its first OP_Closure made
+        // (op_closure_decoded), immortal, so a call of it retains and releases nothing. 0 until then
+        Value sharedClosure = 0;
+
         // Pre-decoded chunk for faster execution (lazily created)
         DecodedChunk* decodedChunk = nullptr;
 

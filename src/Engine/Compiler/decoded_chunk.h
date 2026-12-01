@@ -50,6 +50,18 @@ namespace pg
         Closure* method = nullptr;
     };
 
+    // What a call learned the last time it ran: the shared closure of a function without upvalues
+    // (ObjFunction::sharedClosure), which is never freed while the VM runs, so no other closure ever
+    // has its value. A call of that value again, with the call's own count of arguments (the arity
+    // it was checked against), pushes the frame from here without looking the closure up
+    struct CallCache
+    {
+        Value callee = makeClosureValue(UINT32_MAX);  // No closure's: nothing is learned yet
+        Closure* closure = nullptr;
+        uint8_t* ip = nullptr;                        // Its function's bytecode, for CallFrame::ip
+        const DecodedInstruction* entry = nullptr;    // Its function's first decoded instruction
+    };
+
     // Decoded handlers return the next instruction to execute. The dispatch
     // loop is `while (instr) instr = instr->decodedHandler(vm, *instr);` so
     // the instruction pointer lives in a register, not in VM memory.
@@ -101,6 +113,9 @@ namespace pg
 
             // OP_Invoke: the name and what was learned of it
             InvokeCache* invokeCache;
+
+            // OP_Call: what was learned of the function it called
+            CallCache* callCache;
         };
 
         // Operand storage (union to save space)
@@ -232,6 +247,7 @@ namespace pg
         std::deque<PropertyCache> propertyCaches;
         std::deque<LiteralCache> literalCaches;
         std::deque<InvokeCache> invokeCaches;
+        std::deque<CallCache> callCaches;
 
         // Back-reference to original bytecode chunk
         const Chunk* originalChunk;

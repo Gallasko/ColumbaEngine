@@ -1517,5 +1517,40 @@ TEST_F(LoopShapes, AnIntegerKeyOfATableIsReadAndWrittenWhereItIs)
     }
 }
 
+// A function without upvalues has one closure (ObjFunction::sharedClosure): two made by one
+// `fun` expression are the same value. A call learns it (CallCache) and calls it again from there;
+// a site called with other functions, or whose global is given another function (a lambda, one with
+// an upvalue), calls each. A return that frees a value of its frame (a table, a string) or closes an
+// upvalue takes the full return
+TEST_F(LoopShapes, ACallKnowsTheFunctionItCalledLastTime)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "import \"string\"\n"
+        "fun fib(n)\n{\n    if (n < 2)\n        return n\n    return fib(n - 1) + fib(n - 2)\n}\n"
+        "fun one(x)\n{\n    return x + 1\n}\n"
+        "fun two(x)\n{\n    return x * 2\n}\n"
+        "fun g(x)\n{\n    return \"g\"\n}\n"
+        "fun callG()\n{\n    return g(0)\n}\n"
+        "fun mk()\n{\n    return fun(x) { return x }\n}\n"
+        "fun tables()\n{\n    var t = {a: 1}\n    var u = {b: 2}\n    var s = \"long text \" + toString(u.b)\n"
+        "    return toString(t.a) + s\n}\n"
+        "fun counter()\n{\n    var n = 0\n    return fun() { n = n + 1; return n }\n}\n"
+        "fun run()\n{\n    __dprint(fib(15))\n    var fs = [one, two, one, two]\n    var r = \"\"\n"
+        "    for (var f : fs)\n        r = r + toString(f(5)) + \",\"\n    __dprint(r)\n"
+        "    var before = callG()\n    g = fun(x) { return \"lambda\" }\n    var after = callG()\n"
+        "    var k = 7\n    g = fun(x) { return \"k\" + toString(k) }\n"
+        "    __dprint(before + \",\" + after + \",\" + callG())\n"
+        "    __dprint(mk() == mk())\n    __dprint(tables())\n    var c = counter()\n    c()\n    __dprint(c())\n}\nrun()\n";
+
+    for (const bool fusion : {true, false})
+    {
+        std::string output;
+        EXPECT_EQ(runScript(source, fusion, output), InterpretResult::OK);
+        EXPECT_EQ(output, "610\n6,10,6,10,\ng,lambda,k7\ntrue\n1long text 2\n2\n");
+    }
+}
+
 } // namespace test
 } // namespace pg
