@@ -82,7 +82,7 @@ Anti-goals: it fails even if it works when
 - a project needs the editor to run;
 - an extension can only do what a fixed list of callbacks allows, or keeps its state where the ECS
   cannot see it (a second model next to the ECS: the runner's anti-goal, applied to the editor);
-- an edit made in the editor (to the scene, a prefab, the assets or `project.yaml`) cannot be
+- an edit made in the editor (to the scene, a prefab, the assets or `project.json`) cannot be
   undone while the editor is open;
 - a crash in a game's script takes the editor and the unsaved scene with it;
 - existing games, tests or VM benchmarks change.
@@ -133,7 +133,7 @@ A project is a folder:
 
 ```
 mygame/
-  project.yaml     name, window, first scene, assets, data components, scripts
+  project.json     name, window, first scene, assets, data components, scripts
   main.pg          optional; the runner's entry point, run first
   scenes/          main.sz, level2.sz ...
   prefabs/         brick.sz, boid.sz ...
@@ -142,26 +142,35 @@ mygame/
   extensions/      project-local editor extensions (optional)
 ```
 
-`project.yaml` (my call on name and shape; read with the YAML reader prefab trees already use):
+`project.json` (my call on name and shape; JSON because the engine reads and writes it in C++
+with `/src/Engine/Helpers/json.hpp` and scripts read it with the `json` module, while YAML is read
+only through a PgScript parser the runner does not ship):
 
 ```
-name: Block breaker
-window: {width: 800, height: 600, title: Block breaker, clear: "#101018"}
-scene: main                      # loaded at start, from scenes/
-assets:
-  - {name: ball, path: assets/ball.png, kind: texture}
-  - {name: tiles, path: assets/tiles.png, atlas: assets/tiles.json, kind: atlas}
-  - {name: title, path: assets/font.ttf, kind: font, size: 32}
-components:                      # data-only components made in the editor
-  - {name: Brick, fields: {hp: 1}}
-  - {name: Paddle, fields: {speed: 400.0}}
-scripts: [systems/ball.pg, systems/ball_brick.pg]
+{
+  "name": "Block breaker",
+  "window": {"width": 800, "height": 600, "title": "Block breaker", "clear": [16, 16, 24]},
+  "scene": "main",
+  "assets": [
+    {"name": "ball", "path": "assets/ball.png", "kind": "texture"},
+    {"name": "tiles", "path": "assets/tiles.png", "atlas": "assets/tiles.json", "kind": "atlas"},
+    {"name": "title", "path": "assets/font.ttf", "kind": "font", "size": 32}
+  ],
+  "components": [
+    {"name": "Brick", "fields": {"hp": 1}},
+    {"name": "Paddle", "fields": {"speed": 400.0}}
+  ],
+  "scripts": ["systems/ball.pg", "systems/ball_brick.pg"]
+}
 ```
 
-**The runner reads it.** When `project.yaml` sits next to `main.pg` (or `columba` is given the
+`scene` names a file in `scenes/` without its `.sz`; every path is relative to the project
+folder.
+
+**The runner reads it.** When `project.json` sits next to `main.pg` (or `columba` is given the
 folder), the runner, before anything else: applies `window`, loads `assets`, declares
 `components` with their defaults, runs `main.pg` if present, runs each file in `scripts` in order,
-then loads `scene`. A project with no `project.yaml` behaves exactly as the runner spec says. This
+then loads `scene`. A project with no `project.json` behaves exactly as the runner spec says. This
 is a runner addition: it belongs in the runner spec, and the runner session must agree to it
 before editor phase 1 (see "Open with the runner").
 
@@ -171,7 +180,7 @@ When a saved state exists, the runner restores it and does not load `scene`; wit
 starts from the edited scene every time.
 
 The editor never edits `.pg` files except to create them from a template; everything it manages is
-in `project.yaml`, `scenes/` and `prefabs/`. That is why `scripts:` exists rather than the editor
+in `project.json`, `scenes/` and `prefabs/`. That is why `scripts:` exists rather than the editor
 appending lines to `main.pg`.
 
 **From script**, two engine modules (engine features, any host gets them):
@@ -218,7 +227,7 @@ Fixed layout in v1:
 **Project start.** `ProjectSelectorScene` (a stub today) becomes the start screen: recent
 projects, Open folder, New Project from a template (Empty, Block breaker, Boids, and any an
 extension adds). Recent projects and editor preferences live in a user config folder (my call:
-`~/.config/columba/editor.yaml`).
+`~/.config/columba/editor.json`).
 
 **Scene view.**
 - An editor camera from `CameraSystem` (`/src/Engine/2D/camerasystem.h`): wheel zoom, middle-drag
@@ -257,7 +266,7 @@ menu's "Texture"/"Shape 2D" create the wrong things (`contextmenu.cpp:101-255`);
 
 ### 4. Assets
 
-The Assets panel lists `project.yaml`'s `assets` with a preview. Import (button or file drop)
+The Assets panel lists `project.json`'s `assets` with a preview. Import (button or file drop)
 copies the file into `assets/`, names it after the file (renamable), detects the kind (`.png` →
 texture; `.png` with a same-name `.json` → atlas; `.ttf` → font) and loads it into the editor at
 once. Texture and font fields in the inspector become a dropdown of asset names. Renaming an asset
@@ -274,7 +283,7 @@ breakage is worse).
   (Script-attached colliders today only check layer 0, `/src/Engine/2D/collisionsystem.cpp:827-859`.)
 
 **Where the component list comes from.** "+ Component" lists engine components with metadata,
-`project.yaml`'s data components, and the components the project's systems declare with
+`project.json`'s data components, and the components the project's systems declare with
 `ownComponent(name, key, default, ...)`. The editor learns the last group from
 `columba --describe <project>` (a runner addition, my call): it prints JSON of the systems, their
 components with defaults, and the events they listen to. Runner 3b's `keepSystemDeclarations`
@@ -283,7 +292,7 @@ components with defaults, and the events they listen to. Runner 3b's `keepSystem
 game's code never runs inside the editor process.
 
 **New component.** "+ Component → New…" asks for a name and fields with defaults and writes it to
-`project.yaml`'s `components`. Block breaker's `Brick`, `Paddle`, `Ball` are made this way: they
+`project.json`'s `components`. Block breaker's `Brick`, `Paddle`, `Ball` are made this way: they
 are what collision handlers filter on.
 
 ### 6. Prefabs
@@ -363,7 +372,7 @@ extension changed through undoable edits stays. The editor watches the extension
   existing `registerCustomDrawer`), `editor.addTool(name, icon, {onPress, onDrag, onRelease})` for
   the scene view toolbar, `editor.addProjectTemplate(name, folder)`.
 - Commands and keys: `editor.addCommand(name, fun)`; keys are bound to command names in a keymap
-  file (built-in defaults, overridden by `~/.config/columba/keys.yaml`). The editor's own actions
+  file (built-in defaults, overridden by `~/.config/columba/keys.json`). The editor's own actions
   are commands too, so a user can rebind them.
 - Project: `editor.project()` (path, name, assets, components), `editor.selection()`.
 - Look: the existing `theme` module and `/res/editor/theme.json`; a user theme overrides it.
@@ -374,7 +383,7 @@ instances in one `editor.group`.
 
 ## Phases
 
-1. **Project and scene.** `project.yaml` read by the runner and the editor; `scene` module;
+1. **Project and scene.** `project.json` read by the runner and the editor; `scene` module;
    scene save/load fixes (id remap, script components, collision, extension, the two bugs); start
    screen and New/Open; editor camera, game frame, grid snap, duplicate, delete; one undo history
    covering every edit; Assets panel. Exit: a scene with sprites made in the editor runs under
@@ -393,14 +402,14 @@ instances in one `editor.group`.
 
 Also for editor phase 1, found still open in the runner on 2026-11-30:
 - `attachComp` with a component name no system owns crashes (a StandardComponent with no owner;
-  `/src/Engine/Compiler/componentattach.cpp:34`). `project.yaml`'s data components get an owner
+  `/src/Engine/Compiler/componentattach.cpp:34`). `project.json`'s data components get an owner
   system from the runner, and the unowned attach becomes an error instead of a crash.
 - `attachComp("Collision", ...)` takes `layerId` and `scale` only and checks layer 0
   (`/src/Engine/2D/collisionsystem.cpp:827-859`); it gains the checked layers, as the inspector
   edits them.
 
 The runner spec does not cover these; editor phase 1 builds them:
-- `project.yaml` read at start (section 1), including `components:` and `scripts:`;
+- `project.json` read at start (section 1), including `components:` and `scripts:`;
 - `scene.load` and `prefab.spawn` modules;
 - `columba --describe`, `--fps` and `--fresh`, and a saved state taking the place of the start
   scene;
@@ -409,11 +418,11 @@ The runner spec does not cover these; editor phase 1 builds them:
 
 ## Left to the builder
 
-- Exact names and shapes in `project.yaml`, the `editor` module and the `--describe` JSON.
+- Exact names and shapes in `project.json`, the `editor` module and the `--describe` JSON.
 - How the inspector reads a script component's fields (proxy metadata registered per runtime name,
   or a direct fallback).
 - How undo commands are stored and how `editor.group` nests.
 - How the external editor command handles platforms other than Linux.
-- Test layout: scene round-trips, prefab spawn and `project.yaml` reading in `t1`; editor commands
+- Test layout: scene round-trips, prefab spawn and `project.json` reading in `t1`; editor commands
   (undo of every edit kind) as headless tests; the two acceptance projects as runs under `columba`
   where possible.
