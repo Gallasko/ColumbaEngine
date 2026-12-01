@@ -1,0 +1,82 @@
+import "math"
+import "algorithm"
+import "string"
+
+// matmul.pg's kernel: interpreted vs the hand-written C++ versions (aot_bench.cpp)
+
+fun makeMatrix(n, offset)
+{
+    var m = [];
+    var i = 0;
+    while (i < n * n)
+    {
+        m[i] = ((i + offset) % 17) * 1.0;
+        i = i + 1;
+    }
+    return m;
+}
+
+fun zeroMatrix(n)
+{
+    var m = [];
+    var i = 0;
+    while (i < n * n)
+    {
+        m[i] = 0.0;
+        i = i + 1;
+    }
+    return m;
+}
+
+fun multiply(A, B, C, n)
+{
+    var i = 0;
+    while (i < n)
+    {
+        var j = 0;
+        while (j < n)
+        {
+            var s = 0.0;
+            var k = 0;
+            while (k < n)
+            {
+                s = s + A[i * n + k] * B[k * n + j];
+                k = k + 1;
+            }
+            C[i * n + j] = s;
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+}
+
+var reps = toInt(getArg(getArgCount() - 1))
+var n = toInt(getArg(getArgCount() - 2))
+
+var A = makeMatrix(n, 0)
+var B = makeMatrix(n, 7)
+var outs = [zeroMatrix(n), zeroMatrix(n), zeroMatrix(n), zeroMatrix(n), zeroMatrix(n)]
+
+var names = ["interpreted", "untyped C++", "typed C++", "plain C++", "typed + range C++"]
+var best = [0, 0, 0, 0, 0]
+
+for (var r = 0; r < reps; r++)
+{
+    for (var v = 0; v < 5; v++)
+    {
+        var C = outs[v]
+        var t0 = clockNs()
+        if (v == 0) { multiply(A, B, C, n) }
+        if (v == 1) { matmulUntyped(A, B, C, n) }
+        if (v == 2) { matmulTyped(A, B, C, n) }
+        if (v == 3) { matmulPlain(A, B, C, n) }
+        if (v == 4) { matmulTypedRange(A, B, C, n) }
+        var t = clockNs() - t0
+        if (r == 0 or t < best[v]) { best[v] = t }
+    }
+}
+
+for (var v = 0; v < 5; v++)
+{
+    print("matmul " + names[v] + ": " + toString(best[v] / 1000) + " us, x" + toString(toFloat(best[0]) / toFloat(best[v])) + ", elements differing " + toString(listDiffs(outs[0], outs[v])))
+}

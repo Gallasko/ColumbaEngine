@@ -1,0 +1,50 @@
+import "math"
+import "algorithm"
+import "string"
+
+// compute_pi.pg's loop: interpreted vs the hand-written C++ versions (aot_bench.cpp)
+
+fun computePi(iterations)
+{
+    var pi = 0;
+    var i = 0;
+    while (i < iterations)
+    {
+        var term = 1.0 / (2 * i + 1);
+        var even = i - (i / 2) * 2;
+        if (even == 0)
+            pi = pi + term;
+        if (even == 1)
+            pi = pi - term;
+        i = i + 1;
+    }
+    return 4 * pi;
+}
+
+var reps = toInt(getArg(getArgCount() - 1))
+var n = toInt(getArg(getArgCount() - 2))
+
+var names = ["interpreted", "untyped C++", "typed C++", "plain C++"]
+var best = [0, 0, 0, 0]
+var results = [none, none, none, none]
+
+for (var r = 0; r < reps; r++)
+{
+    for (var v = 0; v < 4; v++)
+    {
+        var t0 = clockNs()
+        var res = none
+        if (v == 0) { res = computePi(n) }
+        if (v == 1) { res = piUntyped(n) }
+        if (v == 2) { res = piTyped(n) }
+        if (v == 3) { res = piPlain(n) }
+        var t = clockNs() - t0
+        if (r == 0 or t < best[v]) { best[v] = t }
+        results[v] = res
+    }
+}
+
+for (var v = 0; v < 4; v++)
+{
+    print("pi    " + names[v] + ": " + toString(best[v] / 1000) + " us, x" + toString(toFloat(best[0]) / toFloat(best[v])) + ", same bits " + toString(sameBits(results[0], results[v])))
+}
