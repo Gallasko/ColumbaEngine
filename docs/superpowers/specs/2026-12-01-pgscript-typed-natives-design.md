@@ -291,6 +291,57 @@ kinds found, and a suggested specifier when there is one.
 **Tests** read a dump of `TypeFacts` (type per expression and per local at each point), the way the
 effects analysis has `BodyIR::dump()`.
 
+**Phase 2 as built (2026-12-01).** Where the code says more than the text above.
+
+**Where it lives.**
+- The lattice: `/src/Engine/Compiler/ast/analysis/types.h`.
+- The typer: `typer.h` beside it, with `ProgramTypes` and `FunctionTypes`. `FunctionTypes` holds
+  this section's `TypeFacts`.
+- The pass: `/src/Engine/Compiler/ast/pass/type_inference.h`, registered right after
+  ProgramConstsPass at every level.
+
+**The lattice.**
+- `unknown` absorbs every other kind: `unknown?` is just `unknown`.
+- Elements nest two levels; deeper is unknown.
+
+**Sites.**
+- Each list or table literal of a function is a site. Every variable holding it shares the site's
+  element type, which is how `grid[k] = cell; cell.push(i)` types `grid[k]` as `[int]?`.
+- A site escapes, and its elements become `unknown`, when it is assigned to a global, stored into a
+  list or table not made in the function, or given to a call that isn't a script function or a list
+  native.
+- A script function given a site sees it as a fixed `[element]`. Its pushes don't flow back to the
+  caller's site.
+
+**Rounds.**
+- A loop is walked until its header stops changing, at most 8 rounds; what still changes after
+  that is unknown.
+- The whole body is walked again until its sites and returns settle, also at most 8 rounds.
+
+**Calls.**
+- A script function defined once and never written is typed once for each set of argument types,
+  keyed by its effective parameter types (specifier, else given).
+- Recursion needs a return type.
+- A native is typed by its signature, declared where it is registered (`"float(float)"`,
+  `"int(int)|float(float)"`). A `float` parameter takes an int.
+
+**Globals.**
+- A top-level `const NAME = <literal>` of the file has the literal's type.
+  `ProgramView::poisoned` can't say "never assigned", so the `const` keyword's promise is trusted.
+- A native variable (`PI`) has its value's type. Anything else is unknown.
+
+**The pass.**
+- It changes nothing, and returns at once for a file with no `native fun`.
+- A `native fun` with an unspecified parameter is left to the compiler's own phase 1 message.
+- **Messages** read `<file>:<line>: native fun '<f>': <what>`, with expressions written as in the
+  source. A union is told on the local first, and again only where it was made, not on every
+  expression made from it.
+
+**Boids** needed only its parameter specifiers and `cellKey(cx: int, cy: int): int` to type fully;
+`TypeInferencePass.TypedCodeCompiles` checks it.
+
+**`--dump-ssa`** writes each value's type after it (`%8 = field %0 *   : float?`).
+
 ### 4. Natives' signatures
 
 A native can be called from a marked function only if it declares a signature where it is
