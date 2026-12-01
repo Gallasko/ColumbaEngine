@@ -281,6 +281,7 @@ set(MINIMAL_ENGINESOURCE
     src/Engine/Compiler/ast/analysis/locations.cpp
     src/Engine/Compiler/ast/analysis/ssa.cpp
     src/Engine/Compiler/ast/analysis/types.cpp
+    src/Engine/Compiler/ast/analysis/typer.cpp
     src/Engine/Compiler/ast/analysis/summaries.cpp
     src/Engine/Compiler/componentattach.cpp
     src/Engine/Compiler/componentproxy.cpp
@@ -391,6 +392,7 @@ set(ENGINESOURCE
     src/Engine/Compiler/ast/analysis/locations.cpp
     src/Engine/Compiler/ast/analysis/ssa.cpp
     src/Engine/Compiler/ast/analysis/types.cpp
+    src/Engine/Compiler/ast/analysis/typer.cpp
     src/Engine/Compiler/ast/analysis/summaries.cpp
     src/Engine/ECS/commanddispatcher.cpp
     src/Engine/ECS/componentregistry.cpp

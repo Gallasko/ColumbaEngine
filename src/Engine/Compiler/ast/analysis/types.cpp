@@ -66,7 +66,9 @@ namespace pg
             Type Type::of(uint16_t kinds)
             {
                 Type t;
-                t.kinds = kinds;
+
+                // Unknown is anything, none and every other kind with it
+                t.kinds = (kinds & Unknown) ? static_cast<uint16_t>(Unknown) : kinds;
                 return t;
             }
 
@@ -117,6 +119,13 @@ namespace pg
 
                 out.sites = sites;
                 out.sites.insert(other.sites.begin(), other.sites.end());
+
+                // Unknown is anything: none and every other kind with it, no element to say
+                if (out.kinds & Unknown)
+                {
+                    out.kinds = Unknown;
+                    out.element = nullptr;
+                }
 
                 return capped(out, 2);
             }

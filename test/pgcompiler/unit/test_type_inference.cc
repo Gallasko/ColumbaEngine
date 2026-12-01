@@ -1,6 +1,11 @@
 #include "gtest/gtest.h"
 
 #include "Compiler/ast/analysis/types.h"
+#include "Compiler/ast/analysis/typer.h"
+#include "Compiler/ast/pass/program_view.h"
+#include "Interpreter/lexer.h"
+#include "Interpreter/parser.h"
+#include "Interpreter/statement.h"
 #include "Compiler/vm.h"
 #include "ECS/entitysystem.h"
 #include "Interpreter/typespec.h"
@@ -125,6 +130,181 @@ namespace pg
                 EXPECT_NE(signature, "") << name;
                 EXPECT_TRUE(parseSignature(signature).has_value()) << name << ": " << signature;
             }
+        }
+
+        // ---------------------------------------------------------------------------------------
+        // The typer
+        // ---------------------------------------------------------------------------------------
+
+        namespace
+        {
+            // A source parsed and typed: what one of its functions was typed as
+            struct Typed
+            {
+                MockLogger<MockSink> logger;
+                EntitySystem ecs;
+                VM vm;
+                std::queue<StatementPtr> statements;
+                std::unique_ptr<ast::ProgramView> program;
+                std::unique_ptr<ProgramTypes> types;
+                const FunctionTypes* f = nullptr;
+
+                Typed(const std::string& source, const std::string& name)
+                {
+                    ecs.setupVm(vm);
+
+                    Lexer lexer;
+                    lexer.readFromText(source);
+                    Parser parser(lexer.getTokens());
+                    statements = parser.parse();
+                    EXPECT_FALSE(parser.hasError()) << source;
+
+                    program = std::make_unique<ast::ProgramView>(ast::readProgram(&vm, statements));
+                    types = std::make_unique<ProgramTypes>(&vm, *program);
+
+                    for (auto scan = statements; not scan.empty(); scan.pop())
+                    {
+                        const auto& s = scan.front();
+
+                        if (s and s->kind() == AstKind::FunctionStatement and std::static_pointer_cast<FunctionStatement>(s)->name.text == name)
+                            f = &types->typeOf(*std::static_pointer_cast<FunctionStatement>(s), {});
+                    }
+
+                    EXPECT_NE(f, nullptr) << name;
+                }
+
+                std::string local(const std::string& name) const
+                {
+                    const auto it = f->locals.find(name);
+
+                    return it == f->locals.end() ? "<no local " + name + ">" : it->second.text();
+                }
+
+                std::string returns() const { return f->returns.text(); }
+            };
+
+            const std::string computePiTyped =
+                "fun computePi(iterations: int): float\n"
+                "{\n"
+                "    var pi: float = 0\n"
+                "    var i = 0\n"
+                "    while (i < iterations)\n"
+                "    {\n"
+                "        var term = 1.0 / (2 * i + 1)\n"
+                "        var even = i - (i / 2) * 2\n"
+                "        if (even == 0)\n"
+                "            pi = pi + term\n"
+                "        if (even == 1)\n"
+                "            pi = pi - term\n"
+                "        i = i + 1\n"
+                "    }\n"
+                "    return 4 * pi\n"
+                "}\n";
+
+            const std::string multiply =
+                "fun multiply(A: [float], B: [float], C: [float], n: int)\n"
+                "{\n"
+                "    var i = 0\n"
+                "    while (i < n)\n"
+                "    {\n"
+                "        var j = 0\n"
+                "        while (j < n)\n"
+                "        {\n"
+                "            var s = 0.0\n"
+                "            var k = 0\n"
+                "            while (k < n)\n"
+                "            {\n"
+                "                s = s + A[i * n + k] * B[k * n + j]\n"
+                "                k = k + 1\n"
+                "            }\n"
+                "            C[i * n + j] = s\n"
+                "            j = j + 1\n"
+                "        }\n"
+                "        i = i + 1\n"
+                "    }\n"
+                "}\n";
+        }
+
+        TEST(TypeInference, ComputePiTyped)
+        {
+            Typed t(computePiTyped, "computePi");
+            EXPECT_EQ(t.local("pi"), "float");
+            EXPECT_EQ(t.local("i"), "int");
+            EXPECT_EQ(t.local("term"), "float");
+            EXPECT_EQ(t.local("even"), "int");
+            EXPECT_EQ(t.returns(), "float");
+        }
+
+        TEST(TypeInference, ComputePiUntypedIsAUnion)
+        {
+            std::string untyped = computePiTyped;
+            untyped.replace(untyped.find("iterations: int): float"), std::string("iterations: int): float").size(), "iterations)");
+            untyped.replace(untyped.find("var pi: float = 0"), std::string("var pi: float = 0").size(), "var pi = 0");
+
+            Typed t(untyped, "computePi");
+            EXPECT_EQ(t.local("pi"), "int|float");
+            EXPECT_EQ(t.local("i"), "int");
+        }
+
+        TEST(TypeInference, ALoopWidensOnItsSecondRound)
+        {
+            Typed t("fun f() { var a = 0\nfor (var i = 0; i < 3; i++) { a = a + 0.5 }\nreturn a }\n", "f");
+            EXPECT_EQ(t.returns(), "int|float");
+        }
+
+        TEST(TypeInference, BreakCarriesItsType)
+        {
+            Typed t("fun f(k: int) { var x = 0\nwhile (k < 3) { if (k == 1) { x = 1.5\nbreak }\nx = 2\nk++ }\nreturn x }\n", "f");
+            EXPECT_EQ(t.returns(), "int|float");
+        }
+
+        TEST(TypeInference, InnerBlockShadows)
+        {
+            Typed t("fun f() { var x = 1\n{ var x = \"s\" }\nreturn x }\n", "f");
+            EXPECT_EQ(t.returns(), "int");
+        }
+
+        TEST(TypeInference, MatmulReadsAreOptional)
+        {
+            Typed t(multiply, "multiply");
+            EXPECT_EQ(t.local("s"), "float");
+            EXPECT_EQ(t.local("k"), "int");
+
+            Typed g("fun g(A: [float], i: int) { var a = A[i]\nreturn a }\n", "g");
+            EXPECT_EQ(g.local("a"), "float?");
+        }
+
+        TEST(TypeInference, NarrowingOnNone)
+        {
+            Typed t("fun f(g: {[int]}, k: int) { var c = 0\nvar cell = g[k]\nif (cell != none) { for (var j : cell) { c = c + j } }\nreturn c }\n", "f");
+            EXPECT_EQ(t.local("j"), "int");
+            EXPECT_EQ(t.local("cell"), "[int]?");
+            EXPECT_EQ(t.returns(), "int");
+        }
+
+        TEST(TypeInference, SitesTakeTheirWrites)
+        {
+            Typed t("fun f(n: int) { var xs = []\nfor (var i = 0; i < n; i++) { xs.push(i * 0.5) }\nvar t = 0.0\nfor (var x : xs) { t = t + x }\nreturn t }\n", "f");
+            EXPECT_EQ(t.local("x"), "float");
+            EXPECT_EQ(t.returns(), "float");
+        }
+
+        TEST(TypeInference, AListInATableSeesLaterPushes)
+        {
+            Typed t("fun f(k: int) { var grid = {}\nvar cell = grid[k]\nif (cell == none) { cell = []\ngrid[k] = cell }\ncell.push(3)\nvar back = grid[k]\nreturn back }\n", "f");
+            EXPECT_EQ(t.returns(), "[int]?");
+        }
+
+        TEST(TypeInference, AndOrJoin)
+        {
+            Typed t("fun f() { var v = 1 and 2.5\nreturn v }\n", "f");
+            EXPECT_EQ(t.returns(), "int|float");
+        }
+
+        TEST(TypeInference, AnEscapedListIsUnknown)
+        {
+            Typed t("var keep = 0\nfun f() { var xs = [1]\nkeep = xs\nvar y = xs[0]\nreturn y }\n", "f");
+            EXPECT_EQ(t.returns(), "unknown");
         }
     }
 }

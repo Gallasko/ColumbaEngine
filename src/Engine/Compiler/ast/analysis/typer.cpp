@@ -1,0 +1,889 @@
+#include "stdafx.h"
+
+#include "typer.h"
+
+#include "../pass/program_view.h"
+#include "Interpreter/expression.h"
+#include "Interpreter/statement.h"
+#include "Interpreter/typespec.h"
+
+#include <set>
+
+namespace pg
+{
+    namespace ast
+    {
+        namespace analysis
+        {
+            namespace
+            {
+                // Rounds a loop (or the whole body, for its sites) is walked at most before what still
+                // changes is unknown
+                constexpr int MaxRounds = 8;
+
+                struct Local
+                {
+                    Type type;
+                    bool specified = false;  // `name: type`: whatever it is given, it holds its specifier's type
+                };
+
+                using Scope = std::map<std::string, Local>;
+
+                struct Env
+                {
+                    std::vector<Scope> scopes;
+                    bool live = true;  // false past a return, a break or a continue, until a join
+
+                    Local* find(const std::string& name)
+                    {
+                        for (auto it = scopes.rbegin(); it != scopes.rend(); ++it)
+                        {
+                            auto found = it->find(name);
+
+                            if (found != it->end())
+                                return &found->second;
+                        }
+
+                        return nullptr;
+                    }
+
+                    bool operator==(const Env& other) const
+                    {
+                        if (live != other.live or scopes.size() != other.scopes.size())
+                            return false;
+
+                        for (size_t i = 0; i < scopes.size(); ++i)
+                        {
+                            if (scopes[i].size() != other.scopes[i].size())
+                                return false;
+
+                            for (const auto& [name, local] : scopes[i])
+                            {
+                                auto it = other.scopes[i].find(name);
+
+                                if (it == other.scopes[i].end() or it->second.type != local.type)
+                                    return false;
+                            }
+                        }
+
+                        return true;
+                    }
+                };
+
+                // Two envs that reach one point: a dead one adds nothing
+                Env join(const Env& a, const Env& b)
+                {
+                    if (not a.live)
+                        return b;
+
+                    if (not b.live)
+                        return a;
+
+                    Env out = a;
+
+                    for (size_t i = 0; i < out.scopes.size() and i < b.scopes.size(); ++i)
+                    {
+                        for (const auto& [name, local] : b.scopes[i])
+                        {
+                            auto it = out.scopes[i].find(name);
+
+                            if (it == out.scopes[i].end())
+                                out.scopes[i][name] = local;
+                            else
+                                it->second.type = it->second.type.join(local.type);
+                        }
+                    }
+
+                    return out;
+                }
+
+                struct Loop
+                {
+                    std::vector<Env> breaks;
+                    std::vector<Env> continues;
+                };
+
+                bool isListMethod(const std::string& name, const char* method)
+                {
+                    return name == method or name == std::string("__") + method;
+                }
+
+                class FunctionTyper
+                {
+                public:
+                    FunctionTyper(ProgramTypes& program, FunctionTypes& out) : program(program), out(out) {}
+
+                    void run(const FunctionStatement& f)
+                    {
+                        const TypeSpecPtr returnSpec = f.returnType;
+
+                        // The sites settle over whole walks: a push late in the body reaches a read early
+                        for (int round = 0; round < MaxRounds; ++round)
+                        {
+                            const auto sitesBefore = out.sites;
+                            const Type returnsBefore = returns;
+
+                            env = Env{};
+                            env.scopes.emplace_back();
+
+                            size_t index = 0;
+
+                            for (auto params = f.parameters; not params.empty(); params.pop(), ++index)
+                            {
+                                const auto& p = params.front();
+
+                                if (not p or p->kind() != AstKind::Var)
+                                    continue;
+
+                                const std::string name = std::static_pointer_cast<Var>(p)->name.text;
+                                const TypeSpecPtr spec = index < f.parameterTypes.size() ? f.parameterTypes[index] : nullptr;
+
+                                Local local;
+                                local.specified = spec != nullptr;
+                                local.type = spec ? Type::fromSpec(*spec) : (index < out.parameters.size() ? out.parameters[index] : Type::of(Type::Unknown));
+
+                                if (index >= out.parameters.size())
+                                    out.parameters.push_back(local.type);
+                                else
+                                    out.parameters[index] = local.type;
+
+                                env.scopes.back()[name] = local;
+                                note(name, local.type);
+                                record(p.get(), local.type);
+                            }
+
+                            statement(f.body);
+
+                            // Falling off the end gives none
+                            if (env.live)
+                                returns = returns.join(Type::of(Type::None));
+
+                            if (out.sites == sitesBefore and returns == returnsBefore)
+                                break;
+                        }
+
+                        out.returns = returnSpec ? Type::fromSpec(*returnSpec) : returns;
+                        resolveAll();
+                    }
+
+                private:
+                    ProgramTypes& program;
+                    FunctionTypes& out;
+
+                    Env env;
+                    Type returns;
+                    std::vector<Loop> loops;
+
+                    std::unordered_map<const void*, uint32_t> siteOf;  // A literal's site id, the same each round
+                    std::set<uint32_t> escaped;
+
+                    // ---- Facts
+
+                    void record(const Expression* e, const Type& t)
+                    {
+                        auto& known = out.expressions[e];
+                        known = known.join(t);
+                    }
+
+                    void note(const std::string& name, const Type& t)
+                    {
+                        auto& known = out.locals[name];
+                        known = known.join(t);
+                    }
+
+                    // ---- Sites
+
+                    // What an element of a list or table is, its sites' elements and its own
+                    Type elementOf(const Type& container)
+                    {
+                        Type element = container.element ? *container.element : Type();
+
+                        for (uint32_t site : container.sites)
+                            element = element.join(escaped.count(site) ? Type::of(Type::Unknown) : out.sites[site]);
+
+                        return element;
+                    }
+
+                    void writeInto(const Type& container, const Type& value)
+                    {
+                        for (uint32_t site : container.sites)
+                        {
+                            if (not escaped.count(site))
+                                out.sites[site] = out.sites[site].join(value);
+                        }
+
+                        // Stored where this function does not follow: what it holds is reached from there
+                        if (container.sites.empty() or (container.kinds & Type::Unknown))
+                            escape(value);
+                    }
+
+                    void escape(const Type& value)
+                    {
+                        for (uint32_t site : value.sites)
+                        {
+                            if (escaped.insert(site).second)
+                                escape(out.sites[site]);
+                        }
+
+                        if (value.element)
+                            escape(*value.element);
+                    }
+
+                    // A type with its sites' elements written in, for the facts kept
+                    Type resolved(const Type& t, int depth = 0)
+                    {
+                        if (depth > 3)
+                            return Type::of(Type::Unknown);
+
+                        Type out_ = t;
+
+                        if (not t.sites.empty() or t.element)
+                        {
+                            Type element = elementOf(t);
+                            out_.element = std::make_shared<Type>(resolved(element, depth + 1));
+                            out_.sites.clear();
+                        }
+
+                        return out_;
+                    }
+
+                    void resolveAll()
+                    {
+                        for (auto& [e, t] : out.expressions)
+                            t = resolved(t);
+
+                        for (auto& [name, t] : out.locals)
+                            t = resolved(t);
+
+                        for (auto& t : out.parameters)
+                            t = resolved(t);
+
+                        out.returns = resolved(out.returns);
+
+                        for (uint32_t site = 0; site < out.sites.size(); ++site)
+                            out.sites[site] = escaped.count(site) ? Type::of(Type::Unknown) : resolved(out.sites[site]);
+                    }
+
+                    // ---- Locals
+
+                    void declare(const std::string& name, const Type& t, bool specified)
+                    {
+                        env.scopes.back()[name] = Local{t, specified};
+                        note(name, t);
+                    }
+
+                    // What a name is given: a local takes it (its specifier's type when it has one); a
+                    // global holds it where this function does not follow
+                    Type assign(const std::string& name, const Type& value)
+                    {
+                        if (Local* local = env.find(name))
+                        {
+                            if (not local->specified)
+                                local->type = value;
+
+                            note(name, local->type);
+                            return local->type;
+                        }
+
+                        escape(value);
+                        return value;
+                    }
+
+                    // ---- Expressions
+
+                    static uint16_t numeric(const Type& t) { return t.kinds & (Type::Int | Type::Float); }
+
+                    Type arithmetic(TokenType op, const Type& left, const Type& right)
+                    {
+                        const Type a = left.withoutNone();
+                        const Type b = right.withoutNone();
+
+                        // The first round of a loop: what is not known yet adds nothing
+                        if (a.kinds == 0 or b.kinds == 0)
+                            return Type();
+
+                        if ((a.kinds | b.kinds) & Type::Unknown)
+                            return Type::of(Type::Unknown);
+
+                        uint16_t kinds = 0;
+
+                        if ((a.kinds & Type::Int) and (b.kinds & Type::Int))
+                            kinds |= Type::Int;
+
+                        if (numeric(a) and numeric(b) and ((a.kinds | b.kinds) & Type::Float))
+                            kinds |= Type::Float;
+
+                        if (op == TokenType::PLUS and (a.kinds & Type::String) and (b.kinds & Type::String))
+                            kinds |= Type::String;
+
+                        // Anything else (a string and a number, a list...) is what the VM's helper makes of it
+                        const uint16_t covered = Type::Int | Type::Float | (op == TokenType::PLUS ? Type::String : 0);
+
+                        if ((a.kinds & ~covered) or (b.kinds & ~covered) or (op == TokenType::PLUS and ((a.kinds & Type::String) != (b.kinds & Type::String))))
+                            kinds |= Type::Unknown;
+
+                        return Type::of(kinds);
+                    }
+
+                    Type expression(const ExprPtr& e)
+                    {
+                        if (not e)
+                            return Type::of(Type::None);
+
+                        const Type t = typeOf(e);
+                        record(e.get(), t);
+                        return t;
+                    }
+
+                    Type typeOf(const ExprPtr& e)
+                    {
+                        switch (e->kind())
+                        {
+                            case AstKind::Atom:
+                            {
+                                switch (std::static_pointer_cast<Atom>(e)->value.type)
+                                {
+                                    case UnionType::INT:
+                                    case UnionType::SIZE_T: return Type::of(Type::Int);
+                                    case UnionType::FLOAT:
+                                    case UnionType::DOUBLE: return Type::of(Type::Float);
+                                    case UnionType::BOOL:   return Type::of(Type::Bool);
+                                    case UnionType::STRING: return Type::of(Type::String);
+                                }
+
+                                return Type::of(Type::Unknown);
+                            }
+
+                            case AstKind::NoneAtom:
+                                return Type::of(Type::None);
+
+                            case AstKind::CompoundAtom:
+                                return expression(std::static_pointer_cast<CompoundAtom>(e)->expr);
+
+                            case AstKind::Var:
+                            {
+                                if (Local* local = env.find(std::static_pointer_cast<Var>(e)->name.text))
+                                    return local->type;
+
+                                return global(std::static_pointer_cast<Var>(e)->name.text);
+                            }
+
+                            case AstKind::Assign:
+                            {
+                                auto a = std::static_pointer_cast<Assign>(e);
+                                return assign(a->name.text, expression(a->expr));
+                            }
+
+                            case AstKind::BinaryExpression:
+                            {
+                                auto b = std::static_pointer_cast<BinaryExpression>(e);
+                                const Type left = expression(b->leftExpr);
+                                const Type right = expression(b->rightExpr);
+
+                                switch (b->op.type)
+                                {
+                                    case TokenType::PLUS:
+                                    case TokenType::MINUS:
+                                    case TokenType::STAR:
+                                    case TokenType::SLASH:
+                                    case TokenType::MOD:
+                                        return arithmetic(b->op.type, left, right);
+
+                                    default:
+                                        return Type::of(Type::Bool);  // == != < <= > >=
+                                }
+                            }
+
+                            case AstKind::LogicExpression:
+                            {
+                                auto l = std::static_pointer_cast<LogicExpression>(e);
+                                const Type left = expression(l->leftExpr);
+                                const Type right = expression(l->rightExpr);
+                                return left.join(right);
+                            }
+
+                            case AstKind::UnaryExpression:
+                            {
+                                auto u = std::static_pointer_cast<UnaryExpression>(e);
+                                const Type operand = expression(u->expr);
+
+                                if (u->op.type == TokenType::NOT)
+                                    return Type::of(Type::Bool);
+
+                                const Type value = operand.withoutNone();
+
+                                if (value.kinds == 0)
+                                    return Type();
+
+                                return (value.kinds & ~(Type::Int | Type::Float)) ? Type::of(Type::Unknown) : Type::of(numeric(value));
+                            }
+
+                            case AstKind::PreFixExpression:
+                            case AstKind::PostFixExpression:
+                            {
+                                const bool pre = e->kind() == AstKind::PreFixExpression;
+                                const ExprPtr target = pre ? std::static_pointer_cast<PreFixExpression>(e)->expr : std::static_pointer_cast<PostFixExpression>(e)->expr;
+                                const Token& name = pre ? std::static_pointer_cast<PreFixExpression>(e)->name : std::static_pointer_cast<PostFixExpression>(e)->name;
+
+                                if (target)
+                                    return expression(target);
+
+                                if (Local* local = env.find(name.text))
+                                    return local->type;
+
+                                return global(name.text);
+                            }
+
+                            case AstKind::List:
+                                return literal(std::static_pointer_cast<List>(e));
+
+                            case AstKind::IndexGet:
+                            {
+                                auto g = std::static_pointer_cast<IndexGet>(e);
+                                const Type object = expression(g->object);
+                                expression(g->index);
+                                return readOf(object);
+                            }
+
+                            case AstKind::IndexSet:
+                            {
+                                auto s = std::static_pointer_cast<IndexSet>(e);
+                                const Type object = expression(s->object);
+                                expression(s->index);
+                                const Type value = expression(s->value);
+                                writeInto(object, value);
+                                return value;
+                            }
+
+                            case AstKind::Get:
+                            {
+                                auto g = std::static_pointer_cast<Get>(e);
+                                const Type object = expression(g->object);
+
+                                // A field of a table: one of its values
+                                return (object.kinds & Type::Table) and not (object.kinds & ~(Type::Table | Type::None)) ? elementOf(object).join(Type::of(Type::None)) : Type::of(Type::Unknown);
+                            }
+
+                            case AstKind::Set:
+                            {
+                                auto s = std::static_pointer_cast<Set>(e);
+                                const Type object = expression(s->object);
+                                const Type value = expression(s->value);
+                                writeInto(object, value);
+                                return value;
+                            }
+
+                            case AstKind::CallExpression:
+                                return call(std::static_pointer_cast<CallExpression>(e));
+
+                            case AstKind::AnonymousFunction:
+                                return Type::of(Type::Function);
+
+                            default:
+                                return Type::of(Type::Unknown);  // this
+                        }
+                    }
+
+                    // A read `x[i]`: an element, or none past the end
+                    Type readOf(const Type& object)
+                    {
+                        const Type value = object.withoutNone();
+
+                        if (value.kinds == 0)
+                            return Type();
+
+                        Type out_;
+
+                        if (value.kinds & (Type::List | Type::Table))
+                            out_ = out_.join(elementOf(value)).join(Type::of(Type::None));
+
+                        if (value.kinds & Type::String)
+                            out_ = out_.join(Type::of(Type::String | Type::None));
+
+                        if (value.kinds & ~(Type::List | Type::Table | Type::String))
+                            out_ = out_.join(Type::of(Type::Unknown));
+
+                        return out_;
+                    }
+
+                    Type literal(const std::shared_ptr<List>& list)
+                    {
+                        auto it = siteOf.find(list.get());
+
+                        if (it == siteOf.end())
+                        {
+                            it = siteOf.emplace(list.get(), static_cast<uint32_t>(out.sites.size())).first;
+                            out.sites.emplace_back();
+                        }
+
+                        const uint32_t site = it->second;
+
+                        Type t = Type::of(list->braceForm or list->hasExplicitKeys ? Type::Table : Type::List);
+                        t.sites = {site};
+
+                        for (auto entries = list->entries; not entries.empty(); entries.pop())
+                        {
+                            const auto& entry = entries.front();
+
+                            if (entry.key)
+                                expression(entry.key);
+
+                            writeInto(t, expression(entry.value));
+                        }
+
+                        return t;
+                    }
+
+                    // A global read: unknown here (a global may change anywhere)
+                    Type global(const std::string&)
+                    {
+                        return Type::of(Type::Unknown);
+                    }
+
+                    Type call(const std::shared_ptr<CallExpression>& c)
+                    {
+                        std::vector<ExprPtr> args;
+
+                        for (auto queue = c->args; not queue.empty(); queue.pop())
+                            args.push_back(queue.front());
+
+                        // The method form `xs.push(v)` on a list
+                        if (c->caller and c->caller->kind() == AstKind::Get)
+                        {
+                            auto get = std::static_pointer_cast<Get>(c->caller);
+                            const std::string& method = get->name.text;
+
+                            if ((method == "push" and args.size() == 1) or (method == "insert" and args.size() == 2))
+                            {
+                                const Type list = expression(get->object);
+                                record(c->caller.get(), Type::of(Type::Function));
+
+                                Type value;
+
+                                for (const auto& a : args)
+                                    value = expression(a);
+
+                                writeInto(list, value);
+                                return Type::of(Type::None);
+                            }
+                        }
+
+                        // `push(xs, v)`, `insert(xs, i, v)` and their `__` forms
+                        if (c->caller and c->caller->kind() == AstKind::Var and not env.find(std::static_pointer_cast<Var>(c->caller)->name.text))
+                        {
+                            const std::string& name = std::static_pointer_cast<Var>(c->caller)->name.text;
+
+                            if ((isListMethod(name, "push") and args.size() == 2) or (isListMethod(name, "insert") and args.size() == 3))
+                            {
+                                record(c->caller.get(), Type::of(Type::Function));
+
+                                const Type list = expression(args.front());
+                                Type value;
+
+                                for (size_t i = 1; i < args.size(); ++i)
+                                    value = expression(args[i]);
+
+                                writeInto(list, value);
+                                return Type::of(Type::None);
+                            }
+                        }
+
+                        // Anything else is not followed: what it is given escapes
+                        expression(c->caller);
+
+                        for (const auto& a : args)
+                            escape(expression(a));
+
+                        return Type::of(Type::Unknown);
+                    }
+
+                    // ---- Statements
+
+                    void statement(const StatementPtr& s)
+                    {
+                        if (not s or not env.live)
+                            return;
+
+                        switch (s->kind())
+                        {
+                            case AstKind::ExpressionStatement:
+                                expression(std::static_pointer_cast<ExpressionStatement>(s)->expr);
+                                return;
+
+                            case AstKind::DPrintStatement:
+                                return;
+
+                            case AstKind::VariableStatement:
+                            {
+                                auto v = std::static_pointer_cast<VariableStatement>(s);
+                                const Type value = v->expr ? expression(v->expr) : Type::of(Type::Int);
+
+                                if (v->type)
+                                {
+                                    const Type spec = Type::fromSpec(*v->type);
+
+                                    // A list converted where it stands holds the specifier's elements
+                                    if (spec.element)
+                                        writeInto(value, *spec.element);
+
+                                    declare(v->name.text, spec, true);
+                                }
+                                else
+                                    declare(v->name.text, value, false);
+
+                                return;
+                            }
+
+                            case AstKind::BlockStatement:
+                            {
+                                env.scopes.emplace_back();
+
+                                for (auto statements = std::static_pointer_cast<BlockStatement>(s)->statements; not statements.empty(); statements.pop())
+                                    statement(statements.front());
+
+                                if (not env.scopes.empty())
+                                    env.scopes.pop_back();
+
+                                return;
+                            }
+
+                            case AstKind::IfStatement:
+                            {
+                                auto i = std::static_pointer_cast<IfStatement>(s);
+                                expression(i->condition);
+
+                                Env before = env;
+
+                                narrow(i->condition, true);
+                                statement(i->thenBranch);
+                                Env afterThen = env;
+
+                                env = before;
+                                narrow(i->condition, false);
+                                statement(i->elseBranch);
+
+                                env = join(afterThen, env);
+                                return;
+                            }
+
+                            case AstKind::WhileStatement:
+                            {
+                                auto w = std::static_pointer_cast<WhileStatement>(s);
+                                loop(w->condition, w->body, nullptr, nullptr);
+                                return;
+                            }
+
+                            case AstKind::ForStatement:
+                            {
+                                auto f = std::static_pointer_cast<ForStatement>(s);
+
+                                env.scopes.emplace_back();
+                                statement(f->initializer);
+                                loop(f->condition, f->body, f->increment, nullptr);
+                                env.scopes.pop_back();
+                                return;
+                            }
+
+                            case AstKind::ForInStatement:
+                            {
+                                auto f = std::static_pointer_cast<ForInStatement>(s);
+                                loop(nullptr, f->body, nullptr, f.get());
+                                return;
+                            }
+
+                            case AstKind::ReturnStatement:
+                            {
+                                auto r = std::static_pointer_cast<ReturnStatement>(s);
+                                returns = returns.join(r->value ? expression(r->value) : Type::of(Type::None));
+                                env.live = false;
+                                return;
+                            }
+
+                            case AstKind::BreakStatement:
+                            case AstKind::ContinueStatement:
+                            {
+                                if (not loops.empty())
+                                    (s->kind() == AstKind::BreakStatement ? loops.back().breaks : loops.back().continues).push_back(env);
+
+                                env.live = false;
+                                return;
+                            }
+
+                            default:
+                                return;  // a nested fun, a class, an import: not followed here
+                        }
+                    }
+
+                    // `x != none` / `x == none`: in the branch where x cannot be none it is without it,
+                    // in the other it is none
+                    void narrow(const ExprPtr& condition, bool holds)
+                    {
+                        if (not condition or condition->kind() != AstKind::BinaryExpression)
+                            return;
+
+                        auto b = std::static_pointer_cast<BinaryExpression>(condition);
+
+                        if (b->op.type != TokenType::NOTEQUAL and b->op.type != TokenType::EQUALEQUAL)
+                            return;
+
+                        ExprPtr named;
+
+                        if (b->leftExpr->kind() == AstKind::Var and b->rightExpr->kind() == AstKind::NoneAtom)
+                            named = b->leftExpr;
+                        else if (b->rightExpr->kind() == AstKind::Var and b->leftExpr->kind() == AstKind::NoneAtom)
+                            named = b->rightExpr;
+                        else
+                            return;
+
+                        Local* local = env.find(std::static_pointer_cast<Var>(named)->name.text);
+
+                        if (not local)
+                            return;
+
+                        // Not none where `!=` holds or `==` does not
+                        const bool notNone = (b->op.type == TokenType::NOTEQUAL) == holds;
+
+                        local->type = notNone ? local->type.withoutNone() : Type::of(Type::None);
+                    }
+
+                    void loop(const ExprPtr& condition, const StatementPtr& body, const ExprPtr& increment, const ForInStatement* forIn)
+                    {
+                        Env header = env;
+                        Env previous = header;
+                        std::vector<Env> breaks;
+
+                        for (int round = 0; round < MaxRounds; ++round)
+                        {
+                            env = header;
+
+                            if (condition)
+                                expression(condition);
+
+                            loops.emplace_back();
+
+                            if (forIn)
+                            {
+                                const Type iterable = expression(forIn->iterable);
+                                Type element;
+
+                                if (iterable.withoutNone().kinds & (Type::List | Type::Table))
+                                    element = elementOf(iterable.withoutNone()).withoutNone();
+                                else if (iterable.withoutNone().kinds == Type::String)
+                                    element = Type::of(Type::String);
+                                else
+                                    element = Type::of(Type::Unknown);
+
+                                env.scopes.emplace_back();
+                                declare(forIn->varName.text, element, false);
+                            }
+
+                            statement(body);
+
+                            if (forIn and env.live and not env.scopes.empty())
+                                env.scopes.pop_back();
+
+                            Loop done = std::move(loops.back());
+                            loops.pop_back();
+
+                            for (auto& c : done.continues)
+                            {
+                                if (forIn and not c.scopes.empty())
+                                    c.scopes.pop_back();
+
+                                env = join(env, c);
+                            }
+
+                            if (increment and env.live)
+                                expression(increment);
+
+                            for (auto& b : done.breaks)
+                            {
+                                if (forIn and not b.scopes.empty())
+                                    b.scopes.pop_back();
+
+                                breaks.push_back(b);
+                            }
+
+                            Env next = join(header, env);
+                            next.live = true;
+
+                            previous = header;
+
+                            if (next == header)
+                                break;
+
+                            header = next;
+
+                            // Still changing at the last round: what changes is unknown
+                            if (round == MaxRounds - 1)
+                                widen(header, previous);
+                        }
+
+                        env = header;
+
+                        for (const auto& b : breaks)
+                            env = join(env, b);
+                    }
+
+                    void widen(Env& header, const Env& previous)
+                    {
+                        for (size_t i = 0; i < header.scopes.size() and i < previous.scopes.size(); ++i)
+                        {
+                            for (auto& [name, local] : header.scopes[i])
+                            {
+                                auto it = previous.scopes[i].find(name);
+
+                                if (it != previous.scopes[i].end() and it->second.type != local.type)
+                                {
+                                    local.type = Type::of(Type::Unknown);
+                                    note(name, local.type);
+                                }
+                            }
+                        }
+                    }
+                };
+
+                std::string keyOf(const std::vector<Type>& parameters)
+                {
+                    std::string key;
+
+                    for (const auto& p : parameters)
+                        key += p.text() + ",";
+
+                    return key;
+                }
+            }
+
+            ProgramTypes::ProgramTypes(VM* vm, const ProgramView& program) : vmPtr(vm), view(std::make_unique<ProgramView>(program)) {}
+
+            ProgramTypes::~ProgramTypes() = default;
+
+            const FunctionTypes& ProgramTypes::typeOf(const FunctionStatement& f, const std::vector<Type>& parameters)
+            {
+                const auto key = std::make_pair(&f, keyOf(parameters));
+
+                auto it = typed.find(key);
+
+                if (it != typed.end())
+                    return *it->second;
+
+                auto types = std::make_unique<FunctionTypes>();
+                types->function = &f;
+                types->parameters = parameters;
+
+                FunctionTypes& out = *types;
+                typed.emplace(key, std::move(types));
+                order.push_back(&out);
+
+                FunctionTyper(*this, out).run(f);
+
+                return out;
+            }
+
+            std::vector<const FunctionTypes*> ProgramTypes::all() const
+            {
+                return order;
+            }
+        }
+    }
+}
