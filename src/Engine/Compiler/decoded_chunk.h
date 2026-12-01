@@ -353,6 +353,11 @@ namespace pg
         // the global holds a list (fusion::fusedGetIndexGlobal). Needs the global slots resolved
         void fuseGlobalIndexReads(DecodedChunk* decoded);
 
+        // A for-in's head (CParser::emitForIn) followed by its list step: the head's Get_Local of __iter
+        // reads a list's element itself and goes straight to the body (fusion::fusedForInList). Needs
+        // the jump targets resolved
+        void fuseForInHeads(DecodedChunk* decoded);
+
         // Build jump target map for control flow
         void buildJumpTargets(const Chunk& chunk, DecodedChunk* decoded);
 

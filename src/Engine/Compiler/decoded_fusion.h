@@ -1208,6 +1208,40 @@ namespace fusion
         return fusedThen3<&op_get_local_decoded, &op_get_local_decoded, &op_table_at_decoded>(vm, instr);
     }
 
+    // The head of a for-in (CParser::emitForIn): Get_Local of __iter (byte1) here, the popping jump
+    // after it to the list's step: `__i < __size`, the element read (Get_Local ×2, Table_At), `__i++`,
+    // then the body. An iterator goes on to __next as the jump would; a list's element in range is
+    // pushed and __i (byte2) moved on here, straight to the body. Anything else (a table's key, a
+    // list that shrank, the end) goes to the step, which runs as it was. byte3 is __size, byte4 the list
+    PG_FUSION_FLATTEN inline const DecodedInstruction* fusedForInList(VM* vm, const DecodedInstruction& instr)
+    {
+        const DecodedInstruction& jump = *(&instr + 1);
+        Value* slots = vm->currentFrame->slots;
+
+        if (isValueTrue(slots[instr.operands.indexed.byte1]))
+            return &jump + 1;
+
+        const DecodedInstruction* step = jump.jumpTargetPtr;
+        Value& counter = slots[instr.operands.indexed.byte2];
+        const Value size = slots[instr.operands.indexed.byte3];
+        const Value target = slots[instr.operands.indexed.byte4];
+
+        if (IS_INT(counter) and IS_INT(size) and IS_VECTOR(target))
+        {
+            const ObjVector* vec = vm->asVector(target);
+            const int64_t at = AS_INT(counter);
+
+            if (at >= 0 and at < AS_INT(size) and static_cast<uint64_t>(at) < vec->fields.size())
+            {
+                vm->push(vm->retainValue(vec->fields[at]));
+                counter = INT_VAL(at + 1);
+                return step + 5;
+            }
+        }
+
+        return step;
+    }
+
     // A field this read has learned the slot of, looked at where it stands: false for every other
     // shape (a proxy, __get, a method, what is no instance), which the generic read does
     PG_FUSION_INLINE bool peekProperty(VM* vm, const PropertyCache* cache, Value target, Value& read)

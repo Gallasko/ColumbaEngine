@@ -1330,6 +1330,104 @@ TEST_F(LoopShapes, AnElementOfAGlobalReadsLikeTheTwoReads)
     EXPECT_NE(withFusion.find("[line 3]"), std::string::npos) << withFusion;
 }
 
+TEST_F(LoopShapes, AForInOverAListIsOneInstructionAnElement)
+{
+    MockLogger<TerminalSink> logger;
+
+    std::string output;
+    const auto counts = run(
+        "fun sum(list)\n"
+        "{\n"
+        "    var total = 0\n"
+        "    for (var x : list)\n"
+        "        total = total + x\n"
+        "    return total\n"
+        "}\n"
+        "__dprint(sum([1, 2, 3, 4, 5]))\n", output);
+
+    EXPECT_EQ(output, "15\n");
+
+    // Five elements and the end, which the step sees
+    EXPECT_EQ(runs(counts, "FUSED_ForInList"), 6u);
+    EXPECT_EQ(runs(counts, "FUSED_Less(L,L)->Branch"), 1u);
+    EXPECT_EQ(runs(counts, "OP_Table_At"), 0u);
+    EXPECT_EQ(runs(counts, "FUSED_IncrLocal"), 0u);
+}
+
+TEST_F(LoopShapes, AForInOverAListRunsAsTheStep)
+{
+    MockLogger<TerminalSink> logger;
+
+    // Lists of numbers, strings and lists; empty; break and continue; nested; a table's keys; a list
+    // grown as it is walked (a for-in walks the length it had at the start); an element the list
+    // lets go of while the loop holds it; a for-in at the top level
+    const std::string source =
+        "import \"string\"\n"
+        "import \"algorithm\"\n"
+        "fun run()\n"
+        "{\n"
+        "    var out = \"\"\n"
+        "    for (var s : [\"a\", \"a long string, longer than a small one\", 3])\n"
+        "        out = out + toString(s) + \",\"\n"
+        "    for (var e : [])\n"
+        "        out = out + \"never\"\n"
+        "    for (var n : [1, 2, 3, 4, 5, 6])\n"
+        "    {\n"
+        "        if (n == 2)\n"
+        "            continue\n"
+        "        if (n == 5)\n"
+        "            break\n"
+        "        out = out + toString(n) + \",\"\n"
+        "    }\n"
+        "    for (var row : [[1, 2], [], [3]])\n"
+        "    {\n"
+        "        for (var v : row)\n"
+        "            out = out + toString(v) + \";\"\n"
+        "        out = out + \"|\"\n"
+        "    }\n"
+        "    var t = {a: 1, b: 2}\n"
+        "    for (var k : t)\n"
+        "        out = out + k + toString(t[k])\n"
+        "    var grow = [1]\n"
+        "    for (var g : grow)\n"
+        "    {\n"
+        "        if (len(grow) < 4)\n"
+        "            grow.push(g + 1)\n"
+        "        out = out + toString(g)\n"
+        "    }\n"
+        "    var held = [[7, 8]]\n"
+        "    for (var h : held)\n"
+        "    {\n"
+        "        held[0] = 0\n"
+        "        out = out + toString(h[1])\n"
+        "    }\n"
+        "    return out\n"
+        "}\n"
+        "__dprint(run())\n"
+        "var top = 0\n"
+        "for (var y : [4, 5])\n"
+        "    top = top + y\n"
+        "__dprint(top)\n";
+
+    std::string fused, plain;
+    EXPECT_EQ(runScript(source, true, fused), InterpretResult::OK);
+    EXPECT_EQ(runScript(source, false, plain), InterpretResult::OK);
+
+    EXPECT_EQ(plain, fused);
+    EXPECT_EQ(fused, "a,a long string, longer than a small one,3,1,3,4,1;2;||3;|a1b218\n9\n");
+
+    // A list emptied as it is walked stops the script the same, where the step reads past its end
+    const std::string stops =
+        "import \"algorithm\"\n"
+        "fun run()\n{\n    var shrink = [1, 2, 3]\n    for (var x : shrink)\n        shrink.pop()\n}\n"
+        "run()\n";
+
+    const std::string withFusion = errorOf(stops, true);
+    const std::string without = errorOf(stops, false);
+    EXPECT_EQ(withFusion.substr(0, withFusion.find("<script")), without.substr(0, without.find("<script")));
+    EXPECT_NE(withFusion.find("[line 5]"), std::string::npos) << withFusion;
+}
+
 TEST_F(LoopShapes, ARowOfARowReadsLikeTwoReads)
 {
     MockLogger<TerminalSink> logger;

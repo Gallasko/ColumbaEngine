@@ -210,6 +210,7 @@ namespace pg
         {
             fuseLenCalls(decoded, vm);
             fuseGlobalIndexReads(decoded);
+            fuseForInHeads(decoded);
         }
 
         if (vm != nullptr and vm->enableDecodeFusion and not vm->profiler.isEnabled())
@@ -1660,6 +1661,58 @@ namespace pg
 
         if (rewrites > 0)
             LOG_INFO("ChunkDecoder", "Fused " << rewrites << " reads of a global's element");
+    }
+
+    void ChunkDecoder::fuseForInHeads(DecodedChunk* decoded)
+    {
+        std::vector<DecodedInstruction>& ins = decoded->instructions;
+        std::vector<DecodedInstructionMeta>& im = decoded->meta;
+        size_t rewrites = 0;
+
+        const OpDecodedHandler counterTest = &fusion::fusedCmpBranchIfFalse<fusion::FLess, fusion::Src::Local, fusion::Src::Local, false>;
+
+        // Only the head changes: the step and what jumps to it run as they were
+        for (size_t k = 0; k + 1 < ins.size(); ++k)
+        {
+            if (im[k].fusedLength != 0 or ins[k].decodedHandler != &op_get_local_decoded)
+                continue;
+
+            if (im[k + 1].fusedLength != 0 or ins[k + 1].decodedHandler != &op_jump_if_false_popping_decoded)
+                continue;
+
+            const DecodedInstruction* stepPtr = ins[k + 1].jumpTargetPtr;
+
+            if (stepPtr < ins.data() or stepPtr >= ins.data() + ins.size())
+                continue;
+
+            const size_t step = static_cast<size_t>(stepPtr - ins.data());
+
+            if (step + 5 >= ins.size())
+                continue;
+
+            if (ins[step].decodedHandler != counterTest
+                or ins[step + 1].decodedHandler != &op_get_local_decoded
+                or ins[step + 2].decodedHandler != &op_get_local_decoded
+                or ins[step + 3].decodedHandler != &op_table_at_decoded
+                or ins[step + 4].decodedHandler != &fusion::fusedIncrDecrLocal<true>)
+                continue;
+
+            // __i < __size, __table[__i], __i++: the same __i throughout
+            const uint8_t counter = ins[step].operands.indexed.byte1;
+
+            if (ins[step + 2].operands.byte != counter or ins[step + 4].operands.indexed.byte1 != counter)
+                continue;
+
+            ins[k].operands.indexed.byte2 = counter;
+            ins[k].operands.indexed.byte3 = ins[step].operands.indexed.byte2;
+            ins[k].operands.indexed.byte4 = ins[step + 1].operands.byte;
+            ins[k].decodedHandler = &fusion::fusedForInList;
+            im[k].fusedName = fusion::internFusionName("FUSED_ForInList");
+            ++rewrites;
+        }
+
+        if (rewrites > 0)
+            LOG_INFO("ChunkDecoder", "Fused " << rewrites << " for-in heads");
     }
 
     void ChunkDecoder::compactElided(DecodedChunk* decoded)
