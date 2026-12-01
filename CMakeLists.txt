@@ -290,6 +290,7 @@ set(MINIMAL_ENGINESOURCE
     src/Engine/Interpreter/expression.cpp
     src/Engine/Interpreter/statement.cpp
     src/Engine/Interpreter/parser.cpp
+    src/Engine/Interpreter/typespec.cpp
     # ECS system (needed for module registration and VM integration)
     src/Engine/ECS/commanddispatcher.cpp
     src/Engine/ECS/componentregistry.cpp
@@ -425,6 +426,7 @@ set(ENGINESOURCE
     src/Engine/Interpreter/expression.cpp
     src/Engine/Interpreter/lexer.cpp
     src/Engine/Interpreter/parser.cpp
+    src/Engine/Interpreter/typespec.cpp
     src/Engine/Interpreter/statement.cpp
     src/Engine/Interpreter/token.cpp
     src/Engine/Loaders/atlasloader.cpp
@@ -2087,6 +2089,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/pgcompiler/unit/test_os_module.cc
             test/pgcompiler/unit/test_process.cc
             test/pgcompiler/unit/test_number_natives.cc
+            test/pgcompiler/unit/test_typespec.cc
         )
 
         # Include directories for compiler tests
