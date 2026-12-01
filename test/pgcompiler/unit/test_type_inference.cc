@@ -1,7 +1,11 @@
 #include "gtest/gtest.h"
 
 #include "Compiler/ast/analysis/types.h"
+#include "Compiler/vm.h"
+#include "ECS/entitysystem.h"
 #include "Interpreter/typespec.h"
+
+#include "../../mocklogger.h"
 
 #include <string>
 
@@ -76,6 +80,51 @@ namespace pg
 
             EXPECT_FALSE(parseSignature("float(").has_value());
             EXPECT_FALSE(parseSignature("flaot(int)").has_value());
+        }
+
+        // ---------------------------------------------------------------------------------------
+        // Natives declare their types
+        // ---------------------------------------------------------------------------------------
+
+        TEST(NativeSignatures, ModulesDeclareTheirs)
+        {
+            MockLogger<MockSink> logger;
+            EntitySystem ecs;
+            VM vm;
+            ecs.setupVm(vm);
+
+            // From the registered modules, with no import run
+            EXPECT_EQ(vm.nativeSignatureOf("sqrt"), "float(float)");
+            EXPECT_EQ(vm.nativeSignatureOf("abs"), "int(int)|float(float)");
+            EXPECT_EQ(vm.nativeSignatureOf("len"), "int(any)");
+            EXPECT_EQ(vm.nativeSignatureOf("toString"), "string(any)");
+            EXPECT_EQ(vm.nativeSignatureOf("print"), "none(any)");
+        }
+
+        TEST(NativeSignatures, GlobalsDeclareTheirs)
+        {
+            VM vm;
+
+            vm.defineNative("twice", [](VM*, int, Value* args) -> Value { return makeIntValue(AS_INT(args[0]) * 2); }, "int(int)");
+
+            EXPECT_EQ(vm.nativeSignatureOf("twice"), "int(int)");
+            EXPECT_EQ(vm.nativeSignatureOf("nope"), "");
+        }
+
+        TEST(NativeSignatures, EverySignatureParses)
+        {
+            MockLogger<MockSink> logger;
+            EntitySystem ecs;
+            VM vm;
+            ecs.setupVm(vm);
+
+            for (const std::string name : { "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "abs", "toFloat", "toInt", "len", "toString", "print" })
+            {
+                const std::string signature = vm.nativeSignatureOf(name);
+
+                EXPECT_NE(signature, "") << name;
+                EXPECT_TRUE(parseSignature(signature).has_value()) << name << ": " << signature;
+            }
         }
     }
 }

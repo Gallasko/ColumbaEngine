@@ -805,6 +805,7 @@ namespace pg
         struct NativeModuleData
         {
             std::map<std::string, NativeFn> functions;
+            std::map<std::string, std::string> signatures;  // The types of those that declare them
             std::map<std::string, ElementType> variables;
             std::function<void(VM*)> init;
         };
@@ -1006,11 +1007,11 @@ namespace pg
 
         void addAstPass(std::unique_ptr<AstPass> pass);
 
-        inline void registerNative(const std::string& name, NativeFn function)
+        inline void registerNative(const std::string& name, NativeFn function, const std::string& signature = "")
         {
             registeredNativeFunctions[name] = function;
 
-            defineNative(name, function);
+            defineNative(name, function, signature);
         }
 
         /**
@@ -1047,7 +1048,7 @@ namespace pg
         // Whether it is the native `len` (AlgorithmModule::nativeLen)
         static bool isLenNative(const NativeFn& function);
 
-        void defineNative(const std::string& name, NativeFn function)
+        void defineNative(const std::string& name, NativeFn function, const std::string& signature = "")
         {
             // Skip if already defined in globals
             if (not IS_UNDEFINED(findGlobal(name)))
@@ -1055,8 +1056,35 @@ namespace pg
                 return;
             }
 
+            if (not signature.empty())
+                nativeSignatures[name] = signature;
+
             defineGlobal(name, createNativeFunction(function));
         }
+
+        // The types a native takes and gives ("float(float)"), for the inference pass: the one it was
+        // defined with as a global, else the one a registered module exports under that name (an import
+        // need not have run yet), else ""
+        std::string nativeSignatureOf(const std::string& name) const
+        {
+            const auto global = nativeSignatures.find(name);
+
+            if (global != nativeSignatures.end())
+                return global->second;
+
+            for (const auto& [module, data] : nativeModules)
+            {
+                const auto it = data.signatures.find(name);
+
+                if (it != data.signatures.end())
+                    return it->second;
+            }
+
+            return "";
+        }
+
+        // The signatures of the natives defined as globals with one
+        std::unordered_map<std::string, std::string> nativeSignatures;
 
         /**
          * @brief Add a native method to a class
@@ -1107,6 +1135,7 @@ namespace pg
 
             NativeModuleData data;
             data.functions = moduleData.exportedFunctions;
+            data.signatures = moduleData.exportedSignatures;
             data.variables = moduleData.exportedVariables;
             // Capture the full derived type, not just the base class
             data.init = [moduleData](VM* vm) { moduleData.init(vm); };

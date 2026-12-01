@@ -27,12 +27,12 @@ namespace pg
             addNativeFunction("copy", nativeCopy);
             addNativeFunction("deepCopy", nativeDeepCopy);
             addNativeFunction("merge", nativeMerge);
-            addNativeFunction("toInt", nativeToInt);
-            addNativeFunction("toFloat", nativeToFloat);
+            addNativeFunction("toInt", nativeToInt, "int(any)");
+            addNativeFunction("toFloat", nativeToFloat, "float(any)");
             addNativeFunction("typeOf", nativeTypeOf);
 
             // Array functions
-            addNativeFunction("len", nativeLen);
+            addNativeFunction("len", nativeLen, "int(any)");
             addNativeFunction("push", nativePush);
             addNativeFunction("pop", nativePop);
             addNativeFunction("insert", nativeInsert);

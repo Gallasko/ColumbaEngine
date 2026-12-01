@@ -19,21 +19,21 @@ namespace pg
             addNativeVariable("E", 2.71828182845904523536);
 
             // Add mathematical functions
-            addNativeFunction("sqrt", nativeSqrt);
-            addNativeFunction("abs", nativeAbs);
+            addNativeFunction("sqrt", nativeSqrt, "float(float)");
+            addNativeFunction("abs", nativeAbs, "int(int)|float(float)");
             addNativeFunction("pow", nativePow);
             addNativeFunction("floor", nativeFloor);
             addNativeFunction("ceil", nativeCeil);
             addNativeFunction("log10", nativeLog10);
 
             // Add trigonometric functions
-            addNativeFunction("sin", nativeSin);
-            addNativeFunction("cos", nativeCos);
-            addNativeFunction("tan", nativeTan);
-            addNativeFunction("atan2", nativeAtan2);
-            addNativeFunction("asin", nativeAsin);
-            addNativeFunction("acos", nativeAcos);
-            addNativeFunction("atan", nativeAtan);
+            addNativeFunction("sin", nativeSin, "float(float)");
+            addNativeFunction("cos", nativeCos, "float(float)");
+            addNativeFunction("tan", nativeTan, "float(float)");
+            addNativeFunction("atan2", nativeAtan2, "float(float, float)");
+            addNativeFunction("asin", nativeAsin, "float(float)");
+            addNativeFunction("acos", nativeAcos, "float(float)");
+            addNativeFunction("atan", nativeAtan, "float(float)");
         }
 
     private:

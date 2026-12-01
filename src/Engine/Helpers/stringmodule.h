@@ -20,7 +20,7 @@ namespace pg
         StringModule()
         {
             // Add utility functions
-            addNativeFunction("toString", nativeToString);
+            addNativeFunction("toString", nativeToString, "string(any)");
             addNativeFunction("formatNumber", nativeFormatNumber);
             addNativeFunction("strlen", nativeStrlen);
             addNativeFunction("split", nativeSplit);

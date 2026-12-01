@@ -966,7 +966,7 @@ namespace pg
             }
             std::cout << std::endl;
             return makeNoneValue();
-        });
+        }, "none(any)");
 
         vm.registerNative("debugTable", [](VM *vm, int argCount, Value* args) -> Value {
             if (argCount != 1) return makeBoolValue(false);
