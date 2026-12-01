@@ -173,6 +173,31 @@ emits no `OP_Convert`.
 `native` or specifiers fails to parse there, with no work done for it. The AST front-end is the
 default.
 
+**Phase 1 as built (2026-12-01).** Where the code says more than the text above:
+- **`native` is a keyword** (`TOK_NATIVE`). No script used it as a name.
+- **A typed `var` with no value.** A `var` without a value starts as the int `0`, not none, so
+  `var x: float` gives `0.0`. Only `int`, `float` and `any` may go without a value. Any other type
+  without one is the compile error `a specified var needs a value: <name>`.
+- **A typed top-level `var` or `const`** converts at its declaration and at every assignment in the
+  same file, including in functions written above it. Assignments from other files don't convert.
+  The inference must never trust a global's type.
+- **`entity` and component names** are phase 4's. Today they are the "unknown type" error.
+- **The two opcodes.**
+  - `OP_Convert <constantStrings index>` converts the top of the stack. The decoder resolves the
+    text to an interned `TypeSpec`.
+  - `OP_Check_Distinct <slot> <message index>` runs before a list or table conversion, against
+    every typed local of the function with a different element type. For parameters, it checks only
+    the parameters before it.
+  - A parameter's conversion is `Get_Local`, the checks, `OP_Convert`, `Set_Local`, `Pop`.
+- **Passes.**
+  - FunctionInlining skips a function with a specifier.
+  - StaticLoopEvaluation never tracks a typed `var`.
+  - The effects analysis records a `[T]`/`{T}` specifier on a parameter or a `var` as a store of
+    `AnyKey`.
+  - The bytecode const passes stop at `OP_Convert` on their own.
+- Tests: `/test/pgcompiler/scripts/typed/`, `test_typespec.cc`, `test_typed_syntax.cc`,
+  `test_typed_conversions.cc`.
+
 ### 2. `native fun`
 
 - Only a top-level `fun` can be marked `native`. `native` is a new keyword, valid only in front of a
