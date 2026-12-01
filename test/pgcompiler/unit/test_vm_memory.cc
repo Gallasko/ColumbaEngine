@@ -47,15 +47,13 @@ protected:
         if (not requiresRefCount(v))
             return -1; // Not ref-counted
 
-        uint32_t index = GET_INDEX(v);
-        auto& refCounts = vm->pools.getRefCountVector(v);
+        const uint32_t count = vm->pools.countOf(v);
 
-        if (index < refCounts.size())
-        {
-            return refCounts[index];
-        }
+        // A freed slot
+        if (count == freeSlotCount)
+            return -1;
 
-        return -1;
+        return static_cast<int>(count);
     }
 };
 
@@ -145,7 +143,6 @@ TEST_F(VMMemoryTest, ReleaseDecrementsRefCount)
 TEST_F(VMMemoryTest, ReleaseAndDeleteCleansUp)
 {
     Value str = vm->createString("test string");
-    uint32_t index = GET_INDEX(str);
 
     EXPECT_EQ(getRefCount(str), 1);
 
@@ -318,7 +315,7 @@ TEST_F(VMMemoryTest, SerializeMixedStrings) {
     chunk.constants.push_back(smallStr);
 
     // Mark the long string as a constant (in a real chunk it would be)
-    vm->pools.maxConstantStringIndex = GET_INDEX(longStr);
+    vm->pools.freezeConstantIndices();
 
     // Serialize
     std::ostringstream out(std::ios::binary);
@@ -416,6 +413,74 @@ TEST_F(VMMemoryTest, MixedStringOperationsNoLeaks) {
     // Small and interned don't need cleanup
     EXPECT_FALSE(requiresRefCount(small));
     EXPECT_FALSE(requiresRefCount(interned));
+}
+
+// ===================================================================
+// Counts in the slot headers (CountedPool)
+// ===================================================================
+
+TEST_F(VMMemoryTest, CountSitsInTheSlotHeader)
+{
+    Value v = vm->createVector();
+
+    EXPECT_EQ(&vm->pools.countOf(v), &CountedPool<ObjVector>::headerOf(vm->asVector(v)).count);
+
+    vm->retainValue(v);
+    EXPECT_EQ(getRefCount(v), 2);
+
+    vm->releaseValue(v);
+    vm->releaseAndDelete(v);
+}
+
+// A value that still names a freed slot (a cache, a dangling upvalue) leaves the slot as it is:
+// its count stays the free one, the free list stays whole
+TEST_F(VMMemoryTest, StaleValueOfAFreedSlotIsLeftAlone)
+{
+    Value v = vm->createVector();
+    vm->releaseAndDelete(v);
+
+    EXPECT_EQ(vm->pools.countOf(v), freeSlotCount);
+
+    vm->retainValue(v);
+    EXPECT_FALSE(vm->releaseValue(v));
+
+    EXPECT_EQ(vm->pools.countOf(v), freeSlotCount);
+}
+
+TEST_F(VMMemoryTest, FreezeKeepsTheCountInTheHeader)
+{
+    Value str = vm->createString("a long string made before the freeze");
+    vm->retainValue(str);
+    EXPECT_EQ(getRefCount(str), 2);
+
+    vm->pools.freezeConstantIndices();
+
+    EXPECT_EQ(vm->pools.countOf(str), VMPools::immortalCount);
+    EXPECT_TRUE(vm->pools.isConstant(str));
+
+    // What it held at the freeze comes back one release at a time
+    EXPECT_FALSE(vm->pools.releaseConstant(str));
+    EXPECT_TRUE(vm->pools.releaseConstant(str));
+    EXPECT_EQ(vm->pools.countOf(str), 0u);
+
+    vm->deleteValue(str);
+}
+
+// A string made while running is not interned: deleting one of the same text as a constant
+// leaves the constant in the intern map
+TEST_F(VMMemoryTest, DeletingARuntimeStringKeepsTheInternedOne)
+{
+    Value constant = vm->createString("an interned constant");
+
+    vm->pools.freezeConstantIndices();
+
+    Value runtime = vm->createString(std::string("an interned constant"));
+    EXPECT_NE(vm->asStringPtr(runtime), vm->asStringPtr(constant));
+
+    vm->releaseAndDelete(runtime);
+
+    ASSERT_EQ(vm->pools.internedStrings.count("an interned constant"), 1u);
+    EXPECT_EQ(vm->pools.internedStrings.at("an interned constant"), vm->asStringPtr(constant));
 }
 
 } // namespace test

@@ -79,9 +79,8 @@ int refCountOf(VM& vm, Value v)
 {
     if (not requiresRefCount(v))
         return -1;
-    const uint32_t index = GET_INDEX(v);
-    auto& refCounts = vm.pools.getRefCountVector(v);
-    return index < refCounts.size() ? static_cast<int>(refCounts[index]) : -1;
+    const uint32_t count = vm.pools.countOf(v);
+    return count == freeSlotCount ? -1 : static_cast<int>(count);
 }
 
 } // namespace
@@ -284,6 +283,38 @@ TEST(VMPreparedTest, ReprepareAfterCleanupRunsNewBytecode)
     ASSERT_NE(fnB, nullptr);
     ASSERT_EQ(vm.runPreparedFunction(fnB, 0, "reloadB"), InterpretResult::OK);
     EXPECT_EQ(readIntGlobal(vm, "answer"), 60);
+    vm.cleanupFunction(fnB);
+}
+
+// A script prepared after another was cleaned up takes the slots its constants freed: they are
+// constants again at its freeze, so its runs read them, and read them again
+TEST(VMPreparedTest, PreparedAgainAfterCleanupKeepsItsConstants)
+{
+    VM vm;
+
+    auto bytesA = compileToBytecode(R"(var same = "a long string constant A" == "another long constant B")");
+    ObjFunction* fnA = vm.prepareCachedFunction(bytesA, "constantsA");
+    ASSERT_NE(fnA, nullptr);
+    ASSERT_EQ(vm.runPreparedFunction(fnA, 0, "constantsA"), InterpretResult::OK);
+    vm.cleanupFunction(fnA);
+
+    auto bytesB = compileToBytecode(R"(
+var first = "the first long string of B"
+var second = "the second long string of B"
+var both = first + second
+)");
+    ObjFunction* fnB = vm.prepareCachedFunction(bytesB, "constantsB");
+    ASSERT_NE(fnB, nullptr);
+
+    for (int run = 0; run < 2; ++run)
+    {
+        ASSERT_EQ(vm.runPreparedFunction(fnB, 0, "constantsB"), InterpretResult::OK);
+
+        EXPECT_EQ(vm.asString(vm.findGlobal("first")), "the first long string of B") << "run " << run;
+        EXPECT_EQ(vm.asString(vm.findGlobal("second")), "the second long string of B") << "run " << run;
+        EXPECT_EQ(vm.asString(vm.findGlobal("both")), "the first long string of Bthe second long string of B") << "run " << run;
+    }
+
     vm.cleanupFunction(fnB);
 }
 

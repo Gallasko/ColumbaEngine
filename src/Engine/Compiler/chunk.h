@@ -12,6 +12,7 @@
 
 #include "Memory/elementtype.h"
 #include "Memory/memorypool.h"
+#include "counted_pool.h"
 
 namespace pg
 {
@@ -160,7 +161,7 @@ namespace pg
         // always confirms a candidate, so a stale hash can only miss a twin, never merge two constants that differ
         std::unordered_multimap<size_t, uint32_t> constantIndex;
         size_t constantsIndexed = 0;
-        AllocatorPool<std::string>* constantIndexPool = nullptr;
+        CountedPool<std::string>* constantIndexPool = nullptr;
 
         std::vector<int> lines;
 
@@ -179,7 +180,7 @@ namespace pg
         // Helper function to compare two values for semantic equality
         // For primitives (int, bool, double), compares bit patterns
         // For strings, compares actual string content (requires stringPool)
-        bool valuesEqual(Value a, Value b, AllocatorPool<std::string>* stringPool = nullptr) const
+        bool valuesEqual(Value a, Value b, CountedPool<std::string>* stringPool = nullptr) const
         {
             // Fast path: if bit patterns match, they're definitely equal
             if (a == b) return true;
@@ -218,8 +219,8 @@ namespace pg
                 if (indexA >= stringPool->getNbElements() or indexB >= stringPool->getNbElements())
                     return false;
 
-                auto strA = stringPool->getElement(indexA);
-                auto strB = stringPool->getElement(indexB);
+                auto strA = stringPool->at(indexA);
+                auto strB = stringPool->at(indexB);
 
                 if (not strA or not strB)
                     return false;
@@ -232,7 +233,7 @@ namespace pg
             return false;
         }
 
-        AllocatorPool<std::string>* stringPool = nullptr;  // Set by compiler/VM for string comparison
+        CountedPool<std::string>* stringPool = nullptr;  // Set by compiler/VM for string comparison
 
         /**
          * @brief A hash of what valuesEqual compares: two values it finds equal hash alike
@@ -250,7 +251,7 @@ namespace pg
 
             if (IS_LONG_STRING(v) and stringPool and AS_STRING_INDEX(v) < stringPool->getNbElements())
             {
-                auto str = stringPool->getElement(AS_STRING_INDEX(v));
+                auto str = stringPool->at(AS_STRING_INDEX(v));
 
                 if (str)
                     return std::hash<std::string_view>{}(*str);

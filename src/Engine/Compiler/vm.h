@@ -1322,7 +1322,7 @@ namespace pg
             ++count;
 
 #ifdef DEBUG_RUNTIME_MEMORY
-        std::cout << "Retained " << valueTypeName(v) << "[" << GET_INDEX(v) << "], count: " << count << std::endl;
+        std::cout << "Retained " << valueTypeName(v) << "[" << pools.indexOf(v) << "], count: " << count << std::endl;
 #endif
 
         return v;
@@ -1344,7 +1344,7 @@ namespace pg
         if (--count == 0)
         {
 #ifdef DEBUG_RUNTIME_MEMORY
-            std::cout << "Releasing " << valueTypeName(v) << "[" << GET_INDEX(v) << "]" << std::endl;
+            std::cout << "Releasing " << valueTypeName(v) << "[" << pools.indexOf(v) << "]" << std::endl;
 #endif
             return true; // Should delete - refcount reached zero
         }
@@ -1358,17 +1358,11 @@ namespace pg
         if (not requiresRefCount(v))
             return v;
 
-        // For newly created objects, start with refcount=1
-        uint32_t index = GET_INDEX(v);
-        auto& counts = pools.refCounts[GET_TAG(v)];
-
-        if (index >= counts.size())
-            counts.resize(index + 1, 0);
-
-        counts[index] = 1;
+        // For newly created objects, start with refcount=1: the count is in the slot's header
+        pools.countOf(v) = 1;
 
 #ifdef DEBUG_RUNTIME_MEMORY
-        std::cout << "Tracking new " << valueTypeName(v) << "[" << index << "]" << std::endl;
+        std::cout << "Tracking new " << valueTypeName(v) << "[" << pools.indexOf(v) << "]" << std::endl;
 #endif
 
         return v;

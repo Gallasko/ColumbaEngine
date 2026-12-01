@@ -46,10 +46,9 @@ namespace pg
             // Two long strings of the same text at two places of the pool (createString would share one)
             Value longString(VM& vm, const std::string& text)
             {
-                auto [ptr, index] = vm.pools.stringPool.allocateWithIndex(text);
-                (void)ptr;
+                std::string* ptr = vm.pools.stringPool.allocate(text);
 
-                return makeStringValue(static_cast<uint32_t>(index));
+                return makeStringValue(static_cast<uint32_t>(vm.pools.stringPool.indexOf(ptr)));
             }
         }
 

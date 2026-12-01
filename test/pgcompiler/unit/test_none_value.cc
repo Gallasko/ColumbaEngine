@@ -31,14 +31,13 @@ namespace pg
                 if (not requiresRefCount(v))
                     return -1;
 
-                const uint32_t index = GET_INDEX(v);
+                const uint32_t count = vm.pools.countOf(v);
 
-                auto& refCounts = vm.pools.getRefCountVector(v);
-
-                if (index >= refCounts.size())
+                // A freed slot
+                if (count == freeSlotCount)
                     return -1;
 
-                return static_cast<int>(refCounts[index]);
+                return static_cast<int>(count);
             }
 
             // Run a script on a fresh vm and return what it printed with __dprint

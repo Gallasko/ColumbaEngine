@@ -26,6 +26,8 @@
 
 #include "../Memory/memorypool.h"
 
+#include "counted_pool.h"
+
 #include "ECS/uniqueid.h"
 
 namespace pg
@@ -44,34 +46,35 @@ namespace pg
         // ====================================================================
 
         /** Pool for string objects (ElementType) */
-        AllocatorPool<std::string> stringPool;
+        CountedPool<std::string> stringPool;
 
-        /** String interning map - maps string content to pool index for deduplication */
-        std::unordered_map<std::string, uint32_t> internedStrings;
+        /** String interning map - maps string content to its pooled string for deduplication; the
+         *  string's header says it is here (SlotHeader::interned) */
+        std::unordered_map<std::string, std::string*> internedStrings;
 
         /** Pool for closure objects */
-        AllocatorPool<Closure> closurePool;
+        CountedPool<Closure> closurePool;
 
         /** Pool for function objects */
-        AllocatorPool<ObjFunction> functionPool;
+        CountedPool<ObjFunction> functionPool;
 
         /** Pool for upvalue objects */
-        AllocatorPool<ObjUpvalue> upvaluePool;
+        CountedPool<ObjUpvalue> upvaluePool;
 
         /** Pool for class objects */
-        AllocatorPool<Klass> classPool;
+        CountedPool<Klass> classPool;
 
         /** Pool for native function wrappers */
         AllocatorPool<NativeFunction> nativeFuncPool;
 
         /** Pool for instance objects */
-        AllocatorPool<ObjInstance> instancePool;
+        CountedPool<ObjInstance> instancePool;
 
         /** Pool for bound method objects */
-        AllocatorPool<ObjBoundMethod> boundMethodPool;
+        CountedPool<ObjBoundMethod> boundMethodPool;
 
         /** Pool for vector objects */
-        AllocatorPool<ObjVector> vectorPool;
+        CountedPool<ObjVector> vectorPool;
 
         /** Pool for custom pointer types (void*) */
         std::unordered_map<_unique_id, std::vector<void *>> customPointerPool;
@@ -80,18 +83,11 @@ namespace pg
         // Reference Counts
         // ====================================================================
 
-        // A refcounted value's tag is its pool (TAG_STRING .. TAG_VECTOR, value_nanbox.h): its count
-        // is refCounts[GET_TAG(v)][GET_INDEX(v)], one load from the pools, where a table of member
-        // pointers took two. Every heap value has its count, which VM::trackNewValue makes
+        // A refcounted value's tag is its pool (TAG_STRING .. TAG_VECTOR, value_nanbox.h): its count is in
+        // the header of its slot there (CountedPool)
         static_assert(TAG_STRING == 0 and TAG_CLOSURE == 1 and TAG_FUNCTION == 2 and TAG_UPVALUE == 3 and
                       TAG_CLASS == 4 and TAG_INSTANCE == 5 and TAG_BOUND_METHOD == 6 and TAG_VECTOR == 7,
-                      "refCounts is indexed by the tags of the refcounted pools");
-
-        /** Reference counts of the refcounted pools, by tag */
-        std::vector<uint32_t> refCounts[8];
-
-        /** Reference counts for native function pool */
-        std::vector<uint32_t> nativeFuncRefCounts;
+                      "the tags of the refcounted pools");
 
         /** A constant's count (freezeConstantIndices): retains and releases read its high bit and
          *  leave it as it is, which no other index lookup or test costs them */
@@ -100,46 +96,52 @@ namespace pg
         /** A count at or above this is a constant's */
         static constexpr uint32_t immortalFloor = 0x40000000u;
 
-        /** What each frozen slot held when it was frozen, by tag: what VM::cleanupFunction gives back
-         *  when the function whose constant it is goes */
-        std::vector<uint32_t> frozenCounts[8];
+        /** The constants are frozen (freezeConstantIndices): the VM runs */
+        bool frozen = false;
 
-        // ====================================================================
-        // Max Constant Indices - values at or below these indices are constants
-        // and should never be ref-counted or released
-        // ====================================================================
-
-        /** Max constant index for string pool (all indices <= this are constants) */
-        uint32_t maxConstantStringIndex = UINT32_MAX;
-
-        /** Max constant index for closure pool */
-        uint32_t maxConstantClosureIndex = UINT32_MAX;
-
-        /** Max constant index for function pool */
-        uint32_t maxConstantFunctionIndex = UINT32_MAX;
-
-        /** Max constant index for upvalue pool */
-        uint32_t maxConstantUpvalueIndex = UINT32_MAX;
-
-        /** Max constant index for class pool */
-        uint32_t maxConstantClassIndex = UINT32_MAX;
-
-        /** Max constant index for native function pool */
+        /** Max constant index for native function pool (all indices <= this are constants) */
         uint32_t maxConstantNativeFuncIndex = UINT32_MAX;
 
-        /** Max constant index for instance pool */
-        uint32_t maxConstantInstanceIndex = UINT32_MAX;
-
-        /** Max constant index for bound method pool */
-        uint32_t maxConstantBoundMethodIndex = UINT32_MAX;
-
-        /** Max constant index for vector pool */
-        uint32_t maxConstantVectorIndex = UINT32_MAX;
+        /** The header of a heap value's slot (requiresRefCount) */
+        inline SlotHeader& slotHeader(Value v) const
+        {
+            switch (GET_TAG(v))
+            {
+                case TAG_STRING:       return headerIn(stringPool, v);
+                case TAG_CLOSURE:      return headerIn(closurePool, v);
+                case TAG_FUNCTION:     return headerIn(functionPool, v);
+                case TAG_UPVALUE:      return headerIn(upvaluePool, v);
+                case TAG_CLASS:        return headerIn(classPool, v);
+                case TAG_INSTANCE:     return headerIn(instancePool, v);
+                case TAG_BOUND_METHOD: return headerIn(boundMethodPool, v);
+                default:               return headerIn(vectorPool, v);
+            }
+        }
 
         /** The count of a heap value (requiresRefCount) */
-        inline uint32_t& countOf(Value v)
+        inline uint32_t& countOf(Value v) const
         {
-            return refCounts[GET_TAG(v)][GET_INDEX(v)];
+            return slotHeader(v).count;
+        }
+
+        /** A heap value's place in its pool: what debug output prints, the same from run to run */
+        inline size_t indexOf(Value v) const
+        {
+            return GET_INDEX(v);
+        }
+
+        /** Calls f on each refcounted pool */
+        template <typename F>
+        void forEachCountedPool(F&& f)
+        {
+            f(stringPool);
+            f(closurePool);
+            f(functionPool);
+            f(upvaluePool);
+            f(classPool);
+            f(instancePool);
+            f(boundMethodPool);
+            f(vectorPool);
         }
 
         // ====================================================================
@@ -175,17 +177,6 @@ namespace pg
             instancePool.reserve(instanceCount);
             boundMethodPool.reserve(instanceCount);
             vectorPool.reserve(instanceCount);
-
-            // Reserve refcount vectors
-            refCounts[TAG_STRING].reserve(stringCount);
-            refCounts[TAG_CLOSURE].reserve(closureCount);
-            refCounts[TAG_FUNCTION].reserve(functionCount);
-            refCounts[TAG_UPVALUE].reserve(upvalueCount);
-            refCounts[TAG_CLASS].reserve(classCount);
-            nativeFuncRefCounts.reserve(functionCount);
-            refCounts[TAG_INSTANCE].reserve(instanceCount);
-            refCounts[TAG_BOUND_METHOD].reserve(instanceCount);
-            refCounts[TAG_VECTOR].reserve(instanceCount);
         }
 
         /**
@@ -197,40 +188,25 @@ namespace pg
          */
         void freezeConstantIndices()
         {
-            // Record the last allocated index for each pool as the max constant index
-            // All indices <= max are constants and won't be ref-counted
-            maxConstantStringIndex = stringPool.getNbElements() > 0 ? stringPool.getNbElements() - 1 : 0;
-            maxConstantClosureIndex = closurePool.getNbElements() > 0 ? closurePool.getNbElements() - 1 : 0;
-            maxConstantFunctionIndex = functionPool.getNbElements() > 0 ? functionPool.getNbElements() - 1 : 0;
-            maxConstantUpvalueIndex = upvaluePool.getNbElements() > 0 ? upvaluePool.getNbElements() - 1 : 0;
-            maxConstantClassIndex = classPool.getNbElements() > 0 ? classPool.getNbElements() - 1 : 0;
+            frozen = true;
+
             maxConstantNativeFuncIndex = nativeFuncPool.getNbElements() > 0 ? nativeFuncPool.getNbElements() - 1 : 0;
-            maxConstantInstanceIndex = instancePool.getNbElements() > 0 ? instancePool.getNbElements() - 1 : 0;
-            maxConstantBoundMethodIndex = boundMethodPool.getNbElements() > 0 ? boundMethodPool.getNbElements() - 1 : 0;
-            maxConstantVectorIndex = vectorPool.getNbElements() > 0 ? vectorPool.getNbElements() - 1 : 0;
 
-            // Every slot holds a constant from now on, as every index up to the max did: what each held
-            // is kept aside for cleanupFunction, the count itself becomes immortal. All of them, not
-            // only those past the last freeze: a constant made since may have taken a slot freed below
-            // it (a function cleaned up, then another prepared), and OP_Constant pushes a constant
-            // without retaining it, so a counted one is freed at its first use. A free slot takes a
-            // count of 1 again when it is reused (trackNewValue)
-            for (uint8_t tag = 0; tag < 8; ++tag)
-            {
-                auto& counts = refCounts[tag];
-                auto& held = frozenCounts[tag];
+            // Every slot holds a constant from now on: what each held is kept aside in its header for
+            // cleanupFunction, the count itself becomes immortal. All of them, not only those made since
+            // the last freeze: a constant made since may have taken a slot freed below them (a function
+            // cleaned up, then another prepared), and OP_Constant pushes a constant without retaining
+            // it, so a counted one is freed at its first use. A free slot (freeSlotCount) is passed by:
+            // it takes a count of 1 when it is handed out again
+            forEachCountedPool([](auto& pool) {
+                pool.forEachHeader([](SlotHeader& header) {
+                    if (header.count >= immortalFloor)
+                        return;
 
-                held.resize(counts.size(), 0);
-
-                for (size_t index = 0; index < counts.size(); ++index)
-                {
-                    if (counts[index] >= immortalFloor)
-                        continue;
-
-                    held[index] = counts[index];
-                    counts[index] = immortalCount;
-                }
-            }
+                    header.held = header.count;
+                    header.count = immortalCount;
+                });
+            });
         }
 
         /**
@@ -243,21 +219,18 @@ namespace pg
          */
         bool releaseConstant(Value v)
         {
-            const uint32_t index = GET_INDEX(v);
-            auto& counts = refCounts[GET_TAG(v)];
+            SlotHeader& header = slotHeader(v);
 
-            if (index >= counts.size() or counts[index] == 0)
+            if (header.count == 0 or header.count == freeSlotCount)
                 return false;
 
-            if (counts[index] < immortalFloor)
-                return --counts[index] == 0;
+            if (header.count < immortalFloor)
+                return --header.count == 0;
 
-            uint32_t& held = frozenCounts[GET_TAG(v)][index];
-
-            if (held == 0 or --held != 0)
+            if (header.held == 0 or --header.held != 0)
                 return false;
 
-            counts[index] = 0;
+            header.count = 0;
             return true;
         }
 
@@ -271,104 +244,19 @@ namespace pg
         {
             // A refcounted value: a constant holds an immortal count (freezeConstantIndices)
             if (IS_POS_TAGGED(v))
-            {
-                const auto& counts = refCounts[GET_TAG(v)];
-                const uint32_t index = GET_INDEX(v);
-
-                return index < counts.size() and counts[index] >= immortalFloor;
-            }
+                return countOf(v) >= immortalFloor;
 
             // Interned strings are ALWAYS constants (they live in VM's constantStrings vector)
             if (IS_INTERNED_STRING(v))
-            {
                 return true;
-            }
-            else if (IS_STRING(v))  // Long or small strings
-            {
-                // UINT32_MAX is sentinel value meaning "constants not frozen yet"
-                if (maxConstantStringIndex == UINT32_MAX) return false;
-                return AS_STRING_INDEX(v) <= maxConstantStringIndex;
-            }
-            else if (IS_CLOSURE(v))
-            {
-                if (maxConstantClosureIndex == UINT32_MAX) return false;
-                return AS_CLOSURE_INDEX(v) <= maxConstantClosureIndex;
-            }
-            else if (IS_FUNC(v))
-            {
-                if (maxConstantFunctionIndex == UINT32_MAX) return false;
-                return AS_FUNCTION_INDEX(v) <= maxConstantFunctionIndex;
-            }
-            else if (IS_UPVALUE(v))
-            {
-                if (maxConstantUpvalueIndex == UINT32_MAX) return false;
-                return AS_UPVALUE_INDEX(v) <= maxConstantUpvalueIndex;
-            }
-            else if (IS_CLASS(v))
-            {
-                if (maxConstantClassIndex == UINT32_MAX) return false;
-                return AS_CLASS_INDEX(v) <= maxConstantClassIndex;
-            }
-            else if (IS_NAT_FUNC(v))
+
+            if (IS_NAT_FUNC(v))
             {
                 if (maxConstantNativeFuncIndex == UINT32_MAX) return false;
                 return AS_NATIVE_INDEX(v) <= maxConstantNativeFuncIndex;
             }
-            else if (IS_INSTANCE(v))
-            {
-                if (maxConstantInstanceIndex == UINT32_MAX) return false;
-                return AS_INSTANCE_INDEX(v) <= maxConstantInstanceIndex;
-            }
-            else if (IS_BOUND_METHOD(v))
-            {
-                if (maxConstantBoundMethodIndex == UINT32_MAX) return false;
-                return AS_BOUND_METHOD_INDEX(v) <= maxConstantBoundMethodIndex;
-            }
-            else if (IS_VECTOR(v))
-            {
-                if (maxConstantVectorIndex == UINT32_MAX) return false;
-                return AS_VECTOR_INDEX(v) <= maxConstantVectorIndex;
-            }
 
             return false;
-        }
-
-        /**
-         * @brief Get reference count vector by value tag
-         *
-         * @param v The value to get refcount vector for
-         * @return Reference to the appropriate refcount vector
-         */
-        std::vector<uint32_t>& getRefCountVector(Value v)
-        {
-            // A refcounted value: its pool's refcounts, found by its tag
-            if (IS_POS_TAGGED(v))
-                return refCounts[GET_TAG(v)];
-
-            // The other tags are not refcounted: only the string and native checks can hold here
-            if (IS_STRING(v))
-                return refCounts[TAG_STRING];
-
-            if (IS_NAT_FUNC(v))
-                return nativeFuncRefCounts;
-
-            throw std::runtime_error("Invalid value type for refcount");
-        }
-
-        /**
-         * @brief Ensure refcount vector is large enough for index
-         *
-         * @param v The value to check
-         * @param index The index that needs to exist
-         */
-        inline void ensureRefCountCapacity(Value v, uint32_t index)
-        {
-            auto& counts = getRefCountVector(v);
-
-            if (index >= counts.size())
-            {
-                counts.resize(index + 1, 0);
-            }
         }
 
         // ====================================================================
@@ -380,7 +268,7 @@ namespace pg
          */
         inline std::string* getString(Value v)
         {
-            return stringPool.getElement(AS_STRING_INDEX(v));
+            return stringPool.at(AS_STRING_INDEX(v));
         }
 
         /**
@@ -388,7 +276,7 @@ namespace pg
          */
         inline Closure* getClosure(Value v)
         {
-            return closurePool.getElement(AS_CLOSURE_INDEX(v));
+            return closurePool.at(AS_CLOSURE_INDEX(v));
         }
 
         /**
@@ -396,7 +284,7 @@ namespace pg
          */
         inline ObjFunction* getFunction(Value v)
         {
-            return functionPool.getElement(AS_FUNCTION_INDEX(v));
+            return functionPool.at(AS_FUNCTION_INDEX(v));
         }
 
         /**
@@ -404,7 +292,7 @@ namespace pg
          */
         inline ObjUpvalue* getUpvalue(Value v)
         {
-            return upvaluePool.getElement(AS_UPVALUE_INDEX(v));
+            return upvaluePool.at(AS_UPVALUE_INDEX(v));
         }
 
         /**
@@ -412,7 +300,7 @@ namespace pg
          */
         inline Klass* getClass(Value v)
         {
-            return classPool.getElement(AS_CLASS_INDEX(v));
+            return classPool.at(AS_CLASS_INDEX(v));
         }
 
         /**
@@ -428,7 +316,7 @@ namespace pg
          */
         inline ObjInstance* getInstance(Value v)
         {
-            return instancePool.getElement(AS_INSTANCE_INDEX(v));
+            return instancePool.at(AS_INSTANCE_INDEX(v));
         }
 
         /**
@@ -436,7 +324,7 @@ namespace pg
          */
         inline ObjBoundMethod* getBoundMethod(Value v)
         {
-            return boundMethodPool.getElement(AS_BOUND_METHOD_INDEX(v));
+            return boundMethodPool.at(AS_BOUND_METHOD_INDEX(v));
         }
 
         /**
@@ -444,7 +332,7 @@ namespace pg
          */
         inline ObjVector* getVector(Value v)
         {
-            return vectorPool.getElement(AS_VECTOR_INDEX(v));
+            return vectorPool.at(AS_VECTOR_INDEX(v));
         }
 
         inline void* getCustomPointer(Value v)
@@ -454,63 +342,6 @@ namespace pg
             const auto& pool = customPointerPool.at(typeId);
 
             return pool[AS_CUSTOM_PTR_INDEX(v)];
-        }
-
-        // ====================================================================
-        // Generic Template Access (for advanced usage)
-        // ====================================================================
-
-        /**
-         * @brief Template-based pool object access
-         *
-         * Usage: pools.getPoolObject<ElementType>(stringValue)
-         */
-        template<typename T>
-        T* getPoolObject(Value v);
-
-        /**
-         * @brief Release object back to pool
-         *
-         * Called when refcount reaches zero
-         */
-        void releaseToPool(Value v)
-        {
-            if (IS_STRING(v))
-            {
-                stringPool.release(getString(v));
-            }
-            else if (IS_CLOSURE(v))
-            {
-                closurePool.release(getClosure(v));
-            }
-            else if (IS_FUNC(v))
-            {
-                functionPool.release(getFunction(v));
-            }
-            else if (IS_UPVALUE(v))
-            {
-                upvaluePool.release(getUpvalue(v));
-            }
-            else if (IS_CLASS(v))
-            {
-                classPool.release(getClass(v));
-            }
-            else if (IS_NAT_FUNC(v))
-            {
-                nativeFuncPool.release(getNativeFunc(v));
-            }
-            else if (IS_INSTANCE(v))
-            {
-                instancePool.release(getInstance(v));
-            }
-            else if (IS_BOUND_METHOD(v))
-            {
-                boundMethodPool.release(getBoundMethod(v));
-            }
-            else if (IS_VECTOR(v))
-            {
-                vectorPool.release(getVector(v));
-            }
         }
 
         // ====================================================================
@@ -533,63 +364,12 @@ namespace pg
             LOG_INFO("VMPools", "BoundMethods: " << boundMethodPool.getNbElements() << " / " << boundMethodPool.getSize());
             LOG_INFO("VMPools", "Vectors:      " << vectorPool.getNbElements() << " / " << vectorPool.getSize());
         }
+
+    private:
+        template <typename T>
+        static inline SlotHeader& headerIn(const CountedPool<T>& pool, Value v)
+        {
+            return CountedPool<T>::headerOf(pool.at(GET_INDEX(v)));
+        }
     };
-
-    // ====================================================================
-    // Template Specializations
-    // ====================================================================
-
-    template<>
-    inline std::string* VMPools::getPoolObject<std::string>(Value v)
-    {
-        return getString(v);
-    }
-
-    template<>
-    inline Closure* VMPools::getPoolObject<Closure>(Value v)
-    {
-        return getClosure(v);
-    }
-
-    template<>
-    inline ObjFunction* VMPools::getPoolObject<ObjFunction>(Value v)
-    {
-        return getFunction(v);
-    }
-
-    template<>
-    inline ObjUpvalue* VMPools::getPoolObject<ObjUpvalue>(Value v)
-    {
-        return getUpvalue(v);
-    }
-
-    template<>
-    inline Klass* VMPools::getPoolObject<Klass>(Value v)
-    {
-        return getClass(v);
-    }
-
-    template<>
-    inline NativeFunction* VMPools::getPoolObject<NativeFunction>(Value v)
-    {
-        return getNativeFunc(v);
-    }
-
-    template<>
-    inline ObjInstance* VMPools::getPoolObject<ObjInstance>(Value v)
-    {
-        return getInstance(v);
-    }
-
-    template<>
-    inline ObjBoundMethod* VMPools::getPoolObject<ObjBoundMethod>(Value v)
-    {
-        return getBoundMethod(v);
-    }
-
-    template<>
-    inline ObjVector* VMPools::getPoolObject<ObjVector>(Value v)
-    {
-        return getVector(v);
-    }
 }

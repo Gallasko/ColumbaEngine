@@ -266,15 +266,15 @@ namespace pg
             // (createString), so a string made while running passes by without a look
             std::string* str = asStringPtr(value);
 
-            if (pools.maxConstantStringIndex == UINT32_MAX or AS_STRING_INDEX(value) <= pools.maxConstantStringIndex)
+            if (CountedPool<std::string>::headerOf(str).interned)
             {
                 auto it = pools.internedStrings.find(*str);
 
-                if (it != pools.internedStrings.end() and it->second == AS_STRING_INDEX(value))
+                if (it != pools.internedStrings.end() and it->second == str)
                     pools.internedStrings.erase(it);
             }
 
-            pools.stringPool.releaseAt(str, GET_INDEX(value));
+            pools.stringPool.release(str);
         }
         else if (IS_SMALL_STRING(value))
         {
@@ -283,15 +283,15 @@ namespace pg
         }
         else if (IS_FUNC(value))
         {
-            pools.functionPool.releaseAt(asFunction(value), GET_INDEX(value));
+            pools.functionPool.release(asFunction(value));
         }
         else if (IS_CLOSURE(value))
         {
-            pools.closurePool.releaseAt(asClosure(value), GET_INDEX(value));
+            pools.closurePool.release(asClosure(value));
         }
         else if (IS_UPVALUE(value))
         {
-            pools.upvaluePool.releaseAt(asUpvalue(value), GET_INDEX(value));
+            pools.upvaluePool.release(asUpvalue(value));
         }
         else if (IS_NAT_FUNC(value))
         {
@@ -306,7 +306,7 @@ namespace pg
                 releaseAndDelete(pair.second);
             }
 
-            pools.classPool.releaseAt(asClass(value), GET_INDEX(value));
+            pools.classPool.release(asClass(value));
         }
         else if (IS_INSTANCE(value))
         {
@@ -317,7 +317,7 @@ namespace pg
 
             asInstance(value)->forEachIntValue([this](Value& v) { releaseAndDelete(v); });
 
-            pools.instancePool.releaseAt(asInstance(value), GET_INDEX(value));
+            pools.instancePool.release(asInstance(value));
         }
         else if (IS_BOUND_METHOD(value))
         {
@@ -326,7 +326,7 @@ namespace pg
             // The reference to its receiver it took when it was made (bindMethod)
             const Value receiver = boundMethod->receiver;
 
-            pools.boundMethodPool.releaseAt(boundMethod, GET_INDEX(value));
+            pools.boundMethodPool.release(boundMethod);
 
             releaseAndDelete(receiver);
         }
@@ -340,7 +340,7 @@ namespace pg
                 releaseAndDelete(element);
             }
 
-            pools.vectorPool.releaseAt(vector, GET_INDEX(value));
+            pools.vectorPool.release(vector);
         }
     }
 
@@ -529,11 +529,11 @@ namespace pg
         // Once the VM runs (its constants frozen), a string is made as it is: interning it hashed its
         // text twice, made and freed, for every concatenation. Equal texts still compare equal
         // (sameLongString), and a table keys by text
-        if (pools.maxConstantStringIndex != UINT32_MAX)
+        if (pools.frozen)
         {
-            auto [ptr, index] = pools.stringPool.allocateWithIndex(stringContent);
+            std::string* ptr = pools.stringPool.allocate(stringContent);
 
-            return trackNewValue(makeStringValue(static_cast<uint32_t>(index)));
+            return trackNewValue(makeStringValue(static_cast<uint32_t>(pools.stringPool.indexOf(ptr))));
         }
 
         // A constant: one of each text (the table literal cache knows a key by its value)
@@ -541,15 +541,16 @@ namespace pg
         if (it != pools.internedStrings.end())
         {
             // String already exists, reuse it
-            return retainValue(makeStringValue(it->second));
+            return retainValue(makeStringValue(static_cast<uint32_t>(pools.stringPool.indexOf(it->second))));
         }
 
         // String doesn't exist, create new one
-        auto [ptr, index] = pools.stringPool.allocateWithIndex(stringContent);
-        Value val = makeStringValue(static_cast<uint32_t>(index));
+        std::string* ptr = pools.stringPool.allocate(stringContent);
+        Value val = makeStringValue(static_cast<uint32_t>(pools.stringPool.indexOf(ptr)));
 
         // Add to intern map for future reuse
-        pools.internedStrings[stringContent] = static_cast<uint32_t>(index);
+        pools.internedStrings[stringContent] = ptr;
+        CountedPool<std::string>::headerOf(ptr).interned = 1;
 
         return trackNewValue(val);
     }
@@ -558,45 +559,45 @@ namespace pg
     // once): the others are made as from a copy
     Value VM::createString(std::string&& stringContent)
     {
-        if (stringContent.length() <= 5 or pools.maxConstantStringIndex == UINT32_MAX)
+        if (stringContent.length() <= 5 or not pools.frozen)
             return createString(static_cast<const std::string&>(stringContent));
 
-        auto [ptr, index] = pools.stringPool.allocateWithIndex(std::move(stringContent));
+        std::string* ptr = pools.stringPool.allocate(std::move(stringContent));
 
-        return trackNewValue(makeStringValue(static_cast<uint32_t>(index)));
+        return trackNewValue(makeStringValue(static_cast<uint32_t>(pools.stringPool.indexOf(ptr))));
     }
 
     Value VM::createClosure(ObjFunction* function)
     {
-        auto [ptr, index] = pools.closurePool.allocateWithIndex(function);
-        Value val = makeClosureValue(static_cast<uint32_t>(index));
+        auto* ptr = pools.closurePool.allocate(function);
+        Value val = makeClosureValue(static_cast<uint32_t>(pools.closurePool.indexOf(ptr)));
         return trackNewValue(val);
     }
 
     Value VM::createFunction()
     {
-        auto [ptr, index] = pools.functionPool.allocateWithIndex();
-        Value val = makeFunctionValue(static_cast<uint32_t>(index));
+        auto* ptr = pools.functionPool.allocate();
+        Value val = makeFunctionValue(static_cast<uint32_t>(pools.functionPool.indexOf(ptr)));
         return trackNewValue(val);
     }
 
     Value VM::createUpvalue(Value* slot)
     {
-        auto [ptr, index] = pools.upvaluePool.allocateWithIndex(slot);
-        Value val = makeUpvalueValue(static_cast<uint32_t>(index));
+        auto* ptr = pools.upvaluePool.allocate(slot);
+        Value val = makeUpvalueValue(static_cast<uint32_t>(pools.upvaluePool.indexOf(ptr)));
         return trackNewValue(val);
     }
 
     Value VM::createClass(const std::string& name)
     {
-        auto [ptr, index] = pools.classPool.allocateWithIndex(name);
-        Value val = makeClassValue(static_cast<uint32_t>(index));
+        auto* ptr = pools.classPool.allocate(name);
+        Value val = makeClassValue(static_cast<uint32_t>(pools.classPool.indexOf(ptr)));
         return trackNewValue(val);
     }
 
     Value VM::createInstance(Klass* klass)
     {
-        auto [ptr, index] = pools.instancePool.allocateWithIndex(klass);
+        ObjInstance* ptr = pools.instancePool.allocate(klass);
         ptr->useShapes(&shapeTree);
 
         // Room for as many fields as its class's instances have reached (no more than 64, a big
@@ -604,21 +605,21 @@ namespace pg
         constexpr uint32_t firstReserve = 8;
         constexpr uint32_t maxReserve = 64;
         ptr->reserveFields(klass->fieldsReached == 0 ? firstReserve : std::min(klass->fieldsReached, maxReserve));
-        Value val = makeInstanceValue(static_cast<uint32_t>(index));
+        Value val = makeInstanceValue(static_cast<uint32_t>(pools.instancePool.indexOf(ptr)));
         return trackNewValue(val);
     }
 
     Value VM::createBoundMethod(const Value& receiver, Closure* method)
     {
-        auto [ptr, index] = pools.boundMethodPool.allocateWithIndex(receiver, method);
-        Value val = makeBoundMethodValue(static_cast<uint32_t>(index));
+        auto* ptr = pools.boundMethodPool.allocate(receiver, method);
+        Value val = makeBoundMethodValue(static_cast<uint32_t>(pools.boundMethodPool.indexOf(ptr)));
         return trackNewValue(val);
     }
 
     Value VM::createVector()
     {
-        auto [ptr, index] = pools.vectorPool.allocateWithIndex();
-        Value val = makeVectorValue(static_cast<uint32_t>(index));
+        auto* ptr = pools.vectorPool.allocate();
+        Value val = makeVectorValue(static_cast<uint32_t>(pools.vectorPool.indexOf(ptr)));
         return trackNewValue(val);
     }
 
