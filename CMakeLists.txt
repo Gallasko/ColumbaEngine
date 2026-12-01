@@ -460,6 +460,7 @@ set(ENGINESOURCE
     src/Engine/UI/namedanchor.cpp
     src/Engine/UI/prefabbuilder.cpp
     src/Engine/UI/prefabloader.cpp
+    src/Engine/Project/projectfile.cpp
     src/Engine/UI/enginefactories.cpp
     src/Engine/UI/progressbar.cpp
     src/Engine/UI/scrollable.cpp
@@ -1807,6 +1808,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/tooltip.cc
             test/clip.cc
             test/scenesystem.cc
+            test/projectfile.cc
             test/scriptregistry.cc
             test/serialize.cc
             test/sparsesettest.cc
