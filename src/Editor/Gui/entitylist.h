@@ -50,7 +50,7 @@ namespace pg
         struct EntityListSystem : public System<Ref<SceneElement>, Ref<EntityName>, Ref<PositionComponent>,
             Listener<EntityChangedEvent>, Listener<NewSceneLoaded>, Listener<SelectEntityEvent>,
             Listener<ToggleEntityVisibilityEvent>, Listener<RefreshEntityListEvent>,
-            Listener<CreateElement>, Listener<ToggleEntityListEvent>,
+            Listener<CreateElement>, Listener<ToggleEntityListEvent>, Listener<EditorHistoryChanged>,
             InitSys>
         {
             virtual void init() override;
@@ -62,6 +62,9 @@ namespace pg
             virtual void onEvent(const RefreshEntityListEvent& event) override;
             virtual void onEvent(const CreateElement& event) override;
             virtual void onEvent(const ToggleEntityListEvent& event) override;
+
+            // An undo or a redo may have made or removed scene entities
+            virtual void onEvent(const EditorHistoryChanged&) override { refreshEventReceived = true; }
 
             virtual void execute() override
             {

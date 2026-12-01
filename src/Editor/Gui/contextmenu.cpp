@@ -98,15 +98,9 @@ namespace editor
 
         layout = vLayout.entity;
 
-        setContextList("Add Sentence",  makeCallable<CreateElement>(UiComponentType::TEXT),
-                       "Add TTF Text",  makeCallable<CreateElement>(UiComponentType::TTFTEXT),
-                       "Add Texture",   makeCallable<CreateElement>(UiComponentType::TEXTURE),
-                       "Add Shape 2D",  makeCallable<CreateElement>(UiComponentType::SHAPE2D),
-                       "Add Button",    makeCallable<CreateElement>(UiComponentType::BUTTON),
-                       "Add TextInput", makeCallable<CreateElement>(UiComponentType::TEXTINPUT),
-                       "Add List",      makeCallable<CreateElement>(UiComponentType::LIST),
-                    //    "Add Prefab",    makeCallable<CreateElement>(UiComponentType::PREFAB),
-                       "Add RoundRect", makeCallable<CreateElement>(UiComponentType::ROUNDEDRECT));
+        setContextList("Add Sprite", makeCallable<CreateElement>(UiComponentType::TEXTURE),
+                       "Add Shape",  makeCallable<CreateElement>(UiComponentType::SHAPE2D),
+                       "Add Text",   makeCallable<CreateElement>(UiComponentType::TTFTEXT));
 
         hide();
     }
@@ -172,87 +166,55 @@ namespace editor
 
     void ContextMenu::onProcessEvent(const CreateElement& event)
     {
-        auto cX = currentX, cY = currentY;
-        switch(event.type)
+        const float x = currentX, y = currentY;
+
+        EntityRef entity;
+        std::string label;
+
+        // A scene entity: what the runner draws as it is, styled by its own fields, not by the editor's theme
+        switch (event.type)
         {
-            case UiComponentType::TEXT:
-            {
-                ecsRef->sendEvent(CreateInspectorEntityEvent{[cX, cY](EntitySystem* ecsRef) -> EntityRef {
-                    auto themeManager = ecsRef->getSystem<ThemeSystem>();
-                    auto newElement = makeEditorText(ecsRef, themeManager, cX, cY, 0.0f, "light", "New Text", 1);
-
-                    return newElement;
-                }});
-                break;
-            }
-
-            case UiComponentType::TTFTEXT:
-            {
-                ecsRef->sendEvent(CreateInspectorEntityEvent{[cX, cY](EntitySystem* ecsRef) -> EntityRef {
-                    auto themeManager = ecsRef->getSystem<ThemeSystem>();
-                    auto newElement = makeEditorText(ecsRef, themeManager, cX, cY, 0.0f, "light", "New Text", 1);
-
-                    return newElement;
-                }});
-                break;
-            }
-
             case UiComponentType::TEXTURE:
             {
-                ecsRef->sendEvent(CreateInspectorEntityEvent{[cX, cY](EntitySystem* ecsRef) -> EntityRef {
-                    auto themeManager = ecsRef->getSystem<ThemeSystem>();
-                    auto newElement = makeEditorPanel(ecsRef, themeManager, 50, 50);
-                    newElement.get<PositionComponent>()->setX(cX);
-                    newElement.get<PositionComponent>()->setY(cY);
+                auto sprite = makeUiTexture(ecsRef, 64.0f, 64.0f, "None");
+                sprite.get<PositionComponent>()->setX(x);
+                sprite.get<PositionComponent>()->setY(y);
 
-                    return newElement;
-                }});
-
+                entity = sprite.entity;
+                label = "Add sprite";
                 break;
             }
 
             case UiComponentType::SHAPE2D:
             {
-                ecsRef->sendEvent(CreateInspectorEntityEvent{[cX, cY](EntitySystem* ecsRef) -> EntityRef {
-                    auto themeManager = ecsRef->getSystem<ThemeSystem>();
-                    auto newElement = makeEditorButton(ecsRef, themeManager, 50, 50);
-                    newElement.get<PositionComponent>()->setX(cX);
-                    newElement.get<PositionComponent>()->setY(cY);
+                auto shape = makeSimple2DShape(ecsRef, Shape2D::Square, 64.0f, 64.0f, {200.0f, 80.0f, 70.0f, 255.0f});
+                shape.get<PositionComponent>()->setX(x);
+                shape.get<PositionComponent>()->setY(y);
 
-                    return newElement;
-                }});
-
+                entity = shape.entity;
+                label = "Add shape";
                 break;
             }
 
-            case UiComponentType::TEXTINPUT:
+            case UiComponentType::TTFTEXT:
             {
-                ecsRef->sendEvent(CreateInspectorEntityEvent{[cX, cY](EntitySystem* ecsRef) -> EntityRef {
-                    auto newElement = makeTTFTextInput(ecsRef, 50, 50, StandardEvent("nocallback"), {"TabTexture"});
+                auto text = makeTTFText(ecsRef, x, y, 0.0f, "default", "New Text", 0.5f);
 
-                    return newElement;
-                }});
-
-                break;
-            }
-
-            case UiComponentType::ROUNDEDRECT:
-            {
-                LOG_INFO(DOM, "Create rounded rect at (" << cX << ", " << cY << ")");
-                ecsRef->sendEvent(CreateInspectorEntityEvent{[cX, cY](EntitySystem* ecsRef) -> EntityRef {
-                    auto newElement = makeRoundedRect2DShape(ecsRef, 10, 50, 50);
-                    newElement.get<PositionComponent>()->setX(cX);
-                    newElement.get<PositionComponent>()->setY(cY);
-
-                    return newElement;
-                }});
-
+                entity = text.entity;
+                label = "Add text";
                 break;
             }
 
             default:
-                break;
+                hide();
+                return;
         }
+
+        ecsRef->attach<SceneElement>(entity);
+        ecsRef->attach<EntityName>(entity, label.substr(4) + " " + std::to_string(entity.id));
+
+        ecsRef->sendEvent(EditorEntityCreated{entity.id, label});
+        ecsRef->sendEvent(InspectEvent{entity.id});
 
         hide();
     }

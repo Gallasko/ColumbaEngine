@@ -1391,6 +1391,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             add_library(ColumbaEditorCore STATIC
                 src/Editor/Core/history.cpp
                 src/Editor/Core/commands.cpp
+                src/Editor/Core/editorcore.cpp
             )
 
             target_include_directories(ColumbaEditorCore PUBLIC src/Editor)
@@ -1400,6 +1401,8 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
 
             target_sources(test_editor PRIVATE
                 test/editor/history.cc
+                test/editor/editorcore.cc
+                src/Editor/Gui/sceneview.cpp
             )
 
             target_include_directories(test_editor PRIVATE test test/editor)
@@ -1416,6 +1419,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
                 src/Editor/Gui/inspector.cpp
                 src/Editor/Gui/entitylist.cpp
                 src/Editor/Gui/projectmanager.cpp
+                src/Editor/Gui/sceneview.cpp
             )
 
             target_link_libraries(ColumbaEngineEditor PRIVATE ColumbaEditorCore)

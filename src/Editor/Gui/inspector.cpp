@@ -68,194 +68,6 @@ namespace pg
             }
         }
 
-        std::map<EditorKeyConfig, DefaultScancode> scancodeMap = {
-            {EditorKeyConfig::Undo,   {"Undo", SDL_SCANCODE_Z, KMOD_CTRL}},
-            {EditorKeyConfig::Redo,   {"Redo", SDL_SCANCODE_Y, KMOD_CTRL}},
-        };
-
-        void InspectorCommandHistory::execute(std::unique_ptr<InspectorCommands> command)
-        {
-            auto* sys = command->inspectorSys;
-            sys->idStack.push_back(sys->currentId);
-
-            command->execute();
-            undoStack.push_back(std::move(command));
-            redoStack.clear();
-        }
-
-        void InspectorCommandHistory::undo()
-        {
-            if (undoStack.empty())
-                return;
-
-            auto cmd = std::move(undoStack.back());
-            undoStack.pop_back();
-            cmd->undo();
-
-            auto* sys = cmd->inspectorSys;
-            sys->idStack.pop_back();
-
-            redoStack.push_back(std::move(cmd));
-        }
-
-        void InspectorCommandHistory::redo()
-        {
-            if (redoStack.empty())
-                return;
-
-            auto cmd = std::move(redoStack.back());
-            redoStack.pop_back();
-
-            auto* sys = cmd->inspectorSys;
-            sys->idStack.push_back(sys->currentId);
-
-            cmd->execute();
-            undoStack.push_back(std::move(cmd));
-        }
-
-        void DraggingCommand::execute()
-        {
-            auto id = inspectorSys->idStack.back();
-            auto ent = ecsRef->getEntity(id);
-
-            if (not ent or not ent->has<PositionComponent>())
-                return;
-
-            auto pos = ent->get<PositionComponent>();
-
-            pos->setX(endX);
-            pos->setY(endY);
-        }
-
-        void DraggingCommand::undo()
-        {
-            auto id = inspectorSys->idStack.back();
-            auto ent = ecsRef->getEntity(id);
-
-            if (not ent or not ent->has<PositionComponent>())
-                return;
-
-            auto pos = ent->get<PositionComponent>();
-
-            pos->setX(startX);
-            pos->setY(startY);
-        }
-
-        void AttachComponentCommand::execute()
-        {
-            auto id = inspectorSys->idStack.back();
-            auto ent = ecsRef->getEntity(id);
-
-            if (ent)
-            {
-                inspectorSys->attachableComponentMap[name](ent);
-
-                // Todo only add the newly created component inspection at the end of the inspection layout,
-                // currently this reload the whole entity information to the view which may not be intuitive for the user
-                inspectorSys->eventRequested = true;
-            }
-        }
-
-        void AttachComponentCommand::undo()
-        {
-            auto id = inspectorSys->idStack.back();
-            auto ent = ecsRef->getEntity(id);
-
-            if (ent)
-            {
-                ecsRef->detach(name, ent);
-
-                inspectorSys->eventRequested = true;
-            }
-        }
-
-        void CreateEntityCommand::execute()
-        {
-            auto ent = callback(ecsRef);
-
-            ecsRef->attach<SceneElement>(ent);
-
-            std::string name = "Entity_" + std::to_string(inspectorSys->nbEntity);
-
-            inspectorSys->nbEntity++;
-
-            ecsRef->attach<EntityName>(ent, name);
-
-            ecsRef->attach<NamedUiAnchor>(ent);
-
-            auto id = ent.id;
-
-            inspectorSys->idStack.push_back(id);
-            inspectorSys->currentId = id;
-
-            // Need to redraw the inspector
-            inspectorSys->eventRequested = true;
-        }
-
-        void CreateEntityCommand::undo()
-        {
-            ecsRef->removeEntity(inspectorSys->idStack.back());
-            inspectorSys->idStack.pop_back();
-
-            // If idstack.size == 1 then there was no previous entity
-            if (inspectorSys->idStack.size() > 1)
-                inspectorSys->onEvent(InspectEvent{inspectorSys->idStack.back()});
-        }
-
-        void ResizeCommand::execute()
-        {
-            auto id = inspectorSys->idStack.back();
-            auto ent = ecsRef->getEntity(id);
-
-            if (not ent or not ent->has<PositionComponent>())
-                return;
-
-            auto pos = ent->get<PositionComponent>();
-
-            pos->setX(endX);
-            pos->setY(endY);
-            pos->setWidth(endWidth);
-            pos->setHeight(endHeight);
-        }
-
-        void ResizeCommand::undo()
-        {
-            auto id = inspectorSys->idStack.back();
-            auto ent = ecsRef->getEntity(id);
-
-            if (not ent or not ent->has<PositionComponent>())
-                return;
-
-            auto pos = ent->get<PositionComponent>();
-
-            pos->setX(startX);
-            pos->setY(startY);
-            pos->setWidth(startWidth);
-            pos->setHeight(startHeight);
-        }
-
-        void RotationCommand::execute()
-        {
-            auto id = inspectorSys->idStack.back();
-            auto ent = ecsRef->getEntity(id);
-            if (not ent or not ent->has<PositionComponent>())
-                return;
-
-            auto pos = ent->get<PositionComponent>();
-            pos->setRotation(endRotation);
-        }
-
-        void RotationCommand::undo()
-        {
-            auto id = inspectorSys->idStack.back();
-            auto ent = ecsRef->getEntity(id);
-            if (not ent or not ent->has<PositionComponent>())
-                return;
-
-            auto pos = ent->get<PositionComponent>();
-            pos->setRotation(startRotation);
-        }
-
         void InspectorSystem::onEvent(const StandardEvent& event)
         {
             if (event.name == "InspectorTextChanges")
@@ -287,12 +99,9 @@ namespace pg
                 if (not propMeta or not propMeta->sSetter)
                     break;
 
-                if (binding.inputIds.size() == 1)
-                {
-                    // Scalar: just call with the new value directly
-                    propMeta->sSetter(binding.componentPtr, newVal);
-                }
-                else
+                std::string value = newVal;
+
+                if (binding.inputIds.size() > 1)
                 {
                     // Vec3/Vec4: collect all current values, combine, call once
                     std::string combined;
@@ -310,8 +119,17 @@ namespace pg
                         combined += v;
                     }
 
-                    propMeta->sSetter(binding.componentPtr, combined);
+                    value = combined;
                 }
+
+                // Through the history, so the edit can be undone; no refill: the field being typed in stays as it is
+                const std::string before = propMeta->sGetter ? propMeta->sGetter(binding.componentPtr) : "";
+
+                if (auto core = ecsRef->getSystem<EditorCore>())
+                    core->history->execute(setField(currentId, compType, propName, before, value));
+                else
+                    propMeta->sSetter(binding.componentPtr, value);
+
                 break;
             }
         };
@@ -395,9 +213,8 @@ namespace pg
             // Add click handler to toggle button
             ecsRef->attach<MouseLeftClickComponent>(toggleButton, makeCallable<ToggleInspectorEvent>());
 
-            registerAttachableComponent<PositionComponent>();
-            registerAttachableComponent<UiAnchor>();
-            registerAttachableComponent<Simple2DObject>(Shape2D::Square);
+            // The components a scene entity can get, by the names scripts attach them by: the editor core attaches to the selection
+            const std::vector<std::string> attachable = {"Position", "Simple2DObject", "Texture2D", "TTFText", "Collision"};
 
             // Add Component
 
@@ -426,9 +243,8 @@ namespace pg
 
             attachMenuItems.clear();
 
-            for (const auto& pair : attachableComponentMap)
+            for (const auto& name : attachable)
             {
-                const auto& name = pair.first;
 
                 auto item = makeEditorText(ecsRef, themeManager, 0, 0, 1, "light", name, 0.35f);
                 // indent it a bit
@@ -436,7 +252,7 @@ namespace pg
 
                 // clicking this line attaches that component
 
-                ecsRef->attach<MouseLeftClickComponent>(item.entity, makeCallable<EditorAttachComponent>(name, currentId));
+                ecsRef->attach<MouseLeftClickComponent>(item.entity, makeCallable<EditorAttachComponent>(name, 0));
 
                 addView->addEntity(item.entity);
                 attachMenuItems.push_back(item.entity);
@@ -478,7 +294,6 @@ namespace pg
 
         void InspectorSystem::onEvent(const NewSceneLoaded&)
         {
-            idStack = {};
             needClear = true;
 
             ecsRef->sendEvent(ReRendererAll{});

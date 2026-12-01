@@ -22,6 +22,9 @@ namespace pg
         /** @brief A scene entity made from `serializedEntity` (one entity as serialize(Entity) writes it) */
         std::unique_ptr<Command> createEntity(std::string serializedEntity);
 
+        /** @brief The creation of an entity already made, to store with History::push: its undo removes it, its redo makes it again */
+        std::unique_ptr<Command> adoptEntity(EntitySystem& ecs, _unique_id id, std::string label);
+
         /** @brief Keeps the serialized entity, to bring it back on undo */
         std::unique_ptr<Command> deleteEntity(_unique_id id);
 

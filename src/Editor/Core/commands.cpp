@@ -403,6 +403,14 @@ namespace pg
             return std::make_unique<CreateEntityCommand>(std::move(serializedEntity), "Create");
         }
 
+        std::unique_ptr<Command> adoptEntity(EntitySystem& ecs, _unique_id id, std::string label)
+        {
+            auto command = std::make_unique<CreateEntityCommand>(snapshotEntity(ecs, id), std::move(label));
+            command->id = id;
+
+            return command;
+        }
+
         std::unique_ptr<Command> deleteEntity(_unique_id id)
         {
             return std::make_unique<DeleteEntityCommand>(id);
