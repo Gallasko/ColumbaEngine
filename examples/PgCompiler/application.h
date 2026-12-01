@@ -21,6 +21,8 @@ private:
     bool profilingEnabled;
     bool needCompileOnly = false;
     bool needGeneratedBytecodeOutput = false;
+    bool needSsaDump = false;       // --dump-ssa: the effects analysis's SSA of each function, before the run
+    bool needBytecodeDump = false;  // --dump-bytecode: every function's final bytecode, once its passes ran
     std::string outputFile;  // -o: where the compiled program is written (-c alone: temp.pgc)
     pg::VmOptimizationLevel optimizationLevel = pg::VmOptimizationLevel::O3;
     int m_argc;

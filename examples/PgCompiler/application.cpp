@@ -33,10 +33,69 @@
 #include "Helpers/randommodule.h"
 #include "Helpers/stringmodule.h"
 
+#include "Compiler/ast/analysis/ssa.h"
+#include "Interpreter/parser.h"
+#include "Interpreter/statement.h"
+
+#include <set>
+
 using namespace pg;
 
 namespace {
     static const char *const DOM = "App";
+
+    // --dump-ssa: the SSA the effects analysis builds for each function and method of the file, as
+    // parsed (/src/Engine/Compiler/ast/analysis/ssa.h). Imported files are not shown
+    void dumpSsa(const std::string& fileName)
+    {
+        Lexer lexer;
+        lexer.readFromFile(fileName);
+
+        Parser parser(lexer.getTokens());
+        auto statements = parser.parse();
+
+        if (parser.hasError())
+            return;
+
+        std::set<std::string> defined;
+
+        for (auto scan = statements; not scan.empty(); scan.pop())
+            if (scan.front() and scan.front()->kind() == AstKind::FunctionStatement)
+                defined.insert(std::static_pointer_cast<FunctionStatement>(scan.front())->name.text);
+
+        auto isNative = [&defined](const std::string& name) { return defined.count(name) == 0; };
+
+        auto print = [](const std::string& title, const ast::analysis::BodyIR& ir) {
+            std::cout << "== " << title << " ==" << std::endl << ir.dump() << std::endl;
+        };
+
+        for (auto scan = statements; not scan.empty(); scan.pop())
+        {
+            const auto& s = scan.front();
+
+            if (not s)
+                continue;
+
+            if (s->kind() == AstKind::FunctionStatement)
+            {
+                auto f = std::static_pointer_cast<FunctionStatement>(s);
+                ast::analysis::Locations locs;
+
+                print((f->isNative ? "native fun " : "fun ") + f->name.text, ast::analysis::buildFunction(*f, locs, isNative));
+            }
+            else if (s->kind() == AstKind::ClassStatement)
+            {
+                auto c = std::static_pointer_cast<ClassStatement>(s);
+
+                for (auto methods = c->methods; not methods.empty(); methods.pop())
+                {
+                    ast::analysis::Locations locs;
+
+                    print("method " + c->name.text + "." + methods.front()->name.text, ast::analysis::buildMethod(*methods.front(), locs, isNative, nullptr));
+                }
+            }
+        }
+    }
 }
 
 Value nativeLogInfo(VM* vm, int argCount, Value* args)
@@ -108,6 +167,14 @@ void CompilerApp::setLoggerSink()
         else if (arg == "--compile-only" or arg == "-c")
         {
             needCompileOnly = true;
+        }
+        else if (arg == "--dump-ssa")
+        {
+            needSsaDump = true;
+        }
+        else if (arg == "--dump-bytecode")
+        {
+            needBytecodeDump = true;
         }
         else if ((arg == "--output" or arg == "-o") and i + 1 < m_argc)
         {
@@ -365,6 +432,11 @@ void CompilerApp::runFile(bool needCompile)
         }
 
         auto tokens = lexer.getTokens();
+
+        if (needSsaDump)
+            dumpSsa(fileName);
+
+        vm->printFinalBytecode = needBytecodeDump;
 
         if (optimizationLevel != VmOptimizationLevel::O0)
         {

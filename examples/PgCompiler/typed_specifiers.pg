@@ -1,0 +1,42 @@
+import "string"
+import "algorithm"
+
+// Type specifiers (typed natives, phase 1): a value converts where it enters a typed name.
+// `native fun` is marked for C++; until phase 3 builds it, it runs interpreted with the same meaning.
+
+// The mean of the first n entries. `xs: [float]` converts the list given in place, so the caller's
+// ints become floats; `total: float = 0` starts as 0.0; the return type converts the result
+native fun mean(xs: [float], n: int): float
+{
+    var total: float = 0
+
+    for (var i = 0; i < n; i++)
+    {
+        total = total + xs[i]
+    }
+
+    return total / n
+}
+
+// An untyped function, for comparison: no conversion in its bytecode
+fun meanUntyped(xs, n)
+{
+    var total = 0
+
+    for (var i = 0; i < n; i++)
+    {
+        total = total + xs[i]
+    }
+
+    return total / n
+}
+
+var data = [1, 2, 3, 4]
+
+__dprint("untyped mean: " + toString(meanUntyped(data, 4)))  // int division: 2
+__dprint("typed mean:   " + toString(mean(data, 4)))         // 2.500000
+__dprint("data[0] now:  " + toString(data[0]))                // 1.000000, converted in place
+
+// float -> int truncates, like toInt
+var count: int = 7.9
+__dprint("count:        " + toString(count))                  // 7
