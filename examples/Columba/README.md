@@ -193,6 +193,32 @@ Build trees in `main.pg` or in an `onEvent` handler: their nodes exist at once, 
 
 An `onDelta` hook runs in a pass only when time has passed since its last run, so the passes between are short: when one is, `passMaxMs` is closer to a pass that ran it than `passMs` is.
 
+## Projects
+
+A project is a folder the editor (`ColumbaEngineEditor`) makes and `columba` runs: `columba path/to/project`.
+
+```
+mygame/
+  project.sz     name, window, first scene, assets, data components, scripts
+  main.pg        optional
+  scenes/        main.sz ...
+  assets/        images and fonts
+  systems/       scripts
+```
+
+`project.sz` is in the engine's own format. It holds:
+- `name`, and the window: `width`, `height`, `title` (the name when empty), `clearR`/`clearG`/`clearB`;
+- `scene`: the scene loaded at start, a file of `scenes/` without its `.sz`;
+- `assets`: each a `name`, a `path`, a `kind` (`texture`, `atlas` with its `atlas` description, or `font` with its `size`), loaded under its name;
+- `components`: data components with the defaults of their fields, owned by a system named "Project components";
+- `scripts`: files run after `main.pg`, in order.
+
+At start `columba` applies the window and loads the assets, declares the components, runs `main.pg` (if there is one) then each of `scripts`, then loads the scene. `--width` and `--height` win over the project's size. A `project.sz` with a mistake opens no window: `columba` lists each problem and exits 1.
+
+From a script, `import "scene"` then `load("level2")` loads `scenes/level2.sz` in place of the scene that stands.
+
+`samples/project/` was made with the editor's code (`test/editor/sample.cc` writes it again with `EDITOR_SAMPLE_OUT` set): three sprites, a shape and a text.
+
 ## Samples
 
 `samples/hooks/` shows a system with one file per hook:
@@ -201,6 +227,8 @@ An `onDelta` hook runs in a pass only when time has passed since its last run, s
 - holding Space freezes them.
 
 Run it with `columba examples/Columba/samples/hooks/main.pg`.
+
+`samples/project/` is a project folder made with the editor, with no script: `columba --quit-after 3 examples/Columba/samples/project`.
 
 `samples/inline/` is the same program in one file, with function handlers:
 - a component with defaults,

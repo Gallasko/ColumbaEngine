@@ -11,6 +11,11 @@
 #include "ECS/entitysystem.h"
 #include "Renderer/renderer.h"
 #include "Systems/windowrequests.h"
+#include "Scene/scenemanager.h"
+#include "2D/position.h"
+#include "2D/simple2dobject.h"
+#include "2D/texture.h"
+#include "UI/ttftext.h"
 
 #include <memory>
 
@@ -273,6 +278,51 @@ namespace pg
             std::vector<std::string> errors;
             EXPECT_FALSE(applyProjectSetup(fixture.ecs, fixture.renderer, fixture.window, project, errors));
             EXPECT_EQ(errors, (std::vector<std::string>{"assets[0] \"ball\": no file assets/ball.png"}));
+        }
+
+        TEST(project_apply_test, the_project_sample_loads)
+        {
+            MockLogger logger;
+
+            const auto sample = fs::path(__FILE__).parent_path().parent_path() / "examples" / "Columba" / "samples" / "project";
+
+            ProjectFile project;
+            std::vector<std::string> errors;
+            ASSERT_TRUE(readProjectFile((sample / "project.sz").string(), project, errors)) << (errors.empty() ? "" : errors[0]);
+
+            // As the runner: in the project's folder, the project applied around the program
+            const auto previous = fs::current_path();
+            fs::current_path(sample);
+
+            {
+                EntitySystem ecs;
+                MasterRenderer renderer;
+                WindowRequests window;
+
+                ecs.createSystem<PositionComponentSystem>();
+                ecs.createSystem<Simple2DObjectSystem>(&renderer);
+                ecs.createSystem<Texture2DComponentSystem>(&renderer);
+                ecs.createSystem<TTFTextSystem>(&renderer);
+                auto scenes = ecs.createSystem<SceneElementSystem>();
+
+                EXPECT_TRUE(applyProjectSetup(ecs, renderer, window, project, errors)) << (errors.empty() ? "" : errors[0]);
+                applyProjectStart(ecs, project);
+
+                for (int i = 0; i < 12; ++i)
+                    ecs.executeOnce();
+
+                size_t count = 0;
+
+                for (const auto& element : scenes->view<SceneElement>())
+                {
+                    (void)element;
+                    ++count;
+                }
+
+                EXPECT_EQ(count, 5u);
+            }
+
+            fs::current_path(previous);
         }
     }
 }

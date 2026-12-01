@@ -1,0 +1,28 @@
+1.0.0
+project: ProjectFile {
+	name: __PGSA string {Project sample},
+	width: __PGSA int {800},
+	height: __PGSA int {600},
+	title: __PGSA string {Project sample},
+	clearR: __PGSA int {24},
+	clearG: __PGSA int {26},
+	clearB: __PGSA int {40},
+	scene: __PGSA string {main},
+	assets: Vector {
+		ProjectAsset {
+			name: __PGSA string {pointer},
+			path: __PGSA string {assets/pointer.png},
+			kind: __PGSA string {texture}
+		},
+		ProjectAsset {
+			name: __PGSA string {Inter_24pt-Regular},
+			path: __PGSA string {assets/Inter_24pt-Regular.ttf},
+			kind: __PGSA string {font},
+			size: __PGSA int {48}
+		}
+	},
+	components: Vector {
+	},
+	scripts: Vector {
+	}
+}

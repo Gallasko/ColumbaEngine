@@ -1408,6 +1408,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
                 test/editor/project.cc
                 test/editor/snapping.cc
                 test/editor/assetimport.cc
+                test/editor/sample.cc
                 src/Editor/Gui/sceneview.cpp
             )
 
