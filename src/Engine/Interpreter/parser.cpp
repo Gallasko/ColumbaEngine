@@ -595,7 +595,7 @@ namespace pg
             }
         }
 
-        if (match(TokenType::FLOAT)) return std::make_shared<Atom>(std::stof(previousToken.text));
+        if (match(TokenType::FLOAT)) return std::make_shared<Atom>(std::stod(previousToken.text));
         if (match(TokenType::STRING)) return std::make_shared<Atom>(previousToken.text);
 
         if (match(TokenType::TOK_THIS)) return std::make_shared<This>(previousToken);

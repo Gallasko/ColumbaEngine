@@ -373,6 +373,11 @@ TEST_F(ScriptTestBench, SimpleDivision)
     testScript("simple_division");
 }
 
+TEST_F(ScriptTestBench, FloatLiteralPrecision)
+{
+    testScript("float_literal_precision");
+}
+
 // ============================================================================
 // Boolean Operations
 // ============================================================================

@@ -33,7 +33,7 @@ namespace pg
 
     void floatNumber(CParser& parser, bool)
     {
-        auto n = std::stof(parser.previousToken.text);
+        auto n = std::stod(parser.previousToken.text);
         parser.writeConstant(n);
     }
 

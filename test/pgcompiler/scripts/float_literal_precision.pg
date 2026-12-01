@@ -1,0 +1,7 @@
+// A float literal is read as a double: the digits past a 32-bit float's seven are kept
+__dprint(1985046.01872 - 1985046.0)
+__dprint(16777217.0 - 16777216.0)
+__dprint(0.1)
+
+var big = 123456789.25
+__dprint(big - 123456789.0)
