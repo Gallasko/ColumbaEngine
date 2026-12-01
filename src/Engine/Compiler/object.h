@@ -350,9 +350,7 @@ namespace pg
             if (not dictionary)
                 return npos;
 
-            auto it = dictionary->index.find(name);
-
-            return it == dictionary->index.end() ? npos : it->second;
+            return dictionary->find(name);
         }
 
         // Helper to get a field value (none if not found)
@@ -366,6 +364,16 @@ namespace pg
         inline bool hasField(const std::string& name) const
         {
             return findField(name) != npos;
+        }
+
+        // Whether it holds a __set field (a metamethod of its own), which every write by key asks:
+        // its shape knows, its dictionary noted it when the name was added
+        inline bool hasSetField() const
+        {
+            if (shape)
+                return shape->hasSetField();
+
+            return dictionary and dictionary->hasSetField;
         }
 
         // Helper to set a field value (creates or updates)
@@ -499,11 +507,32 @@ namespace pg
 
         std::unique_ptr<IntKeys> ints;
 
-        // What an instance off the shapes keeps: its names in slot order and its name -> slot index
+        // What an instance off the shapes keeps: its names in slot order and its name -> slot index.
+        // The index is open-addressed, probed in order from the name's hash: each entry the hash and
+        // the slot + 1 (0 when empty), the name compared in `names`. A lookup reads one entry's line
+        // and the name, where a node map read its bucket, the node before, the node and its key, and
+        // a key added makes no node (a table of 160 000 string keys)
         struct Dictionary
         {
+            struct Entry
+            {
+                uint32_t hash = 0;
+                uint32_t slot = 0;
+            };
+
             std::vector<std::string> names;
-            std::unordered_map<std::string, size_t> index;
+            std::vector<Entry> entries;     // A power of two long, at most 3/4 used
+            size_t used = 0;
+            bool hasSetField = false;       // A name of it is Shape::setFieldName
+
+            static uint32_t hashOf(const std::string& name);
+
+            size_t find(const std::string& name) const;
+
+            // `name` found at `slot` from now on (a name already there is moved to it)
+            void index(const std::string& name, size_t slot);
+
+            void grow();
         };
 
         // Off the shapes from now on, with the names it has

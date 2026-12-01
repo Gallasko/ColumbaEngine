@@ -806,9 +806,17 @@ namespace pg
         }
         else if (IS_STRING(index))
         {
-            key = vm->asString(index);
+            // A heap key is read where it lives (copied, it was a malloc and a free a read); its
+            // text is only kept for what a key not there does
+            std::string inlineKey;
+            const std::string* text = &inlineKey;
 
-            const size_t fieldSlot = inst->findField(key);
+            if (IS_LONG_STRING(index))
+                text = vm->asStringPtr(index);
+            else
+                inlineKey = vm->asString(index);
+
+            const size_t fieldSlot = inst->findField(*text);
             if (fieldSlot != ObjInstance::npos)
             {
                 vm->releaseAndDelete(index);
@@ -816,6 +824,8 @@ namespace pg
                 vm->push(vm->retainValue(inst->fieldValue(fieldSlot)));
                 return &instr + 1;
             }
+
+            key = *text;
         }
         else
         {
@@ -1041,14 +1051,21 @@ namespace pg
             // An integer key is its own, apart from the fields: `t[5]` is not `t["5"]`
             const bool intKey = IS_INT(index);
 
-            std::string key;
+            // A heap key is read where it lives (copied, it was a malloc and a free a write): the key
+            // is let go once written, or handed to __set as it is
+            std::string inlineKey;
+            const std::string* keyText = &inlineKey;
             if (intKey)
             {
                 // Written below, when no __set takes it
             }
+            else if (IS_LONG_STRING(index))
+            {
+                keyText = vm->asStringPtr(index);
+            }
             else if (IS_STRING(index))
             {
-                key = vm->asString(index);
+                inlineKey = vm->asString(index);
             }
             else
             {
@@ -1059,7 +1076,7 @@ namespace pg
                 return nullptr;
             }
 
-            vm->releaseAndDelete(index);
+            const std::string& key = *keyText;
 
             // Fields starting with '__' bypass metamethods (prevents
             // metamethod implementations from re-triggering themselves).
@@ -1081,7 +1098,7 @@ namespace pg
                     setMethod = setMetaIt->second;
                     hasSetMethod = true;
                 }
-                else if (inst->fieldCount() != 0 and inst->hasField("__set"))
+                else if (inst->hasSetField())
                 {
                     setMethod = inst->getField("__set");
                     hasSetMethod = true;
@@ -1091,8 +1108,8 @@ namespace pg
 
             if (hasSetMethod and (IS_CLOSURE(setMethod) or IS_NAT_FUNC(setMethod)))
             {
-                // The key as it was written: an integer stays one (it holds no reference)
-                Value keyValue = intKey ? index : vm->createString(key);
+                // The key as it was written, with the reference the write held
+                Value keyValue = index;
 
                 if (IS_CLOSURE(setMethod))
                 {
@@ -1191,6 +1208,7 @@ namespace pg
                 inst->appendNewField(key, vm->retainValue(value));
             }
 
+            vm->releaseAndDelete(index);
             vm->releaseAndDelete(value);
             return &instr + 1;
         }

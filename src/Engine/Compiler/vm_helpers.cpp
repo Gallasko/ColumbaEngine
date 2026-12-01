@@ -274,7 +274,7 @@ namespace pg
                     pools.internedStrings.erase(it);
             }
 
-            pools.stringPool.release(str);
+            pools.stringPool.releaseAt(str, GET_INDEX(value));
         }
         else if (IS_SMALL_STRING(value))
         {
@@ -283,15 +283,15 @@ namespace pg
         }
         else if (IS_FUNC(value))
         {
-            pools.functionPool.release(asFunction(value));
+            pools.functionPool.releaseAt(asFunction(value), GET_INDEX(value));
         }
         else if (IS_CLOSURE(value))
         {
-            pools.closurePool.release(asClosure(value));
+            pools.closurePool.releaseAt(asClosure(value), GET_INDEX(value));
         }
         else if (IS_UPVALUE(value))
         {
-            pools.upvaluePool.release(asUpvalue(value));
+            pools.upvaluePool.releaseAt(asUpvalue(value), GET_INDEX(value));
         }
         else if (IS_NAT_FUNC(value))
         {
@@ -306,7 +306,7 @@ namespace pg
                 releaseAndDelete(pair.second);
             }
 
-            pools.classPool.release(asClass(value));
+            pools.classPool.releaseAt(asClass(value), GET_INDEX(value));
         }
         else if (IS_INSTANCE(value))
         {
@@ -317,7 +317,7 @@ namespace pg
 
             asInstance(value)->forEachIntValue([this](Value& v) { releaseAndDelete(v); });
 
-            pools.instancePool.release(asInstance(value));
+            pools.instancePool.releaseAt(asInstance(value), GET_INDEX(value));
         }
         else if (IS_BOUND_METHOD(value))
         {
@@ -326,7 +326,7 @@ namespace pg
             // The reference to its receiver it took when it was made (bindMethod)
             const Value receiver = boundMethod->receiver;
 
-            pools.boundMethodPool.release(boundMethod);
+            pools.boundMethodPool.releaseAt(boundMethod, GET_INDEX(value));
 
             releaseAndDelete(receiver);
         }
@@ -340,7 +340,7 @@ namespace pg
                 releaseAndDelete(element);
             }
 
-            pools.vectorPool.release(vector);
+            pools.vectorPool.releaseAt(vector, GET_INDEX(value));
         }
     }
 
@@ -550,6 +550,18 @@ namespace pg
         pools.internedStrings[stringContent] = static_cast<uint32_t>(index);
 
         return trackNewValue(val);
+    }
+
+    // A string made while running takes the text's buffer as it is (a concatenation's result, made
+    // once): the others are made as from a copy
+    Value VM::createString(std::string&& stringContent)
+    {
+        if (stringContent.length() <= 5 or pools.maxConstantStringIndex == UINT32_MAX)
+            return createString(static_cast<const std::string&>(stringContent));
+
+        auto [ptr, index] = pools.stringPool.allocateWithIndex(std::move(stringContent));
+
+        return trackNewValue(makeStringValue(static_cast<uint32_t>(index)));
     }
 
     Value VM::createClosure(ObjFunction* function)

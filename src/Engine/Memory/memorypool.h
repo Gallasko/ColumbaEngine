@@ -19,6 +19,9 @@
 #include <atomic>
 #include <cstdint>
 #include <set>
+#include <algorithm>
+#include <functional>
+#include <cstring>
 
 #include "logger.h"
 namespace pg
@@ -187,13 +190,19 @@ namespace pg
                 auto chunk = freeList;
                 freeList = chunk->next;
 
+                // The index the free chunk kept (releaseAt), read before the object is made over it
+                size_t index = keptIndex(chunk);
+
                 ::new(&(chunk->element)) T(std::forward<Args>(args)...);
 
                 nbElements++;
 
                 T* ptr = reinterpret_cast<T*>(chunk);
 
-                return {ptr, indexOf(chunk)};
+                if (index == unknownIndex)
+                    index = indexOf(chunk);
+
+                return {ptr, index};
             }
 
             const size_t index = nbElements++;
@@ -225,12 +234,30 @@ namespace pg
         {
             LOG_THIS_MEMBER("Memory Pool");
 
+            releaseAt(pointer, unknownIndex);
+        }
+
+        /**
+         * @brief The same, for an object whose index the caller knows (allocateWithIndex gave it)
+         *
+         * The free chunk keeps it beside the link to the next one, when an object has the room: the
+         * allocation that takes the chunk again gives it back, where it searched the blocks for it
+         */
+        void releaseAt(T* pointer, size_t index)
+        {
+            LOG_THIS_MEMBER("Memory Pool");
+
             if (pointer != nullptr)
             {
                 pointer->~T();
 
-                reinterpret_cast<PGMemChunk<T>*>(pointer)->next = freeList;
-                freeList = reinterpret_cast<PGMemChunk<T>*>(pointer);
+                auto chunk = reinterpret_cast<PGMemChunk<T>*>(pointer);
+                chunk->next = freeList;
+
+                if constexpr (keepsIndex)
+                    std::memcpy(reinterpret_cast<char*>(chunk) + sizeof(PGMemChunk<T>*), &index, sizeof(size_t));
+
+                freeList = chunk;
 
                 nbElements--;
             }
@@ -263,20 +290,23 @@ namespace pg
             if (maxAllocatedIndex == 0)
                 return;
 
-            // Build a set of free list pointers for fast lookup
-            std::set<PGMemChunk<T>*> freeSet;
+            // The free list's chunks, sorted to be searched: a set made a node of each (a VM that
+            // made and freed a million strings spent its end on them)
+            std::vector<PGMemChunk<T>*> freeChunks;
             PGMemChunk<T>* current = freeList;
             while (current != nullptr)
             {
-                freeSet.insert(current);
+                freeChunks.push_back(current);
                 current = current->next;
             }
+
+            std::sort(freeChunks.begin(), freeChunks.end(), std::less<PGMemChunk<T>*>());
 
             // Iterate through all allocated indices and destroy objects not in free list
             for (size_t i = 0; i <= maxAllocatedIndex && i < size; ++i)
             {
                 PGMemChunk<T>* chunk = getChunk(i);
-                if (freeSet.find(chunk) == freeSet.end())
+                if (not std::binary_search(freeChunks.begin(), freeChunks.end(), chunk, std::less<PGMemChunk<T>*>()))
                 {
                     // This object is still allocated, destroy it
                     T* obj = reinterpret_cast<T*>(chunk);
@@ -417,6 +447,21 @@ namespace pg
         }
 
     private:
+        static constexpr size_t unknownIndex = static_cast<size_t>(-1);
+
+        /** A free chunk has room for its index after the link to the next one */
+        static constexpr bool keepsIndex = sizeof(PGMemChunk<T>) >= sizeof(PGMemChunk<T>*) + sizeof(size_t);
+
+        static inline size_t keptIndex(const PGMemChunk<T>* chunk)
+        {
+            size_t index = unknownIndex;
+
+            if constexpr (keepsIndex)
+                std::memcpy(&index, reinterpret_cast<const char*>(chunk) + sizeof(PGMemChunk<T>*), sizeof(size_t));
+
+            return index;
+        }
+
         /** Current size of the memory pool */
         size_t size = 0;
 

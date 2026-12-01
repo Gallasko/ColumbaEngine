@@ -7,6 +7,7 @@
 #include "vm.h"
 
 #include <algorithm>
+#include <cstring>
 
 namespace pg
 {
@@ -95,12 +96,11 @@ namespace pg
         if (shape)
         {
             dict->names.reserve(shape->depth);
-            dict->index.reserve(shape->depth);
 
             for (size_t slot = 0; slot < shape->depth; ++slot)
             {
                 dict->names.push_back(shape->nameAt(slot));
-                dict->index[dict->names.back()] = slot;
+                dict->index(dict->names.back(), slot);
             }
         }
 
@@ -131,10 +131,112 @@ namespace pg
 
         fieldValueList.push_back(value);
         noteFieldCount();
-        dictionary->index[name] = slot;
         dictionary->names.push_back(name);
+        dictionary->index(dictionary->names.back(), slot);
 
         return slot;
+    }
+
+    // Eight bytes at a time, each multiplied in, then mixed so that the low bits (the entry) depend
+    // on all of them
+    uint32_t ObjInstance::Dictionary::hashOf(const std::string& name)
+    {
+        const char* at = name.data();
+        size_t left = name.size();
+        uint64_t h = 0x9E3779B97F4A7C15ull ^ left;
+
+        while (left >= 8)
+        {
+            uint64_t word;
+            std::memcpy(&word, at, 8);
+            h = (h ^ word) * 0xBF58476D1CE4E5B9ull;
+            h ^= h >> 31;
+            at += 8;
+            left -= 8;
+        }
+
+        uint64_t tail = 0;
+
+        for (size_t i = 0; i < left; ++i)
+            tail |= static_cast<uint64_t>(static_cast<unsigned char>(at[i])) << (8 * i);
+
+        h = (h ^ tail) * 0x94D049BB133111EBull;
+        h ^= h >> 32;
+
+        return static_cast<uint32_t>(h);
+    }
+
+    size_t ObjInstance::Dictionary::find(const std::string& name) const
+    {
+        if (entries.empty())
+            return npos;
+
+        const uint32_t hash = hashOf(name);
+        const size_t mask = entries.size() - 1;
+
+        for (size_t at = hash & mask;; at = (at + 1) & mask)
+        {
+            const Entry& entry = entries[at];
+
+            if (entry.slot == 0)
+                return npos;
+
+            if (entry.hash == hash and names[entry.slot - 1] == name)
+                return entry.slot - 1;
+        }
+    }
+
+    void ObjInstance::Dictionary::index(const std::string& name, size_t slot)
+    {
+        if ((used + 1) * 4 > entries.size() * 3)
+            grow();
+
+        const uint32_t hash = hashOf(name);
+        const size_t mask = entries.size() - 1;
+
+        for (size_t at = hash & mask;; at = (at + 1) & mask)
+        {
+            Entry& entry = entries[at];
+
+            if (entry.slot == 0)
+            {
+                entry.hash = hash;
+                entry.slot = static_cast<uint32_t>(slot + 1);
+                ++used;
+
+                if (name == Shape::setFieldName)
+                    hasSetField = true;
+
+                return;
+            }
+
+            if (entry.hash == hash and names[entry.slot - 1] == name)
+            {
+                entry.slot = static_cast<uint32_t>(slot + 1);
+                return;
+            }
+        }
+    }
+
+    void ObjInstance::Dictionary::grow()
+    {
+        std::vector<Entry> old = std::move(entries);
+        entries.assign(old.empty() ? 16 : old.size() * 2, Entry{});
+
+        const size_t mask = entries.size() - 1;
+
+        for (const Entry& entry : old)
+        {
+            if (entry.slot == 0)
+                continue;
+
+            size_t at = entry.hash & mask;
+
+            while (entries[at].slot != 0)
+                at = (at + 1) & mask;
+
+            entries[at] = entry;
+        }
     }
 
     void ObjInstance::addInt(int64_t key, Value value)

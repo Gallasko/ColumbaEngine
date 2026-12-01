@@ -1552,5 +1552,36 @@ TEST_F(LoopShapes, ACallKnowsTheFunctionItCalledLastTime)
     }
 }
 
+// A table past the shapes' depth keeps a dictionary of its own (ObjInstance::Dictionary, open
+// addressing): heap and inline keys read, replaced and missed, a walk over every key, a __set field
+// added to it seen by the writes after, a literal writing a key twice, a deep copy
+TEST_F(LoopShapes, ATableOfManyStringKeysFindsEachInItsDictionary)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "import \"string\"\nimport \"algorithm\"\n"
+        "fun hook(self, name, value)\n{\n    __dprint(\"hook \" + toString(name))\n    return value\n}\n"
+        "fun run()\n{\n    var t = {}\n    for (var i = 0; i < 300; i++)\n        t[\"key number \" + toString(i)] = i\n"
+        "    var sum = 0\n    for (var i = 0; i < 300; i++)\n        sum = sum + t[\"key number \" + toString(i)]\n"
+        "    __dprint(sum)\n    __dprint(t[\"missing key here\"])\n    __dprint(t[\"k\"])\n"
+        "    t[\"key number 7\"] = \"seven\"\n    __dprint(t[\"key number 7\"])\n"
+        "    var n = 0\n    for (var k : t)\n        n = n + 1\n    __dprint(n)\n"
+        "    t.small = 1\n    __dprint(t.small)\n"
+        "    t.__set = hook\n    t[\"after hook\"] = 5\n    t[\"key number 8\"] = 6\n    __dprint(t[\"key number 8\"])\n"
+        "    var lit = {a: 1, b: 2, a: 3}\n    __dprint(lit.a)\n"
+        "    var copy = deepCopy(t)\n    __dprint(copy[\"key number 299\"])\n"
+        "    var e = {}\n    for (var i = 0; i < 120; i++)\n        e[\"x\" + toString(i)] = i\n"
+        "    __dprint(e.x0 + e.x119)\n    var s = 0\n    for (var i = 0; i < 120; i++)\n        s = s + e[\"x\" + toString(i)]\n"
+        "    __dprint(s)\n}\nrun()\n";
+
+    for (const bool fusion : {true, false})
+    {
+        std::string output;
+        EXPECT_EQ(runScript(source, fusion, output), InterpretResult::OK);
+        EXPECT_EQ(output, "44850\nnone\nnone\nseven\n300\n1\nhook after hook\nhook key number 8\n8\n3\n299\n119\n7140\n");
+    }
+}
+
 } // namespace test
 } // namespace pg

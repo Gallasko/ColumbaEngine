@@ -563,6 +563,7 @@ namespace pg
         // Create new heap objects and return tracked Values
         Value createString(const ElementType& element);
         Value createString(const std::string& stringContent);
+        Value createString(std::string&& stringContent);   // Its buffer moved into the pool
         Value createString(const char* cstr) { return createString(std::string(cstr)); }
         Value createClosure(ObjFunction* function);
         Value createFunction();

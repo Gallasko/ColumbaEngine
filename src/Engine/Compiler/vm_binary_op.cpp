@@ -36,14 +36,29 @@ namespace pg
             }
         }
 
-        // Fast path for string concatenation
+        // Fast path for string concatenation: a heap string read where it lives, the result made
+        // once and moved into the pool (each side copied, joined, then copied in, was four mallocs)
         if (IS_STRING(a) and IS_STRING(b))
         {
-            // Extract string content
-            std::string strA = asString(a);
-            std::string strB = asString(b);
+            std::string inlineA, inlineB;
+            const std::string* strA = &inlineA;
+            const std::string* strB = &inlineB;
 
-            return createString(strA + strB);
+            if (IS_LONG_STRING(a))
+                strA = asStringPtr(a);
+            else
+                inlineA = asString(a);
+
+            if (IS_LONG_STRING(b))
+                strB = asStringPtr(b);
+            else
+                inlineB = asString(b);
+
+            std::string joined;
+            joined.reserve(strA->size() + strB->size());
+            joined.append(*strA).append(*strB);
+
+            return createString(std::move(joined));
         }
 
         // Disallow functions
