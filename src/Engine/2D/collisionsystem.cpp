@@ -819,15 +819,48 @@ namespace pg
         return res;
     }
 
+    template <>
+    void serialize(Archive& archive, const CollisionComponent& value)
+    {
+        archive.startSerialization(CollisionComponent::getType());
+
+        serialize(archive, "layerId", value.layerId);
+        serialize(archive, "scale", value.scale);
+        serialize(archive, "checkSpecificLayerFlag", value.checkSpecificLayerFlag);
+        serialize(archive, "checkLayerId", value.checkLayerId);
+
+        archive.endSerialization();
+    }
+
+    template <>
+    CollisionComponent deserialize(const UnserializedObject& serialized)
+    {
+        CollisionComponent data;
+
+        if (serialized.isNull())
+            return data;
+
+        defaultDeserialize(serialized, "layerId", data.layerId);
+        defaultDeserialize(serialized, "scale", data.scale);
+        defaultDeserialize(serialized, "checkSpecificLayerFlag", data.checkSpecificLayerFlag);
+        defaultDeserialize(serialized, "checkLayerId", data.checkLayerId);
+
+        return data;
+    }
+
     /**
      * @brief Custom attach handler for CollisionComponent
      *
-     * Expected usage: attachComp("Collision", "layerId", 1, "scale", 2.0)
+     * Expected usage: attachComp("Collision", "layerId", 1, "scale", 2.0, "checkLayers", [0, 2])
      */
     bool attachCollisionComponent(VM* vm, EntitySystem* ecs, Entity* entity, int argCount, Value* args)
     {
         size_t layerId = 0;
         float scale = 1.0f;
+
+        // checkLayers: the only layers it checks; without it, layer 0 as before
+        bool hasCheckLayers = false;
+        std::vector<size_t> checkLayers;
 
         // Process key-value pairs
         for (int i = 0; i < argCount; i += 2)
@@ -846,10 +879,28 @@ namespace pg
                 layerId = static_cast<size_t>(detail::extractIntArg(args, i + 1));
             else if (key == "scale")
                 scale = detail::extractFloatArg(args, i + 1);
+            else if (key == "checkLayers")
+            {
+                if (not IS_VECTOR(args[i + 1]))
+                    throw std::runtime_error("attachComp(\"Collision\"): checkLayers must be a list of layer ids");
+
+                hasCheckLayers = true;
+
+                for (Value layer : vm->asVector(args[i + 1])->fields)
+                {
+                    if (not IS_INT(layer) or AS_INT(layer) < 0)
+                        throw std::runtime_error("attachComp(\"Collision\"): checkLayers must be a list of layer ids");
+
+                    checkLayers.push_back(static_cast<size_t>(AS_INT(layer)));
+                }
+            }
         }
 
         // Attach CollisionComponent with parsed parameters
-        ecs->_attach<CollisionComponent>(entity, layerId, scale);
+        if (hasCheckLayers)
+            ecs->_attach<CollisionComponent>(entity, layerId, scale, checkLayers);
+        else
+            ecs->_attach<CollisionComponent>(entity, layerId, scale);
 
         LOG_INFO("ECS Serialization", "Attached CollisionComponent to entity " << entity->id
                  << " (layerId=" << layerId << ", scale=" << scale << ")");

@@ -4,6 +4,8 @@
 
 #include "2D/collisionsystem.h"
 #include "2D/position.h"
+#include "Compiler/vm.h"
+#include "ECS/entitysystem.h"
 
 using namespace pg;
 using namespace pg::constant;
@@ -756,4 +758,77 @@ TEST(CollisionSystem, EntityChangedEvent_GridUpdate)
 
     EXPECT_FALSE(css->getCellEntities(PagePos{0, 0}, 0).count(e.id));
     EXPECT_TRUE (css->getCellEntities(PagePos{1, 0}, 0).count(e.id));
+}
+
+// --- Collision from script and in a save -------------------------------------
+
+TEST(collision_test, check_layers_from_script)
+{
+    EntitySystem ecs;
+    ecs.createSystem<PositionComponentSystem>();
+    ecs.enableCollision();
+
+    auto vm = std::make_unique<VM>();
+    ecs.setupVm(*vm);
+
+    auto result = vm->interpretFromText(
+        "import \"ecs\"\n"
+        "var e = createEntity()\n"
+        "e.attachComp(\"Position\", \"x\", 0, \"y\", 0, \"width\", 10, \"height\", 10)\n"
+        "e.attachComp(\"Collision\", \"layerId\", 1, \"scale\", 1.0, \"checkLayers\", [0, 2])\n"
+        "var id = e.__entityId\n");
+
+    ASSERT_EQ(result, InterpretResult::OK);
+
+    auto entity = ecs.getEntity(static_cast<_unique_id>(AS_INT(vm->findGlobal("id"))));
+    ASSERT_NE(entity, nullptr);
+    ASSERT_TRUE(entity->has<CollisionComponent>());
+
+    auto collision = entity->get<CollisionComponent>();
+    EXPECT_EQ(collision->layerId, 1u);
+    EXPECT_TRUE(collision->checkSpecificLayerFlag);
+    EXPECT_EQ(collision->checkLayerId, (std::vector<size_t>{0, 2}));
+}
+
+TEST(collision_test, a_collision_comes_back_with_its_saved_entity)
+{
+    EntitySystem ecs;
+    ecs.createSystem<PositionComponentSystem>();
+    ecs.enableCollision();
+
+    auto entity = ecs.createEntity();
+    ecs.attach<PositionComponent>(entity);
+    ecs._attach<CollisionComponent>(entity, 3, 2.0f, std::vector<size_t>{1, 4});
+
+    for (int i = 0; i < 2; ++i)
+        ecs.executeOnce();
+
+    // Written as the scene save writes its entities
+    Archive archive;
+    serialize(archive, "entity0", *ecs.getEntity(entity.id));
+
+    UnserializedObject saved(archive.container.str(), "entity0");
+    ASSERT_FALSE(saved.isNull());
+
+    // Read back as the scene load does: every class child is a component
+    auto copy = ecs.createEntity();
+
+    for (const auto& child : saved.children)
+    {
+        if (child.isClassObject())
+            ecs.deserializeComponent(copy, child);
+    }
+
+    for (int i = 0; i < 2; ++i)
+        ecs.executeOnce();
+
+    auto restored = ecs.getEntity(copy.id);
+    ASSERT_NE(restored, nullptr);
+    ASSERT_TRUE(restored->has<CollisionComponent>());
+
+    auto collision = restored->get<CollisionComponent>();
+    EXPECT_EQ(collision->layerId, 3u);
+    EXPECT_FLOAT_EQ(collision->scale, 2.0f);
+    EXPECT_TRUE(collision->checkSpecificLayerFlag);
+    EXPECT_EQ(collision->checkLayerId, (std::vector<size_t>{1, 4}));
 }

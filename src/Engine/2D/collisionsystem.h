@@ -127,6 +127,8 @@ namespace pg
 
         virtual void onDeletion(EntityRef entity) override;
 
+        inline static std::string getType() { return "CollisionComponent"; }
+
         // Layer where this component reside
         size_t layerId = 0;
 
@@ -147,6 +149,12 @@ namespace pg
 
         bool inserted = false;
     };
+
+    template <>
+    void serialize(Archive& archive, const CollisionComponent& value);
+
+    template <>
+    CollisionComponent deserialize(const UnserializedObject& serialized);
 
     struct CollisionPage
     {
