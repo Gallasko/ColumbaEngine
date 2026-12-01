@@ -1,0 +1,8 @@
+import "string"
+// A loop on typed vars is never run at compile time: a float halves as a float
+var x: float = 7
+for (var i = 0; i < 1; i++) { x = x / 2 }
+__dprint(toString(x))
+var total: int = 0
+for (var j = 0; j < 3; j++) { total = total + 0.5 }
+__dprint(toString(total))

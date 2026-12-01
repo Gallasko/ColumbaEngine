@@ -574,6 +574,32 @@ namespace pg
             EXPECT_EQ(s->collapsed, 0u);
         }
 
+        TEST(EffectSsa, AListSpecifierWritesItsList)
+        {
+            // [float] converts the list where it stands: a write of any entry of parameter 0
+            Locations locs;
+            auto ir = firstFunction("fun f(a: [float], n: int)\n{\n}\n", locs);
+            ASSERT_EQ(ir.stores.size(), 1u);
+            EXPECT_EQ(ir.stores[0].base, 0u);
+            EXPECT_EQ(ir.stores[0].key, Locations::AnyKey);
+
+            // A scalar specifier writes nothing
+            Locations scalarLocs;
+            EXPECT_TRUE(firstFunction("fun g(n: int, x: float)\n{\n}\n", scalarLocs).stores.empty());
+        }
+
+        TEST(EffectSummaries, AListSpecifierWritesItsParameter)
+        {
+            auto s = summed("fun f(a: [float])\n{\n}\n");
+            const Summary& f = s->of("f");
+            bool within = false;
+
+            for (const auto& w : f.writes)
+                within = within or s->locs.within(w.at, s->locs.param(0));
+
+            EXPECT_TRUE(within);
+        }
+
         TEST(EffectSummaries, APushIsNotIdempotent)
         {
             auto s = summed("fun add(l, v)\n{\n    push(l, v)\n}\n");

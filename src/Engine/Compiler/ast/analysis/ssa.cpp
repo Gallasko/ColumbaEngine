@@ -363,6 +363,8 @@ namespace pg
                             inMethod = true;
                         }
 
+                        size_t index = 0;
+
                         for (const auto& p : listOf(f.parameters))
                         {
                             Node n;
@@ -377,6 +379,9 @@ namespace pg
 
                             if (p and p->kind() == AstKind::Var)
                                 env.scopes.back()[std::static_pointer_cast<Var>(p)->name.text] = v;
+
+                            convertedBy(v, index < f.parameterTypes.size() ? f.parameterTypes[index] : nullptr);
+                            ++index;
                         }
 
                         stmt(f.body);
@@ -556,6 +561,16 @@ namespace pg
                         n.key = key;
                         n.origin = origin;
                         return add(std::move(n));
+                    }
+
+                    // A `[T]` or `{T}` specifier converts the list or table where it stands: a write of
+                    // any entry, of what the entries become (made of them)
+                    void convertedBy(ValueId v, const TypeSpecPtr& type)
+                    {
+                        if (not type or (type->kind != TypeSpec::Kind::List and type->kind != TypeSpec::Kind::Table))
+                            return;
+
+                        writeField(v, Locations::AnyKey, make(Op::Pure, {v}, nullptr));
                     }
 
                     void writeField(ValueId base, KeyId key, ValueId value)
@@ -1146,6 +1161,8 @@ namespace pg
                             {
                                 auto v = std::static_pointer_cast<VariableStatement>(s);
                                 const ValueId value = v->expr ? expr(v->expr) : constant("none", nullptr);
+
+                                convertedBy(value, v->type);
 
                                 // At the top level of a file: a global of the program, then its kept fills
                                 if (env.scopes.empty())

@@ -36,6 +36,10 @@ namespace pg
             bool hasCalls = false;
         };
 
+        // A parameter or the return of `f` has a type specifier: what enters or leaves it converts, so
+        // a pass that copies its body elsewhere would drop the conversion
+        bool hasSpecifier(const FunctionStatement& f);
+
         void analyzeExpr(const ExprPtr& e, LoopFacts& f);
         void analyzeStmt(const StatementPtr& s, LoopFacts& f);
 

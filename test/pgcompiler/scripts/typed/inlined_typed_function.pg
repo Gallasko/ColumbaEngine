@@ -1,0 +1,6 @@
+import "string"
+// A one-line typed function is not inlined: its parameter still converts
+fun f(x: int) { return x }
+var s = 0
+for (var i = 0; i < 3; i++) { s = s + f(1.5) }
+__dprint(toString(s))

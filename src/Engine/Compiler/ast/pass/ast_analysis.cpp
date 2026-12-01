@@ -6,6 +6,18 @@ namespace pg
 {
     namespace ast
     {
+        bool hasSpecifier(const FunctionStatement& f)
+        {
+            if (f.returnType)
+                return true;
+
+            for (const auto& type : f.parameterTypes)
+                if (type)
+                    return true;
+
+            return false;
+        }
+
         void analyzeExpr(const ExprPtr& e, LoopFacts& f)
         {
             if (not e)

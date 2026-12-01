@@ -1,0 +1,5 @@
+import "string"
+// A typed const holds its converted value wherever it is read
+const k: int = 2.9
+if (k == 2) { __dprint("two") } else { __dprint("not two") }
+__dprint(toString(k))

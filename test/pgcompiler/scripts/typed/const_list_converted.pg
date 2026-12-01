@@ -1,0 +1,6 @@
+import "string"
+// A const list given as [float] is converted where it stands
+const xs = [1, 2]
+fun f(a: [float]) { }
+f(xs)
+__dprint(toString(xs[1]))

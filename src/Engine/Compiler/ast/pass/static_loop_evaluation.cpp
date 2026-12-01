@@ -568,6 +568,10 @@ namespace pg
         {
             std::map<std::string, CVal> tracked;
 
+            // The vars of this list with a type specifier: never tracked, so no loop reading one is run
+            // here, with ints where the VM would convert
+            std::set<std::string> typed;
+
             std::queue<StatementPtr> rebuilt;
 
             while (not statements.empty())
@@ -613,6 +617,15 @@ namespace pg
                     // otherwise the name becomes untracked (still declared)
                     tracked.erase(v->name.text);
 
+                    if (v->type)
+                    {
+                        typed.insert(v->name.text);
+                        rebuilt.push(s);
+                        continue;
+                    }
+
+                    typed.erase(v->name.text);
+
                     if (not v->expr)
                     {
                         tracked[v->name.text] = CVal::makeInt(0);
@@ -645,6 +658,9 @@ namespace pg
                         tracked = eval.env.scopes.front();
                     else
                         invalidate(s, tracked);
+
+                    for (const auto& name : typed)
+                        tracked.erase(name);
 
                     rebuilt.push(s);
                     continue;

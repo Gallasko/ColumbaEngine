@@ -636,6 +636,10 @@ namespace pg
                     if (not f->body or f->body->kind() != AstKind::BlockStatement)
                         continue;
 
+                    // Its body copied into the caller would skip the conversions of its parameters and return
+                    if (ast::hasSpecifier(*f))
+                        continue;
+
                     auto body = listOf(std::static_pointer_cast<BlockStatement>(f->body)->statements);
 
                     if (body.size() != 1 or not body[0] or body[0]->kind() != AstKind::ReturnStatement)

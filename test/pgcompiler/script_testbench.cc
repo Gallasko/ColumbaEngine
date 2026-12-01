@@ -1553,6 +1553,26 @@ TEST_F(ScriptTestBench, TypedUntypedVarDefault)
     testScript("typed/untyped_var_default");
 }
 
+TEST_F(ScriptTestBench, TypedInlinedTypedFunction)
+{
+    testScript("typed/inlined_typed_function");
+}
+
+TEST_F(ScriptTestBench, TypedStaticLoopTyped)
+{
+    testScript("typed/static_loop_typed");
+}
+
+TEST_F(ScriptTestBench, TypedConstTyped)
+{
+    testScript("typed/const_typed");
+}
+
+TEST_F(ScriptTestBench, TypedConstListConverted)
+{
+    testScript("typed/const_list_converted");
+}
+
 } // namespace test
 } // namespace pg
 
