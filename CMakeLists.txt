@@ -1387,6 +1387,24 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
 
     else()
         if (BUILD_EDITOR)
+            # The editor's logic with no window: project, undo history and its commands, asset import
+            add_library(ColumbaEditorCore STATIC
+                src/Editor/Core/history.cpp
+                src/Editor/Core/commands.cpp
+            )
+
+            target_include_directories(ColumbaEditorCore PUBLIC src/Editor)
+            target_link_libraries(ColumbaEditorCore PUBLIC ColumbaEngine)
+
+            add_executable(test_editor test/maintest.cc)
+
+            target_sources(test_editor PRIVATE
+                test/editor/history.cc
+            )
+
+            target_include_directories(test_editor PRIVATE test test/editor)
+            target_link_libraries(test_editor PRIVATE gtest gtest_main ColumbaEditorCore)
+
             add_executable(ColumbaEngineEditor src/main.cpp)
 
             target_include_directories(ColumbaEngineEditor PUBLIC src/Editor)
@@ -1400,7 +1418,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
                 src/Editor/Gui/projectmanager.cpp
             )
 
-            target_link_libraries(ColumbaEngineEditor PRIVATE ColumbaEngine)
+            target_link_libraries(ColumbaEngineEditor PRIVATE ColumbaEditorCore)
         endif()
 
         add_executable(GameOff examples/GameOff/main.cpp)

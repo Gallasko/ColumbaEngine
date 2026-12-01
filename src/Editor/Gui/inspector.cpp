@@ -514,7 +514,7 @@ namespace pg
 
             for (const auto& compRef : currentEnt->componentList)
             {
-                auto typeName = ecsRef->getComponentRegistry()->getComponentTypeName(compRef.getId());
+                auto typeName = ecsRef->getComponentRegistry()->getComponentTypeName(compRef);
                 if (not ComponentProxyRegistry::instance().hasMetadata(typeName))
                     continue;
 

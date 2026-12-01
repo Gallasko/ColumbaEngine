@@ -21,9 +21,8 @@ namespace pg
 
         makeTTFText(this, 80, 175, 0, "res/font/Inter/static/Inter_28pt-Light.ttf", "Start:", 0.4);
 
-        auto text = makeTTFText(this, 100, 220, 0, "res/font/Inter/static/Inter_28pt-Italic.ttf", "Create Project...", 0.5, {255.0f, 0.0f, 0.0f, 255.0f});
+        makeTTFText(this, 100, 220, 0, "res/font/Inter/static/Inter_28pt-Italic.ttf", "Create Project...", 0.5, {255.0f, 0.0f, 0.0f, 255.0f});
 
-        ecsRef->attach<MouseLeftClickComponent>(text.entity, makeCallable<CreateNewProject>());
 
         makeTTFText(this, 100, 250, 0, "res/font/Inter/static/Inter_28pt-Italic.ttf", "Open Project...", 0.5);
 

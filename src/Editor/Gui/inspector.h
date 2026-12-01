@@ -8,6 +8,7 @@
 #include "UI/textinput.h"
 #include "UI/prefab.h"
 #include "Input/keyconfig.h"
+#include "Compiler/componentproxy.h"
 
 namespace pg
 {
