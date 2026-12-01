@@ -6,6 +6,7 @@
 #include "Interpreter/expression.h"
 #include "Interpreter/statement.h"
 #include "Interpreter/typespec.h"
+#include "Compiler/vm.h"
 
 #include <set>
 
@@ -204,8 +205,13 @@ namespace pg
                         return element;
                     }
 
-                    void writeInto(const Type& container, const Type& value)
+                    void writeInto(const Type& container, const Type& value, const Expression* at)
                     {
+                        // Into a list or table a specifier typed: what is written must already be its type
+                        // (TypeInferencePass checks it)
+                        if (at and container.element and container.sites.empty())
+                            typedWrite(at, *container.element, value);
+
                         for (uint32_t site : container.sites)
                         {
                             if (not escaped.count(site))
@@ -215,6 +221,29 @@ namespace pg
                         // Stored where this function does not follow: what it holds is reached from there
                         if (container.sites.empty() or (container.kinds & Type::Unknown))
                             escape(value);
+                    }
+
+                    void typedWrite(const Expression* at, const Type& element, const Type& written)
+                    {
+                        for (auto& w : out.typedWrites)
+                        {
+                            if (w.at == at)
+                            {
+                                w.written = w.written.join(written);
+                                return;
+                            }
+                        }
+
+                        out.typedWrites.push_back(TypedWrite{at, element, written});
+                    }
+
+                    void callFact(const CallExpression* c, CallFact::What what, const std::string& name, const std::string& why = "")
+                    {
+                        for (const auto& f : out.calls)
+                            if (f.call == c)
+                                return;
+
+                        out.calls.push_back(CallFact{c, what, name, why});
                     }
 
                     void escape(const Type& value)
@@ -293,6 +322,21 @@ namespace pg
 
                     static uint16_t numeric(const Type& t) { return t.kinds & (Type::Int | Type::Float); }
 
+                    static Type typeOfElement(UnionType type)
+                    {
+                        switch (type)
+                        {
+                            case UnionType::INT:
+                            case UnionType::SIZE_T: return Type::of(Type::Int);
+                            case UnionType::FLOAT:
+                            case UnionType::DOUBLE: return Type::of(Type::Float);
+                            case UnionType::BOOL:   return Type::of(Type::Bool);
+                            case UnionType::STRING: return Type::of(Type::String);
+                        }
+
+                        return Type::of(Type::Unknown);
+                    }
+
                     Type arithmetic(TokenType op, const Type& left, const Type& right)
                     {
                         const Type a = left.withoutNone();
@@ -340,19 +384,7 @@ namespace pg
                         switch (e->kind())
                         {
                             case AstKind::Atom:
-                            {
-                                switch (std::static_pointer_cast<Atom>(e)->value.type)
-                                {
-                                    case UnionType::INT:
-                                    case UnionType::SIZE_T: return Type::of(Type::Int);
-                                    case UnionType::FLOAT:
-                                    case UnionType::DOUBLE: return Type::of(Type::Float);
-                                    case UnionType::BOOL:   return Type::of(Type::Bool);
-                                    case UnionType::STRING: return Type::of(Type::String);
-                                }
-
-                                return Type::of(Type::Unknown);
-                            }
+                                return typeOfElement(std::static_pointer_cast<Atom>(e)->value.type);
 
                             case AstKind::NoneAtom:
                                 return Type::of(Type::None);
@@ -451,7 +483,7 @@ namespace pg
                                 const Type object = expression(s->object);
                                 expression(s->index);
                                 const Type value = expression(s->value);
-                                writeInto(object, value);
+                                writeInto(object, value, e.get());
                                 return value;
                             }
 
@@ -469,7 +501,7 @@ namespace pg
                                 auto s = std::static_pointer_cast<Set>(e);
                                 const Type object = expression(s->object);
                                 const Type value = expression(s->value);
-                                writeInto(object, value);
+                                writeInto(object, value, e.get());
                                 return value;
                             }
 
@@ -528,16 +560,86 @@ namespace pg
                             if (entry.key)
                                 expression(entry.key);
 
-                            writeInto(t, expression(entry.value));
+                            writeInto(t, expression(entry.value), nullptr);
                         }
 
                         return t;
                     }
 
-                    // A global read: unknown here (a global may change anywhere)
-                    Type global(const std::string&)
+                    // A global read: a top-level const of a literal, or a native variable (PI), has its
+                    // value's type; any other global may change anywhere: unknown
+                    Type global(const std::string& name)
                     {
+                        if (const Type* known = program.constType(name))
+                            return *known;
+
+                        const auto& view = program.program();
+
+                        if (view.poisoned.count(name) or view.defined.count(name) or not program.vm())
+                            return Type::of(Type::Unknown);
+
+                        for (const auto& [module, data] : program.vm()->nativeModules)
+                        {
+                            const auto it = data.variables.find(name);
+
+                            if (it != data.variables.end())
+                                return typeOfElement(it->second.type);
+                        }
+
+                        const Value value = program.vm()->findGlobal(name);
+
+                        if (IS_INT(value))    return Type::of(Type::Int);
+                        if (IS_DOUBLE(value)) return Type::of(Type::Float);
+                        if (IS_BOOL(value))   return Type::of(Type::Bool);
+                        if (IS_STRING(value)) return Type::of(Type::String);
+
                         return Type::of(Type::Unknown);
+                    }
+
+                    // A parameter of a signature takes the argument: its kinds (none aside) fit, a float takes an int
+                    static bool accepts(const Type& parameter, const Type& argument)
+                    {
+                        if (parameter.kinds & Type::Unknown)
+                            return true;
+
+                        const uint16_t given = argument.withoutNone().kinds;
+
+                        if (given == 0)
+                            return true;
+
+                        const uint16_t allowed = parameter.kinds | ((parameter.kinds & Type::Float) ? Type::Int : 0);
+
+                        return (given & ~allowed) == 0;
+                    }
+
+                    // A list given to a script function: a list of its elements (the callee does not see the site)
+                    Type passed(const Type& t)
+                    {
+                        return t.sites.empty() ? t : resolved(t);
+                    }
+
+                    // push, insert, pop, removeAt, len on a list: what they give, the list not escaping
+                    std::optional<Type> listNative(const std::string& name, const Type& list, const std::vector<Type>& rest, const Expression* at)
+                    {
+                        if (name == "push" and rest.size() == 1)
+                        {
+                            writeInto(list, rest[0], at);
+                            return Type::of(Type::None);
+                        }
+
+                        if (name == "insert" and rest.size() == 2)
+                        {
+                            writeInto(list, rest[1], at);
+                            return Type::of(Type::None);
+                        }
+
+                        if ((name == "pop" and rest.empty()) or (name == "removeAt" and rest.size() == 1))
+                            return elementOf(list.withoutNone()).join(Type::of(Type::None));
+
+                        if (name == "len" and rest.empty())
+                            return Type::of(Type::Int);
+
+                        return std::nullopt;
                     }
 
                     Type call(const std::shared_ptr<CallExpression>& c)
@@ -547,52 +649,152 @@ namespace pg
                         for (auto queue = c->args; not queue.empty(); queue.pop())
                             args.push_back(queue.front());
 
-                        // The method form `xs.push(v)` on a list
+                        // The method form `xs.push(v)`: a list's, else a call of what the field holds
                         if (c->caller and c->caller->kind() == AstKind::Get)
                         {
                             auto get = std::static_pointer_cast<Get>(c->caller);
-                            const std::string& method = get->name.text;
+                            const Type object = expression(get->object);
 
-                            if ((method == "push" and args.size() == 1) or (method == "insert" and args.size() == 2))
+                            std::vector<Type> rest;
+
+                            for (const auto& a : args)
+                                rest.push_back(expression(a));
+
+                            record(c->caller.get(), Type::of(Type::Function));
+
+                            const bool aList = (object.kinds & Type::List) and not (object.kinds & ~(Type::List | Type::None));
+
+                            if (aList)
                             {
-                                const Type list = expression(get->object);
-                                record(c->caller.get(), Type::of(Type::Function));
-
-                                Type value;
-
-                                for (const auto& a : args)
-                                    value = expression(a);
-
-                                writeInto(list, value);
-                                return Type::of(Type::None);
+                                if (auto given = listNative(get->name.text, object, rest, c.get()))
+                                {
+                                    callFact(c.get(), CallFact::What::ListNative, get->name.text);
+                                    return *given;
+                                }
                             }
+
+                            callFact(c.get(), CallFact::What::Value, get->name.text);
+
+                            for (const auto& r : rest)
+                                escape(r);
+
+                            return Type::of(Type::Unknown);
                         }
 
-                        // `push(xs, v)`, `insert(xs, i, v)` and their `__` forms
-                        if (c->caller and c->caller->kind() == AstKind::Var and not env.find(std::static_pointer_cast<Var>(c->caller)->name.text))
-                        {
-                            const std::string& name = std::static_pointer_cast<Var>(c->caller)->name.text;
+                        const bool named = c->caller and c->caller->kind() == AstKind::Var;
+                        const std::string name = named ? std::static_pointer_cast<Var>(c->caller)->name.text : "";
 
-                            if ((isListMethod(name, "push") and args.size() == 2) or (isListMethod(name, "insert") and args.size() == 3))
-                            {
-                                record(c->caller.get(), Type::of(Type::Function));
-
-                                const Type list = expression(args.front());
-                                Type value;
-
-                                for (size_t i = 1; i < args.size(); ++i)
-                                    value = expression(args[i]);
-
-                                writeInto(list, value);
-                                return Type::of(Type::None);
-                            }
-                        }
-
-                        // Anything else is not followed: what it is given escapes
-                        expression(c->caller);
+                        std::vector<Type> given;
 
                         for (const auto& a : args)
-                            escape(expression(a));
+                            given.push_back(expression(a));
+
+                        // A local, a field, anything not a name: a call of a value
+                        if (not named or env.find(name))
+                        {
+                            if (c->caller)
+                                expression(c->caller);
+
+                            callFact(c.get(), CallFact::What::Value, name);
+
+                            for (const auto& g : given)
+                                escape(g);
+
+                            return Type::of(Type::Unknown);
+                        }
+
+                        record(c->caller.get(), Type::of(Type::Function));
+
+                        const auto& view = program.program();
+
+                        // A script function: compiled along when defined once and never written
+                        if (view.defined.count(name))
+                        {
+                            const auto fn = view.functions.find(name);
+
+                            if (view.defined.at(name) != 1 or view.poisoned.count(name) or fn == view.functions.end())
+                            {
+                                callFact(c.get(), CallFact::What::Unknown, name, "is not a function it can compile");
+
+                                for (const auto& g : given)
+                                    escape(g);
+
+                                return Type::of(Type::Unknown);
+                            }
+
+                            callFact(c.get(), CallFact::What::Script, name);
+
+                            std::vector<Type> parameters;
+
+                            for (const auto& g : given)
+                            {
+                                // What it is given is not known yet (a loop's first round): wait for it
+                                if (g.kinds == 0)
+                                    return Type();
+
+                                parameters.push_back(passed(g));
+                            }
+
+                            const FunctionStatement& callee = *fn->second;
+
+                            if (FunctionTypes* running = program.typing(callee, parameters))
+                            {
+                                if (callee.returnType)
+                                    return Type::fromSpec(*callee.returnType);
+
+                                running->recursive = true;
+                                return Type::of(Type::Unknown);
+                            }
+
+                            return program.typeOf(callee, parameters).returns;
+                        }
+
+                        // push(xs, v), __push(xs, v) and the other list natives
+                        const std::string plain = name.rfind("__", 0) == 0 ? name.substr(2) : name;
+
+                        if (not given.empty() and (plain == "push" or plain == "insert" or plain == "pop" or plain == "removeAt" or plain == "len"))
+                        {
+                            const Type list = given.front();
+
+                            if ((list.kinds & Type::List) and not (list.kinds & ~(Type::List | Type::None)))
+                            {
+                                const std::vector<Type> rest(given.begin() + 1, given.end());
+
+                                if (auto result = listNative(plain, list, rest, c.get()))
+                                {
+                                    callFact(c.get(), CallFact::What::ListNative, name);
+                                    return *result;
+                                }
+                            }
+                        }
+
+                        // A native, by its signature
+                        const NativeSignature* signature = program.signatureOf(name);
+
+                        for (const auto& g : given)
+                            escape(g);
+
+                        if (not signature)
+                        {
+                            callFact(c.get(), CallFact::What::Unknown, name, "has no signature");
+                            return Type::of(Type::Unknown);
+                        }
+
+                        callFact(c.get(), CallFact::What::Native, name);
+
+                        for (const auto& overload : signature->overloads)
+                        {
+                            if (overload.parameters.size() != given.size())
+                                continue;
+
+                            bool fits = true;
+
+                            for (size_t i = 0; i < given.size() and fits; ++i)
+                                fits = accepts(overload.parameters[i], given[i]);
+
+                            if (fits)
+                                return overload.result;
+                        }
 
                         return Type::of(Type::Unknown);
                     }
@@ -624,7 +826,7 @@ namespace pg
 
                                     // A list converted where it stands holds the specifier's elements
                                     if (spec.element)
-                                        writeInto(value, *spec.element);
+                                        writeInto(value, *spec.element, nullptr);
 
                                     declare(v->name.text, spec, true);
                                 }
@@ -843,6 +1045,22 @@ namespace pg
                     }
                 };
 
+                // What each parameter is for this call: its specifier's type, else what it is given, else unknown
+                std::vector<Type> effective(const FunctionStatement& f, const std::vector<Type>& given)
+                {
+                    std::vector<Type> out;
+                    size_t index = 0;
+
+                    for (auto params = f.parameters; not params.empty(); params.pop(), ++index)
+                    {
+                        const TypeSpecPtr spec = index < f.parameterTypes.size() ? f.parameterTypes[index] : nullptr;
+
+                        out.push_back(spec ? Type::fromSpec(*spec) : index < given.size() ? given[index] : Type::of(Type::Unknown));
+                    }
+
+                    return out;
+                }
+
                 std::string keyOf(const std::vector<Type>& parameters)
                 {
                     std::string key;
@@ -854,12 +1072,75 @@ namespace pg
                 }
             }
 
-            ProgramTypes::ProgramTypes(VM* vm, const ProgramView& program) : vmPtr(vm), view(std::make_unique<ProgramView>(program)) {}
+            ProgramTypes::ProgramTypes(VM* vm, const ProgramView& program, const std::queue<std::shared_ptr<Statement>>* statements) : vmPtr(vm), view(std::make_unique<ProgramView>(program))
+            {
+                if (not statements)
+                    return;
+
+                // A top-level `const NAME = <literal>`: a const promises it never changes
+                for (auto scan = *statements; not scan.empty(); scan.pop())
+                {
+                    const auto& s = scan.front();
+
+                    if (not s or s->kind() != AstKind::VariableStatement)
+                        continue;
+
+                    auto v = std::static_pointer_cast<VariableStatement>(s);
+
+                    if (v->isConst and v->expr and v->expr->kind() == AstKind::Atom)
+                    {
+                        Type t;
+
+                        switch (std::static_pointer_cast<Atom>(v->expr)->value.type)
+                        {
+                            case UnionType::INT:
+                            case UnionType::SIZE_T: t = Type::of(Type::Int); break;
+                            case UnionType::FLOAT:
+                            case UnionType::DOUBLE: t = Type::of(Type::Float); break;
+                            case UnionType::BOOL:   t = Type::of(Type::Bool); break;
+                            case UnionType::STRING: t = Type::of(Type::String); break;
+                        }
+
+                        consts[v->name.text] = v->type ? Type::fromSpec(*v->type) : t;
+                    }
+                }
+            }
+
+            FunctionTypes* ProgramTypes::typing(const FunctionStatement& f, const std::vector<Type>& parameters)
+            {
+                const auto key = std::make_pair(&f, keyOf(effective(f, parameters)));
+
+                if (not inProgress.count(key))
+                    return nullptr;
+
+                return typed.at(key).get();
+            }
+
+            const Type* ProgramTypes::constType(const std::string& name) const
+            {
+                const auto it = consts.find(name);
+
+                return it == consts.end() ? nullptr : &it->second;
+            }
+
+            const NativeSignature* ProgramTypes::signatureOf(const std::string& name)
+            {
+                auto it = signatures.find(name);
+
+                if (it == signatures.end())
+                {
+                    const std::string text = vmPtr ? vmPtr->nativeSignatureOf(name) : "";
+                    it = signatures.emplace(name, text.empty() ? std::nullopt : parseSignature(text)).first;
+                }
+
+                return it->second ? &*it->second : nullptr;
+            }
 
             ProgramTypes::~ProgramTypes() = default;
 
-            const FunctionTypes& ProgramTypes::typeOf(const FunctionStatement& f, const std::vector<Type>& parameters)
+            const FunctionTypes& ProgramTypes::typeOf(const FunctionStatement& f, const std::vector<Type>& given)
             {
+                const std::vector<Type> parameters = effective(f, given);
                 const auto key = std::make_pair(&f, keyOf(parameters));
 
                 auto it = typed.find(key);
@@ -875,7 +1156,9 @@ namespace pg
                 typed.emplace(key, std::move(types));
                 order.push_back(&out);
 
+                inProgress.insert(key);
                 FunctionTyper(*this, out).run(f);
+                inProgress.erase(key);
 
                 return out;
             }

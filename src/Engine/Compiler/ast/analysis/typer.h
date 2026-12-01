@@ -18,6 +18,9 @@
 
 #include <map>
 #include <memory>
+#include <queue>
+#include <set>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -25,6 +28,8 @@
 namespace pg
 {
     class Expression;
+    class Statement;
+    struct CallExpression;
     struct FunctionStatement;
     struct VM;
 
@@ -34,6 +39,25 @@ namespace pg
 
         namespace analysis
         {
+            // What a call of the function runs, as far as the typer can tell
+            struct CallFact
+            {
+                enum class What { Script, Native, ListNative, Value, Unknown };
+
+                const CallExpression* call = nullptr;
+                What what = What::Unknown;
+                std::string name;  // the function called, or the method's name
+                std::string why;   // Unknown only: "is not a function it can compile", "has no signature"
+            };
+
+            // A write into a list or table whose element type a specifier fixed: what it holds, what is written
+            struct TypedWrite
+            {
+                const Expression* at = nullptr;
+                Type element;
+                Type written;
+            };
+
             struct FunctionTypes
             {
                 const FunctionStatement* function = nullptr;
@@ -43,12 +67,15 @@ namespace pg
                 std::map<std::string, Type> locals;                       // each local name: join of every value it held
                 std::vector<Type> sites;                                  // element type of each list/table literal, by site id
                 bool recursive = false;                                   // it reached itself with no return type
+                std::vector<CallFact> calls;                              // each call once, in the order first met
+                std::vector<TypedWrite> typedWrites;                      // each write once, `written` joined over rounds
             };
 
             class ProgramTypes
             {
             public:
-                ProgramTypes(VM* vm, const ProgramView& program);
+                // `statements`: the file's top-level ones, for its consts (none: no const is known)
+                ProgramTypes(VM* vm, const ProgramView& program, const std::queue<std::shared_ptr<Statement>>* statements = nullptr);
                 ~ProgramTypes();
 
                 // `f` typed with these parameter types (a parameter with a specifier always takes its
@@ -61,12 +88,25 @@ namespace pg
                 VM* vm() const { return vmPtr; }
                 const ProgramView& program() const { return *view; }
 
+                // A specialization being typed right now (a call reaching it is recursion), and its facts
+                FunctionTypes* typing(const FunctionStatement& f, const std::vector<Type>& parameters);
+
+                // A top-level `const NAME = <literal>` of the file: the literal's type (nullptr: none)
+                const Type* constType(const std::string& name) const;
+
+                // A native's parsed signature, nullptr when it declares none (parsed once a name)
+                const NativeSignature* signatureOf(const std::string& name);
+
             private:
                 VM* vmPtr;
                 std::unique_ptr<ProgramView> view;
 
                 std::map<std::pair<const FunctionStatement*, std::string>, std::unique_ptr<FunctionTypes>> typed;
                 std::vector<const FunctionTypes*> order;
+                std::set<std::pair<const FunctionStatement*, std::string>> inProgress;
+
+                std::map<std::string, Type> consts;
+                std::map<std::string, std::optional<NativeSignature>> signatures;
             };
         }
     }

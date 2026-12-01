@@ -160,7 +160,7 @@ namespace pg
                     EXPECT_FALSE(parser.hasError()) << source;
 
                     program = std::make_unique<ast::ProgramView>(ast::readProgram(&vm, statements));
-                    types = std::make_unique<ProgramTypes>(&vm, *program);
+                    types = std::make_unique<ProgramTypes>(&vm, *program, &statements);
 
                     for (auto scan = statements; not scan.empty(); scan.pop())
                     {
@@ -305,6 +305,99 @@ namespace pg
         {
             Typed t("var keep = 0\nfun f() { var xs = [1]\nkeep = xs\nvar y = xs[0]\nreturn y }\n", "f");
             EXPECT_EQ(t.returns(), "unknown");
+        }
+
+        // ---------------------------------------------------------------------------------------
+        // Calls
+        // ---------------------------------------------------------------------------------------
+
+        namespace
+        {
+            const CallFact* callNamed(const FunctionTypes& f, const std::string& name)
+            {
+                for (const auto& c : f.calls)
+                    if (c.name == name)
+                        return &c;
+
+                return nullptr;
+            }
+        }
+
+        TEST(TypeInference, NativeResults)
+        {
+            Typed t("fun f(x: float, n: int) { var a = sqrt(x)\nvar b = abs(n)\nvar c = abs(x)\nvar d = len([1])\nreturn a }\n", "f");
+            EXPECT_EQ(t.local("a"), "float");
+            EXPECT_EQ(t.local("b"), "int");
+            EXPECT_EQ(t.local("c"), "float");
+            EXPECT_EQ(t.local("d"), "int");
+        }
+
+        TEST(TypeInference, ScriptCalleesAreSpecialized)
+        {
+            Typed t("fun key(a, b) { return a * 10000 + b }\nfun f(x: int, y: float) { var k = key(x, x)\nvar m = key(x, y)\nreturn k }\n", "f");
+            EXPECT_EQ(t.local("k"), "int");
+            EXPECT_EQ(t.local("m"), "float");
+            EXPECT_EQ(t.types->all().size(), 3u);
+        }
+
+        TEST(TypeInference, RecursionNeedsAReturnType)
+        {
+            Typed bare("fun r(n: int) { if (n < 1) { return 0 }\nreturn r(n - 1) }\n", "r");
+            EXPECT_TRUE(bare.f->recursive);
+
+            Typed typed("fun r(n: int): int { if (n < 1) { return 0 }\nreturn r(n - 1) }\n", "r");
+            EXPECT_FALSE(typed.f->recursive);
+            EXPECT_EQ(typed.returns(), "int");
+        }
+
+        TEST(TypeInference, CallFacts)
+        {
+            Typed t("var h = 5\nfun g(x) { return x }\ng = 7\nfun f(p) { var a = g(1)\nvar b = nope(1)\nvar c = p(1)\nreturn a }\n", "f");
+
+            const CallFact* g = callNamed(*t.f, "g");
+            ASSERT_NE(g, nullptr);
+            EXPECT_EQ(g->what, CallFact::What::Unknown);
+            EXPECT_EQ(g->why, "is not a function it can compile");
+
+            const CallFact* nope = callNamed(*t.f, "nope");
+            ASSERT_NE(nope, nullptr);
+            EXPECT_EQ(nope->what, CallFact::What::Unknown);
+            EXPECT_EQ(nope->why, "has no signature");
+
+            const CallFact* p = callNamed(*t.f, "p");
+            ASSERT_NE(p, nullptr);
+            EXPECT_EQ(p->what, CallFact::What::Value);
+        }
+
+        TEST(TypeInference, PopAndPush)
+        {
+            Typed t("fun f() { var xs = [1.5]\nvar a = pop(xs)\nxs.push(2.5)\nreturn a }\n", "f");
+            EXPECT_EQ(t.returns(), "float?");
+        }
+
+        TEST(TypeInference, TypedWritesAreRecorded)
+        {
+            Typed t("fun f(xs: [float]) { xs.push(1)\nxs[0] = 2.5 }\n", "f");
+            ASSERT_EQ(t.f->typedWrites.size(), 2u);
+
+            // In the order written
+            bool sawInt = false;
+
+            for (const auto& w : t.f->typedWrites)
+            {
+                EXPECT_EQ(w.element.text(), "float");
+                sawInt = sawInt or w.written.text() == "int";
+            }
+
+            EXPECT_TRUE(sawInt);
+        }
+
+        TEST(TypeInference, GlobalsRead)
+        {
+            Typed t("import \"math\"\nconst R = 40.0\nvar w = 3\nfun f() { var a = R * 2\nvar b = PI\nvar c = w\nreturn a }\n", "f");
+            EXPECT_EQ(t.local("a"), "float");
+            EXPECT_EQ(t.local("b"), "float");
+            EXPECT_EQ(t.local("c"), "unknown");
         }
     }
 }
