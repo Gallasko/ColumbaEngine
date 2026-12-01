@@ -58,6 +58,9 @@ namespace pg
 
     namespace detail
     {
+        /** @brief Throws when no system owns the script component `name`: attaching it would have no storage */
+        void requireOwnedComponent(EntitySystem* ecs, const std::string& name);
+
         // Argument readers for the attach handlers. The caller checks that index is within the arguments
         inline float extractFloatArg(Value* args, int index = 0)
         {

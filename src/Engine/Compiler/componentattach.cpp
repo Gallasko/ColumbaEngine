@@ -13,6 +13,12 @@ namespace pg
 
     namespace detail
     {
+        void requireOwnedComponent(EntitySystem* ecs, const std::string& name)
+        {
+            if (not ecs->getComponentRegistry()->hasStandardComponent(name))
+                throw std::runtime_error("no system owns the component '" + name + "': own it with createSystem(...).ownComponent(\"" + name + "\")");
+        }
+
         NativeFn createAttachCompFunction(Entity* entity, EntitySystem* ecsRef)
         {
             return [entity, ecsRef](VM* vm, int argCount, Value* args) -> Value {
@@ -30,7 +36,9 @@ namespace pg
                 if (handler)
                     return makeBoolValue(handler(vm, ecsRef, entity, argCount - 1, args + 1));
 
-                // Anything else becomes a StandardComponent holding the key / value pairs as properties
+                // Anything else becomes a StandardComponent holding the key / value pairs as properties, in the storage of the system owning it
+                requireOwnedComponent(ecsRef, componentName);
+
                 CompRef<StandardComponent> component = ecsRef->_attach(entity, componentName);
 
                 for (int i = 1; i < argCount; i += 2)

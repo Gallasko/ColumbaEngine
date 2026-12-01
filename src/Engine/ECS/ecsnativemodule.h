@@ -755,6 +755,8 @@ namespace pg
                 if (auto handler = ComponentAttachRegistry::instance().findHandler(componentName))
                     return makeBoolValue(handler(vm, ecsRefCopy, entity, argCount - 2, args + 2));
 
+                detail::requireOwnedComponent(ecsRefCopy, componentName);
+
                 // Build the properties for the StandardComponent from key-value pairs
                 std::vector<std::pair<std::string, ElementType>> properties;
 

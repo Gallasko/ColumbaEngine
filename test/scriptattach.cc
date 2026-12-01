@@ -200,5 +200,54 @@ namespace pg
             // Not the white default the draw call would be built from for a frame
             expectColors(spy->colorsAtEntry, 10.0f, 20.0f, 30.0f, 40.0f);
         }
+
+        TEST(script_attach_test, an_unowned_component_is_an_error)
+        {
+            MockLogger logger;
+
+            AttachFixture fixture;
+
+            auto result = fixture.vm->interpretFromText(
+                "import \"ecs\"\n"
+                "var e = createEntity()\n"
+                "e.attachComp(\"Nobody\", \"x\", 1)\n");
+
+            EXPECT_EQ(result, InterpretResult::RUNTIME_ERROR);
+            EXPECT_NE(logger.getLastMessage().message.find("no system owns the component 'Nobody'"), std::string::npos) << logger.getLastMessage().message;
+        }
+
+        TEST(script_attach_test, an_unowned_component_is_an_error_from_the_module_too)
+        {
+            MockLogger logger;
+
+            AttachFixture fixture;
+
+            auto result = fixture.vm->interpretFromText(
+                "import \"ecs\"\n"
+                "var e = createEntity()\n"
+                "attachComp(e, \"Nobody\", \"x\", 1)\n");
+
+            EXPECT_EQ(result, InterpretResult::RUNTIME_ERROR);
+        }
+
+        TEST(script_attach_test, an_owned_component_still_attaches)
+        {
+            MockLogger logger;
+
+            AttachFixture fixture;
+
+            auto result = fixture.vm->interpretFromText(
+                "import \"ecs\"\n"
+                "createSystem(\"Owner\").ownComponent(\"Somebody\").build()\n"
+                "var e = createEntity()\n"
+                "e.attachComp(\"Somebody\", \"x\", 1)\n"
+                "var id = e.__entityId\n");
+
+            ASSERT_EQ(result, InterpretResult::OK) << logger.getLastMessage().message;
+
+            auto somebody = fixture.ecs.getComponent("Somebody", fixture.entityOf("id")->id);
+            ASSERT_NE(somebody, nullptr);
+            EXPECT_EQ(somebody->get<int>("x"), 1);
+        }
     }
 }
