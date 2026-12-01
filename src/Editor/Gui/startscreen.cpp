@@ -19,6 +19,7 @@
 
 #include "Gui/editortheme.h"
 #include "Gui/sceneview.h"
+#include "Gui/assetpanel.h"
 
 namespace pg
 {
@@ -154,6 +155,9 @@ namespace pg
             project = opened;
             hideStartScreen();
 
+            for (const auto& asset : opened.file.assets)
+                loadedAtOpen.insert(asset.name);
+
             if (not opened.file.scene.empty())
                 loadScene(*ecsRef, *project, session, opened.file.scene);
             else
@@ -166,6 +170,7 @@ namespace pg
             savePreferences(preferencesPath(), preferences);
 
             ecsRef->sendEvent(GameFrameSize{static_cast<float>(opened.file.width), static_cast<float>(opened.file.height)});
+            ecsRef->sendEvent(ProjectOpened{});
             applyGrid();
 
             titleShown = false;

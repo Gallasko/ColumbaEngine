@@ -22,6 +22,7 @@
 #include "Gui/entitylist.h"
 #include "Gui/sceneview.h"
 #include "Gui/startscreen.h"
+#include "Gui/assetpanel.h"
 
 #include "Scene/scenemanager.h"
 
@@ -116,9 +117,6 @@ EditorApp::EditorApp(const std::string &appName, const std::string& projectFolde
         // The open project and its scene; the start screen until one is open
         ecs.createSystem<ProjectSystem>(window.masterRenderer, &window.windowRequests);
 
-        if (not projectFolder.empty())
-            ecs.sendEvent(OpenProjectEvent{projectFolder});
-
         ecs.createSystem<ConfiguredKeySystem<EditorKeyConfig>>(scancodeMap);
 
         // ecs.createSystem<FpsSystem>();
@@ -206,11 +204,18 @@ EditorApp::EditorApp(const std::string &appName, const std::string& projectFolde
         // The scene view's camera, game frame and grid: scene entities draw through it
         ecs.createSystem<SceneCameraSystem>(window.masterRenderer, 1280.0f, 720.0f);
 
+        // The project's assets, along the bottom of the scene view
+        ecs.createSystem<AssetPanel>(window.masterRenderer);
+
         ecs.createSystem<EntityFinder>();
         ecs.createSystem<DragSystem>();
         ecs.createSystem<EntityListSystem>();
 
         ecs.createSystem<FoldCardSystem>();
+
+        // Last: during setup an event is handled at once, so every system that hears of the project must exist
+        if (not projectFolder.empty())
+            ecs.sendEvent(OpenProjectEvent{projectFolder});
 
         ecs.dumbTaskflow(false, "graph.dot");
     });

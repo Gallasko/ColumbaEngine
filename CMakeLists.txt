@@ -1394,6 +1394,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
                 src/Editor/Core/editorcore.cpp
                 src/Editor/Core/editorproject.cpp
                 src/Editor/Core/scenesession.cpp
+                src/Editor/Core/assetimport.cpp
             )
 
             target_include_directories(ColumbaEditorCore PUBLIC src/Editor)
@@ -1406,6 +1407,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
                 test/editor/editorcore.cc
                 test/editor/project.cc
                 test/editor/snapping.cc
+                test/editor/assetimport.cc
                 src/Editor/Gui/sceneview.cpp
             )
 
@@ -1425,6 +1427,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
                 src/Editor/Gui/projectmanager.cpp
                 src/Editor/Gui/sceneview.cpp
                 src/Editor/Gui/startscreen.cpp
+                src/Editor/Gui/assetpanel.cpp
             )
 
             target_link_libraries(ColumbaEngineEditor PRIVATE ColumbaEditorCore)

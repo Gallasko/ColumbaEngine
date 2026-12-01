@@ -15,6 +15,7 @@
 
 #include "inspector.h"
 #include "startscreen.h"
+#include "assetpanel.h"
 
 #include "Systems/coresystems.h"
 
@@ -68,6 +69,9 @@ namespace editor
 
         auto step = makeEditorText(ecsRef, themeManager, 190.0f, 5.0f, 12.0f, "light", "Step", 0.5);
         ecsRef->attach<MouseLeftClickComponent>(step.entity, makeCallable<AskGridStep>());
+
+        auto import = makeEditorText(ecsRef, themeManager, 250.0f, 5.0f, 12.0f, "light", "Import", 0.5);
+        ecsRef->attach<MouseLeftClickComponent>(import.entity, makeCallable<ImportAssetsDialog>());
 
         parent = ecsRef->createEntity();
         parentPos = ecsRef->attach<PositionComponent>(parent);

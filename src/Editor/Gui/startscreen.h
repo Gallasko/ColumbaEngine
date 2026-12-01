@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -70,6 +71,9 @@ namespace pg
             std::optional<EditorProject> project;
             SceneSession session;
             Preferences preferences;
+
+            /** @brief The assets the opening loaded (the asset panel loads the ones imported after) */
+            std::set<std::string> loadedAtOpen;
 
         private:
             void open(const std::string& folder);

@@ -187,6 +187,8 @@ struct SceneCameraSystem : public System<
 
     constant::Vector2D toWorld(float x, float y) const { return screenToWorld(view, x, y); }
 
+    float windowHeight() const { return screenHeight; }
+
     /** @brief A moved or resized edge lands on the grid, unless snapping is off or Alt is held */
     float snapValue(float value, const Input* input) const
     {
