@@ -212,7 +212,7 @@ Run it with `columba examples/Columba/samples/hooks/main.pg`.
 - a click adds a flock of 50;
 - the count and the window's `timings()` show at the top left.
 
-It starts with 2,000 boids. On the machine it was written on a step of the flock takes about 11 ms at that count.
+It starts with 2,000 boids. On the machine it was written on a step of the flock takes about 11 to 14 ms at that count. `examples/BoidsCpp` is the same sample in C++, built as `boids-cpp` next to `columba`, for comparison: its step takes about 1.5 ms at that count.
 
 `samples/tiles/` is a grid editor:
 - hold the left button over the grid to paint;

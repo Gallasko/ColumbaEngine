@@ -1597,6 +1597,15 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/res/font/Inter/OFL.txt $<TARGET_FILE_DIR:Columba>/res/font/OFL.txt
         )
 
+        # The boids sample in C++, next to columba to share its engine files and compare the two
+        add_executable(BoidsCpp examples/BoidsCpp/main.cpp)
+        set_target_properties(BoidsCpp PROPERTIES
+            OUTPUT_NAME boids-cpp
+            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/columba)
+        target_include_directories(BoidsCpp PUBLIC examples/BoidsCpp)
+        target_link_libraries(BoidsCpp PRIVATE ColumbaEngine)
+        add_dependencies(BoidsCpp Columba)
+
         add_executable(BlockBreaker examples/BlockBreaker/main.cpp)
 
         target_include_directories(BlockBreaker PUBLIC examples/BlockBreaker)
