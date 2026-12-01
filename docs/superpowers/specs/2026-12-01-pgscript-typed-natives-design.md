@@ -341,8 +341,10 @@ effects analysis has `BodyIR::dump()`.
 
 **Globals.**
 - A top-level `const NAME = <literal>` of the file has the literal's type, but only when the file
-  declares it once and assigns it nowhere, and when it was written `const` rather than inferred by
-  ProgramConstsPass (which runs at O3 only).
+  declares it once and assigns it nowhere.
+- A `var` that ProgramConstsPass proves a const counts too (O3 only). So at O3 a `native fun` reading
+  it compiles, while O0 asks for a specifier. That's the user's call (2026-12-01): an optimization
+  only O3 has is fine as long as it is sound and keeps the program's meaning.
 - A native variable (`PI`) has its value's type. Anything else is unknown, including a global the
   host defined. A read of an unknown global is told.
 

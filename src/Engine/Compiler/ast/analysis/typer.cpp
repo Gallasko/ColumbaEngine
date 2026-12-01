@@ -1188,9 +1188,9 @@ namespace pg
 
                     auto v = std::static_pointer_cast<VariableStatement>(s);
 
-                    // Written `const`: ProgramConstsPass infers more at O3 only, and whether a native fun
-                    // compiles must not depend on the level
-                    if (v->isConst and not v->inferredConst and v->expr and v->expr->kind() == AstKind::Atom and declarations[v->name.text] == 1 and not written.count(v->name.text))
+                    // Written `const`, or a `var` ProgramConstsPass proved one (at O3 only: an optimization
+                    // only O3 has is fine as long as it is sound, user 2026-12-01)
+                    if (v->isConst and v->expr and v->expr->kind() == AstKind::Atom and declarations[v->name.text] == 1 and not written.count(v->name.text))
                     {
                         Type t;
 

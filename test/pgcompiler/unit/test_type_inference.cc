@@ -628,7 +628,21 @@ namespace pg
 
         TEST(TypeReview, AGlobalReadIsTold)
         {
-            expectRefused("var G = 5\nnative fun f(): int { return G + 1 }\n", "'G' is unknown: give it a specifier");
+            // Written somewhere: unknown at every level
+            expectRefused("var G = 5\nfun bump() { G = 6 }\nnative fun f(): int { return G + 1 }\n", "'G' is unknown: give it a specifier");
+        }
+
+        TEST(TypeReview, AnInferredConstIsTrustedAtO3)
+        {
+            // Never written: ProgramConstsPass proves it a const at O3, where it is typed by its value
+            // (the user's call, 2026-12-01: an optimization that only O3 has is fine when it is sound)
+            const std::string source = "var G = 5\nnative fun f(): int { return G + 1 }\n";
+            std::string errors;
+
+            EXPECT_EQ(compileAt(source, VmOptimizationLevel::O3, errors), InterpretResult::OK) << errors;
+
+            EXPECT_EQ(compileAt(source, VmOptimizationLevel::O0, errors), InterpretResult::COMPILE_ERROR);
+            EXPECT_NE(errors.find("'G' is unknown: give it a specifier"), std::string::npos) << errors;
         }
 
         TEST(TypeReview, AListGivenToATypedParameterIsNotKnownAfter)
