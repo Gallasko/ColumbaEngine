@@ -16,6 +16,7 @@
 #include "inspector.h"
 #include "startscreen.h"
 #include "assetpanel.h"
+#include "sceneview.h"
 
 #include "Systems/coresystems.h"
 
@@ -177,7 +178,9 @@ namespace editor
 
     void ContextMenu::onProcessEvent(const CreateElement& event)
     {
-        const float x = currentX, y = currentY;
+        // Where the menu opened, in the scene's world and on the grid
+        const auto placed = scenePlacement(ecsRef, currentX, currentY);
+        const float x = placed.x, y = placed.y;
 
         EntityRef entity;
         std::string label;

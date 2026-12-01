@@ -52,7 +52,6 @@ namespace pg
                 ASSERT_TRUE(project.save(error)) << error;
 
                 EditorFixture editor;
-                editor.ecs.createSystem<Texture2DComponentSystem>(&editor.renderer);
                 auto ttf = editor.ecs.createSystem<TTFTextSystem>(&editor.renderer);
                 editor.run();
 
@@ -104,7 +103,6 @@ namespace pg
                 EXPECT_EQ(reopened.file.width, 800);
 
                 EditorFixture reader;
-                reader.ecs.createSystem<Texture2DComponentSystem>(&reader.renderer);
                 reader.ecs.createSystem<TTFTextSystem>(&reader.renderer);
                 reader.run();
 

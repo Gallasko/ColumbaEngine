@@ -98,6 +98,9 @@ namespace pg
 
             bool titleDirty = false;
             bool titleShown = false;
+
+            /** @brief The first pass ran: a project opened now relaunches the editor */
+            bool setupDone = false;
         };
     }
 }

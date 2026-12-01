@@ -41,6 +41,8 @@ namespace pg
 
         void ProjectSystem::execute()
         {
+            setupDone = true;
+
             if (not project)
                 return;
 
@@ -65,6 +67,13 @@ namespace pg
                 if (askToSave())
                     relaunch(event.folder);
 
+                return;
+            }
+
+            // Past setup the project's components cannot join the running ECS: the editor starts again on it
+            if (setupDone)
+            {
+                relaunch(event.folder);
                 return;
             }
 

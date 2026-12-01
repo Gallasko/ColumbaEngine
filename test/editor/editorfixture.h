@@ -11,6 +11,7 @@
 #include "Scene/scenemanager.h"
 #include "2D/position.h"
 #include "2D/simple2dobject.h"
+#include "2D/texture.h"
 
 namespace pg
 {
@@ -30,6 +31,7 @@ namespace pg
                 {
                     ecs.createSystem<PositionComponentSystem>();
                     ecs.createSystem<Simple2DObjectSystem>(&renderer);
+                    ecs.createSystem<Texture2DComponentSystem>(&renderer);
                     scenes = ecs.createSystem<SceneElementSystem>();
 
                     ecs.setupVm(*vm);

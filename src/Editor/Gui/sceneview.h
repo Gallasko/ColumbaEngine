@@ -189,6 +189,12 @@ struct SceneCameraSystem : public System<
 
     float windowHeight() const { return screenHeight; }
 
+    /** @brief A screen point in the scene view, not on a panel: the left list, the top bar, the right inspector or the asset strip */
+    bool inSceneArea(float x, float y) const
+    {
+        return x >= 200.0f and x <= screenWidth - 300.0f and y >= 40.0f and y <= screenHeight - 90.0f;
+    }
+
     /** @brief A moved or resized edge lands on the grid, unless snapping is off or Alt is held */
     float snapValue(float value, const Input* input) const
     {
@@ -345,6 +351,20 @@ inline constant::Vector2D sceneWorld(EntitySystem* ecs, float x, float y)
     return {x, y};
 }
 
+/** @brief Where something placed at a screen point lands: in the world, on the grid when snapping is on */
+inline constant::Vector2D scenePlacement(EntitySystem* ecs, float x, float y)
+{
+    auto world = sceneWorld(ecs, x, y);
+
+    if (auto camera = ecs->getSystem<SceneCameraSystem>())
+    {
+        world.x = camera->snapValue(world.x, nullptr);
+        world.y = camera->snapValue(world.y, nullptr);
+    }
+
+    return world;
+}
+
 struct SelectedEntity
 {
     SelectedEntity() : id(0) {}
@@ -411,6 +431,10 @@ struct EntityFinder : public System<Listener<OnMouseClick>, Listener<EditorHisto
     virtual void onEvent(const OnMouseClick& event) override
     {
         bool hit = false;
+
+        // A press on a panel is the panel's
+        if (auto camera = ecsRef->getSystem<SceneCameraSystem>(); camera and not camera->inSceneArea(event.pos.x, event.pos.y))
+            return;
 
         // The scene, the outline and its handles are in the world the scene camera shows
         const auto world = sceneWorld(ecsRef, event.pos.x, event.pos.y);
@@ -598,6 +622,10 @@ struct DragSystem : public System<Listener<OnMouseClick>, Listener<OnMouseMove>,
 
         // Skip dragging if we're already resizing
         if (isResizing)
+            return;
+
+        // A press on a panel is the panel's
+        if (auto camera = ecsRef->getSystem<SceneCameraSystem>(); camera and not camera->inSceneArea(e.pos.x, e.pos.y))
             return;
 
         const auto world = sceneWorld(ecsRef, e.pos.x, e.pos.y);

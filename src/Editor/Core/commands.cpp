@@ -4,6 +4,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <set>
 
 #include "logger.h"
@@ -52,6 +53,33 @@ namespace pg
                     ecs.attach<SceneElement>(entity);
 
                 return entity;
+            }
+
+            // The type a component is stored and detached by, from the name scripts attach it by
+            std::string typeNameOf(const std::string& attachName)
+            {
+                static const std::map<std::string, std::string> names = {
+                    {"Position", "PositionComponent"},
+                    {"Texture2D", "Texture2DComponent"},
+                    {"Collision", "CollisionComponent"},
+                    {"Viewport", "ViewportComponent"},
+                };
+
+                auto it = names.find(attachName);
+
+                return it == names.end() ? attachName : it->second;
+            }
+
+            bool hasComponentNamed(EntitySystem& ecs, Entity* entity, const std::string& typeName)
+            {
+                for (const auto& componentId : entity->componentList)
+                {
+                    if (ecs.getComponentRegistry()->getComponentTypeName(componentId) == typeName)
+                        return true;
+                }
+
+                // A script component is found by its name
+                return ecs.getComponentRegistry()->hasStandardComponent(typeName) and ecs.getComponent(typeName, entity->id) != nullptr;
             }
 
             // The attach handlers read their arguments through a VM; with none given, any VM does
@@ -235,7 +263,15 @@ namespace pg
                         return;
                     }
 
-                    std::set<_unique_id> before(entity->componentList.begin(), entity->componentList.end());
+                    // While the ECS runs an attach is only queued: the type is known by its name, not found in the entity
+                    typeName = typeNameOf(component);
+                    attached = false;
+
+                    if (hasComponentNamed(ecs, entity, typeName))
+                    {
+                        LOG_INFO(DOM, "Entity " << id << " has a " << typeName << " already");
+                        return;
+                    }
 
                     if (auto handler = ComponentAttachRegistry::instance().findHandler(component))
                         handler(&scratchVm(), &ecs, entity, 0, nullptr);
@@ -247,19 +283,14 @@ namespace pg
                         return;
                     }
 
-                    // What it is detached by: the type name of the component it added
-                    for (const auto& componentId : entity->componentList)
-                    {
-                        if (before.count(componentId) == 0)
-                            typeName = ecs.getComponentRegistry()->getComponentTypeName(componentId);
-                    }
-
-                    if (typeName.empty())
-                        typeName = component;
+                    attached = true;
                 }
 
                 void undo(EntitySystem& ecs) override
                 {
+                    if (not attached)
+                        return;
+
                     if (auto entity = ecs.getEntity(id))
                         ecs.detach(typeName, EntityRef(entity));
                 }
@@ -275,6 +306,7 @@ namespace pg
                 _unique_id id;
                 std::string component;
                 std::string typeName;
+                bool attached = false;
             };
 
             struct DetachComponentCommand : public Command
