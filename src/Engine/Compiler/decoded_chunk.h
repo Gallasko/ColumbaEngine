@@ -349,6 +349,10 @@ namespace pg
         // while the global is the native (fusion::fusedLen). Needs the global slots resolved
         void fuseLenCalls(DecodedChunk* decoded, VM* vm);
 
+        // `xs[j]`, xs a global and j a local: the Get_Constant_Global reads the element itself while
+        // the global holds a list (fusion::fusedGetIndexGlobal). Needs the global slots resolved
+        void fuseGlobalIndexReads(DecodedChunk* decoded);
+
         // Build jump target map for control flow
         void buildJumpTargets(const Chunk& chunk, DecodedChunk* decoded);
 

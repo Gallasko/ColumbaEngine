@@ -1263,6 +1263,73 @@ TEST_F(LoopShapes, ALenThatIsNotTheNativeIsCalled)
     EXPECT_EQ(plain, fused);
 }
 
+TEST_F(LoopShapes, AnElementOfAGlobalListIsOneInstruction)
+{
+    MockLogger<TerminalSink> logger;
+
+    std::string output;
+    const auto counts = run(
+        "var xs = [1, 2, 3, 4]\n"
+        "fun sum()\n"
+        "{\n"
+        "    var total = 0\n"
+        "    for (var j = 0; j < 4; j++)\n"
+        "        total += xs[j]\n"
+        "    return total\n"
+        "}\n"
+        "__dprint(sum())\n", output);
+
+    EXPECT_EQ(output, "10\n");
+    EXPECT_EQ(runs(counts, "FUSED_GetIndex(G,L)"), 4u);
+    EXPECT_EQ(runs(counts, "FUSED_GetIndex(S,L)"), 0u);
+}
+
+TEST_F(LoopShapes, AnElementOfAGlobalReadsLikeTheTwoReads)
+{
+    MockLogger<TerminalSink> logger;
+
+    // A list, the global given another list between reads, a table by its integer keys, a string,
+    // positions past either end of each
+    const std::string source =
+        "import \"string\"\n"
+        "var g = [10, 20, 30]\n"
+        "fun at(j)\n"
+        "{\n"
+        "    return g[j]\n"
+        "}\n"
+        "var out = \"\"\n"
+        "for (var j = -1; j < 4; j++)\n"
+        "    out = out + toString(at(j)) + \",\"\n"
+        "g = [7]\n"
+        "out = out + toString(at(0)) + \",\"\n"
+        "g = {}\n"
+        "g[0] = 5\n"
+        "g[2] = 6\n"
+        "for (var j = 0; j < 3; j++)\n"
+        "    out = out + toString(at(j)) + \",\"\n"
+        "g = \"abc\"\n"
+        "for (var j = -1; j < 4; j++)\n"
+        "    out = out + toString(at(j)) + \",\"\n"
+        "__dprint(out)\n";
+
+    std::string fused, plain;
+    EXPECT_EQ(runScript(source, true, fused), InterpretResult::OK);
+    EXPECT_EQ(runScript(source, false, plain), InterpretResult::OK);
+
+    EXPECT_EQ(plain, fused);
+    EXPECT_EQ(fused, "30,10,20,30,none,7,5,none,6,c,a,b,c,none,\n");
+
+    // A global not defined stops the script the same, on the line that reads it
+    const std::string stops =
+        "fun at(j)\n{\n    return missing[j]\n}\n"
+        "__dprint(at(0))\n";
+
+    const std::string withFusion = errorOf(stops, true);
+    const std::string without = errorOf(stops, false);
+    EXPECT_EQ(withFusion.substr(0, withFusion.find("<script")), without.substr(0, without.find("<script")));
+    EXPECT_NE(withFusion.find("[line 3]"), std::string::npos) << withFusion;
+}
+
 TEST_F(LoopShapes, ARowOfARowReadsLikeTwoReads)
 {
     MockLogger<TerminalSink> logger;

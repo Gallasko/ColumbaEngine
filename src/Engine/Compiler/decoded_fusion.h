@@ -1130,6 +1130,30 @@ namespace fusion
         return op_get_constant_global_decoded(vm, instr);
     }
 
+    // `xs[j]`, xs a global and j a local: Get_Constant_Global here, GetIndex(S,L) after it. A list's
+    // element is read where the global holds it, the list neither pushed nor retained; anything else
+    // (a table, a string, a position out of the list, a global not defined) runs the two
+    PG_FUSION_FLATTEN inline const DecodedInstruction* fusedGetIndexGlobal(VM* vm, const DecodedInstruction& instr)
+    {
+        const DecodedInstruction& read = *(&instr + 1);
+        const Value target = vm->globalCells[instr.operands.dword];
+        const Value index = vm->currentFrame->slots[read.operands.indexed.byte1];
+
+        if (IS_VECTOR(target) and IS_INT(index))
+        {
+            const ObjVector* vec = vm->asVector(target);
+            const int64_t at = AS_INT(index);
+
+            if (at >= 0 and static_cast<uint64_t>(at) < vec->fields.size())
+            {
+                vm->push(vm->retainValue(vec->fields[at]));
+                return &read + 1;
+            }
+        }
+
+        return op_get_constant_global_decoded(vm, instr);
+    }
+
     // `if (line[i] == " ")`: the GetIndex(L,L) here and the compare with a constant after it, the
     // element compared where it stands, never pushed nor retained. What the read leaves runs the two
     template <typename Op>

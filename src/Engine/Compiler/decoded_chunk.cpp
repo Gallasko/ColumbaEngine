@@ -207,7 +207,10 @@ namespace pg
         resolveGlobalSlots(decoded, chunk, vm);
 
         if (vm != nullptr and vm->enableDecodeFusion)
+        {
             fuseLenCalls(decoded, vm);
+            fuseGlobalIndexReads(decoded);
+        }
 
         if (vm != nullptr and vm->enableDecodeFusion and not vm->profiler.isEnabled())
             pairInstructions(decoded, vm);
@@ -1633,6 +1636,30 @@ namespace pg
 
         if (rewrites > 0)
             LOG_INFO("ChunkDecoder", "Fused " << rewrites << " len calls");
+    }
+
+    void ChunkDecoder::fuseGlobalIndexReads(DecodedChunk* decoded)
+    {
+        std::vector<DecodedInstruction>& ins = decoded->instructions;
+        std::vector<DecodedInstructionMeta>& im = decoded->meta;
+        size_t rewrites = 0;
+
+        // The read stays behind the global: what jumps or falls to it runs it as it was
+        for (size_t i = 0; i + 1 < ins.size(); ++i)
+        {
+            if (im[i].fusedLength != 0 or ins[i].decodedHandler != &op_get_constant_global_decoded)
+                continue;
+
+            if (ins[i + 1].decodedHandler != &fusion::fusedGetIndexByLocal)
+                continue;
+
+            ins[i].decodedHandler = &fusion::fusedGetIndexGlobal;
+            im[i].fusedName = fusion::internFusionName("FUSED_GetIndex(G,L)");
+            ++rewrites;
+        }
+
+        if (rewrites > 0)
+            LOG_INFO("ChunkDecoder", "Fused " << rewrites << " reads of a global's element");
     }
 
     void ChunkDecoder::compactElided(DecodedChunk* decoded)
