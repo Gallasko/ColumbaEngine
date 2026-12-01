@@ -2,6 +2,7 @@
 
 #include "Compiler/ast/analysis/types.h"
 #include "Compiler/ast/analysis/typer.h"
+#include "Compiler/ast/analysis/ssa.h"
 #include "Compiler/ast/pass/program_view.h"
 #include "Compiler/ast/pass/type_inference.h"
 #include "Interpreter/lexer.h"
@@ -592,6 +593,30 @@ namespace pg
             EXPECT_FALSE(pass.runPass(&vm, statements));
             EXPECT_EQ(pass.types(), nullptr);
             EXPECT_TRUE(pass.takeErrors().empty());
+        }
+
+        // ---------------------------------------------------------------------------------------
+        // --dump-ssa: the types beside the values
+        // ---------------------------------------------------------------------------------------
+
+        TEST(TypeInference, DumpNotesTypes)
+        {
+            Typed t("fun f(x: float) { var y = x * 2\nreturn y }\n", "f");
+
+            Locations locs;
+            const BodyIR ir = buildFunction(*t.f->function, locs, [](const std::string&) { return true; });
+
+            const auto& expressions = t.f->expressions;
+            const std::string noted = ir.dump([&expressions](const void* origin) -> std::string {
+                const auto it = expressions.find(static_cast<const Expression*>(origin));
+                return it == expressions.end() ? "" : it->second.text();
+            });
+
+            EXPECT_NE(noted.find("   : float"), std::string::npos) << noted;
+
+            // With no note, the dump is what it was
+            EXPECT_EQ(ir.dump({}), ir.dump());
+            EXPECT_EQ(ir.dump().find("   : "), std::string::npos);
         }
     }
 }

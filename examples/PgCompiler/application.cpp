@@ -34,6 +34,8 @@
 #include "Helpers/stringmodule.h"
 
 #include "Compiler/ast/analysis/ssa.h"
+#include "Compiler/ast/analysis/typer.h"
+#include "Compiler/ast/pass/program_view.h"
 #include "Interpreter/parser.h"
 #include "Interpreter/statement.h"
 
@@ -45,8 +47,10 @@ namespace {
     static const char *const DOM = "App";
 
     // --dump-ssa: the SSA the effects analysis builds for each function and method of the file, as
-    // parsed (/src/Engine/Compiler/ast/analysis/ssa.h). Imported files are not shown
-    void dumpSsa(const std::string& fileName)
+    // parsed (/src/Engine/Compiler/ast/analysis/ssa.h), each value with the type the inference pass
+    // gives it (/src/Engine/Compiler/ast/analysis/typer.h; a parameter without a specifier is unknown).
+    // Imported files are not shown
+    void dumpSsa(VM* vm, const std::string& fileName)
     {
         Lexer lexer;
         lexer.readFromFile(fileName);
@@ -65,9 +69,34 @@ namespace {
 
         auto isNative = [&defined](const std::string& name) { return defined.count(name) == 0; };
 
-        auto print = [](const std::string& title, const ast::analysis::BodyIR& ir) {
-            std::cout << "== " << title << " ==" << std::endl << ir.dump() << std::endl;
+        ast::analysis::ProgramTypes types(vm, ast::readProgram(vm, statements), &statements);
+
+        // A value's type, joined over every specialization of its function typed so far
+        auto typeOf = [&types](const void* origin) -> std::string {
+            ast::analysis::Type joined;
+            bool found = false;
+
+            for (const auto* f : types.all())
+            {
+                const auto it = f->expressions.find(static_cast<const Expression*>(origin));
+
+                if (it != f->expressions.end())
+                {
+                    joined = found ? joined.join(it->second) : it->second;
+                    found = true;
+                }
+            }
+
+            return found ? joined.text() : "";
         };
+
+        auto print = [&typeOf](const std::string& title, const ast::analysis::BodyIR& ir) {
+            std::cout << "== " << title << " ==" << std::endl << ir.dump(typeOf) << std::endl;
+        };
+
+        for (auto scan = statements; not scan.empty(); scan.pop())
+            if (scan.front() and scan.front()->kind() == AstKind::FunctionStatement)
+                types.typeOf(*std::static_pointer_cast<FunctionStatement>(scan.front()), {});
 
         for (auto scan = statements; not scan.empty(); scan.pop())
         {
@@ -433,9 +462,6 @@ void CompilerApp::runFile(bool needCompile)
 
         auto tokens = lexer.getTokens();
 
-        if (needSsaDump)
-            dumpSsa(fileName);
-
         vm->printFinalBytecode = needBytecodeDump;
 
         if (optimizationLevel != VmOptimizationLevel::O0)
@@ -444,6 +470,9 @@ void CompilerApp::runFile(bool needCompile)
         }
 
         vm->currentFileName = fileName;
+
+        if (needSsaDump)
+            dumpSsa(vm.get(), fileName);
 
         // Written only when asked: a plain run leaves no file behind
         const std::string compiledFile = not outputFile.empty() ? outputFile : needCompileOnly ? "temp.pgc" : "";

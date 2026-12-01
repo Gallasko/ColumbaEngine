@@ -95,7 +95,8 @@ namespace pg
                 std::unordered_map<KeyId, std::string> keyNames;         // the text of each key used, for dump()
 
                 std::vector<ValueId> leaves(ValueId v) const;  // through phis, each non-phi once, in id order
-                std::string dump() const;
+                // `note`: a word for a node's origin (its type, say), written after its line when not empty
+                std::string dump(const std::function<std::string(const void* origin)>& note = {}) const;
             };
 
             // The classes of a program, for the calls that run their methods

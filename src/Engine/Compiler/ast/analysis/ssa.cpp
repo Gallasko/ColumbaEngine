@@ -73,7 +73,7 @@ namespace pg
                 return out;
             }
 
-            std::string BodyIR::dump() const
+            std::string BodyIR::dump(const std::function<std::string(const void* origin)>& note) const
             {
                 std::ostringstream out;
 
@@ -110,6 +110,14 @@ namespace pg
                         case Op::Native: out << "native " << n.name; operands(n); break;
                         case Op::Pure: out << "pure"; operands(n); break;
                         case Op::Unknown: out << "unknown"; break;
+                    }
+
+                    if (note and n.origin)
+                    {
+                        const std::string noted = note(n.origin);
+
+                        if (not noted.empty())
+                            out << "   : " << noted;
                     }
 
                     out << '\n';
