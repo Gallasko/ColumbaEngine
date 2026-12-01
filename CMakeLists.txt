@@ -2090,6 +2090,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/pgcompiler/unit/test_process.cc
             test/pgcompiler/unit/test_number_natives.cc
             test/pgcompiler/unit/test_typespec.cc
+            test/pgcompiler/unit/test_typed_syntax.cc
         )
 
         # Include directories for compiler tests

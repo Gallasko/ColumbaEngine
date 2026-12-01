@@ -637,6 +637,15 @@ namespace pg
             else if (match(TokenType::TOK_CONST))     declared = varDeclaration(true);
             else if (match(TokenType::TOK_CONSTEXPR)) declared = varDeclaration(true, true);
             else if (match(TokenType::TOK_FUN))       declared = funDeclaration();
+            else if (match(TokenType::TOK_NATIVE))
+            {
+                if (not match(TokenType::TOK_FUN))
+                    throw ParseException(tokenList.front(), "Expected fun after native");
+
+                auto fun = makeFun();
+                fun->isNative = true;
+                declared = fun;
+            }
             else if (match(TokenType::TOK_CLASS))     declared = classDeclaration();
             else                                      declared = statement();
 
@@ -684,6 +693,7 @@ namespace pg
         skipEOL();
 
         std::queue<ExprPtr> parameters;
+        std::vector<TypeSpecPtr> parameterTypes;
 
         if (not check(TokenType::PCLOSE))
         {
@@ -691,12 +701,15 @@ namespace pg
             {
                 skipEOL();
                 parameters.push(expression());
+                parameterTypes.push_back(match(TokenType::DPOINT) ? typeSpec() : nullptr);
                 skipEOL();
             } while (match(TokenType::COMMA));
         }
 
         skipEOL();
         Token paren = consume("Expect ')' after parameters", TokenType::PCLOSE);
+
+        TypeSpecPtr returnType = match(TokenType::DPOINT) ? typeSpec() : nullptr;
 
         StatementPtr body = nullptr;
 
@@ -722,7 +735,11 @@ namespace pg
 
         endStatement("Expected ; or end of line after a variable definition");
 
-        return std::make_shared<FunctionStatement>(name, parameters, body);
+        auto fun = std::make_shared<FunctionStatement>(name, parameters, body);
+        fun->parameterTypes = std::move(parameterTypes);
+        fun->returnType = returnType;
+
+        return fun;
     }
 
     StatementPtr Parser::varDeclaration(bool isConst, bool isConstexpr)
@@ -730,6 +747,8 @@ namespace pg
         LOG_THIS_MEMBER(DOM);
 
         auto name = consume("Expected variable name", TokenType::EXPRESSION);
+
+        TypeSpecPtr type = match(TokenType::DPOINT) ? typeSpec() : nullptr;
 
         ExprPtr initializer = nullptr;
         if (match(TokenType::EQUAL))
@@ -747,8 +766,58 @@ namespace pg
         auto statement = std::make_shared<VariableStatement>(name, initializer);
         statement->isConst = isConst;
         statement->isConstexpr = isConstexpr;
+        statement->type = type;
 
         return statement;
+    }
+
+    TypeSpecPtr Parser::typeSpec()
+    {
+        LOG_THIS_MEMBER(DOM);
+
+        const Token start = tokenList.front();
+
+        // The type's tokens joined: the opening brackets, the name, then the closing brackets and `?`s
+        std::string text;
+        int open = 0;
+
+        while (true)
+        {
+            if (match(TokenType::CENTER))      text += '[';
+            else if (match(TokenType::BENTER)) text += '{';
+            else break;
+
+            ++open;
+        }
+
+        if (check(TokenType::EXPRESSION))
+            text += advance().text;
+
+        while (true)
+        {
+            if (match(TokenType::QMARK))
+                text += '?';
+            else if (open > 0 and match(TokenType::CCLOSE))
+            {
+                text += ']';
+                --open;
+            }
+            else if (open > 0 and match(TokenType::BCLOSE))
+            {
+                text += '}';
+                --open;
+            }
+            else
+                break;
+        }
+
+        std::string error;
+        TypeSpecPtr type = parseTypeText(text, &error);
+
+        if (not type)
+            throw ParseException(start, error);
+
+        return type;
     }
 
     StatementPtr Parser::funDeclaration(const std::string& kind)

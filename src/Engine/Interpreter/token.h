@@ -94,6 +94,7 @@ namespace pg
         TOK_DPRINT,
         TOK_BREAK,
         TOK_CONTINUE,
+        TOK_NATIVE,
 
         TOK_ERROR,
     };

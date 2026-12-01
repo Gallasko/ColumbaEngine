@@ -159,6 +159,9 @@ namespace pg
         std::shared_ptr<FunctionStatement> makeFun(const std::string& kind = "function");
 
         StatementPtr varDeclaration(bool isConst = false, bool isConstexpr = false);
+
+        // The type after a `:` (`int`, `[float]`, `{int}?`), a parse error when it names none
+        TypeSpecPtr typeSpec();
         StatementPtr funDeclaration(const std::string& kind = "function");
         StatementPtr classDeclaration();
         StatementPtr forStatement();

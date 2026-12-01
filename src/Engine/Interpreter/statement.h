@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "expression.h"
+#include "typespec.h"
 
 namespace pg
 {
@@ -69,11 +70,14 @@ namespace pg
         // The top-level statements right after it that set its entries to constants, run with its
         // initializer and so kept with it (RunOncePass)
         std::vector<StatementPtr> keptFills;
+
+        // `var name: type = ...`, nullptr when it has none: the value converts to it where it is set
+        TypeSpecPtr type;
     };
 
     struct FunctionStatement : public Statement
     {
-        FunctionStatement(const Token& name, const std::queue<ExprPtr>& parameters, StatementPtr body) : Statement(), name(name), parameters(parameters), body(body) {}
+        FunctionStatement(const Token& name, const std::queue<ExprPtr>& parameters, StatementPtr body) : Statement(), name(name), parameters(parameters), body(body), parameterTypes(parameters.size()) {}
         ~FunctionStatement() {}
 
         virtual void accept(Visitor* visitor) override;
@@ -88,6 +92,15 @@ namespace pg
         Token name;
         std::queue<ExprPtr> parameters;
         StatementPtr body;
+
+        // `name: type` on each parameter, nullptr for one without: always as many as the parameters
+        std::vector<TypeSpecPtr> parameterTypes;
+
+        // `fun f(...): type`, nullptr when it has none
+        TypeSpecPtr returnType;
+
+        // `native fun`: compiled to C++ by the build when it can be (typed natives design)
+        bool isNative = false;
     };
 
     struct ClassStatement : public Statement

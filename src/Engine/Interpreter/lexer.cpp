@@ -35,6 +35,7 @@ namespace pg
             {"var",      TokenType::TOK_VAR},
             {"const",    TokenType::TOK_CONST},
             {"constexpr", TokenType::TOK_CONSTEXPR},
+            {"native",   TokenType::TOK_NATIVE},
             {"while",    TokenType::TOK_WHILE},
             {"for",      TokenType::TOK_FOR},
             {"__dprint", TokenType::TOK_DPRINT},
