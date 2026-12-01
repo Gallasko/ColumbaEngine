@@ -533,7 +533,7 @@ namespace pg
         {
             std::string* ptr = pools.stringPool.allocate(stringContent);
 
-            return trackNewValue(makeStringValue(static_cast<uint32_t>(pools.stringPool.indexOf(ptr))));
+            return trackNewValue(makeStringValue(ptr));
         }
 
         // A constant: one of each text (the table literal cache knows a key by its value)
@@ -541,12 +541,12 @@ namespace pg
         if (it != pools.internedStrings.end())
         {
             // String already exists, reuse it
-            return retainValue(makeStringValue(static_cast<uint32_t>(pools.stringPool.indexOf(it->second))));
+            return retainValue(makeStringValue(it->second));
         }
 
         // String doesn't exist, create new one
         std::string* ptr = pools.stringPool.allocate(stringContent);
-        Value val = makeStringValue(static_cast<uint32_t>(pools.stringPool.indexOf(ptr)));
+        Value val = makeStringValue(ptr);
 
         // Add to intern map for future reuse
         pools.internedStrings[stringContent] = ptr;
@@ -564,34 +564,34 @@ namespace pg
 
         std::string* ptr = pools.stringPool.allocate(std::move(stringContent));
 
-        return trackNewValue(makeStringValue(static_cast<uint32_t>(pools.stringPool.indexOf(ptr))));
+        return trackNewValue(makeStringValue(ptr));
     }
 
     Value VM::createClosure(ObjFunction* function)
     {
         auto* ptr = pools.closurePool.allocate(function);
-        Value val = makeClosureValue(static_cast<uint32_t>(pools.closurePool.indexOf(ptr)));
+        Value val = makeClosureValue(ptr);
         return trackNewValue(val);
     }
 
     Value VM::createFunction()
     {
         auto* ptr = pools.functionPool.allocate();
-        Value val = makeFunctionValue(static_cast<uint32_t>(pools.functionPool.indexOf(ptr)));
+        Value val = makeFunctionValue(ptr);
         return trackNewValue(val);
     }
 
     Value VM::createUpvalue(Value* slot)
     {
         auto* ptr = pools.upvaluePool.allocate(slot);
-        Value val = makeUpvalueValue(static_cast<uint32_t>(pools.upvaluePool.indexOf(ptr)));
+        Value val = makeUpvalueValue(ptr);
         return trackNewValue(val);
     }
 
     Value VM::createClass(const std::string& name)
     {
         auto* ptr = pools.classPool.allocate(name);
-        Value val = makeClassValue(static_cast<uint32_t>(pools.classPool.indexOf(ptr)));
+        Value val = makeClassValue(ptr);
         return trackNewValue(val);
     }
 
@@ -605,21 +605,21 @@ namespace pg
         constexpr uint32_t firstReserve = 8;
         constexpr uint32_t maxReserve = 64;
         ptr->reserveFields(klass->fieldsReached == 0 ? firstReserve : std::min(klass->fieldsReached, maxReserve));
-        Value val = makeInstanceValue(static_cast<uint32_t>(pools.instancePool.indexOf(ptr)));
+        Value val = makeInstanceValue(ptr);
         return trackNewValue(val);
     }
 
     Value VM::createBoundMethod(const Value& receiver, Closure* method)
     {
         auto* ptr = pools.boundMethodPool.allocate(receiver, method);
-        Value val = makeBoundMethodValue(static_cast<uint32_t>(pools.boundMethodPool.indexOf(ptr)));
+        Value val = makeBoundMethodValue(ptr);
         return trackNewValue(val);
     }
 
     Value VM::createVector()
     {
         auto* ptr = pools.vectorPool.allocate();
-        Value val = makeVectorValue(static_cast<uint32_t>(pools.vectorPool.indexOf(ptr)));
+        Value val = makeVectorValue(ptr);
         return trackNewValue(val);
     }
 

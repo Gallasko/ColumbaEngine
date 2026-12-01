@@ -48,7 +48,7 @@ namespace pg
             {
                 std::string* ptr = vm.pools.stringPool.allocate(text);
 
-                return makeStringValue(static_cast<uint32_t>(vm.pools.stringPool.indexOf(ptr)));
+                return makeStringValue(ptr);
             }
         }
 

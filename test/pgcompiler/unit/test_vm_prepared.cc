@@ -318,6 +318,56 @@ var both = first + second
     vm.cleanupFunction(fnB);
 }
 
+// The order a table is walked in is its keys', never its objects' addresses: two VMs, whose
+// objects lie at different addresses, walk the same script's tables alike
+TEST(VMPreparedTest, SameScriptSameOutputInTwoVMs)
+{
+    auto bytes = compileToBytecode(R"(
+var ints = {}
+ints[42] = 0
+ints[7] = 0
+ints[19] = 0
+ints[3] = 0
+var words = {}
+words["pear tree"] = 0
+words["apple tree"] = 0
+words["fig tree"] = 0
+var rows = [words, ints, words]
+var sig = 0
+for (var k : ints) { sig = sig * 100 + k }
+var text = ""
+for (var row : rows) { for (var k : row) { if (k == 3) { text = text + "|" } } }
+for (var k : words) { text = text + k + "," }
+)");
+
+    auto run = [&](VM& vm, int64_t& sig, std::string& text) {
+        ObjFunction* fn = vm.prepareCachedFunction(bytes, "twoVMs");
+        ASSERT_NE(fn, nullptr);
+        ASSERT_EQ(vm.runPreparedFunction(fn, 0, "twoVMs"), InterpretResult::OK);
+        sig = readIntGlobal(vm, "sig");
+        text = vm.asString(vm.findGlobal("text"));
+        vm.cleanupFunction(fn);
+    };
+
+    VM first;
+    VM second;
+
+    // The second VM's objects at other addresses than the first's
+    for (int i = 0; i < 100; ++i)
+        second.releaseAndDelete(second.createString("a string to shift the pool " + std::to_string(i)));
+
+    int64_t sigA = 0, sigB = 0;
+    std::string textA, textB;
+
+    run(first, sigA, textA);
+    run(second, sigB, textB);
+
+    EXPECT_EQ(sigA, 3071942);
+    EXPECT_EQ(sigA, sigB);
+    EXPECT_EQ(textA, textB);
+    EXPECT_FALSE(textA.empty());
+}
+
 // ---------------------------------------------------------------------------
 // `const name = value` at the top of a script: made on the first run, kept by
 // the later ones (its initializer skipped); inside a function, a plain local.

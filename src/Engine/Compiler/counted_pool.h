@@ -147,12 +147,6 @@ namespace pg
             return 0;
         }
 
-        /** The object at a place of the pool (indexOf's inverse) */
-        T* at(size_t index) const
-        {
-            return reinterpret_cast<T*>(slotAt(index)->object);
-        }
-
         /** Every slot ever handed out, live or free (freeSlotCount) */
         template <typename F>
         void forEachHeader(F&& f)

@@ -212,18 +212,8 @@ namespace pg
             // Long strings: compare content from string pool
             if (aIsLong and bIsLong and stringPool)
             {
-                uint32_t indexA = AS_STRING_INDEX(a);
-                uint32_t indexB = AS_STRING_INDEX(b);
-
-                // Bounds check
-                if (indexA >= stringPool->getNbElements() or indexB >= stringPool->getNbElements())
-                    return false;
-
-                auto strA = stringPool->at(indexA);
-                auto strB = stringPool->at(indexB);
-
-                if (not strA or not strB)
-                    return false;
+                const auto* strA = static_cast<const std::string*>(HEAP_PTR(a));
+                const auto* strB = static_cast<const std::string*>(HEAP_PTR(b));
 
                 return *strA == *strB;
             }
@@ -249,13 +239,8 @@ namespace pg
             if (IS_INTERNED_STRING(v))
                 return std::hash<uint64_t>{}(0x1000000000ull | AS_INTERNED_STRING_INDEX(v));
 
-            if (IS_LONG_STRING(v) and stringPool and AS_STRING_INDEX(v) < stringPool->getNbElements())
-            {
-                auto str = stringPool->at(AS_STRING_INDEX(v));
-
-                if (str)
-                    return std::hash<std::string_view>{}(*str);
-            }
+            if (IS_LONG_STRING(v) and stringPool)
+                return std::hash<std::string_view>{}(*static_cast<const std::string*>(HEAP_PTR(v)));
 
             return std::hash<uint64_t>{}(v);
         }

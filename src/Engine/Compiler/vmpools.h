@@ -102,32 +102,33 @@ namespace pg
         /** Max constant index for native function pool (all indices <= this are constants) */
         uint32_t maxConstantNativeFuncIndex = UINT32_MAX;
 
-        /** The header of a heap value's slot (requiresRefCount) */
-        inline SlotHeader& slotHeader(Value v) const
+        /** The header of a heap value's slot (requiresRefCount): 8 bytes before its object */
+        static inline SlotHeader& slotHeader(Value v)
         {
-            switch (GET_TAG(v))
-            {
-                case TAG_STRING:       return headerIn(stringPool, v);
-                case TAG_CLOSURE:      return headerIn(closurePool, v);
-                case TAG_FUNCTION:     return headerIn(functionPool, v);
-                case TAG_UPVALUE:      return headerIn(upvaluePool, v);
-                case TAG_CLASS:        return headerIn(classPool, v);
-                case TAG_INSTANCE:     return headerIn(instancePool, v);
-                case TAG_BOUND_METHOD: return headerIn(boundMethodPool, v);
-                default:               return headerIn(vectorPool, v);
-            }
+            return *reinterpret_cast<SlotHeader*>((v & INDEX_MASK) - sizeof(SlotHeader));
         }
 
-        /** The count of a heap value (requiresRefCount) */
-        inline uint32_t& countOf(Value v) const
+        /** The count of a heap value (requiresRefCount): one read at the address the value holds */
+        static inline uint32_t& countOf(Value v)
         {
             return slotHeader(v).count;
         }
 
-        /** A heap value's place in its pool: what debug output prints, the same from run to run */
+        /** A heap value's place in its pool: what debug output prints, the same from run to run where
+         *  an address is not */
         inline size_t indexOf(Value v) const
         {
-            return GET_INDEX(v);
+            switch (GET_TAG(v))
+            {
+                case TAG_STRING:       return stringPool.indexOf(getString(v));
+                case TAG_CLOSURE:      return closurePool.indexOf(getClosure(v));
+                case TAG_FUNCTION:     return functionPool.indexOf(getFunction(v));
+                case TAG_UPVALUE:      return upvaluePool.indexOf(getUpvalue(v));
+                case TAG_CLASS:        return classPool.indexOf(getClass(v));
+                case TAG_INSTANCE:     return instancePool.indexOf(getInstance(v));
+                case TAG_BOUND_METHOD: return boundMethodPool.indexOf(getBoundMethod(v));
+                default:               return vectorPool.indexOf(getVector(v));
+            }
         }
 
         /** Calls f on each refcounted pool */
@@ -266,41 +267,41 @@ namespace pg
         /**
          * @brief Get string object from pool
          */
-        inline std::string* getString(Value v)
+        static inline std::string* getString(Value v)
         {
-            return stringPool.at(AS_STRING_INDEX(v));
+            return static_cast<std::string*>(HEAP_PTR(v));
         }
 
         /**
          * @brief Get closure object from pool
          */
-        inline Closure* getClosure(Value v)
+        static inline Closure* getClosure(Value v)
         {
-            return closurePool.at(AS_CLOSURE_INDEX(v));
+            return static_cast<Closure*>(HEAP_PTR(v));
         }
 
         /**
          * @brief Get function object from pool
          */
-        inline ObjFunction* getFunction(Value v)
+        static inline ObjFunction* getFunction(Value v)
         {
-            return functionPool.at(AS_FUNCTION_INDEX(v));
+            return static_cast<ObjFunction*>(HEAP_PTR(v));
         }
 
         /**
          * @brief Get upvalue object from pool
          */
-        inline ObjUpvalue* getUpvalue(Value v)
+        static inline ObjUpvalue* getUpvalue(Value v)
         {
-            return upvaluePool.at(AS_UPVALUE_INDEX(v));
+            return static_cast<ObjUpvalue*>(HEAP_PTR(v));
         }
 
         /**
          * @brief Get class object from pool
          */
-        inline Klass* getClass(Value v)
+        static inline Klass* getClass(Value v)
         {
-            return classPool.at(AS_CLASS_INDEX(v));
+            return static_cast<Klass*>(HEAP_PTR(v));
         }
 
         /**
@@ -314,25 +315,25 @@ namespace pg
         /**
          * @brief Get instance object from pool
          */
-        inline ObjInstance* getInstance(Value v)
+        static inline ObjInstance* getInstance(Value v)
         {
-            return instancePool.at(AS_INSTANCE_INDEX(v));
+            return static_cast<ObjInstance*>(HEAP_PTR(v));
         }
 
         /**
          * @brief Get bound method object from pool
          */
-        inline ObjBoundMethod* getBoundMethod(Value v)
+        static inline ObjBoundMethod* getBoundMethod(Value v)
         {
-            return boundMethodPool.at(AS_BOUND_METHOD_INDEX(v));
+            return static_cast<ObjBoundMethod*>(HEAP_PTR(v));
         }
 
         /**
          * @brief Get vector object from pool
          */
-        inline ObjVector* getVector(Value v)
+        static inline ObjVector* getVector(Value v)
         {
-            return vectorPool.at(AS_VECTOR_INDEX(v));
+            return static_cast<ObjVector*>(HEAP_PTR(v));
         }
 
         inline void* getCustomPointer(Value v)
@@ -365,11 +366,5 @@ namespace pg
             LOG_INFO("VMPools", "Vectors:      " << vectorPool.getNbElements() << " / " << vectorPool.getSize());
         }
 
-    private:
-        template <typename T>
-        static inline SlotHeader& headerIn(const CountedPool<T>& pool, Value v)
-        {
-            return CountedPool<T>::headerOf(pool.at(GET_INDEX(v)));
-        }
     };
 }

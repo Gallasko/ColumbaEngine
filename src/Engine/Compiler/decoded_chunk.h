@@ -57,7 +57,7 @@ namespace pg
     // it was checked against), pushes the frame from here without looking the closure up
     struct CallCache
     {
-        Value callee = makeClosureValue(UINT32_MAX);  // No closure's: nothing is learned yet
+        Value callee = makeClosureValue(nullptr);  // No closure's (none lives at 0): nothing is learned yet
         Closure* closure = nullptr;
         uint8_t* ip = nullptr;                        // Its function's bytecode, for CallFrame::ip
         const DecodedInstruction* entry = nullptr;    // Its function's first decoded instruction

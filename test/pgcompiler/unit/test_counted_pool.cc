@@ -88,8 +88,7 @@ namespace pg
             for (size_t i : {0u, 63u, 64u, 127u, 128u, 199u})
             {
                 EXPECT_EQ(pool.indexOf(p[i]), i);
-                EXPECT_EQ(pool.at(i), p[i]);
-                EXPECT_EQ(pool.at(i)->value, static_cast<int>(i));
+                EXPECT_EQ(p[i]->value, static_cast<int>(i));
             }
 
             pool.destroyAll();
@@ -103,7 +102,8 @@ namespace pg
             for (int i = 0; i < 10000; ++i)
                 pool.allocate(i);
 
-            EXPECT_EQ(pool.at(0), first);
+            // Still the first slot of the first block, which a block moved would not be
+            EXPECT_EQ(pool.indexOf(first), 0u);
             EXPECT_EQ(first->value, 42);
 
             pool.destroyAll();

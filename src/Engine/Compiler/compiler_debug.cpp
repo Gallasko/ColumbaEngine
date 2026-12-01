@@ -10,27 +10,28 @@ namespace pg
 {
     void printValue(VM* vm, const Value& value)
     {
-        // For disassembly (vm == nullptr), just print type info
+        // For disassembly (vm == nullptr), just print type info: no index without the pools, and an
+        // address would differ from run to run
         if (vm == nullptr)
         {
             if (IS_FUNC(value))
-                std::cout << "<func #" << AS_FUNCTION_INDEX(value) << ">";
+                std::cout << "<func>";
             else if (IS_NAT_FUNC(value))
                 std::cout << "<native fn>";
             else if (IS_CLOSURE(value))
-                std::cout << "<closure #" << AS_CLOSURE_INDEX(value) << ">";
+                std::cout << "<closure>";
             else if (IS_UPVALUE(value))
                 std::cout << "<upvalue>";
             else if (IS_CLASS(value))
-                std::cout << "<class #" << AS_CLASS_INDEX(value) << ">";
+                std::cout << "<class>";
             else if (IS_INSTANCE(value))
-                std::cout << "<instance #" << AS_INSTANCE_INDEX(value) << ">";
+                std::cout << "<instance>";
             else if (IS_BOUND_METHOD(value))
-                std::cout << "<bound method #" << AS_BOUND_METHOD_INDEX(value) << ">";
+                std::cout << "<bound method>";
             else if (IS_STRING(value))
-                std::cout << "<string #" << AS_STRING_INDEX(value) << ">";
+                std::cout << "<string>";
             else if (IS_VECTOR(value))
-                std::cout << "<vector #" << AS_VECTOR_INDEX(value) << ">";
+                std::cout << "<vector>";
             else if (IS_INT(value))
                 std::cout << AS_INT(value);
             else if (IS_BOOL(value))
@@ -52,7 +53,7 @@ namespace pg
             ObjFunction* func = vm->asFunction(value);
             if (func != nullptr)
             {
-                std::cout << "<" << func->name << "> #" << AS_FUNCTION_INDEX(value);
+                std::cout << "<" << func->name << "> #" << vm->pools.indexOf(value);
             }
             else
             {
@@ -68,7 +69,7 @@ namespace pg
             Closure* closure = vm->asClosure(value);
             if (closure != nullptr && closure->function != nullptr)
             {
-                std::cout << "<closure " << closure->function->name << "> #" << AS_CLOSURE_INDEX(value);
+                std::cout << "<closure " << closure->function->name << "> #" << vm->pools.indexOf(value);
             }
             else
             {
@@ -77,14 +78,14 @@ namespace pg
         }
         else if (IS_UPVALUE(value))
         {
-            std::cout << "<upvalue> #" << AS_UPVALUE_INDEX(value);
+            std::cout << "<upvalue> #" << vm->pools.indexOf(value);
         }
         else if (IS_CLASS(value))
         {
             Klass* klass = vm->asClass(value);
             if (klass != nullptr)
             {
-                std::cout << "<class " << klass->name << "> #" << AS_CLASS_INDEX(value);
+                std::cout << "<class " << klass->name << "> #" << vm->pools.indexOf(value);
             }
             else
             {
@@ -97,7 +98,7 @@ namespace pg
 
             if (instance != nullptr && instance->klass != nullptr)
             {
-                std::cout << "<instance of " << instance->klass->name << "> #" << AS_INSTANCE_INDEX(value);
+                std::cout << "<instance of " << instance->klass->name << "> #" << vm->pools.indexOf(value);
             }
             else
             {
@@ -112,16 +113,20 @@ namespace pg
             {
                 std::cout << "<" << bound->method->function->name << ">";
             }
-            std::cout << " > #" << AS_BOUND_METHOD_INDEX(value);
+            std::cout << " > #" << vm->pools.indexOf(value);
         }
         else if (IS_STRING(value))
         {
-            std::cout << "<string " << vm->valueToElement(value).toString() << "> #" << AS_STRING_INDEX(value);
+            std::cout << "<string " << vm->valueToElement(value).toString() << ">";
+
+            // Only a long string has a place in the pool: a small one is inline, an interned one the chunk's
+            if (IS_LONG_STRING(value))
+                std::cout << " #" << vm->pools.indexOf(value);
         }
         else if (IS_VECTOR(value))
         {
             ObjVector* vec = vm->asVector(value);
-            std::cout << "<vector[" << vec->fields.size() << "]> #" << AS_VECTOR_INDEX(value);
+            std::cout << "<vector[" << vec->fields.size() << "]> #" << vm->pools.indexOf(value);
         }
         else if (IS_INT(value))
         {

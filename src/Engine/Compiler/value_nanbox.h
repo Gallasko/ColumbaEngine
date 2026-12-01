@@ -26,10 +26,20 @@
  */
 
 #include <cstdint>
+#include <string>
 #include <type_traits>
 
 namespace pg
 {
+    // The objects a refcounted value holds the address of (object.h, chunk.h)
+    struct Closure;
+    struct ObjFunction;
+    struct ObjUpvalue;
+    struct Klass;
+    struct ObjInstance;
+    struct ObjBoundMethod;
+    struct ObjVector;
+
     // ============================================================================
     // NaN-Boxing Constants
     // ============================================================================
@@ -194,6 +204,15 @@ namespace pg
     inline uint32_t GET_INDEX(Value v)
     {
         return static_cast<uint32_t>(v & INDEX_MASK);
+    }
+
+    /**
+     * The object a refcounted value (TAG_STRING .. TAG_VECTOR) holds the address of: its count is
+     * the 4 bytes 8 before it (CountedPool)
+     */
+    inline void* HEAP_PTR(Value v)
+    {
+        return reinterpret_cast<void*>(v & INDEX_MASK);
     }
 
     // Refcounted (sign bit = 0) — heap pool entries.
@@ -398,48 +417,48 @@ namespace pg
     }
 
     /**
-     * Create a string value (pool index) — refcounted (sign bit = 0)
+     * Create a string value (the object's address) — refcounted (sign bit = 0)
      */
-    inline Value makeStringValue(uint32_t index)
+    inline Value makeStringValue(const std::string* object)
     {
         return POS_TAG_BASE | (static_cast<uint64_t>(TAG_STRING) << TAG_SHIFT) |
-               static_cast<uint64_t>(index);
+               reinterpret_cast<std::uintptr_t>(object);
     }
 
     /**
-     * Create a closure value (pool index) — refcounted
+     * Create a closure value (the object's address) — refcounted
      */
-    inline Value makeClosureValue(uint32_t index)
+    inline Value makeClosureValue(const Closure* object)
     {
         return POS_TAG_BASE | (static_cast<uint64_t>(TAG_CLOSURE) << TAG_SHIFT) |
-               static_cast<uint64_t>(index);
+               reinterpret_cast<std::uintptr_t>(object);
     }
 
     /**
-     * Create a function value (pool index) — refcounted
+     * Create a function value (the object's address) — refcounted
      */
-    inline Value makeFunctionValue(uint32_t index)
+    inline Value makeFunctionValue(const ObjFunction* object)
     {
         return POS_TAG_BASE | (static_cast<uint64_t>(TAG_FUNCTION) << TAG_SHIFT) |
-               static_cast<uint64_t>(index);
+               reinterpret_cast<std::uintptr_t>(object);
     }
 
     /**
-     * Create an upvalue (pool index) — refcounted
+     * Create an upvalue (the object's address) — refcounted
      */
-    inline Value makeUpvalueValue(uint32_t index)
+    inline Value makeUpvalueValue(const ObjUpvalue* object)
     {
         return POS_TAG_BASE | (static_cast<uint64_t>(TAG_UPVALUE) << TAG_SHIFT) |
-               static_cast<uint64_t>(index);
+               reinterpret_cast<std::uintptr_t>(object);
     }
 
     /**
-     * Create a class value (pool index) — refcounted
+     * Create a class value (the object's address) — refcounted
      */
-    inline Value makeClassValue(uint32_t index)
+    inline Value makeClassValue(const Klass* object)
     {
         return POS_TAG_BASE | (static_cast<uint64_t>(TAG_CLASS) << TAG_SHIFT) |
-               static_cast<uint64_t>(index);
+               reinterpret_cast<std::uintptr_t>(object);
     }
 
     /**
@@ -454,30 +473,30 @@ namespace pg
     }
 
     /**
-     * Create an instance value (pool index) — refcounted (now sign bit = 0)
+     * Create an instance value (the object's address) — refcounted (now sign bit = 0)
      */
-    inline Value makeInstanceValue(uint32_t index)
+    inline Value makeInstanceValue(const ObjInstance* object)
     {
         return POS_TAG_BASE | (static_cast<uint64_t>(TAG_INSTANCE) << TAG_SHIFT) |
-               static_cast<uint64_t>(index);
+               reinterpret_cast<std::uintptr_t>(object);
     }
 
     /**
-     * Create a bound method value (pool index) — refcounted (now sign bit = 0)
+     * Create a bound method value (the object's address) — refcounted (now sign bit = 0)
      */
-    inline Value makeBoundMethodValue(uint32_t index)
+    inline Value makeBoundMethodValue(const ObjBoundMethod* object)
     {
         return POS_TAG_BASE | (static_cast<uint64_t>(TAG_BOUND_METHOD) << TAG_SHIFT) |
-               static_cast<uint64_t>(index);
+               reinterpret_cast<std::uintptr_t>(object);
     }
 
     /**
-     * Create a vector value (pool index) — refcounted (now sign bit = 0)
+     * Create a vector value (the object's address) — refcounted (now sign bit = 0)
      */
-    inline Value makeVectorValue(uint32_t index)
+    inline Value makeVectorValue(const ObjVector* object)
     {
         return POS_TAG_BASE | (static_cast<uint64_t>(TAG_VECTOR) << TAG_SHIFT) |
-               static_cast<uint64_t>(index);
+               reinterpret_cast<std::uintptr_t>(object);
     }
 
     /**
@@ -571,46 +590,6 @@ namespace pg
     }
 
     /**
-     * Extract pool index for string
-     */
-    inline uint32_t AS_STRING_INDEX(Value v)
-    {
-        return GET_INDEX(v);
-    }
-
-    /**
-     * Extract pool index for closure
-     */
-    inline uint32_t AS_CLOSURE_INDEX(Value v)
-    {
-        return GET_INDEX(v);
-    }
-
-    /**
-     * Extract pool index for function
-     */
-    inline uint32_t AS_FUNCTION_INDEX(Value v)
-    {
-        return GET_INDEX(v);
-    }
-
-    /**
-     * Extract pool index for upvalue
-     */
-    inline uint32_t AS_UPVALUE_INDEX(Value v)
-    {
-        return GET_INDEX(v);
-    }
-
-    /**
-     * Extract pool index for class
-     */
-    inline uint32_t AS_CLASS_INDEX(Value v)
-    {
-        return GET_INDEX(v);
-    }
-
-    /**
      * Extract pool index for native function
      */
     inline uint32_t AS_NATIVE_INDEX(Value v)
@@ -622,30 +601,6 @@ namespace pg
      * Extract index for interned string (into constantStrings)
      */
     inline uint32_t AS_INTERNED_STRING_INDEX(Value v)
-    {
-        return GET_INDEX(v);
-    }
-
-    /**
-     * Extract pool index for instance
-     */
-    inline uint32_t AS_INSTANCE_INDEX(Value v)
-    {
-        return GET_INDEX(v);
-    }
-
-    /**
-     * Extract pool index for bound method
-     */
-    inline uint32_t AS_BOUND_METHOD_INDEX(Value v)
-    {
-        return GET_INDEX(v);
-    }
-
-    /**
-     * Extract pool index for vector
-     */
-    inline uint32_t AS_VECTOR_INDEX(Value v)
     {
         return GET_INDEX(v);
     }

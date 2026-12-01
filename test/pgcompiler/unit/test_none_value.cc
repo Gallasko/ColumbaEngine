@@ -107,7 +107,7 @@ namespace pg
             EXPECT_FALSE(IS_NONE(makeSmallStringValue("", 0)));
             EXPECT_FALSE(IS_NONE(makeCustomPtrValue(0, 0)));
             EXPECT_FALSE(IS_NONE(makeNativeFuncValue(0)));
-            EXPECT_FALSE(IS_NONE(makeStringValue(0)));
+            EXPECT_FALSE(IS_NONE(makeStringValue(nullptr)));
 
             // A default initialized Value is the double 0.0
             EXPECT_FALSE(IS_NONE(Value{0}));

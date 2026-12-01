@@ -483,5 +483,33 @@ TEST_F(VMMemoryTest, DeletingARuntimeStringKeepsTheInternedOne)
     EXPECT_EQ(vm->pools.internedStrings.at("an interned constant"), vm->asStringPtr(constant));
 }
 
+// ===================================================================
+// A heap value holds its object's address
+// ===================================================================
+
+TEST_F(VMMemoryTest, HeapValueHoldsItsObjectAddress)
+{
+    Value str = vm->createString("a long string to find by address");
+    Value vec = vm->createVector();
+    Value table = vm->createTable();
+
+    EXPECT_EQ(str & INDEX_MASK, reinterpret_cast<std::uintptr_t>(vm->asStringPtr(str)));
+    EXPECT_EQ(vec & INDEX_MASK, reinterpret_cast<std::uintptr_t>(vm->asVector(vec)));
+    EXPECT_EQ(table & INDEX_MASK, reinterpret_cast<std::uintptr_t>(vm->asInstance(table)));
+
+    vm->releaseAndDelete(str);
+    vm->releaseAndDelete(vec);
+    vm->releaseAndDelete(table);
+}
+
+TEST_F(VMMemoryTest, CountIsOneReadFromTheValue)
+{
+    Value vec = vm->createVector();
+
+    EXPECT_EQ(&vm->pools.countOf(vec), reinterpret_cast<uint32_t*>((vec & INDEX_MASK) - 8));
+
+    vm->releaseAndDelete(vec);
+}
+
 } // namespace test
 } // namespace pg
