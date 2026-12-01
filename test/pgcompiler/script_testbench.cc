@@ -1502,6 +1502,57 @@ TEST_F(ScriptTestBench, OneLineBlocks)
     testScript("one_line_blocks");
 }
 
+// Type specifiers convert where a value enters (typed natives design, phase 1)
+TEST_F(ScriptTestBench, TypedParamConverts)
+{
+    testScript("typed/param_converts");
+}
+
+TEST_F(ScriptTestBench, TypedFloatToIntParam)
+{
+    testScript("typed/float_to_int_param");
+}
+
+TEST_F(ScriptTestBench, TypedReturnConverts)
+{
+    testScript("typed/return_converts");
+}
+
+TEST_F(ScriptTestBench, TypedVarConverts)
+{
+    testScript("typed/var_converts");
+}
+
+TEST_F(ScriptTestBench, TypedCompoundAndIncrement)
+{
+    testScript("typed/compound_and_increment");
+}
+
+TEST_F(ScriptTestBench, TypedListParamInPlace)
+{
+    testScript("typed/list_param_in_place");
+}
+
+TEST_F(ScriptTestBench, TypedUpvalueConverts)
+{
+    testScript("typed/upvalue_converts");
+}
+
+TEST_F(ScriptTestBench, TypedGlobalInFunctionAbove)
+{
+    testScript("typed/global_in_function_above");
+}
+
+TEST_F(ScriptTestBench, TypedStringKinds)
+{
+    testScript("typed/string_kinds");
+}
+
+TEST_F(ScriptTestBench, TypedUntypedVarDefault)
+{
+    testScript("typed/untyped_var_default");
+}
+
 } // namespace test
 } // namespace pg
 

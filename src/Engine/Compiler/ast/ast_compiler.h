@@ -126,7 +126,22 @@ namespace pg
          * CParser::parseFunction: nested Compiler, params as locals, body,
          * OP_Closure + upvalue operands.
          */
-        void compileFunction(FunctionType type, const std::string& name, std::queue<ExprPtr> parameters, StatementPtr body, const Token& token);
+        void compileFunction(FunctionType type, const std::string& name, std::queue<ExprPtr> parameters, StatementPtr body, const Token& token,
+                             const std::vector<TypeSpecPtr>& parameterTypes = {}, TypeSpecPtr returnType = nullptr);
+
+        /** A specifier's conversion of the value on top of the stack (OP_Convert) */
+        void emitConvert(const TypeSpecPtr& type, const Token& at);
+
+        /** The value on top of the stack, about to enter `name: type`, checked against every other local of the
+            function in scope that could be the same list or table under another type (OP_Check_Distinct) */
+        void emitDistinctChecks(const TypeSpecPtr& type, const std::string& name, int exceptSlot, const Token& at);
+
+        /** The types of the top-level `var`s and `const`s of the file compiled: an assignment to one of
+            them converts, wherever it is in the file */
+        std::unordered_map<std::string, TypeSpecPtr> globalTypes;
+
+        /** The return type of each function being compiled, innermost last (nullptr for one without) */
+        std::vector<TypeSpecPtr> returnTypes;
 
         /** Emit the entry cleanup shared by break/continue (pop locals deeper than the loop) */
         void emitLoopScopeUnwind();

@@ -1,0 +1,10 @@
+import "string"
+// A typed local assigned inside a closure converts like a direct assignment
+fun g()
+{
+    var t: int = 0
+    var h = fun() { t = 2.5 }
+    h()
+    return t
+}
+__dprint(toString(g()))

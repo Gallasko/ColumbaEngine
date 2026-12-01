@@ -1,0 +1,12 @@
+import "string"
+// A float var given an int, then assigned a sum of an int: a float throughout
+fun g()
+{
+    var pi: float = 0
+    pi = pi + 1
+    return pi
+}
+var top: float = 0
+top = top + 1
+__dprint(toString(g()))
+__dprint(toString(top))

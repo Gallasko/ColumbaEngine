@@ -108,6 +108,23 @@ namespace pg
         root.initCompiler(FunctionType::TYPE_SCRIPT);
         root.parser.setCompiler(&root);
 
+        // A typed top-level var converts what any statement of the file assigns to it, even one in a
+        // function written above it
+        globalTypes.clear();
+
+        for (auto scan = statements; not scan.empty(); scan.pop())
+        {
+            const auto& stmt = scan.front();
+
+            if (stmt and stmt->kind() == AstKind::VariableStatement)
+            {
+                auto var = std::static_pointer_cast<VariableStatement>(stmt);
+
+                if (var->type)
+                    globalTypes[var->name.text] = var->type;
+            }
+        }
+
         try
         {
             while (not statements.empty() and not hasError())
@@ -188,7 +205,8 @@ namespace pg
         }
     }
 
-    void AstCompiler::compileFunction(FunctionType type, const std::string& name, std::queue<ExprPtr> parameters, StatementPtr body, const Token& token)
+    void AstCompiler::compileFunction(FunctionType type, const std::string& name, std::queue<ExprPtr> parameters, StatementPtr body, const Token& token,
+                                      const std::vector<TypeSpecPtr>& parameterTypes, TypeSpecPtr returnType)
     {
         Compiler compiler(vm);
 
@@ -203,10 +221,18 @@ namespace pg
 
         setLine(token);
 
+        // The specified parameters, converted on entry in order once they are all locals
+        struct TypedParameter { int slot; Token name; TypeSpecPtr type; };
+        std::vector<TypedParameter> typedParameters;
+        size_t parameterIndex = 0;
+
         while (not parameters.empty())
         {
             auto param = parameters.front();
             parameters.pop();
+
+            const TypeSpecPtr parameterType = parameterIndex < parameterTypes.size() ? parameterTypes[parameterIndex] : nullptr;
+            ++parameterIndex;
 
             auto function = vm->asFunction(Compiler::current->currentFunction);
             function->arity++;
@@ -224,7 +250,34 @@ namespace pg
 
             Compiler::current->addLocal(varName);
             Compiler::current->markInitialized();
+
+            if (parameterType)
+                typedParameters.push_back({Compiler::current->localCount - 1, varName, parameterType});
         }
+
+        // Each one converted where it stands, after the checks against the parameters before it: one
+        // list cannot enter as two types
+        for (const auto& parameter : typedParameters)
+        {
+            setLine(parameter.name);
+            root.parser.writeByte(OpCode::OP_Get_Local);
+            root.parser.writeByte(static_cast<uint8_t>(parameter.slot));
+
+            // Typed from here: the checks of the parameters after it see it, not the other way round
+            emitDistinctChecks(parameter.type, parameter.name.text, parameter.slot, parameter.name);
+            emitConvert(parameter.type, parameter.name);
+            Compiler::current->locals[parameter.slot].type = parameter.type;
+
+            root.parser.writeByte(OpCode::OP_Set_Local);
+            root.parser.writeByte(static_cast<uint8_t>(parameter.slot));
+            root.parser.writeByte(OpCode::OP_Pop);
+        }
+
+        // An initializer returns its instance whatever it says
+        if (type == FunctionType::TYPE_INITIALIZER)
+            returnType = nullptr;
+
+        returnTypes.push_back(returnType);
 
         if (body)
         {
@@ -248,6 +301,17 @@ namespace pg
                 body->accept(this);
             }
         }
+
+        // Falling off the end returns none, which its return type converts like any other
+        if (returnType)
+        {
+            setLine(token);
+            root.parser.writeByte(OpCode::OP_None);
+            emitConvert(returnType, token);
+            root.parser.writeByte(OpCode::OP_Return);
+        }
+
+        returnTypes.pop_back();
 
         auto function = compiler.endCompiler();
 
@@ -611,6 +675,17 @@ namespace pg
         {
             expr->expr->accept(this);
 
+            // A specified local or captured local converts what it is given (`+=` is an assignment too)
+            const TypeSpecPtr type = setOp == OpCode::OP_Set_Local ? Compiler::current->locals[arg].type : Compiler::current->upvalues[arg].type;
+
+            if (type)
+            {
+                if (setOp == OpCode::OP_Set_Local)
+                    emitDistinctChecks(type, expr->name.text, arg, expr->name);
+
+                emitConvert(type, expr->name);
+            }
+
             setLine(expr->name);
             root.parser.writeByte(setOp);
             root.parser.writeByte(static_cast<uint8_t>(arg));
@@ -618,6 +693,12 @@ namespace pg
         else
         {
             expr->expr->accept(this);
+
+            // A specified top-level var of this file
+            const auto global = globalTypes.find(expr->name.text);
+
+            if (global != globalTypes.end())
+                emitConvert(global->second, expr->name);
 
             setLine(expr->name);
             root.parser.writeConstant(expr->name.text);
@@ -969,6 +1050,24 @@ namespace pg
     {
         setLine(stmt->name);
 
+        if (stmt->type and stmt->isConstexpr)
+        {
+            error(stmt->name, "a constexpr takes no type: " + stmt->name.text);
+            return;
+        }
+
+        // No value is the default 0, which only a number or `any` can take
+        if (stmt->type and not stmt->expr)
+        {
+            const auto kind = stmt->type->kind;
+
+            if (kind != TypeSpec::Kind::Int and kind != TypeSpec::Kind::Float and kind != TypeSpec::Kind::Any)
+            {
+                error(stmt->name, "a specified var needs a value: " + stmt->name.text);
+                return;
+            }
+        }
+
         if (stmt->isConstexpr and Compiler::current->scopeDepth > 0)
         {
             error(stmt->name, "constexpr is for a script's top level: " + stmt->name.text);
@@ -994,6 +1093,9 @@ namespace pg
 
             stmt->expr->accept(this);
 
+            if (stmt->type)
+                emitConvert(stmt->type, stmt->name);
+
             setLine(stmt->name);
             root.parser.writeConstant(stmt->name.text);
             root.parser.writeByte(OpCode::OP_Define_Global);
@@ -1012,12 +1114,23 @@ namespace pg
         }
 
         if (Compiler::current->scopeDepth > 0)
+        {
             Compiler::current->addLocal(stmt->name);
+            Compiler::current->locals.back().type = stmt->type;
+        }
 
         if (stmt->expr)
             stmt->expr->accept(this);
         else
             root.parser.writeConstant(ElementType()); // Default initialize to 0
+
+        if (stmt->type)
+        {
+            if (Compiler::current->scopeDepth > 0)
+                emitDistinctChecks(stmt->type, stmt->name.text, Compiler::current->localCount - 1, stmt->name);
+
+            emitConvert(stmt->type, stmt->name);
+        }
 
         if (Compiler::current->scopeDepth > 0)
         {
@@ -1033,6 +1146,29 @@ namespace pg
     void AstCompiler::visitStatement(FunctionStatement* stmt)
     {
         setLine(stmt->name);
+
+        if (stmt->isNative)
+        {
+            if (Compiler::current->scopeDepth > 0)
+            {
+                error(stmt->name, "native is for a top-level fun: " + stmt->name.text);
+                return;
+            }
+
+            // It can be called from anywhere: what it is given converts on entry, so it must say what
+            auto parameters = stmt->parameters;
+
+            for (size_t i = 0; not parameters.empty(); ++i, parameters.pop())
+            {
+                if (i >= stmt->parameterTypes.size() or not stmt->parameterTypes[i])
+                {
+                    const std::string parameter = parameters.front()->kind() == AstKind::Var ? std::static_pointer_cast<Var>(parameters.front())->name.text : "?";
+
+                    error(stmt->name, "parameter '" + parameter + "' of native fun '" + stmt->name.text + "' needs a type");
+                    return;
+                }
+            }
+        }
 
         if (Compiler::current->scopeDepth > 0)
             Compiler::current->addLocal(stmt->name);
@@ -1050,7 +1186,7 @@ namespace pg
             int keptJump = root.parser.emitJump(OpCode::OP_Long_Jump_If_False);
             root.parser.writeByte(OpCode::OP_Pop); // Pop the condition
 
-            compileFunction(FunctionType::TYPE_FUNCTION, stmt->name.text, stmt->parameters, stmt->body, stmt->name);
+            compileFunction(FunctionType::TYPE_FUNCTION, stmt->name.text, stmt->parameters, stmt->body, stmt->name, stmt->parameterTypes, stmt->returnType);
 
             setLine(stmt->name);
             root.parser.writeConstant(stmt->name.text);
@@ -1065,7 +1201,7 @@ namespace pg
             return;
         }
 
-        compileFunction(FunctionType::TYPE_FUNCTION, stmt->name.text, stmt->parameters, stmt->body, stmt->name);
+        compileFunction(FunctionType::TYPE_FUNCTION, stmt->name.text, stmt->parameters, stmt->body, stmt->name, stmt->parameterTypes, stmt->returnType);
 
         if (Compiler::current->scopeDepth == 0)
         {
@@ -1111,7 +1247,7 @@ namespace pg
             FunctionType type = method->name.text == "init" ?
                 FunctionType::TYPE_INITIALIZER : FunctionType::TYPE_METHOD;
 
-            compileFunction(type, method->name.text, method->parameters, method->body, method->name);
+            compileFunction(type, method->name.text, method->parameters, method->body, method->name, method->parameterTypes, method->returnType);
 
             setLine(method->name);
             root.parser.writeByte(OpCode::OP_Method);
@@ -1261,8 +1397,19 @@ namespace pg
     {
         setLine(stmt->name);
 
+        const TypeSpecPtr returnType = returnTypes.empty() ? nullptr : returnTypes.back();
+
         if (not stmt->value)
         {
+            // A bare return gives none, which a return type converts
+            if (returnType)
+            {
+                root.parser.writeByte(OpCode::OP_None);
+                emitConvert(returnType, stmt->name);
+                root.parser.writeByte(OpCode::OP_Return);
+                return;
+            }
+
             root.parser.emitReturn();
             return;
         }
@@ -1285,8 +1432,54 @@ namespace pg
         {
             stmt->value->accept(this);
 
+            if (returnType)
+                emitConvert(returnType, stmt->name);
+
             setLine(stmt->name);
             root.parser.writeByte(OpCode::OP_Return);
+        }
+    }
+
+    void AstCompiler::emitConvert(const TypeSpecPtr& type, const Token& at)
+    {
+        const int text = internString(type->text(), at);
+
+        if (text < 0)
+            return;
+
+        setLine(at);
+        root.parser.writeByte(OpCode::OP_Convert);
+        root.parser.writeByte(static_cast<uint8_t>(text));
+    }
+
+    void AstCompiler::emitDistinctChecks(const TypeSpecPtr& type, const std::string& name, int exceptSlot, const Token& at)
+    {
+        const bool container = type->kind == TypeSpec::Kind::List or type->kind == TypeSpec::Kind::Table;
+
+        if (not container)
+            return;
+
+        // Only the locals of this function: a list and a table are never the same value, nor two
+        // types whose elements are alike
+        for (int slot = 0; slot < Compiler::current->localCount; ++slot)
+        {
+            const Local& other = Compiler::current->locals[slot];
+
+            if (slot == exceptSlot or not other.type or other.type->kind != type->kind or other.type->element->text() == type->element->text())
+                continue;
+
+            const std::string what = type->kind == TypeSpec::Kind::List ? "list" : "table";
+            const std::string message = "the same " + what + " is '" + other.name.text + ": " + other.type->text() + "' and '" + name + ": " + type->text() + "'";
+
+            const int text = internString(message, at);
+
+            if (text < 0)
+                return;
+
+            setLine(at);
+            root.parser.writeByte(OpCode::OP_Check_Distinct);
+            root.parser.writeByte(static_cast<uint8_t>(slot));
+            root.parser.writeByte(static_cast<uint8_t>(text));
         }
     }
 

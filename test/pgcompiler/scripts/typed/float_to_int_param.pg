@@ -1,0 +1,5 @@
+import "string"
+// An int parameter given a float: truncated like toInt
+fun f(n: int) { return n }
+__dprint(toString(f(2.9)))
+__dprint(toString(f(-2.9)))

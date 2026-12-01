@@ -1,0 +1,7 @@
+import "string"
+// A list given as [float] is converted where it stands: the caller sees floats
+var xs = [1, 2]
+fun f(a: [float]) { }
+f(xs)
+__dprint(toString(xs[0]))
+__dprint(toString(xs[1]))

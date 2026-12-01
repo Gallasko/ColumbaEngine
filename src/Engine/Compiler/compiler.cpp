@@ -148,7 +148,7 @@ namespace pg
         return -1;
     }
 
-    int Compiler::addUpvalue(int index, bool isLocal)
+    int Compiler::addUpvalue(int index, bool isLocal, TypeSpecPtr type)
     {
         // Check if upvalue already exists
         auto upvalueCount = vm->asFunction(currentFunction)->upvalueCount;
@@ -168,6 +168,7 @@ namespace pg
 
         upvalues[upvalueCount].index = static_cast<uint8_t>(index);
         upvalues[upvalueCount].isLocal = isLocal;
+        upvalues[upvalueCount].type = type;
 
         return vm->asFunction(currentFunction)->upvalueCount++;
     }
@@ -202,13 +203,13 @@ namespace pg
         {
             // Mark the local as captured
             enclosing->locals[localIndex].isCaptured = true;
-            return addUpvalue(localIndex, true);
+            return addUpvalue(localIndex, true, enclosing->locals[localIndex].type);
         }
 
         int upvalueIndex = enclosing->resolveUpvalue(name);
         if (upvalueIndex != -1)
         {
-            return addUpvalue(upvalueIndex, false);
+            return addUpvalue(upvalueIndex, false, enclosing->upvalues[upvalueIndex].type);
         }
 
         return -1;

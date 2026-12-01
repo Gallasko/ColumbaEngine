@@ -1,0 +1,6 @@
+import "string"
+// Every kind of string passes a string specifier unchanged: inline, constant, built at runtime
+fun same(s: string) { return s }
+__dprint(same("ab"))
+__dprint(same("a longer constant"))
+__dprint(same("abc" + "defgh"))

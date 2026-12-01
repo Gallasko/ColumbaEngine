@@ -1,0 +1,4 @@
+import "string"
+// A float parameter given an int: the int converts to a float on entry
+fun half(x: float) { return x / 2 }
+__dprint(toString(half(3)))

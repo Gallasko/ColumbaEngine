@@ -1,0 +1,6 @@
+import "string"
+// A typed top-level var assigned in a function written above its declaration still converts
+fun set() { total = 2.5 }
+var total: int = 0
+set()
+__dprint(toString(total))

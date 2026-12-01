@@ -1,0 +1,14 @@
+import "string"
+// += converts (it is an assignment), ++ keeps the type it has
+fun g()
+{
+    var x: int = 1
+    x += 0.5
+    __dprint(toString(x))
+    x++
+    __dprint(toString(x))
+    var y: float = 1
+    y++
+    __dprint(toString(y))
+}
+g()

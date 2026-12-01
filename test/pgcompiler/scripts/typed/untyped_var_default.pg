@@ -1,0 +1,10 @@
+import "string"
+// A typed var with no value takes the default 0, converted
+fun g()
+{
+    var x: float
+    var n: int
+    __dprint(toString(x))
+    __dprint(toString(n))
+}
+g()

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Interpreter/token.h"
+#include "Interpreter/typespec.h"
 
 #include "chunk.h"
 
@@ -19,12 +20,14 @@ namespace pg
         Token name;
         int depth;
         bool isCaptured = false;
+        TypeSpecPtr type = nullptr;  // `name: type`: what is assigned to it converts to it
     };
 
     struct Upvalue
     {
         uint8_t index;
         bool isLocal;
+        TypeSpecPtr type = nullptr;  // The captured local's
     };
 
     struct LoopContext
@@ -57,7 +60,7 @@ namespace pg
         int findLocal(const std::string& name);
         int resolveLocal(const Token& name);
 
-        int addUpvalue(int index, bool isLocal);
+        int addUpvalue(int index, bool isLocal, TypeSpecPtr type = nullptr);
         int findUpvalue(const std::string& name);
         int resolveUpvalue(const Token& name);
 

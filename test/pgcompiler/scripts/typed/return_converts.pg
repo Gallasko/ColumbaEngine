@@ -1,0 +1,4 @@
+import "string"
+// A return type converts what is returned
+fun f(): int { return 2.5 }
+__dprint(toString(f()))
