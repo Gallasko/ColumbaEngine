@@ -321,6 +321,13 @@ namespace pg
                 {
                     auto v = std::static_pointer_cast<VariableStatement>(s);
 
+                    // A specifier converts what it is given, which this evaluator does not: the loop runs
+                    if (v->type)
+                    {
+                        fail();
+                        return Flow::Normal;
+                    }
+
                     CVal value = CVal::makeInt(0); // default init matches ElementType()
 
                     if (v->expr)

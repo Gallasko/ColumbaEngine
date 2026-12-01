@@ -342,7 +342,7 @@ namespace pg
                 class Builder
                 {
                 public:
-                    Builder(Locations& locs, const std::function<bool(const std::string&)>& isNative, const ClassModel* classes) : locs(locs), isNative(isNative), classes(classes)
+                    Builder(Locations& locs, const std::function<bool(const std::string&)>& isNative, const ClassModel* classes, const TypedNames* typedGlobals) : locs(locs), isNative(isNative), classes(classes), typedGlobals(typedGlobals)
                     {
                         ir.keyNames[Locations::AnyKey] = "*";
                     }
@@ -380,9 +380,17 @@ namespace pg
                             if (p and p->kind() == AstKind::Var)
                                 env.scopes.back()[std::static_pointer_cast<Var>(p)->name.text] = v;
 
-                            convertedBy(v, index < f.parameterTypes.size() ? f.parameterTypes[index] : nullptr);
+                            const TypeSpecPtr type = index < f.parameterTypes.size() ? f.parameterTypes[index] : nullptr;
+
+                            convertedBy(v, type);
+
+                            if (type and p and p->kind() == AstKind::Var)
+                                typedLocals[std::static_pointer_cast<Var>(p)->name.text] = type;
+
                             ++index;
                         }
+
+                        returnType = f.returnType;
 
                         stmt(f.body);
                         return std::move(ir);
@@ -398,7 +406,15 @@ namespace pg
                     Locations& locs;
                     const std::function<bool(const std::string&)>& isNative;
                     const ClassModel* classes;
+                    const TypedNames* typedGlobals;
                     bool inMethod = false;
+
+                    // The locals of this body declared with a type, by name, never forgotten: a local of
+                    // the same name elsewhere in the body counts as typed too, which only adds writes
+                    TypedNames typedLocals;
+
+                    // The body's return type: a list or table returned is converted where it stands
+                    TypeSpecPtr returnType;
                     ValueId self = 0;
 
                     BodyIR ir;
@@ -1049,6 +1065,19 @@ namespace pg
                             {
                                 auto a = std::static_pointer_cast<Assign>(e);
                                 const ValueId v = expr(a->expr);
+
+                                // A typed name converts what it is given, as the compiler does: a local's
+                                // type, or a top-level var's of the program
+                                const TypedNames* names = local(a->name.text) ? &typedLocals : typedGlobals;
+
+                                if (names)
+                                {
+                                    const auto typed = names->find(a->name.text);
+
+                                    if (typed != names->end())
+                                        convertedBy(v, typed->second);
+                                }
+
                                 assign(a->name.text, v);
                                 return v;
                             }
@@ -1164,6 +1193,9 @@ namespace pg
 
                                 convertedBy(value, v->type);
 
+                                if (v->type and not env.scopes.empty())
+                                    typedLocals[v->name.text] = v->type;
+
                                 // At the top level of a file: a global of the program, then its kept fills
                                 if (env.scopes.empty())
                                 {
@@ -1259,6 +1291,10 @@ namespace pg
                             {
                                 auto r = std::static_pointer_cast<ReturnStatement>(s);
                                 const ValueId v = r->value ? expr(r->value) : constant("none", nullptr);
+
+                                if (r->value)
+                                    convertedBy(v, returnType);
+
                                 use(v);
                                 ir.returns.push_back(v);
                                 env.live = false;
@@ -1290,19 +1326,19 @@ namespace pg
                 };
             }
 
-            BodyIR buildFunction(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative, const ClassModel* classes)
+            BodyIR buildFunction(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative, const ClassModel* classes, const TypedNames* typedGlobals)
             {
-                return Builder(locs, isNative, classes).function(f);
+                return Builder(locs, isNative, classes, typedGlobals).function(f);
             }
 
-            BodyIR buildMethod(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative, const ClassModel* classes)
+            BodyIR buildMethod(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative, const ClassModel* classes, const TypedNames* typedGlobals)
             {
-                return Builder(locs, isNative, classes).function(f, true);
+                return Builder(locs, isNative, classes, typedGlobals).function(f, true);
             }
 
-            BodyIR buildTopLevel(const std::shared_ptr<Statement>& s, Locations& locs, const std::function<bool(const std::string&)>& isNative, const ClassModel* classes)
+            BodyIR buildTopLevel(const std::shared_ptr<Statement>& s, Locations& locs, const std::function<bool(const std::string&)>& isNative, const ClassModel* classes, const TypedNames* typedGlobals)
             {
-                return Builder(locs, isNative, classes).topLevel(s);
+                return Builder(locs, isNative, classes, typedGlobals).topLevel(s);
             }
         }
     }

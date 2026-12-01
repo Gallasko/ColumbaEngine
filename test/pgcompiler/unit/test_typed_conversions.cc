@@ -246,6 +246,12 @@ namespace pg
             expectError("constexpr t: [int] = []\n", "a constexpr takes no type: t", InterpretResult::COMPILE_ERROR);
         }
 
+        TEST(TypedConversions, ATypedVarInAFoldableLoopStillConverts)
+        {
+            // StaticLoopEvaluation would run this loop at compile time with no conversion at all
+            expectError("for (var i = 0; i < 2; i++) { var b: string = i }\n__dprint(\"done\")\n", "cannot convert int to string");
+        }
+
         TEST(TypedConversions, NoSpecifiersNoNewOps)
         {
             const std::string plain = bytecodeOf("fun f(a) { var b = a + 1\nreturn b }\nf(1)\n");

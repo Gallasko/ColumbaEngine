@@ -1494,6 +1494,14 @@ namespace pg
             // Every body and every statement: what they assign decides which functions are followed
             std::vector<std::pair<std::string, BodyIR>> functionBodies;
 
+            // The program's typed top-level vars: an assignment to one converts what it is given
+            TypedNames typedGlobals;
+
+            for (const auto& file : programFiles)
+                for (const auto& s : file)
+                    if (s->kind() == AstKind::VariableStatement and std::static_pointer_cast<VariableStatement>(s)->type)
+                        typedGlobals[std::static_pointer_cast<VariableStatement>(s)->name.text] = std::static_pointer_cast<VariableStatement>(s)->type;
+
             auto buildBodies = [&]()
             {
                 functionBodies.clear();
@@ -1512,7 +1520,7 @@ namespace pg
                         if (s->kind() == AstKind::FunctionStatement)
                         {
                             auto f = std::static_pointer_cast<FunctionStatement>(s);
-                            functionBodies.emplace_back(f->name.text, buildFunction(*f, locs, isNative, &classes));
+                            functionBodies.emplace_back(f->name.text, buildFunction(*f, locs, isNative, &classes, &typedGlobals));
                             noteRebinds(functionBodies.back().second);
                         }
                         else if (s->kind() != AstKind::ImportStatement)
@@ -1525,12 +1533,12 @@ namespace pg
                                 {
                                     const auto& m = methods.front();
 
-                                    functionBodies.emplace_back(ClassModel::functionOf(c->name.text, m->name.text), buildMethod(*m, locs, isNative, &classes));
+                                    functionBodies.emplace_back(ClassModel::functionOf(c->name.text, m->name.text), buildMethod(*m, locs, isNative, &classes, &typedGlobals));
                                     noteRebinds(functionBodies.back().second);
                                 }
                             }
 
-                            statementBodies.emplace_back(s.get(), buildTopLevel(s, locs, isNative, &classes));
+                            statementBodies.emplace_back(s.get(), buildTopLevel(s, locs, isNative, &classes, &typedGlobals));
                             noteRebinds(statementBodies.back().second);
                         }
                     }

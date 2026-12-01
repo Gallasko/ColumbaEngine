@@ -38,6 +38,7 @@ namespace pg
     class Expression;
     class Statement;
     struct FunctionStatement;
+    struct TypeSpec;
 
     namespace ast
     {
@@ -108,11 +109,15 @@ namespace pg
                 static std::string functionOf(const std::string& className, const std::string& method) { return className + "." + method; }
             };
 
+            // The program's top-level vars and consts with a type specifier, by name
+            using TypedNames = std::map<std::string, std::shared_ptr<const TypeSpec>>;
+
             // `isNative(name)`: true when the program defines nothing of that name (the builder still
-            // checks locals). `classes`: nullptr when a class is not to be followed
-            BodyIR buildFunction(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative, const ClassModel* classes = nullptr);
-            BodyIR buildMethod(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative, const ClassModel* classes);
-            BodyIR buildTopLevel(const std::shared_ptr<Statement>& s, Locations& locs, const std::function<bool(const std::string&)>& isNative, const ClassModel* classes = nullptr);
+            // checks locals). `classes`: nullptr when a class is not to be followed. `typedGlobals`: an
+            // assignment to one of them with a list or table type converts what it is given in place
+            BodyIR buildFunction(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative, const ClassModel* classes = nullptr, const TypedNames* typedGlobals = nullptr);
+            BodyIR buildMethod(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative, const ClassModel* classes, const TypedNames* typedGlobals = nullptr);
+            BodyIR buildTopLevel(const std::shared_ptr<Statement>& s, Locations& locs, const std::function<bool(const std::string&)>& isNative, const ClassModel* classes = nullptr, const TypedNames* typedGlobals = nullptr);
         }
     }
 }

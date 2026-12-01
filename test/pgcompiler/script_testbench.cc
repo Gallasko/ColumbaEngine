@@ -1573,6 +1573,11 @@ TEST_F(ScriptTestBench, TypedConstListConverted)
     testScript("typed/const_list_converted");
 }
 
+TEST_F(ScriptTestBench, TypedStaticLoopInnerVar)
+{
+    testScript("typed/static_loop_inner_var");
+}
+
 } // namespace test
 } // namespace pg
 

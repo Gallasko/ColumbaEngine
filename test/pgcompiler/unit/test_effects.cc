@@ -600,6 +600,26 @@ namespace pg
             EXPECT_TRUE(within);
         }
 
+        TEST(EffectSsa, AListSpecifierWritesWhatIsAssignedOrReturned)
+        {
+            // Assigned to a typed local, the list given is converted where it stands
+            Locations locs;
+            auto assigned = firstFunction("fun f(a)\n{\n    var ys: [float] = [0.0]\n    ys = a\n}\n", locs);
+            bool writesA = false;
+
+            for (const auto& store : assigned.stores)
+                writesA = writesA or (store.base == 0u and store.key == Locations::AnyKey);
+
+            EXPECT_TRUE(writesA) << assigned.dump();
+
+            // Returned by a function with a list return type, the same
+            Locations returnLocs;
+            auto returned = firstFunction("fun g(a): [float]\n{\n    return a\n}\n", returnLocs);
+            ASSERT_EQ(returned.stores.size(), 1u) << returned.dump();
+            EXPECT_EQ(returned.stores[0].base, 0u);
+            EXPECT_EQ(returned.stores[0].key, Locations::AnyKey);
+        }
+
         TEST(EffectSummaries, APushIsNotIdempotent)
         {
             auto s = summed("fun add(l, v)\n{\n    push(l, v)\n}\n");
@@ -1026,6 +1046,19 @@ namespace pg
             Analyzed p("var rows = [{a: 1}, {a: 2}]\nvar index = {}\nindex[\"x\"] = rows[0]\nindex[\"x\"].a = 5\n");
             EXPECT_FALSE(p.inferred("rows"));
             EXPECT_FALSE(p.inferred("index"));
+        }
+
+        TEST(ProgramEffects, AListAssignedToATypedGlobalIsWritten)
+        {
+            // ys: [float] converts the list it is given in place: xs is rewritten to floats at runtime
+            Analyzed typed("var xs = [1, 2]\nvar ys: [float] = [0.0]\nfun f()\n{\n    ys = xs\n}\nf()\n");
+            ASSERT_TRUE(typed.usable);
+            EXPECT_FALSE(typed.inferred("xs"));
+
+            // Untyped, the same assignment writes nothing into xs
+            Analyzed plain("var xs = [1, 2]\nvar ys = [0.0]\nfun f()\n{\n    ys = xs\n}\nf()\n");
+            ASSERT_TRUE(plain.usable);
+            EXPECT_TRUE(plain.inferred("xs"));
         }
 
         TEST(ProgramEffects, AGlobalAssignedInAFunctionIsNoConst)

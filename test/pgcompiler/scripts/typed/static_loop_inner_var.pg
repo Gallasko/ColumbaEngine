@@ -1,0 +1,6 @@
+import "string"
+// A typed var declared inside a loop the compiler could run: it still divides as a float
+var s = 0
+for (var i = 0; i < 1; i++) { var y: float = 7
+s = y / 2 }
+__dprint(toString(s))
