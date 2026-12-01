@@ -1,5 +1,7 @@
 #include "stdafx.h"
 
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -120,6 +122,89 @@ namespace pg
 
             EXPECT_FALSE(parse({"columba", "--fast", "main.pg"}, options, error));
             EXPECT_NE(error.find("--fast"), std::string::npos);
+        }
+
+        TEST(runner_options_test, a_given_size_is_marked)
+        {
+            MockLogger logger;
+
+            RunnerOptions options;
+            std::string error;
+
+            ASSERT_TRUE(parse({"columba", "main.pg"}, options, error));
+            EXPECT_FALSE(options.sizeGiven);
+
+            ASSERT_TRUE(parse({"columba", "--width", "640", "main.pg"}, options, error));
+            EXPECT_TRUE(options.sizeGiven);
+        }
+
+        namespace
+        {
+            namespace fs = std::filesystem;
+
+            // A fresh folder holding the named empty files
+            std::string folderWith(const std::string& name, const std::vector<std::string>& files)
+            {
+                auto folder = fs::temp_directory_path() / ("pg_runner_resolve_" + name);
+                fs::remove_all(folder);
+                fs::create_directories(folder);
+
+                for (const auto& file : files)
+                    std::ofstream(folder / file) << "";
+
+                return folder.string();
+            }
+        }
+
+        TEST(runner_options_test, a_folder_is_its_main_pg)
+        {
+            auto folder = folderWith("main", {"main.pg"});
+
+            std::string mainPg, projectFile, error;
+            ASSERT_TRUE(resolveProgram(folder, mainPg, projectFile, error)) << error;
+
+            EXPECT_EQ(fs::path(mainPg), fs::path(folder) / "main.pg");
+            EXPECT_EQ(projectFile, "");
+        }
+
+        TEST(runner_options_test, a_folder_with_a_project_needs_no_main_pg)
+        {
+            auto folder = folderWith("project", {"project.sz"});
+
+            std::string mainPg, projectFile, error;
+            ASSERT_TRUE(resolveProgram(folder, mainPg, projectFile, error)) << error;
+
+            EXPECT_EQ(mainPg, "");
+            EXPECT_EQ(fs::path(projectFile), fs::path(folder) / "project.sz");
+        }
+
+        TEST(runner_options_test, a_main_pg_beside_a_project_has_both)
+        {
+            auto folder = folderWith("both", {"main.pg", "project.sz"});
+
+            std::string mainPg, projectFile, error;
+            ASSERT_TRUE(resolveProgram(folder + "/main.pg", mainPg, projectFile, error)) << error;
+
+            EXPECT_EQ(fs::path(mainPg), fs::path(folder) / "main.pg");
+            EXPECT_EQ(fs::path(projectFile), fs::path(folder) / "project.sz");
+        }
+
+        TEST(runner_options_test, a_folder_with_neither_is_refused)
+        {
+            auto folder = folderWith("neither", {});
+
+            std::string mainPg, projectFile, error;
+            EXPECT_FALSE(resolveProgram(folder, mainPg, projectFile, error));
+            EXPECT_EQ(error, folder + " has no main.pg or project.sz");
+        }
+
+        TEST(runner_options_test, a_missing_script_is_refused)
+        {
+            auto folder = folderWith("missing", {});
+
+            std::string mainPg, projectFile, error;
+            EXPECT_FALSE(resolveProgram(folder + "/nope.pg", mainPg, projectFile, error));
+            EXPECT_EQ(error, "cannot open " + folder + "/nope.pg");
         }
     }
 }

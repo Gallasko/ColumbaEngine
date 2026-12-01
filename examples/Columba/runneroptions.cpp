@@ -3,6 +3,7 @@
 #include "runneroptions.h"
 
 #include <cstdlib>
+#include <filesystem>
 
 namespace pg
 {
@@ -66,6 +67,7 @@ namespace pg
             if (word == "--width" or word == "--height")
             {
                 int& target = word == "--width" ? out.width : out.height;
+                out.sizeGiven = true;
 
                 if (not value(text))
                     return false;
@@ -123,9 +125,51 @@ namespace pg
         return true;
     }
 
+    bool resolveProgram(const std::string& given, std::string& mainPg, std::string& projectFile, std::string& error)
+    {
+        namespace fs = std::filesystem;
+
+        std::error_code fsError;
+        const fs::path path = fs::absolute(given, fsError).lexically_normal();
+
+        mainPg.clear();
+        projectFile.clear();
+
+        fs::path folder;
+
+        if (fs::is_directory(path, fsError))
+        {
+            folder = path;
+
+            if (fs::is_regular_file(folder / "main.pg", fsError))
+                mainPg = (folder / "main.pg").string();
+        }
+        else if (fs::is_regular_file(path, fsError))
+        {
+            folder = path.parent_path();
+            mainPg = path.string();
+        }
+        else
+        {
+            error = "cannot open " + given;
+            return false;
+        }
+
+        if (fs::is_regular_file(folder / "project.sz", fsError))
+            projectFile = (folder / "project.sz").string();
+
+        if (mainPg.empty() and projectFile.empty())
+        {
+            error = given + " has no main.pg or project.sz";
+            return false;
+        }
+
+        return true;
+    }
+
     std::string runnerUsage()
     {
-        return "usage: columba [options] <main.pg> [program arguments]\n"
+        return "usage: columba [options] <main.pg | program folder> [program arguments]\n"
                "  --width W --height H   window size (default 1280x720)\n"
                "  -O0 -O1 -O2 -O3        script optimization level\n"
                "  --no-watch             do not reload changed scripts\n"

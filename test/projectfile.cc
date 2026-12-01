@@ -6,6 +6,13 @@
 #include "gtest/gtest.h"
 
 #include "Project/projectfile.h"
+#include "Project/projectapply.h"
+#include "Compiler/vm.h"
+#include "ECS/entitysystem.h"
+#include "Renderer/renderer.h"
+#include "Systems/windowrequests.h"
+
+#include <memory>
 
 #include "mocklogger.h"
 
@@ -192,6 +199,80 @@ namespace pg
 
             ASSERT_EQ(errors.size(), 1u);
             EXPECT_NE(errors[0].find("no file"), std::string::npos) << errors[0];
+        }
+
+        namespace
+        {
+            // An ECS, a renderer and window requests, the current folder a fresh one of the test's own
+            struct ApplyFixture
+            {
+                fs::path previous = fs::current_path();
+                EntitySystem ecs;
+                MasterRenderer renderer;
+                WindowRequests window;
+                std::unique_ptr<VM> vm = std::make_unique<VM>();
+
+                explicit ApplyFixture(const std::string& name)
+                {
+                    auto folder = fs::path(tempFolder("apply_" + name));
+                    fs::current_path(folder);
+                }
+
+                ~ApplyFixture() { fs::current_path(previous); }
+
+                void run(int passes = 2)
+                {
+                    for (int i = 0; i < passes; ++i)
+                        ecs.executeOnce();
+                }
+            };
+        }
+
+        TEST(project_apply_test, components_are_owned_with_their_defaults)
+        {
+            MockLogger logger;
+            ApplyFixture fixture("components");
+
+            ProjectFile project;
+            project.name = "x";
+
+            ProjectComponent brick;
+            brick.name = "Brick";
+            brick.fields["hp"] = ElementType{1};
+            project.components.push_back(brick);
+
+            std::vector<std::string> errors;
+            ASSERT_TRUE(applyProjectSetup(fixture.ecs, fixture.renderer, fixture.window, project, errors)) << (errors.empty() ? "" : errors[0]);
+
+            fixture.ecs.setupVm(*fixture.vm);
+
+            auto result = fixture.vm->interpretFromText(
+                "import \"ecs\"\n"
+                "var e = createEntity()\n"
+                "e.attachComp(\"Brick\")\n"
+                "var id = e.__entityId\n");
+
+            ASSERT_EQ(result, InterpretResult::OK) << logger.getLastMessage().message;
+            fixture.run();
+
+            auto id = static_cast<_unique_id>(AS_INT(fixture.vm->findGlobal("id")));
+            auto component = fixture.ecs.getComponent("Brick", id);
+            ASSERT_NE(component, nullptr);
+            EXPECT_EQ(component->get<int>("hp"), 1);
+        }
+
+        TEST(project_apply_test, a_missing_asset_file_is_an_error)
+        {
+            MockLogger logger;
+            ApplyFixture fixture("missing");
+
+            ProjectFile project;
+            project.name = "x";
+            project.assets.push_back(asset("ball", "assets/ball.png", "texture"));
+
+            std::vector<std::string> errors;
+            EXPECT_FALSE(applyProjectSetup(fixture.ecs, fixture.renderer, fixture.window, project, errors));
+            EXPECT_EQ(errors, (std::vector<std::string>{"assets[0] \"ball\": no file assets/ball.png"}));
         }
     }
 }

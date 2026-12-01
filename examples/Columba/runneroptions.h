@@ -17,6 +17,9 @@ namespace pg
         int width = 1280;
         int height = 720;
 
+        /** @brief --width or --height was given: it wins over the project's size */
+        bool sizeGiven = false;
+
         /** @brief None: the engine's default level */
         std::optional<VmOptimizationLevel> level;
 
@@ -35,6 +38,14 @@ namespace pg
 
     /** @brief Fill `out` from the command line; false and a one-line message in `error` when it is wrong */
     bool parseRunnerOptions(int argc, char** argv, RunnerOptions& out, std::string& error);
+
+    /**
+     * @brief What `given` (a main.pg or a program folder) runs: absolute paths of its main.pg and of the project.sz beside it.
+     *
+     * A folder needs a main.pg, a project.sz or both; a missing one is left empty. False and a one-line message in `error`
+     * when there is nothing to run.
+     */
+    bool resolveProgram(const std::string& given, std::string& mainPg, std::string& projectFile, std::string& error);
 
     /** @brief The usage text */
     std::string runnerUsage();

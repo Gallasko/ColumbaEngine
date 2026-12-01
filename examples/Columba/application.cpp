@@ -12,6 +12,7 @@
 #include "ECS/entitysystem_vm_modules.h"
 #include "ECS/scriptwatchersystem.h"
 #include "Files/enginepaths.h"
+#include "Project/projectapply.h"
 #include "Helpers/osmodule.h"
 #include "UI/enginefactories.h"
 #include "UI/prefabfactory.h"
@@ -75,8 +76,8 @@ namespace pg
         }
     }
 
-    ColumbaApp::ColumbaApp(const RunnerOptions& options, const std::string& scriptPath, const std::string& engineRoot) :
-        options(options), scriptPath(scriptPath), engine("Columba", configFor(options, engineRoot))
+    ColumbaApp::ColumbaApp(const RunnerOptions& options, const std::string& scriptPath, const std::string& engineRoot, const std::optional<ProjectFile>& project) :
+        options(options), scriptPath(scriptPath), project(project), engine("Columba", configFor(options, engineRoot))
     {
         engine.setSetupFunction([this](EntitySystem& ecs, Window& window)
         {
@@ -114,16 +115,46 @@ namespace pg
             programVm->defineGlobal("args", programArgs);
             programVm->defineGlobal("launchFolder", programVm->createString(this->options.launchFolder));
 
-            LOG_INFO(DOM, "Running " << this->scriptPath);
-
-            auto result = programVm->interpretFromFile(this->scriptPath);
-
-            if (result != InterpretResult::OK)
+            // The project: window, assets and data components before the program, its scene after it
+            if (this->project)
             {
-                LOG_ERROR(DOM, this->scriptPath << " failed to run, closing");
-                failed = true;
-                requestClose();
+                std::vector<std::string> errors;
+
+                if (not applyProjectSetup(ecs, *window.masterRenderer, window.windowRequests, *this->project, errors))
+                {
+                    for (const auto& line : errors)
+                        LOG_ERROR(DOM, "project.sz: " << line);
+
+                    failed = true;
+                    requestClose();
+                    return;
+                }
             }
+
+            // main.pg, then the project's scripts in order: the first that fails stops the program
+            std::vector<std::string> scripts;
+
+            if (not this->scriptPath.empty())
+                scripts.push_back(this->scriptPath);
+
+            if (this->project)
+                scripts.insert(scripts.end(), this->project->scripts.begin(), this->project->scripts.end());
+
+            for (const auto& script : scripts)
+            {
+                LOG_INFO(DOM, "Running " << script);
+
+                if (programVm->interpretFromFile(script) != InterpretResult::OK)
+                {
+                    LOG_ERROR(DOM, script << " failed to run, closing");
+                    failed = true;
+                    requestClose();
+                    return;
+                }
+            }
+
+            if (this->project)
+                applyProjectStart(ecs, *this->project);
         });
     }
 

@@ -461,6 +461,7 @@ set(ENGINESOURCE
     src/Engine/UI/prefabbuilder.cpp
     src/Engine/UI/prefabloader.cpp
     src/Engine/Project/projectfile.cpp
+    src/Engine/Project/projectapply.cpp
     src/Engine/UI/enginefactories.cpp
     src/Engine/UI/progressbar.cpp
     src/Engine/UI/scrollable.cpp

@@ -1,11 +1,14 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "engine.h"
 
 #include "runneroptions.h"
+
+#include "Project/projectfile.h"
 
 namespace pg
 {
@@ -23,8 +26,8 @@ namespace pg
     class ColumbaApp
     {
     public:
-        /** @param scriptPath absolute path of the program's main.pg */
-        ColumbaApp(const RunnerOptions& options, const std::string& scriptPath, const std::string& engineRoot);
+        /** @param scriptPath absolute path of the program's main.pg, empty when a project runs without one */
+        ColumbaApp(const RunnerOptions& options, const std::string& scriptPath, const std::string& engineRoot, const std::optional<ProjectFile>& project = std::nullopt);
         ~ColumbaApp();
 
         /** @brief 1 when main.pg failed to run, otherwise the engine's code */
@@ -33,6 +36,9 @@ namespace pg
     private:
         RunnerOptions options;
         std::string scriptPath;
+
+        /** @brief The program folder's project.sz, applied around main.pg */
+        std::optional<ProjectFile> project;
         Engine engine;
 
         /** @brief The VM main.pg runs on, kept for the program's lifetime */
