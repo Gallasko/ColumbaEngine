@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1352.2 246" role="img" class="fig" style="max-width: 1352.2px">
+<style>:root{--bg-primary:#fff;--bg-card:#fff;--text-primary:#1a1a1a;--text-secondary:#6c757d;--text-muted:#adb5bd;--border:#e9ecef;--accent:#6366f1;--fig-1:#6366f1;--fig-2:#10b981;--fig-3:#f59e0b;--fig-4:#ef4444}body{font-family:sans-serif}svg.fig{display:block;width:100%;height:auto}.fig text{fill:var(--text-primary);font-size:13px}.fig .fig-label,.fig .fig-legend,.fig .fig-value,.fig .fig-note,.fig .fig-edge-label{fill:var(--text-secondary);font-size:11px}.fig .fig-heading{font-weight:600}.fig .fig-grid{stroke:var(--border)}.fig .fig-axis{stroke:var(--text-muted)}.fig .s1{fill:var(--fig-1)}.fig .s2{fill:var(--fig-2)}.fig .s3{fill:var(--fig-3)}.fig .s4{fill:var(--fig-4)}.fig .fig-line{fill:none;stroke-width:2}.fig .fig-line.s1{stroke:var(--fig-1)}.fig .fig-line.s2{stroke:var(--fig-2)}.fig .fig-line.s3{stroke:var(--fig-3)}.fig .fig-line.s4{stroke:var(--fig-4)}.fig .fig-node{fill:var(--bg-card);stroke:var(--accent);stroke-width:1.5}.fig .fig-edge{fill:none;stroke:var(--text-secondary);stroke-width:1.5}.fig .fig-arrowhead{fill:var(--text-secondary)}.fig .fig-edge-label-bg{fill:var(--bg-primary)}.fig .fig-ink{fill:var(--text-primary)}.fig .fig-ink-line{stroke:var(--text-primary)}.fig .fig-muted{fill:var(--text-secondary)}.fig .fig-accent{fill:var(--accent)}.fig .fig-paper{fill:var(--bg-primary)}.fig .fig-paper-line{stroke:var(--bg-primary)}</style>
+<title>sz.parse: one walk over the engine's own reader</title>
+<text x="8" y="18" class="fig-heading" text-anchor="start">sz.parse: one walk over the engine's own reader</text>
+<defs><marker id="fig-arrow-963400" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fig-arrowhead"/></marker></defs>
+<path d="M208.7 130 C238.7 130 238.7 130 268.7 130" class="fig-edge" marker-end="url(#fig-arrow-963400)"/>
+<path d="M468.9 130 C498.9 130 498.9 130 528.9 130" class="fig-edge" marker-end="url(#fig-arrow-963400)"/>
+<path d="M737.6 130 C767.6 130 767.6 62 797.6 62" class="fig-edge" marker-end="url(#fig-arrow-963400)"/>
+<path d="M737.6 130 C807.6 130 807.6 130 877.5 130" class="fig-edge" marker-end="url(#fig-arrow-963400)"/>
+<path d="M737.6 130 C775.8 130 775.8 198 814 198" class="fig-edge" marker-end="url(#fig-arrow-963400)"/>
+<path d="M1068.5 62 C1098.5 62 1098.5 130 1128.5 130" class="fig-edge" marker-end="url(#fig-arrow-963400)"/>
+<path d="M988.6 130 C1058.6 130 1058.6 130 1128.5 130" class="fig-edge" marker-end="url(#fig-arrow-963400)"/>
+<path d="M1052.1 198 C1090.3 198 1090.3 130 1128.5 130" class="fig-edge" marker-end="url(#fig-arrow-963400)"/>
+<rect x="14" y="106" width="194.7" height="48" rx="6" class="fig-node"/>
+<text x="111.4" y="128" class="fig-node-text" text-anchor="middle">.sz text</text>
+<text x="111.4" y="142" class="fig-note" text-anchor="middle">1.0.0, then name: Class { ... }</text>
+<rect x="268.7" y="106" width="200.2" height="48" rx="6" class="fig-node"/>
+<text x="368.8" y="128" class="fig-node-text" text-anchor="middle">UnserializedObject</text>
+<text x="368.8" y="142" class="fig-note" text-anchor="middle">the engine's reader, unchanged</text>
+<rect x="528.9" y="106" width="208.7" height="48" rx="6" class="fig-node"/>
+<text x="633.3" y="128" class="fig-node-text" text-anchor="middle">toValue(node, path, depth)</text>
+<text x="633.3" y="142" class="fig-note" text-anchor="middle">one call a node, depth &lt;= 512</text>
+<rect x="797.6" y="38" width="270.8" height="48" rx="6" class="fig-node"/>
+<text x="933.1" y="60" class="fig-node-text" text-anchor="middle">a class</text>
+<text x="933.1" y="74" class="fig-note" text-anchor="middle">table: __className, parts by name, __items</text>
+<rect x="877.5" y="106" width="111.1" height="48" rx="6" class="fig-node"/>
+<text x="933.1" y="128" class="fig-node-text" text-anchor="middle">a Vector</text>
+<text x="933.1" y="142" class="fig-note" text-anchor="middle">a list, in order</text>
+<rect x="814" y="174" width="238.1" height="48" rx="6" class="fig-node"/>
+<text x="933.1" y="196" class="fig-node-text" text-anchor="middle">an attribute</text>
+<text x="933.1" y="210" class="fig-note" text-anchor="middle">int, float, bool or string by its type</text>
+<rect x="1128.5" y="106" width="209.7" height="48" rx="6" class="fig-node"/>
+<text x="1233.3" y="128" class="fig-node-text" text-anchor="middle">the file table</text>
+<text x="1233.3" y="142" class="fig-note" text-anchor="middle">__version, each top-level object</text>
+</svg>

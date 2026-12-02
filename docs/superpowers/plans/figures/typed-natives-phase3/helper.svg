@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000.1 178" role="img" class="fig" style="max-width: 1000.1px">
+<style>:root{--bg-primary:#fff;--bg-card:#fff;--text-primary:#1a1a1a;--text-secondary:#6c757d;--text-muted:#adb5bd;--border:#e9ecef;--accent:#6366f1;--fig-1:#6366f1;--fig-2:#10b981;--fig-3:#f59e0b;--fig-4:#ef4444}body{font-family:sans-serif}svg.fig{display:block;width:100%;height:auto}.fig text{fill:var(--text-primary);font-size:13px}.fig .fig-label,.fig .fig-legend,.fig .fig-value,.fig .fig-note,.fig .fig-edge-label{fill:var(--text-secondary);font-size:11px}.fig .fig-heading{font-weight:600}.fig .fig-grid{stroke:var(--border)}.fig .fig-axis{stroke:var(--text-muted)}.fig .s1{fill:var(--fig-1)}.fig .s2{fill:var(--fig-2)}.fig .s3{fill:var(--fig-3)}.fig .s4{fill:var(--fig-4)}.fig .fig-line{fill:none;stroke-width:2}.fig .fig-line.s1{stroke:var(--fig-1)}.fig .fig-line.s2{stroke:var(--fig-2)}.fig .fig-line.s3{stroke:var(--fig-3)}.fig .fig-line.s4{stroke:var(--fig-4)}.fig .fig-node{fill:var(--bg-card);stroke:var(--accent);stroke-width:1.5}.fig .fig-edge{fill:none;stroke:var(--text-secondary);stroke-width:1.5}.fig .fig-arrowhead{fill:var(--text-secondary)}.fig .fig-edge-label-bg{fill:var(--bg-primary)}.fig .fig-ink{fill:var(--text-primary)}.fig .fig-ink-line{stroke:var(--text-primary)}.fig .fig-muted{fill:var(--text-secondary)}.fig .fig-accent{fill:var(--accent)}.fig .fig-paper{fill:var(--bg-primary)}.fig .fig-paper-line{stroke:var(--bg-primary)}</style>
+<title>Every helper: C++ for the common case, the VM's own function otherwise</title>
+<text x="8" y="18" class="fig-heading" text-anchor="start">Every helper: C++ for the common case, the VM's own function otherwise</text>
+<defs><marker id="fig-arrow-877953" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fig-arrowhead"/></marker></defs>
+<path d="M136.9 96 C177 96 177 96 217.2 96" class="fig-edge" marker-end="url(#fig-arrow-877953)"/>
+<path d="M285.5 96 C371.7 96 371.7 62 457.9 62" class="fig-edge" marker-end="url(#fig-arrow-877953)"/>
+<path d="M285.5 96 C325.6 96 325.6 130 365.7 130" class="fig-edge" marker-end="url(#fig-arrow-877953)"/>
+<path d="M601.1 62 C716.1 62 716.1 62 831.1 62" class="fig-edge" marker-end="url(#fig-arrow-877953)"/>
+<path d="M693.3 130 C762.2 130 762.2 62 831.1 62" class="fig-edge" marker-end="url(#fig-arrow-877953)"/>
+<path d="M693.3 130 C733.4 130 733.4 130 773.6 130" class="fig-edge" marker-end="url(#fig-arrow-877953)"/>
+<rect x="14" y="72" width="122.9" height="48" rx="6" class="fig-node"/>
+<text x="75.5" y="94" class="fig-node-text" text-anchor="middle">divI(vm, a, b)</text>
+<text x="75.5" y="108" class="fig-note" text-anchor="middle">two int64_t</text>
+<rect x="217.2" y="72" width="68.3" height="48" rx="6" class="fig-node"/>
+<text x="251.3" y="94" class="fig-node-text" text-anchor="middle">b != 0</text>
+<text x="251.3" y="108" class="fig-note" text-anchor="middle">inline</text>
+<rect x="457.9" y="38" width="143.2" height="48" rx="6" class="fig-node"/>
+<text x="529.5" y="60" class="fig-node-text" text-anchor="middle">a / b</text>
+<text x="529.5" y="74" class="fig-note" text-anchor="middle">truncating, plain C++</text>
+<rect x="365.7" y="106" width="327.6" height="48" rx="6" class="fig-node"/>
+<text x="529.5" y="128" class="fig-node-text" text-anchor="middle">divideSlow</text>
+<text x="529.5" y="142" class="fig-note" text-anchor="middle">noinline: vm-&gt;divideValues(INT_VAL(a), INT_VAL(b))</text>
+<rect x="831.1" y="38" width="97.4" height="48" rx="6" class="fig-node"/>
+<text x="879.9" y="60" class="fig-node-text" text-anchor="middle">the result</text>
+<text x="879.9" y="74" class="fig-note" text-anchor="middle">an int64_t</text>
+<rect x="773.6" y="106" width="212.5" height="48" rx="6" class="fig-node"/>
+<text x="879.8" y="128" class="fig-node-text" text-anchor="middle">the VM's error</text>
+<text x="879.8" y="142" class="fig-note" text-anchor="middle">goes up; the entry adds the line</text>
+<rect x="358.4" y="70" width="26.5" height="16" rx="3" class="fig-edge-label-bg"/>
+<text x="371.7" y="82" class="fig-edge-label" text-anchor="middle">yes</text>
+<rect x="315.4" y="104" width="20.3" height="16" rx="3" class="fig-edge-label-bg"/>
+<text x="325.6" y="116" class="fig-edge-label" text-anchor="middle">no</text>
+<rect x="738.1" y="87" width="48.3" height="16" rx="3" class="fig-edge-label-bg"/>
+<text x="762.2" y="99" class="fig-edge-label" text-anchor="middle">a value</text>
+<rect x="712.4" y="121" width="42.1" height="16" rx="3" class="fig-edge-label-bg"/>
+<text x="733.4" y="133" class="fig-edge-label" text-anchor="middle">raised</text>
+</svg>

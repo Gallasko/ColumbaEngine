@@ -70,3 +70,139 @@ draw("run", {
         {"from": "vm", to: "call"}
     ]
 })
+
+// Task 1: parse, the engine's reader, then one walk over its tree
+draw("sz-parse", {
+    direction: "right",
+    title: "sz.parse: one walk over the engine's own reader",
+    nodes: [
+        {id: "text", label: ".sz text", note: "1.0.0, then name: Class { ... }"},
+        {id: "reader", label: "UnserializedObject", note: "the engine's reader, unchanged"},
+        {id: "walk", label: "toValue(node, path, depth)", note: "one call a node, depth <= 512"},
+        {id: "obj", label: "a class", note: "table: __className, parts by name, __items"},
+        {id: "vec", label: "a Vector", note: "a list, in order"},
+        {id: "attr", label: "an attribute", note: "int, float, bool or string by its type"},
+        {id: "file", label: "the file table", note: "__version, each top-level object"}
+    ],
+    edges: [
+        {"from": "text", to: "reader"},
+        {"from": "reader", to: "walk"},
+        {"from": "walk", to: "obj"},
+        {"from": "walk", to: "vec"},
+        {"from": "walk", to: "attr"},
+        {"from": "obj", to: "file"},
+        {"from": "vec", to: "file"},
+        {"from": "attr", to: "file"}
+    ]
+})
+
+// Task 1: stringify, refused before anything reaches the Archive
+draw("sz-stringify", {
+    direction: "right",
+    title: "sz.stringify: refused with its path, or written",
+    nodes: [
+        {id: "file", label: "the file table", note: "as parse gives it"},
+        {id: "walk", label: "write(value, path, depth)", note: "a string probed: written alone, read back"},
+        {id: "refuse", label: "runtime error", note: "names the path: typednatives.natives[0]..."},
+        {id: "archive", label: "Archive", note: "start/endSerialization, setAttribute"},
+        {id: "text", label: ".sz text", note: "a float as double, %.17g"}
+    ],
+    edges: [
+        {"from": "file", to: "walk"},
+        {"from": "walk", to: "refuse", label: "cannot carry"},
+        {"from": "walk", to: "archive", label: "can"},
+        {"from": "archive", to: "text"}
+    ]
+})
+
+// Task 2: from a native fun that checks clean to the file
+draw("typed-ast", {
+    direction: "down",
+    title: "The typed AST of a native fun, its walks and its hash",
+    nodes: [
+        {id: "pass", label: "TypeInferencePass", note: "the native fun checks clean"},
+        {id: "reach", label: "reached(entry)", note: "+ each CallFact::callee, once"},
+        {id: "write", label: "write each node", note: "with its type from FunctionTypes"},
+        {id: "walk", label: "walkOf(ForIn)", note: "a for-in on a list: stable or resized"},
+        {id: "native", label: "the Native text", note: "alone, in a fresh Archive"},
+        {id: "hash", label: "hashOf", note: "FNV-1a 64, 16 hex digits"},
+        {id: "fs", label: "FunctionStatement::nativeHash", note: "read by Task 3's compile"},
+        {id: "list", label: "vm->typedNatives", note: "each Native, its hash in"},
+        {id: "cli", label: "--typed-natives game.sz", note: "typedNativesFile"}
+    ],
+    edges: [
+        {"from": "pass", to: "reach"},
+        {"from": "reach", to: "write"},
+        {"from": "write", to: "walk"},
+        {"from": "write", to: "native"},
+        {"from": "walk", to: "native"},
+        {"from": "native", to: "hash"},
+        {"from": "hash", to: "fs"},
+        {"from": "hash", to: "list"},
+        {"from": "list", to: "cli"}
+    ]
+})
+
+// Task 4: the shape of every helper, on divI
+draw("helper", {
+    direction: "right",
+    title: "Every helper: C++ for the common case, the VM's own function otherwise",
+    nodes: [
+        {id: "in", label: "divI(vm, a, b)", note: "two int64_t"},
+        {id: "check", label: "b != 0", note: "inline"},
+        {id: "fast", label: "a / b", note: "truncating, plain C++"},
+        {id: "slow", label: "divideSlow", note: "noinline: vm->divideValues(INT_VAL(a), INT_VAL(b))"},
+        {id: "out", label: "the result", note: "an int64_t"},
+        {id: "err", label: "the VM's error", note: "goes up; the entry adds the line"}
+    ],
+    edges: [
+        {"from": "in", to: "check"},
+        {"from": "check", to: "fast", label: "yes"},
+        {"from": "check", to: "slow", label: "no"},
+        {"from": "fast", to: "out"},
+        {"from": "slow", to: "out", label: "a value"},
+        {"from": "slow", to: "err", label: "raised"}
+    ]
+})
+
+// Task 5: the order the generator writes a file in
+draw("generator", {
+    direction: "down",
+    title: "gen_natives.pg: what it writes, in order",
+    nodes: [
+        {id: "parse", label: "sz.parse(game.sz)", note: "the typed AST as tables"},
+        {id: "types", label: "type_<k>", note: "internType, once a distinct text"},
+        {id: "decl", label: "declare every Function", note: "calls compile in any order"},
+        {id: "def", label: "define each Function", note: "parameters, locals, the body"},
+        {id: "stmt", label: "emitStatement", note: "aot::line only where it can fail"},
+        {id: "expr", label: "emitExpression", note: "by node and types"},
+        {id: "entry", label: "entry_<id>", note: "convert, call, box, catch"},
+        {id: "reg", label: "registered_<stem>", note: "AotRegistry.add(name, hash, entry)"}
+    ],
+    edges: [
+        {"from": "parse", to: "types"},
+        {"from": "types", to: "decl"},
+        {"from": "decl", to: "def"},
+        {"from": "def", to: "stmt"},
+        {"from": "stmt", to: "expr"},
+        {"from": "def", to: "entry"},
+        {"from": "entry", to: "reg"}
+    ]
+})
+
+// Task 6: a for-in over a list, by its walk
+draw("for-in", {
+    direction: "right",
+    title: "A for-in over a list, by its walk",
+    nodes: [
+        {id: "loop", label: "for (var x : xs)", note: "xs a list, in a native fun"},
+        {id: "walk", label: "ForIn.walk", note: "Task 2, from the body and its callees"},
+        {id: "stable", label: "stable", note: "ListView once: size, data; x = data[i]"},
+        {id: "resized", label: "resized", note: "size once; walkAt(i) checked each pass"}
+    ],
+    edges: [
+        {"from": "loop", to: "walk"},
+        {"from": "walk", to: "stable", label: "nothing resizes xs"},
+        {"from": "walk", to: "resized", label: "may push, pop..."}
+    ]
+})

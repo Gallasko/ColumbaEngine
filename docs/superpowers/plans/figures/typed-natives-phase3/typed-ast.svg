@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 461.6 856" role="img" class="fig" style="max-width: 461.6px">
+<style>:root{--bg-primary:#fff;--bg-card:#fff;--text-primary:#1a1a1a;--text-secondary:#6c757d;--text-muted:#adb5bd;--border:#e9ecef;--accent:#6366f1;--fig-1:#6366f1;--fig-2:#10b981;--fig-3:#f59e0b;--fig-4:#ef4444}body{font-family:sans-serif}svg.fig{display:block;width:100%;height:auto}.fig text{fill:var(--text-primary);font-size:13px}.fig .fig-label,.fig .fig-legend,.fig .fig-value,.fig .fig-note,.fig .fig-edge-label{fill:var(--text-secondary);font-size:11px}.fig .fig-heading{font-weight:600}.fig .fig-grid{stroke:var(--border)}.fig .fig-axis{stroke:var(--text-muted)}.fig .s1{fill:var(--fig-1)}.fig .s2{fill:var(--fig-2)}.fig .s3{fill:var(--fig-3)}.fig .s4{fill:var(--fig-4)}.fig .fig-line{fill:none;stroke-width:2}.fig .fig-line.s1{stroke:var(--fig-1)}.fig .fig-line.s2{stroke:var(--fig-2)}.fig .fig-line.s3{stroke:var(--fig-3)}.fig .fig-line.s4{stroke:var(--fig-4)}.fig .fig-node{fill:var(--bg-card);stroke:var(--accent);stroke-width:1.5}.fig .fig-edge{fill:none;stroke:var(--text-secondary);stroke-width:1.5}.fig .fig-arrowhead{fill:var(--text-secondary)}.fig .fig-edge-label-bg{fill:var(--bg-primary)}.fig .fig-ink{fill:var(--text-primary)}.fig .fig-ink-line{stroke:var(--text-primary)}.fig .fig-muted{fill:var(--text-secondary)}.fig .fig-accent{fill:var(--accent)}.fig .fig-paper{fill:var(--bg-primary)}.fig .fig-paper-line{stroke:var(--bg-primary)}</style>
+<title>The typed AST of a native fun, its walks and its hash</title>
+<text x="8" y="18" class="fig-heading" text-anchor="start">The typed AST of a native fun, its walks and its hash</text>
+<defs><marker id="fig-arrow-768447" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fig-arrowhead"/></marker></defs>
+<path d="M220.8 86 C220.8 116 220.8 116 220.8 146" class="fig-edge" marker-end="url(#fig-arrow-768447)"/>
+<path d="M220.8 194 C220.8 224 220.8 224 220.8 254" class="fig-edge" marker-end="url(#fig-arrow-768447)"/>
+<path d="M220.8 302 C220.8 332 220.8 332 220.8 362" class="fig-edge" marker-end="url(#fig-arrow-768447)"/>
+<path d="M220.8 302 C220.8 386 220.8 386 220.8 470" class="fig-edge" marker-end="url(#fig-arrow-768447)"/>
+<path d="M220.8 410 C220.8 440 220.8 440 220.8 470" class="fig-edge" marker-end="url(#fig-arrow-768447)"/>
+<path d="M220.8 518 C220.8 548 220.8 548 220.8 578" class="fig-edge" marker-end="url(#fig-arrow-768447)"/>
+<path d="M220.8 626 C220.8 656 129.9 656 129.9 686" class="fig-edge" marker-end="url(#fig-arrow-768447)"/>
+<path d="M220.8 626 C220.8 656 346.7 656 346.7 686" class="fig-edge" marker-end="url(#fig-arrow-768447)"/>
+<path d="M346.7 734 C346.7 764 220.8 764 220.8 794" class="fig-edge" marker-end="url(#fig-arrow-768447)"/>
+<rect x="128.5" y="38" width="184.6" height="48" rx="6" class="fig-node"/>
+<text x="220.8" y="60" class="fig-node-text" text-anchor="middle">TypeInferencePass</text>
+<text x="220.8" y="74" class="fig-note" text-anchor="middle">the native fun checks clean</text>
+<rect x="128.2" y="146" width="185.3" height="48" rx="6" class="fig-node"/>
+<text x="220.8" y="168" class="fig-node-text" text-anchor="middle">reached(entry)</text>
+<text x="220.8" y="182" class="fig-note" text-anchor="middle">+ each CallFact::callee, once</text>
+<rect x="111.9" y="254" width="217.8" height="48" rx="6" class="fig-node"/>
+<text x="220.8" y="276" class="fig-node-text" text-anchor="middle">write each node</text>
+<text x="220.8" y="290" class="fig-note" text-anchor="middle">with its type from FunctionTypes</text>
+<rect x="103.4" y="362" width="234.8" height="48" rx="6" class="fig-node"/>
+<text x="220.8" y="384" class="fig-node-text" text-anchor="middle">walkOf(ForIn)</text>
+<text x="220.8" y="398" class="fig-note" text-anchor="middle">a for-in on a list: stable or resized</text>
+<rect x="136.8" y="470" width="167.9" height="48" rx="6" class="fig-node"/>
+<text x="220.8" y="492" class="fig-node-text" text-anchor="middle">the Native text</text>
+<text x="220.8" y="506" class="fig-note" text-anchor="middle">alone, in a fresh Archive</text>
+<rect x="137.2" y="578" width="167.2" height="48" rx="6" class="fig-node"/>
+<text x="220.8" y="600" class="fig-node-text" text-anchor="middle">hashOf</text>
+<text x="220.8" y="614" class="fig-note" text-anchor="middle">FNV-1a 64, 16 hex digits</text>
+<rect x="14" y="686" width="231.8" height="48" rx="6" class="fig-node"/>
+<text x="129.9" y="708" class="fig-node-text" text-anchor="middle">FunctionStatement::nativeHash</text>
+<text x="129.9" y="722" class="fig-note" text-anchor="middle">read by Task 3's compile</text>
+<rect x="265.8" y="686" width="161.7" height="48" rx="6" class="fig-node"/>
+<text x="346.7" y="708" class="fig-node-text" text-anchor="middle">vm-&gt;typedNatives</text>
+<text x="346.7" y="722" class="fig-note" text-anchor="middle">each Native, its hash in</text>
+<rect x="125.7" y="794" width="190.2" height="48" rx="6" class="fig-node"/>
+<text x="220.8" y="816" class="fig-node-text" text-anchor="middle">--typed-natives game.sz</text>
+<text x="220.8" y="830" class="fig-note" text-anchor="middle">typedNativesFile</text>
+</svg>
