@@ -493,10 +493,10 @@ namespace pg
             // the typed AST has no form for leaves it interpreted, never wrong
             try
             {
-                f->nativeHash = aot::hashOf(aot::typedNative(*programTypes, *f, file));
+                f->nativeHash = aot::hashOf(aot::typedNative(*programTypes, *f));
 
                 if (vm)
-                    vm->typedNatives.push_back(aot::typedNative(*programTypes, *f, file, f->nativeHash));
+                    vm->typedNatives.push_back(aot::typedNative(*programTypes, *f, f->nativeHash));
             }
             catch (const aot::Unwritable& e)
             {

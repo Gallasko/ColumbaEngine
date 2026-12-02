@@ -79,6 +79,10 @@ namespace pg
         virtual void visitStatement(ExpressionStatement* stmt) override;
         virtual void visitStatement(VariableStatement* stmt) override;
         virtual void visitStatement(FunctionStatement* stmt) override;
+
+        /** A native fun with a typed AST: its name and hash after its closure, then OP_Native_Or_Closure, so
+            its define takes the C++ registered for them when there is one (aot/registry.h) */
+        void emitNativeSwap(FunctionStatement* stmt);
         virtual void visitStatement(ClassStatement* stmt) override;
         virtual void visitStatement(BlockStatement* stmt) override;
         virtual void visitStatement(IfStatement* stmt) override;

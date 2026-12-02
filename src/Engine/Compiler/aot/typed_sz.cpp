@@ -302,7 +302,7 @@ namespace pg
                     return it->second;
                 }
 
-                void native(const FunctionStatement& marked, const std::string& file, const std::string& hash)
+                void native(const FunctionStatement& marked, const std::string& hash)
                 {
                     archive.startSerialization("Native");
 
@@ -310,7 +310,6 @@ namespace pg
                         text("hash", hash);
 
                     text("name", marked.name.text);
-                    text("file", file);
                     text("entry", idOf(reached.front()));
 
                     archive.setValueName("functions");
@@ -931,13 +930,13 @@ namespace pg
             return resizes(in, loop.body, walked, followed) ? Walk::Resized : Walk::Stable;
         }
 
-        std::string typedNative(ProgramTypes& types, const FunctionStatement& marked, const std::string& file, const std::string& hash)
+        std::string typedNative(ProgramTypes& types, const FunctionStatement& marked, const std::string& hash)
         {
             std::vector<const FunctionTypes*> reached;
             reach(&types.typeOf(marked, {}), reached);
 
             Writer writer(types, reached);
-            writer.native(marked, file, hash);
+            writer.native(marked, hash);
             return writer.result();
         }
 

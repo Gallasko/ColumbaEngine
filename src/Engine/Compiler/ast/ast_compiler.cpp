@@ -1187,6 +1187,7 @@ namespace pg
             root.parser.writeByte(OpCode::OP_Pop); // Pop the condition
 
             compileFunction(FunctionType::TYPE_FUNCTION, stmt->name.text, stmt->parameters, stmt->body, stmt->name, stmt->parameterTypes, stmt->returnType);
+            emitNativeSwap(stmt);
 
             setLine(stmt->name);
             root.parser.writeConstant(stmt->name.text);
@@ -1205,10 +1206,22 @@ namespace pg
 
         if (Compiler::current->scopeDepth == 0)
         {
+            emitNativeSwap(stmt);
             setLine(stmt->name);
             root.parser.writeConstant(stmt->name.text);
             root.parser.writeByte(OpCode::OP_Define_Global);
         }
+    }
+
+    void AstCompiler::emitNativeSwap(FunctionStatement* stmt)
+    {
+        if (stmt->nativeHash.empty())
+            return;
+
+        setLine(stmt->name);
+        root.parser.writeConstant(stmt->name.text);
+        root.parser.writeConstant(stmt->nativeHash);
+        root.parser.writeByte(OpCode::OP_Native_Or_Closure);
     }
 
     void AstCompiler::visitStatement(ClassStatement* stmt)

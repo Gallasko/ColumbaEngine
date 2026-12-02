@@ -146,6 +146,7 @@ namespace pg
         OP_Drop_Under,       // Remove the <count> values below the top of the stack, the top staying (`f()[0]++`)
         OP_Convert,          // Convert the top of the stack in place to a type: <constantStrings index of its text> (a specifier)
         OP_Check_Distinct,   // Stop when the top of the stack and a local are the same list or table: <slot> <constantStrings index of the message>
+        OP_Native_Or_Closure, // [closure, name, hash] -> the C++ registered for (name, hash), else the closure: a native fun being defined (aot/registry.h)
 
         OP_Custom = 255, // Custom opcode for extensions (not used by core VM)
     };

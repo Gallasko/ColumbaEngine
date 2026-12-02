@@ -1,6 +1,7 @@
 #include "gtest/gtest.h"
 
 #include "Compiler/vm.h"
+#include "Compiler/aot/registry.h"
 #include "Compiler/aot/typed_sz.h"
 #include "ECS/entitysystem.h"
 #include "serialization.h"
@@ -315,6 +316,126 @@ namespace pg
             EXPECT_EQ(back.output, "1\nsumSquares\n");
 
             std::filesystem::remove_all(dir);
+        }
+
+        // ---- The swap: a native fun's define puts its registered C++ in the closure's place
+
+        namespace
+        {
+            const char* const PlusOne = "import \"string\"\nnative fun f(n: int): int\n{\n    return n + 1\n}\n__dprint(toString(f(1)))\n";
+
+            std::string hashOfScript(const std::string& source)
+            {
+                const Compiled c = compile(source);
+                return c.natives.empty() ? "" : hashIn(c.natives[0]);
+            }
+
+            // A native registered for the test only
+            struct Registered
+            {
+                std::string name, hash;
+
+                Registered(const std::string& name, const std::string& hash, NativeFn fn) : name(name), hash(hash)
+                {
+                    aot::AotRegistry::instance().add(name, hash, fn);
+                }
+
+                ~Registered() { aot::AotRegistry::instance().remove(name, hash); }
+            };
+
+            Value hundred(VM*, int, Value*) { return makeIntValue(100); }
+
+            struct TempDir
+            {
+                std::filesystem::path dir = std::filesystem::temp_directory_path() / ("pg_aot_swap_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()) + "_" + ::testing::UnitTest::GetInstance()->current_test_info()->name());
+
+                TempDir() { std::filesystem::create_directories(dir); }
+                ~TempDir() { std::filesystem::remove_all(dir); }
+
+                std::string write(const std::string& name, const std::string& text) const
+                {
+                    std::ofstream out(dir / name);
+                    out << text;
+                    return (dir / name).string();
+                }
+            };
+
+            // The script compiled to a .pgc by one VM, then run from it by another
+            std::string runThroughPgc(const std::string& source, const TempDir& tmp, const std::function<void()>& beforeRun = {})
+            {
+                const std::string script = tmp.write("s.pg", source);
+                const std::string pgc = (tmp.dir / "s.pgc").string();
+
+                {
+                    EntitySystem ecs;
+                    ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+                    VM vm;
+                    ecs.setupVm(vm);
+                    EXPECT_EQ(vm.interpretFromFile(script, true, pgc), InterpretResult::OK);
+                }
+
+                if (beforeRun)
+                    beforeRun();
+
+                EntitySystem ecs;
+                VM vm;
+                ecs.setupVm(vm);
+                EXPECT_EQ(vm.interpretFromBytecodeFile(pgc), InterpretResult::OK);
+                return vm.testOutput;
+            }
+        }
+
+        TEST(AotSwap, RegisteredRuns)
+        {
+            const std::string hash = hashOfScript(PlusOne);
+            ASSERT_EQ(hash.size(), 16u);
+
+            Registered native("f", hash, hundred);
+
+            EXPECT_EQ(compile(PlusOne, VmOptimizationLevel::O0).output, "100\n");
+            EXPECT_EQ(compile(PlusOne, VmOptimizationLevel::O3).output, "100\n");
+
+            TempDir tmp;
+            EXPECT_EQ(runThroughPgc(PlusOne, tmp), "100\n");
+        }
+
+        // Review Focus 2: a script edited after its natives were built runs interpreted
+        TEST(AotSwap, StaleRunsInterpreted)
+        {
+            std::string edited = PlusOne;
+            edited.replace(edited.find("n + 1"), 5, "n + 2");
+
+            Registered native("f", hashOfScript(edited), hundred);
+
+            EXPECT_EQ(compile(PlusOne).output, "2\n");
+        }
+
+        TEST(AotSwap, DisabledRunsInterpreted)
+        {
+            Registered native("f", hashOfScript(PlusOne), hundred);
+
+            aot::AotRegistry::instance().setEnabled(false);
+            const std::string output = compile(PlusOne).output;
+            aot::AotRegistry::instance().setEnabled(true);
+
+            EXPECT_EQ(output, "2\n");
+        }
+
+        TEST(AotSwap, PgcBuiltBeforeTheNativeSwaps)
+        {
+            const std::string hash = hashOfScript(PlusOne);
+            std::unique_ptr<Registered> native;
+
+            TempDir tmp;
+            const std::string output = runThroughPgc(PlusOne, tmp, [&]() { native = std::make_unique<Registered>("f", hash, hundred); });
+
+            EXPECT_EQ(output, "100\n");
+        }
+
+        // Nothing registered: the bytecode, as before phase 3
+        TEST(AotSwap, UnregisteredRunsInterpreted)
+        {
+            EXPECT_EQ(compile(PlusOne).output, "2\n");
         }
     }
 }

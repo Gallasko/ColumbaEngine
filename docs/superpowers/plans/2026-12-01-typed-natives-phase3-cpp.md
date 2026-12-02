@@ -109,7 +109,6 @@ typednatives: TypedNatives {
 		Native {
 			hash: __PGSA string {9c1f0e6a5b2d4471},
 			name: __PGSA string {sumSquares},
-			file: __PGSA string {game.pg},
 			entry: __PGSA string {sumSquares__0},
 			functions: Vector {
 				Function {
@@ -265,7 +264,7 @@ of a `Return`, `init`/`cond`/`step` of a `For`. A list is a `Vector`.
 | Node | Its attributes and children |
 |---|---|
 | `TypedNatives` (the one top-level object, `typednatives:`) | `version` (int, `AotVersion`), `natives` (Vector of `Native`) |
-| `Native` | `hash`, `name`, `file`, `entry` (a function `id`), `functions` (Vector of `Function`) |
+| `Native` | `hash`, `name`, `entry` (a function `id`), `functions` (Vector of `Function`). No file name: the hash must not depend on the path the script was reached by |
 | `Function` | `id`, `name`, `line`, `params` (Vector of `Param`), `returns`, `returnSpec`?, `locals` (Vector of `Local` {`key`, `type`}), `body` |
 | `Param` | `key`, `type`, `spec`? |
 | **Statements** | each has `line` |

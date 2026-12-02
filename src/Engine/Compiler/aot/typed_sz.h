@@ -43,7 +43,7 @@ namespace pg
         Walk walkOf(const ast::analysis::FunctionTypes& in, const ForInStatement& loop);
 
         // A node the typed AST has no form for (a bug of the writer or a construct the pass let through):
-        // TypeInferencePass tells it as the native fun's error
+        // the native fun stays interpreted, with a warning (TypeInferencePass)
         struct Unwritable : std::runtime_error
         {
             int line;
@@ -51,8 +51,9 @@ namespace pg
         };
 
         // The Native object of one native fun, alone in a fresh Archive (its first line `Native {`). With
-        // an empty hash, the text the hash is taken over; with one, the same text with `hash` first
-        std::string typedNative(ast::analysis::ProgramTypes& types, const FunctionStatement& marked, const std::string& file, const std::string& hash = "");
+        // an empty hash, the text the hash is taken over; with one, the same text with `hash` first. No file
+        // name: the same script reached by another path (the build's, the game's) must give the same hash
+        std::string typedNative(ast::analysis::ProgramTypes& types, const FunctionStatement& marked, const std::string& hash = "");
 
         // FNV-1a 64-bit of the bytes, as 16 lowercase hex digits
         std::string hashOf(const std::string& text);

@@ -216,6 +216,7 @@ namespace pg
     const DecodedInstruction* op_drop_under_decoded(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_convert_decoded(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_check_distinct_decoded(VM* vm, const DecodedInstruction& instr);
+    const DecodedInstruction* op_native_or_closure_decoded(VM* vm, const DecodedInstruction& instr);  // aot/registry.cpp
     const DecodedInstruction* op_set_index_decoded(VM* vm, const DecodedInstruction& instr);
 
     const DecodedInstruction* op_negate_decoded(VM* vm, const DecodedInstruction& instr);

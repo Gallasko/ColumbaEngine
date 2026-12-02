@@ -1,0 +1,47 @@
+#pragma once
+
+/**
+ * @file registry.h
+ * @brief The C++ of each native fun the build compiled in, found by its name and the hash of its typed AST.
+ *
+ * A generated .natives.cpp adds its natives when the program starts. When a native fun is defined,
+ * OP_Native_Or_Closure asks for (name, hash): found, the C++ takes the closure's place; not found (no
+ * C++ built, or the script changed since), the bytecode runs.
+ */
+
+#include "Compiler/object.h"
+
+#include <mutex>
+#include <string>
+#include <unordered_map>
+
+namespace pg
+{
+    namespace aot
+    {
+        class AotRegistry
+        {
+        public:
+            // A function-local static: a generated file's registration may run before main
+            static AotRegistry& instance();
+
+            // A second add of the pair replaces it
+            void add(const std::string& name, const std::string& hash, NativeFn fn);
+
+            // Removes the pair, when there (the tests' own registrations)
+            void remove(const std::string& name, const std::string& hash);
+
+            // nullptr when the pair is not registered, or the registry is off
+            const NativeFn* find(const std::string& name, const std::string& hash) const;
+
+            // Off: find gives nullptr (the differential tests' interpreted run)
+            void setEnabled(bool on);
+            bool enabled() const;
+
+        private:
+            mutable std::mutex mutex;
+            std::unordered_map<std::string, NativeFn> natives;  // name + '\0' + hash
+            bool on = true;
+        };
+    }
+}
