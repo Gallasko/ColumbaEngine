@@ -1,0 +1,77 @@
+// The figures of /docs/superpowers/plans/2026-12-02-native-specs.md, drawn with the Writer's flow
+// diagrams. Run from the repo root:
+//   release/PgCompilerBootstrap docs/superpowers/plans/figures/native-specs/figures.pg
+
+import "string"
+import "algorithm"
+import "file"
+import "../../../../../tools/writer/lib/util"
+import "../../../../../tools/writer/lib/svg"
+import "../../../../../tools/writer/lib/charts"
+import "../../../../../tools/writer/lib/flow"
+import "../../../../../tools/writer/lib/figurefix"
+
+var HERE = "docs/superpowers/plans/figures/native-specs/"
+
+// The SVG with the Writer's figure styles inside, so it reads the same outside the site
+fun standalone(svg)
+{
+    var cut = indexOf(svg, "\n")
+    return substring(svg, 0, cut) + "\n<style>" + FIGURE_CSS + "</style>" + substring(svg, cut, len(svg))
+}
+
+fun draw(name, d)
+{
+    var problem = checkFlow(d)
+    if (problem != none)
+    {
+        print(name + ": " + problem)
+        return none
+    }
+    writeFile(HERE + name + ".svg", standalone(drawFlow(d)))
+    print("wrote " + HERE + name + ".svg")
+}
+
+// The whole chain: a spec beside its function, to every analysis that used a list of names
+draw("chain", {
+    direction: "down",
+    title: "From a spec beside its C++ function to the analyses",
+    nodes: [
+        {id: "spec", label: "static const NativeSpec sortList", note: "beside nativeSort in algorithmmodule.h"},
+        {id: "reg", label: "addNativeFunction / addOverload", note: "module ctor, defineNative, addNativeMethod"},
+        {id: "decl", label: "NativeDeclaration", note: "specs + overloads, kept per VM (nativeDeclarationOf)"},
+        {id: "facts", label: "NativeFacts", note: "parses the type strings once; base specs when there is no VM"},
+        {id: "ssa", label: "SSA, summaries, effects", note: "kindOf(name): the old NativeKind, derived"},
+        {id: "own", label: "loop ownership, hoisting, list methods", note: "readOnly, listWriter, measures, arity"},
+        {id: "typer", label: "typer", note: "shapes with <T>, StoredIn, EntryOf"},
+        {id: "over", label: "NativeOverloadsPass", note: "sort(xs) -> sort@0 when xs is proved numbers"}
+    ],
+    edges: [
+        {"from": "spec", to: "reg"},
+        {"from": "reg", to: "decl"},
+        {"from": "decl", to: "facts"},
+        {"from": "facts", to: "ssa"},
+        {"from": "facts", to: "own"},
+        {"from": "facts", to: "typer"},
+        {"from": "typer", to: "over"}
+    ]
+})
+
+// Task 6: one call, proved or not
+draw("overload", {
+    direction: "right",
+    title: "A call to sort: the specific function only when proved",
+    nodes: [
+        {id: "call", label: "sort(xs)", note: "in a fun, sort not defined by the program"},
+        {id: "type", label: "typer, lenient", note: "xs: [int] from its literal and pushes"},
+        {id: "fit", label: "fits sortNumbers?", note: "every kind and element proved"},
+        {id: "spec", label: "sort@0(xs)", note: "nativeSortNumbers, no scan"},
+        {id: "gen", label: "sort(xs)", note: "nativeSort, as today"}
+    ],
+    edges: [
+        {"from": "call", to: "type"},
+        {"from": "type", to: "fit"},
+        {"from": "fit", to: "spec", label: "proved"},
+        {"from": "fit", to: "gen", label: "not proved"}
+    ]
+})
