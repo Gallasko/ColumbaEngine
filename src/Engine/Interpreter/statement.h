@@ -101,6 +101,10 @@ namespace pg
 
         // `native fun`: compiled to C++ by the build when it can be (typed natives design)
         bool isNative = false;
+
+        // A native fun that checked clean: the hash of its typed AST (aot/typed_sz.h), by which its C++ is
+        // found when it is defined. Empty for every other function
+        std::string nativeHash;
     };
 
     struct ClassStatement : public Statement

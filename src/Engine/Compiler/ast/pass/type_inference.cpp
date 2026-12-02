@@ -5,6 +5,9 @@
 #include "ast_analysis.h"
 #include "program_view.h"
 #include "../analysis/typer.h"
+#include "Compiler/aot/typed_sz.h"
+
+#include "logger.h"
 
 #include "Compiler/vm.h"
 
@@ -475,11 +478,31 @@ namespace pg
             if (not f->returnType and not holdable(types.returns))
                 report.tell(static_cast<int>(f->name.line), "'" + f->name.text + "' returns " + types.returns.text() + ": give it a return type");
 
+            const size_t errorsBefore = errors.size();
+
             std::vector<const FunctionTypes*> runs;
             reachable(&types, runs, checked);
 
             for (const auto* run : runs)
                 check(*run, report);
+
+            if (errors.size() != errorsBefore)
+                continue;
+
+            // Clean: its typed AST, for the build to write its C++, and the hash that C++ is found by. What
+            // the typed AST has no form for leaves it interpreted, never wrong
+            try
+            {
+                f->nativeHash = aot::hashOf(aot::typedNative(*programTypes, *f, file));
+
+                if (vm)
+                    vm->typedNatives.push_back(aot::typedNative(*programTypes, *f, file, f->nativeHash));
+            }
+            catch (const aot::Unwritable& e)
+            {
+                f->nativeHash.clear();
+                LOG_WARNING("TypeInferencePass", file << ":" << e.line << ": native fun '" << f->name.text << "' stays interpreted: " << e.what());
+            }
         }
 
         return false;

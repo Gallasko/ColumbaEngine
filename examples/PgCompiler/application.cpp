@@ -14,6 +14,9 @@
 #include "Compiler/vm.h"
 #include "Compiler/compiler.h"
 #include "Helpers/osmodule.h"
+#include "Compiler/aot/typed_sz.h"
+
+#include <fstream>
 
 #include "constant_uniformity_pass.h"
 #include "Interpreter/lexer.h"
@@ -208,6 +211,11 @@ void CompilerApp::setLoggerSink()
         else if ((arg == "--output" or arg == "-o") and i + 1 < m_argc)
         {
             outputFile = m_argv[++i];
+        }
+        else if (arg == "--typed-natives" and i + 1 < m_argc)
+        {
+            typedNativesFile = m_argv[++i];
+            needCompileOnly = true;
         }
         else if (arg == "-O0")
         {
@@ -475,9 +483,19 @@ void CompilerApp::runFile(bool needCompile)
             dumpSsa(vm.get(), fileName);
 
         // Written only when asked: a plain run leaves no file behind
-        const std::string compiledFile = not outputFile.empty() ? outputFile : needCompileOnly ? "temp.pgc" : "";
+        // --typed-natives alone writes no program: only its natives' typed AST
+        const std::string compiledFile = not outputFile.empty() ? outputFile : needCompileOnly and typedNativesFile.empty() ? "temp.pgc" : "";
 
         result = vm->interpret(tokens, needCompileOnly, compiledFile);
+
+        if (not typedNativesFile.empty() and result != InterpretResult::COMPILE_ERROR)
+        {
+            std::ofstream out(typedNativesFile, std::ios::binary | std::ios::trunc);
+            out << pg::aot::typedNativesFile(vm->typedNatives);
+
+            if (not out)
+                LOG_ERROR(DOM, "Failed to write the typed natives to '" << typedNativesFile << "'");
+        }
     }
     else
     {

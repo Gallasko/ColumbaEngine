@@ -1,0 +1,320 @@
+#include "gtest/gtest.h"
+
+#include "Compiler/vm.h"
+#include "Compiler/aot/typed_sz.h"
+#include "ECS/entitysystem.h"
+#include "serialization.h"
+#include "Helpers/process.h"
+
+#include <filesystem>
+#include <functional>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace pg
+{
+    namespace test
+    {
+        namespace
+        {
+            // The script compiled and run in a VM set up as the engine's, at `level`
+            struct Compiled
+            {
+                InterpretResult result;
+                std::vector<std::string> natives;  // vm.typedNatives
+                std::string output;
+                std::string error;
+            };
+
+            Compiled compile(const std::string& source, VmOptimizationLevel level = VmOptimizationLevel::O3)
+            {
+                EntitySystem ecs;
+                ecs.setVMOptimizationLevel(level);
+                ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+                VM vm;
+                ecs.setupVm(vm);
+
+                Compiled out;
+                out.result = vm.interpretFromText(source);
+                out.natives = vm.typedNatives;
+                out.output = vm.testOutput;
+                return out;
+            }
+
+            // A Native object's text, read back by the engine's reader
+            UnserializedObject read(const std::string& text)
+            {
+                return UnserializedObject(text, "", true);
+            }
+
+            std::string attr(const UnserializedObject& node, const std::string& key)
+            {
+                const auto& child = node[key];
+                return child.isNull() or child.isClassObject() ? "<missing " + key + ">" : child.getAsAttribute().value;
+            }
+
+            // A child object's class, cut where the reader runs past it (see szmodule.cpp's classNameOf)
+            std::string classOf(const UnserializedObject& node)
+            {
+                std::string type = node.getObjectType();
+                type = type.substr(0, type.find(" {"));
+
+                while (not type.empty() and type.back() == ' ')
+                    type.pop_back();
+
+                return type;
+            }
+
+            // The objects of a Vector, in order
+            std::vector<const UnserializedObject*> items(const UnserializedObject& vector)
+            {
+                std::vector<const UnserializedObject*> out;
+
+                for (const auto& child : vector.children)
+                    if (not child.isNull())
+                        out.push_back(&child);
+
+                return out;
+            }
+
+            const char* const SumSquares =
+                "import \"string\"\n"
+                "\n"
+                "native fun sumSquares(xs: [float]): float\n"
+                "{\n"
+                "    var total = 0.0\n"
+                "    for (var x : xs)\n"
+                "        total = total + x * x\n"
+                "    return total\n"
+                "}\n"
+                "\n"
+                "var data = [1, 2, 3]\n"
+                "print(sumSquares(data))\n"
+                "print(toString(data[0]))\n";
+
+            // The hash written into a Native's text
+            std::string hashIn(const std::string& native)
+            {
+                return attr(read(native), "hash");
+            }
+
+            // The walk of the first ForIn of `f(xs: [float])`'s body, or the compile's error
+            std::string walkOfBody(const std::string& body, const std::string& more = "")
+            {
+                const Compiled c = compile(more + "native fun f(xs: [float])\n{\n" + body + "\n}\nf([1.0, 2.0])\n");
+
+                if (c.result == InterpretResult::COMPILE_ERROR or c.natives.empty())
+                    return "<not compiled: result " + std::to_string(static_cast<int>(c.result)) + ", " + std::to_string(c.natives.size()) + " natives>";
+
+                const auto native = read(c.natives.back());
+                const auto functions = items(native["functions"]);
+
+                if (functions.empty())
+                    return "<no function>";
+
+                std::function<std::string(const UnserializedObject&)> find = [&](const UnserializedObject& node) -> std::string {
+                    if (not node.isClassObject())
+                        return "";
+
+                    if (classOf(node) == "ForIn")
+                        return attr(node, "walk");
+
+                    for (const auto& child : node.children)
+                    {
+                        const std::string found = child.isNull() ? "" : find(child);
+
+                        if (not found.empty())
+                            return found;
+                    }
+
+                    return "";
+                };
+
+                return find((*functions[0])["body"]);
+            }
+        }
+
+        TEST(TypedSz, SumSquaresIsWritten)
+        {
+            const Compiled c = compile(SumSquares);
+            ASSERT_EQ(c.result, InterpretResult::OK);
+            ASSERT_EQ(c.natives.size(), 1u);
+
+            const auto native = read(c.natives[0]);
+            ASSERT_FALSE(native.isNull()) << c.natives[0];
+            EXPECT_EQ(c.natives[0].rfind("Native {\n", 0), 0u) << c.natives[0];
+            EXPECT_EQ(attr(native, "name"), "sumSquares");
+            EXPECT_EQ(attr(native, "entry"), "sumSquares__0");
+            EXPECT_EQ(attr(native, "hash").size(), 16u);
+
+            const auto functions = items(native["functions"]);
+            ASSERT_EQ(functions.size(), 1u) << c.natives[0];
+
+            const auto& f = *functions[0];
+            EXPECT_EQ(attr(f, "id"), "sumSquares__0");
+            EXPECT_EQ(attr(f, "returns"), "float");
+
+            const auto params = items(f["params"]);
+            ASSERT_EQ(params.size(), 1u);
+            EXPECT_EQ(attr(*params[0], "key"), "xs");
+            EXPECT_EQ(attr(*params[0], "spec"), "[float]");
+
+            const auto& body = f["body"];
+            EXPECT_EQ(classOf(body), "Block");
+
+            const auto statements = items(body["body"]);
+            ASSERT_EQ(statements.size(), 3u) << c.natives[0];
+            EXPECT_EQ(classOf(*statements[0]), "Var");
+            EXPECT_EQ(classOf(*statements[1]), "ForIn");
+            EXPECT_EQ(classOf(*statements[2]), "Return");
+
+            EXPECT_EQ(attr(*statements[1], "type"), "float");
+            EXPECT_EQ(attr(*statements[1], "walk"), "stable");
+            EXPECT_EQ(attr(*statements[1], "line"), "6");
+        }
+
+        TEST(TypedSz, ForInWalks)
+        {
+            EXPECT_EQ(walkOfBody("var out = []\nfor (var x : xs)\n    out.push(x)"), "stable");
+            EXPECT_EQ(walkOfBody("for (var x : xs)\n    xs[0] = x"), "resized");
+            EXPECT_EQ(walkOfBody("var ys = xs\nfor (var x : xs)\n    ys.push(x)"), "resized");
+            EXPECT_EQ(walkOfBody("for (var x : xs)\n    drop(xs)", "fun drop(l)\n{\n    l.pop()\n}\n"), "resized");
+            EXPECT_EQ(walkOfBody("for (var x : xs)\n    print(x)"), "stable");
+        }
+
+        TEST(TypedSz, FloatLiteralsAreBits)
+        {
+            const Compiled c = compile("native fun f(): float\n{\n    return 0.1\n}\nf()\n");
+            ASSERT_EQ(c.natives.size(), 1u);
+            EXPECT_NE(c.natives[0].find("bits: __PGSA string {3fb999999999999a}"), std::string::npos) << c.natives[0];
+        }
+
+        TEST(TypedSz, StringLiteralsAreCxx)
+        {
+            const Compiled c = compile("native fun s(): string\n{\n    return \"a\\\"b\\n\"\n}\ns()\n");
+            ASSERT_EQ(c.natives.size(), 1u);
+            EXPECT_NE(c.natives[0].find("c: __PGSA string {a\\\"b\\n}"), std::string::npos) << c.natives[0];
+        }
+
+        TEST(TypedSz, HashIsStableAndSensitive)
+        {
+            const std::string source = "native fun f(): float\n{\n    var a = 0.1\n    return a * 2.0\n}\nf()\n";
+
+            const Compiled first = compile(source);
+            const Compiled again = compile(source);
+            ASSERT_EQ(first.natives.size(), 1u);
+            ASSERT_EQ(again.natives.size(), 1u);
+            EXPECT_EQ(hashIn(first.natives[0]), hashIn(again.natives[0]));
+
+            std::string changed = source;
+            changed.replace(changed.find("0.1"), 3, "0.2");
+            const Compiled literal = compile(changed);
+            ASSERT_EQ(literal.natives.size(), 1u);
+            EXPECT_NE(hashIn(first.natives[0]), hashIn(literal.natives[0]));
+
+            const Compiled moved = compile("\n" + source);
+            ASSERT_EQ(moved.natives.size(), 1u);
+            EXPECT_NE(hashIn(first.natives[0]), hashIn(moved.natives[0]));
+
+            const Compiled o0 = compile(source, VmOptimizationLevel::O0);
+            ASSERT_EQ(o0.natives.size(), 1u);
+            EXPECT_EQ(hashIn(first.natives[0]), hashIn(o0.natives[0]));
+
+            // The hash is the one of the text without it
+            std::string text = first.natives[0];
+            const std::string line = "\thash: __PGSA string {" + hashIn(text) + "},\n";
+            const auto at = text.find(line);
+            ASSERT_NE(at, std::string::npos) << text;
+            text.erase(at, line.size());
+            EXPECT_EQ(aot::hashOf(text), hashIn(first.natives[0]));
+        }
+
+        // A list method written either way (O0 keeps xs.push, O2+ rewrites it __push(xs)) is one typed AST
+        TEST(TypedSz, ListCallsAreOneForm)
+        {
+            const std::string source = "native fun f(xs: [float]): int\n{\n    xs.push(1.0)\n    return len(xs)\n}\nf([2.0])\n";
+
+            const Compiled o0 = compile(source, VmOptimizationLevel::O0);
+            const Compiled o3 = compile(source, VmOptimizationLevel::O3);
+            ASSERT_EQ(o0.natives.size(), 1u);
+            ASSERT_EQ(o3.natives.size(), 1u);
+            EXPECT_EQ(o0.natives[0], o3.natives[0]);
+            EXPECT_NE(o3.natives[0].find("to: __PGSA string {list}"), std::string::npos) << o3.natives[0];
+        }
+
+        TEST(TypedSz, ReachedFunctionsAreIncluded)
+        {
+            const Compiled c = compile("fun key(a: int, b: int): int\n{\n    return a * 10000 + b\n}\n"
+                                       "native fun f(n: int): int\n{\n    return key(n, n)\n}\nf(2)\n");
+            ASSERT_EQ(c.result, InterpretResult::OK);
+            ASSERT_EQ(c.natives.size(), 1u);
+
+            const auto native = read(c.natives[0]);
+            const auto functions = items(native["functions"]);
+            ASSERT_EQ(functions.size(), 2u) << c.natives[0];
+            EXPECT_EQ(attr(*functions[0], "name"), "f");
+            EXPECT_EQ(attr(*functions[1], "name"), "key");
+
+            const std::string keyId = attr(*functions[1], "id");
+            EXPECT_NE(c.natives[0].find("fn: __PGSA string {" + keyId + "}"), std::string::npos) << c.natives[0];
+        }
+
+        // A native fun that does not compile writes nothing
+        TEST(TypedSz, RefusedNativesAreNotWritten)
+        {
+            const Compiled c = compile("native fun f(a: int)\n{\n    var g = fun() { return 1 }\n}\n");
+            EXPECT_EQ(c.result, InterpretResult::COMPILE_ERROR);
+            EXPECT_TRUE(c.natives.empty());
+        }
+
+        TEST(TypedSz, FileReadsBack)
+        {
+            const Compiled c = compile(SumSquares);
+            ASSERT_EQ(c.natives.size(), 1u);
+
+            const std::string file = aot::typedNativesFile({c.natives[0], c.natives[0]});
+            const auto newline = file.find('\n');
+            ASSERT_EQ(file.substr(0, newline), "1.0.0");
+
+            auto objects = Serializer::readData("1.0.0", file.substr(newline + 1));
+            ASSERT_EQ(objects.count("typednatives"), 1u) << file;
+
+            UnserializedObject top(objects["typednatives"], "typednatives");
+            ASSERT_FALSE(top.isNull()) << file;
+            EXPECT_EQ(attr(top, "version"), std::to_string(aot::AotVersion));
+
+            // The same native twice is written once
+            const auto natives = items(top["natives"]);
+            ASSERT_EQ(natives.size(), 1u) << file;
+            EXPECT_EQ(attr(*natives[0], "name"), "sumSquares");
+        }
+
+        TEST(TypedSz, CliWritesTheFile)
+        {
+            const auto dir = std::filesystem::temp_directory_path() / ("pg_typed_sz_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
+            std::filesystem::create_directories(dir);
+
+            const auto script = dir / "game.pg";
+            {
+                std::ofstream out(script);
+                out << SumSquares;
+            }
+
+            const auto natives = dir / "n.sz";
+            const auto run = process::run({(std::filesystem::current_path() / "PgCompilerBootstrap").string(), "--typed-natives", natives.string(), script.string()}, {});
+            EXPECT_EQ(run.code, 0) << run.out << run.err;
+            ASSERT_TRUE(std::filesystem::exists(natives)) << run.out << run.err;
+
+            // The file reads with the sz module, as the generator will read it
+            const Compiled back = compile("import \"sz\" as sz\nimport \"file\"\nvar f = sz.parse(readFile(\"" + natives.string() + "\"))\n"
+                                          "__dprint(f.typednatives.version)\n__dprint(f.typednatives.natives[0].name)\n");
+            EXPECT_EQ(back.result, InterpretResult::OK);
+            EXPECT_EQ(back.output, "1\nsumSquares\n");
+
+            std::filesystem::remove_all(dir);
+        }
+    }
+}

@@ -1297,6 +1297,10 @@ namespace pg
 
         std::string currentFileName;
 
+        // Each native fun that checked clean, its typed AST as a Native object in .sz text, hash written in
+        // (TypeInferencePass): the CLI writes them with --typed-natives (aot/typed_sz.h)
+        std::vector<std::string> typedNatives;
+
         // The module file being compiled from source while the script imports it; empty for the script itself
         std::string compilingModule;
 

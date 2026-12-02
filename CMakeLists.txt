@@ -283,6 +283,7 @@ set(MINIMAL_ENGINESOURCE
     src/Engine/Compiler/ast/analysis/ssa.cpp
     src/Engine/Compiler/ast/analysis/types.cpp
     src/Engine/Compiler/ast/analysis/typer.cpp
+    src/Engine/Compiler/aot/typed_sz.cpp
     src/Engine/Compiler/ast/analysis/summaries.cpp
     src/Engine/Compiler/componentattach.cpp
     src/Engine/Compiler/componentproxy.cpp
@@ -396,6 +397,7 @@ set(ENGINESOURCE
     src/Engine/Compiler/ast/analysis/ssa.cpp
     src/Engine/Compiler/ast/analysis/types.cpp
     src/Engine/Compiler/ast/analysis/typer.cpp
+    src/Engine/Compiler/aot/typed_sz.cpp
     src/Engine/Compiler/ast/analysis/summaries.cpp
     src/Engine/ECS/commanddispatcher.cpp
     src/Engine/ECS/componentregistry.cpp
@@ -2098,6 +2100,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/pgcompiler/unit/test_import_as.cc
             test/pgcompiler/unit/test_json_module.cc
             test/pgcompiler/unit/test_sz_module.cc
+            test/pgcompiler/unit/test_aot.cc
             test/pgcompiler/unit/test_os_module.cc
             test/pgcompiler/unit/test_process.cc
             test/pgcompiler/unit/test_number_natives.cc

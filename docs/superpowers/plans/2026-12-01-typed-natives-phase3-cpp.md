@@ -290,9 +290,9 @@ of a `Return`, `init`/`cond`/`step` of a `For`. A list is a `Vector`.
 | `Binary` | `op` (`+ - * / % == != < <= > >=`), `l`, `r` |
 | `Logic` | `op` (`and`, `or`), `l`, `r` |
 | `Unary` | `op` (`-`, `!`), `e` |
-| `Incr` | `op` (`++`, `--`), `post` (bool), `key` |
-| `Index` / `SetIndex` | `obj`, `idx` / and `value` |
-| `Field` / `SetField` | `obj`, `name` / and `value` |
+| `Incr` | `op` (`++`, `--`), `post` (bool), `key` (a local) or `name` (a global) |
+| `Index` / `SetIndex` | `obj`, `idx` / and `value`, `compound` and `postfix` (bool, written only when true: `xs[i] += v`, `xs[i]++`; `value` is then `xs[i] op v`) |
+| `Field` / `SetField` | `obj`, `name` / and `value`, `compound` and `postfix` as `SetIndex` |
 | `List` | `table` (bool), `items` (Vector of `Item` {`key`?, `value`}) |
 | `Call` | `to` (`script`, `native`, `list`), then `fn` (a function `id`, for script) or `name`, and `args` (Vector); for `list`, the method form normalized: the list first |
 
@@ -300,6 +300,8 @@ of a `Return`, `init`/`cond`/`step` of a `For`. A list is a `Vector`.
   reached>`.
 - `functions` lists the entry and every specialization reached through `CallFact::callee`, each
   once.
+- **A statement the typer never walked** (past a `return`) is not written. **A node the typed AST has no form for** (`__dprint`, which the typer leaves untyped) leaves the native interpreted, with a warning: the compile does not fail on it.
+- A `Var` without `value` starts as the int 0, converted by its `spec` (phase 1).
 - **The hash** is taken over the text of the `Native` object without its `hash` attribute, serialized
   alone in a fresh `Archive` (so its indentation never depends on where it lands in the file).
 

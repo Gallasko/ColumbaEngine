@@ -74,6 +74,7 @@ namespace pg
                 std::vector<TypedWrite> typedWrites;                      // each write once, `written` joined over rounds
                 std::map<std::string, int> localLines;                    // each local's line ("name#2": a second declaration of name)
                 std::set<const Expression*> globalReads;                  // the names read that are not locals
+                std::unordered_map<const void*, std::string> localKeys;   // each declaration (its statement, a parameter's Var) and each use of a local (Var, Assign) by its key in `locals`
             };
 
             class ProgramTypes

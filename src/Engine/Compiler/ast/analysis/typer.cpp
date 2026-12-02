@@ -335,6 +335,7 @@ namespace pg
 
                         env.scopes.back()[name] = local;
                         note(local.key, t);
+                        out.localKeys[by] = local.key;
                     }
 
                     // What a name is given: a local takes it (its specifier's type when it has one); a
@@ -440,7 +441,10 @@ namespace pg
                             case AstKind::Var:
                             {
                                 if (Local* local = env.find(std::static_pointer_cast<Var>(e)->name.text))
+                                {
+                                    out.localKeys[e.get()] = local->key;
                                     return local->type;
+                                }
 
                                 out.globalReads.insert(e.get());
                                 return global(std::static_pointer_cast<Var>(e)->name.text);
@@ -449,6 +453,10 @@ namespace pg
                             case AstKind::Assign:
                             {
                                 auto a = std::static_pointer_cast<Assign>(e);
+
+                                if (Local* local = env.find(a->name.text))
+                                    out.localKeys[e.get()] = local->key;
+
                                 return assign(a->name.text, expression(a->expr));
                             }
 
