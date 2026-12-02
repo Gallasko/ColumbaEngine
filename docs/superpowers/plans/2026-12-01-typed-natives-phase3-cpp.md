@@ -6,15 +6,15 @@
 runs that C++ instead of the bytecode when the function is defined, with the same results, errors
 and lines.
 
-**Architecture:**
+**Architecture:** the two figures and the worked example below are the architecture; in short:
 - **What the compile writes.** The compile runs TypeInferencePass as today. For every `native fun`,
-  the pass serializes the typed AST of it and of what it reaches (phase 2's `FunctionTypes`) into
-  JSON. A hash of that JSON goes onto the `FunctionStatement`. The CLI writes the JSON with
-  `--typed-natives`.
-- **The generator.** A PgScript tool, `/tools/gen_natives.pg`, turns the JSON into
-  `<name>.natives.cpp`. That file calls helpers in `/src/Engine/Compiler/aot/aot_runtime.h`, which
-  keep the VM's semantics, and registers each native by (name, hash) in a process-wide
-  `AotRegistry`.
+  the pass writes the typed AST of it and of what it reaches (phase 2's `FunctionTypes`) in the
+  engine's `.sz` format. A hash of that text goes onto the `FunctionStatement`. The CLI writes the
+  file with `--typed-natives`.
+- **The generator.** A PgScript tool, `/tools/gen_natives.pg`, reads the file with a new `sz`
+  module (Task 1) and writes `<name>.natives.cpp`. That file calls helpers in
+  `/src/Engine/Compiler/aot/aot_runtime.h`, which keep the VM's semantics, and registers each native
+  by (name, hash) in a process-wide `AotRegistry`.
 - **The swap.** `AstCompiler` emits `OP_Native_Or_Closure` between a `native fun`'s closure and its
   define. At run time, that op replaces the closure with the registered native when (name, hash) is
   found.
@@ -27,7 +27,256 @@ and lines.
 - sections 6 (emitting C++), 7 (running a native), 8 (same behaviour), 9 (no guesses);
 - "Phase 1 as built" and "Phase 2 as built".
 
-ECS types (section 5) are phase 4.
+ECS types (section 5) are phase 4. The typed AST is written in `.sz`, not the JSON the design
+named: the user's rule, engine data in the engine's format (2026-12-02).
+
+---
+
+## The chain at a glance
+
+At build time, a `native fun` becomes C++ in the game's binary:
+
+![At build time: game.pg, PgCompilerBootstrap --typed-natives, natives/game.sz, tools/gen_natives.pg, natives/game.natives.cpp, the game's binary](figures/typed-natives-phase3/build.svg)
+
+| Box | Made in | What it is |
+|---|---|---|
+| `game.pg` | the author | the script, with `native fun` and specifiers (phases 1 and 2) |
+| `PgCompilerBootstrap --typed-natives` | Task 2 | the compile as today, plus the typed AST of each native written out |
+| `natives/game.sz` | Task 2 | the typed AST in the engine's format, one hash per native |
+| `tools/gen_natives.pg` | Tasks 5–7 | the generator, in PgScript, reading the file through `sz.parse` (Task 1) |
+| `natives/game.natives.cpp` | Tasks 5–7 | the C++, never committed, calling `aot_runtime.h` (Task 4) |
+| the game's binary | Task 5 | `pg_typed_natives(...)` compiles the file in; it registers itself at startup (Task 3) |
+
+At run time, the define picks C++ or bytecode:
+
+![At run time: fun sumSquares defined, AotRegistry.find, C++ native or bytecode closure, sumSquares(data)](figures/typed-natives-phase3/run.svg)
+
+The hash covers the whole typed AST, lines included. A script edited after the build no longer
+matches, and runs as bytecode. Nothing in between ever runs stale C++.
+
+The figures are drawn by `figures/typed-natives-phase3/figures.pg` with the Writer's flow diagrams
+(`/tools/writer/lib/flow.pg`). Edit the descriptions there and rerun it from the repo root:
+`release/PgCompilerBootstrap docs/superpowers/plans/figures/typed-natives-phase3/figures.pg`.
+
+---
+
+## One function, end to end
+
+Each step below is what one task makes. A reviewer can check each task against its step; the tests
+use this function too.
+
+**1. The script** (the author writes it; phases 1 and 2 already accept it):
+
+```js
+import "string"
+
+native fun sumSquares(xs: [float]): float
+{
+    var total = 0.0
+    for (var x : xs)
+        total = total + x * x
+    return total
+}
+
+var data = [1, 2, 3]
+print(sumSquares(data))      // 14
+print(toString(data[0]))     // 1.000000: the list was converted in place at the call
+```
+
+Interpreted today (O0 and O3 alike), it prints `14`, then `1.000000`. With its C++ it must print
+the same.
+
+**2. What the type pass knows** (`release/PgCompilerBootstrap --dump-ssa`, today; the two lines
+without a type left out):
+
+```text
+== native fun sumSquares ==
+%0 = param 0   : [float]
+%2 = const 0.000000   : float
+%3 = field %0 *   : [float]
+%4 = phi %2 %6
+%5 = pure %3 %3   : float
+%6 = pure %4 %5   : float
+return %4
+```
+
+Every value has one type, so the native compiles.
+
+**3. The typed AST it writes** (Task 2), in `natives/game.sz`. This is shortened: a `...` and a
+one-line `{ ... }` stand for the full objects, and the hash is made up.
+
+```text
+1.0.0
+typednatives: TypedNatives {
+	version: __PGSA int {1},
+	natives: Vector {
+		Native {
+			hash: __PGSA string {9c1f0e6a5b2d4471},
+			name: __PGSA string {sumSquares},
+			file: __PGSA string {game.pg},
+			entry: __PGSA string {sumSquares__0},
+			functions: Vector {
+				Function {
+					id: __PGSA string {sumSquares__0},
+					name: __PGSA string {sumSquares},
+					line: __PGSA int {3},
+					params: Vector {
+						Param {
+							key: __PGSA string {xs},
+							type: __PGSA string {[float]},
+							spec: __PGSA string {[float]}
+						}
+					},
+					returns: __PGSA string {float},
+					returnSpec: __PGSA string {float},
+					body: Block {
+						body: Vector {
+							Var {
+								line: __PGSA int {5},
+								key: __PGSA string {total},
+								type: __PGSA string {float},
+								value: Float {
+									t: __PGSA string {float},
+									bits: __PGSA string {0000000000000000}
+								}
+							},
+							ForIn {
+								line: __PGSA int {6},
+								key: __PGSA string {x},
+								type: __PGSA string {float},
+								iter: Local { t: ..., key: __PGSA string {xs} },
+								body: Expr { ... Assign total = Binary + (Local total, Binary * (Local x, Local x)) ... }
+							},
+							Return { line: __PGSA int {8}, value: Local { ... key: __PGSA string {total} } }
+	...
+```
+
+**4. What `sz.parse` gives the generator** (Task 1). It's the same tree as PgScript values: a class
+is a table whose `__class` names it, a `Vector` is a list, an attribute is its int, float, bool or
+string.
+
+```js
+import "sz" as sz
+import "file"
+
+var file = sz.parse(readFile("natives/game.sz"))
+var native = file.typednatives.natives[0]
+print(native.name)                                  // sumSquares
+print(native.functions[0].body.body[1].__class)     // ForIn
+print(native.functions[0].params[0].type)           // [float]
+```
+
+**5. The C++ the generator writes** (Tasks 5 and 6), in `natives/game.natives.cpp`:
+
+```cpp
+// Generated by tools/gen_natives.pg from natives/game.sz: never edit, never commit
+#include "Compiler/aot/aot_runtime.h"
+#include "Compiler/aot/registry.h"
+
+namespace
+{
+    double sumSquares__0(pg::VM* vm, const pg::aot::Ref& xs);
+
+    double sumSquares__0(pg::VM* vm, const pg::aot::Ref& xs)
+    {
+        pg::aot::line = 5;
+        double total = 0.0;
+        pg::aot::line = 6;
+        // for-in over a list: from 0, the length read again each pass, as the VM's for-in does
+        for (int64_t i = 0; i < pg::aot::length(vm, xs.get()); ++i)
+        {
+            const double x = pg::AS_DOUBLE(pg::aot::elem(vm, xs.get(), i));  // [float]: converted at entry
+            pg::aot::line = 7;
+            total = total + x * x;
+        }
+        pg::aot::line = 8;
+        return total;
+    }
+
+    // What the VM calls: the specifiers' conversions, the call, the result boxed, the line on an error
+    pg::Value entry_sumSquares__0(pg::VM* vm, int argCount, pg::Value* args)
+    {
+        try
+        {
+            pg::aot::convertArg(vm, args[0], "[float]");   // in place: the caller's list holds 1.0, 2.0, 3.0
+            const pg::aot::Ref xs(vm, args[0]);
+            return pg::makeFloatValue(sumSquares__0(vm, xs));
+        }
+        catch (const std::exception& e)
+        {
+            pg::aot::fail(std::string(e.what()) + "\n[line " + std::to_string(pg::aot::line) + "] in native fun 'sumSquares'");
+        }
+    }
+
+    const bool registered_game = (pg::aot::AotRegistry::instance().add("sumSquares", "9c1f0e6a5b2d4471", &entry_sumSquares__0), true);
+}
+```
+
+**6. What the VM does** (Task 3). The define runs `OP_Native_Or_Closure` on `[closure, "sumSquares",
+"9c1f0e6a5b2d4471"]`. The registry has the pair, so the closure is replaced by the native, and the
+log says:
+
+```text
+[Info] native fun 'sumSquares': C++
+```
+
+`sumSquares(data)` then calls `entry_sumSquares__0`.
+
+**7. How it is checked** (Task 5's `test_aot`). The same script runs twice through an
+`EntitySystem::setupVm` VM at O3, once with `AotRegistry::instance().setEnabled(false)` and once
+with `true`. `testOutput` must be byte-identical (`14\n1.000000\n`), and the `C++` log line must
+show in the second run.
+
+---
+
+## The `.sz` typed AST
+
+Every node is a class named by its kind. A node's children and values are attributes and objects
+named as below. An optional part that is absent is simply not written: `else` of an `If`, `value`
+of a `Return`, `init`/`cond`/`step` of a `For`. A list is a `Vector`.
+
+| Node | Its attributes and children |
+|---|---|
+| `TypedNatives` (the one top-level object, `typednatives:`) | `version` (int, `AotVersion`), `natives` (Vector of `Native`) |
+| `Native` | `hash`, `name`, `file`, `entry` (a function `id`), `functions` (Vector of `Function`) |
+| `Function` | `id`, `name`, `line`, `params` (Vector of `Param`), `returns`, `returnSpec`?, `locals` (Vector of `Local` {`key`, `type`}), `body` |
+| `Param` | `key`, `type`, `spec`? |
+| **Statements** | each has `line` |
+| `Block` | `body` (Vector) |
+| `Var` | `key`, `type`, `spec`?, `value`? |
+| `Expr` | `e` |
+| `If` | `cond`, `then`, `else`? |
+| `While` | `cond`, `body` |
+| `For` | `init`?, `cond`?, `step`?, `body` |
+| `ForIn` | `key`, `type`, `iter`, `body` |
+| `Return` | `value`? |
+| `Break`, `Continue` | nothing more |
+| **Expressions** | each has `line` and `t` (its type text) |
+| `Int` | `v` (int) |
+| `Float` | `bits` (16 lowercase hex digits of the double) |
+| `Bool` | `v` (bool) |
+| `String` | `c`: the text as the body of a C++ string literal, written by Task 2's writer (`\\`, `\"`, `\n`, `\t`, `\r`, and any other byte below 0x20 or from 0x7f as three-digit octal `\ooo`). The generator pastes it between quotes. |
+| `None` | nothing more |
+| `Local` | `key` (the typer's local key: `x`, `x#2`) |
+| `Global` | `name` |
+| `Assign` / `AssignGlobal` | `key` / `name`, `value` |
+| `Binary` | `op` (`+ - * / % == != < <= > >=`), `l`, `r` |
+| `Logic` | `op` (`and`, `or`), `l`, `r` |
+| `Unary` | `op` (`-`, `!`), `e` |
+| `Incr` | `op` (`++`, `--`), `post` (bool), `key` |
+| `Index` / `SetIndex` | `obj`, `idx` / and `value` |
+| `Field` / `SetField` | `obj`, `name` / and `value` |
+| `List` | `table` (bool), `items` (Vector of `Item` {`key`?, `value`}) |
+| `Call` | `to` (`script`, `native`, `list`), then `fn` (a function `id`, for script) or `name`, and `args` (Vector); for `list`, the method form normalized: the list first |
+
+- `id` is `name + "__" + <index of the specialization in ProgramTypes::all() order among those
+  reached>`.
+- `functions` lists the entry and every specialization reached through `CallFact::callee`, each
+  once.
+- **The hash** is taken over the text of the `Native` object without its `hash` attribute, serialized
+  alone in a fresh `Archive` (so its indentation never depends on where it lands in the file).
+
+---
 
 ## Global Constraints
 
@@ -37,8 +286,9 @@ ECS types (section 5) are phase 4.
 - Other sessions share `/home/corse/Documents/PgEngine`: no `git stash`, no checkout or reset to get
   a baseline, targeted edits only, `git add` your files only.
 - Commit after each task. No `Co-Authored-By` line.
-- **Generators are PgScript, never Python.** `gen_natives.pg` reads JSON with the `json` module
-  and writes files with the `file` module's natives.
+- **Generators are PgScript, never Python.** `gen_natives.pg` reads `.sz` with the `sz` module
+  (Task 1) and writes files with the `file` module's natives.
+- **Engine data is `.sz`.** The typed AST is not JSON.
 
 **Generated code:**
 - It reaches heap objects only through the VM's accessors (`vm->asVector`, `vm->asInstance`,
@@ -59,7 +309,7 @@ ECS types (section 5) are phase 4.
 - **A none operand of arithmetic or an ordering** raises the VM's own error. The helper calls the
   VM's `*Values` function for that operation with the boxed operands.
 - **List reads:** a negative index counts from the end; past either end gives none.
-- **Float literals** are written from the JSON's bits, never re-read from the source text.
+- **Float literals** are written from the typed AST's bits, never re-read from the source text.
 - **No `-ffast-math`,** and operations keep their written order.
 
 **Errors:** a runtime error raised in a native reaches the VM as a native's exception does today
@@ -75,109 +325,159 @@ ECS types (section 5) are phase 4.
 ## Review Focus
 
 1. **A native that throws in the middle of a loop leaves no dangling reference.** Lists and
-   strings held in its locals are released, so the next script run still works. Test in Task 5:
+   strings held in its locals are released, so the next script run still works. Test in Task 6:
    run a native that fails on its 3rd iteration twice on one VM, then a third time with valid
    input.
 2. **A script edited after its natives were built** (a literal changed, a line added above the
-   function) runs interpreted, never the stale native. Test in Task 2, through the hash.
+   function) runs interpreted, never the stale native. Test in Task 3, through the hash.
 3. **Recursion and deep calls between compiled functions** (a compiled-along function called 10 000
-   times in a loop) don't grow the C++ stack. Test in Task 4.
+   times in a loop) don't grow the C++ stack. Test in Task 5.
 4. **A list given twice to a native under two types** gives the phase 1 error, `the same list is
-   ...`, as the interpreter does. Test in Task 5.
-5. **A `.pgc` compiled before the natives were built** still swaps when the hash matches. Test in
-   Task 2.
+   ...`, as the interpreter does. Test in Task 6.
+5. **A string the `.sz` format cannot carry** (a newline, a tab at the start of a line, a `}` at the
+   end): `sz.stringify` either writes it so `sz.parse` gives it back exactly, or refuses. It never
+   writes a file that reads back different. Test in Task 1.
 
 ---
 
-### Task 1: The typed AST as JSON, and its hash
+### Task 1: The `sz` module: `.sz` text to PgScript values and back
+
+The generator needs to read `.sz` from PgScript. Nothing does that today; this module mirrors `json`
+(`/src/Engine/Helpers/jsonmodule.h`) and is useful beyond phase 3 (Columba, the Writer).
 
 **Files:**
-- Create: `/src/Engine/Compiler/aot/typed_json.h`, `/src/Engine/Compiler/aot/typed_json.cpp`
+- Create: `/src/Engine/Helpers/szmodule.h`, `/src/Engine/Helpers/szmodule.cpp`
+- Modify: `/CMakeLists.txt` (add `szmodule.cpp` beside `jsonmodule.cpp` at :322 and :428),
+  `/src/Engine/ECS/entitysystem.cpp:919` (`vm.addNativeModule("sz", SzModule{})`, beside `json`)
+- Test: `/test/pgcompiler/unit/test_sz_module.cc` (add to `test_compiler`)
+
+**Interfaces:**
+
+```cpp
+namespace pg {
+/**
+ * Sz Module
+ * The engine's .sz text (serialization.h) to PgScript values and back:
+ *
+ *   import "sz" as sz
+ *   var file = sz.parse(readFile("natives/game.sz"))
+ *   writeFile("out.sz", sz.stringify(file))
+ *
+ * The file is a table: `__version` (its first line), then each top-level object by its name.
+ * An object is a table, its class in `__class`, its named parts by name, its unnamed objects in
+ * order in `__items`. A `Vector` is a list. An attribute is a value by its type: int, size_t and
+ * the other integer types an int; float and double a float; bool a bool; string and any other type
+ * a string.
+ */
+class SzModule : public NativeModule {
+public:
+    static constexpr int MAX_DEPTH = 512;   // as json: deeper nesting is refused both ways
+    SzModule();                              // parse, stringify, check
+    static Value nativeParse(VM*, int, Value*);       // parse(text): the table, none for no text
+    static Value nativeCheck(VM*, int, Value*);       // check(text): why it is not .sz, none when it is
+    static Value nativeStringify(VM*, int, Value*);   // stringify(file): the text parse reads back
+};
+}
+```
+
+- **`parse`** goes through `UnserializedObject` (`/src/Engine/serialization.h:328`): the same reader
+  as the engine's, so the module and the engine never disagree on a file.
+- **`stringify`** writes through `Archive` (`startSerialization`, `setValueName`, `setAttribute`,
+  text in `archive.container`). A list becomes a `Vector`. An int is written `int`, a bool `bool`,
+  a string `string`. A float is written `double` with 17 significant digits, so the engine's
+  `deserialize<double>` and `parse` read back the same bits; `std::to_string` would keep only 6
+  decimals.
+- **A runtime error,** never a silent drop: a value that is a function, a table without `__class`
+  where an object is needed, a key that is not a string, or nesting past `MAX_DEPTH`. The error
+  names the path, for example `sz.stringify: typednatives.natives[0].functions: a function cannot
+  be written`.
+
+- [ ] **Step 1: Write the failing tests** (`TEST(SzModule, ...)`), running scripts through an
+  `EntitySystem::setupVm` VM and reading `testOutput`:
+  - `ReadsASceneFile`: `sz.parse(readFile("examples/Columba/samples/project/scenes/main.sz"))`
+    gives `__version` `"1.0.0"` and `scenedata.__class` `"SaveData"`. `scenedata.nbEntities` is
+    the int 5, and `scenedata.entity0.id` is 42. `scenedata.entity0.__items[0].__class` is
+    `"Texture2DComponent"`, with `opacity` the float 1.0.
+  - `RoundTrips`: a table with an int, a float `0.1`, a bool, a string, a list of two objects and a
+    nested object. `stringify` then `parse` gives it back: same keys, same values, and
+    `0.1 == back.x` exactly.
+  - `TheEngineReadsWhatItWrites`: the C++ side `deserialize<double>` on the `stringify` of `{x: 0.1}`
+    gives the double `0.1` bit for bit.
+  - `AwkwardStrings` (Review Focus 5): for each of `"a\nb"`, `"\tlead"`, `"end}"`, `"{"`, `"a, b"`
+    and `""`: `stringify` then `parse` gives it back exactly, or `stringify` raises an error naming
+    the key. The test asserts one of the two for each, and never a different string.
+  - `RefusesWhatItCannotWrite`: a function value and a 600-deep nesting each raise an error
+    naming the path.
+  - `CheckSaysWhy`: `sz.check("not sz at all")` is a string, and `sz.check` of a real file is none.
+- [ ] **Step 2: Run** `cd /release && make -j4 test_compiler` — fails to compile (no `szmodule.h`).
+- [ ] **Step 3: Implement.** If `AwkwardStrings` finds a string the engine's format cannot carry,
+  make `stringify` refuse it (Review Focus 5). Do not change the engine's serializer in this plan;
+  list the case in the as-built notes for the user.
+- [ ] **Step 4: Run** `./test_compiler --gtest_filter='SzModule.*'` — pass. Then all of
+  `./test_compiler`.
+- [ ] **Step 5: Commit**, message `PgScript: the sz module, the engine's .sz text as PgScript values`.
+
+---
+
+### Task 2: The typed AST in `.sz`, and its hash
+
+**Files:**
+- Create: `/src/Engine/Compiler/aot/typed_sz.h`, `/src/Engine/Compiler/aot/typed_sz.cpp`
   (add the `.cpp` beside `ast/analysis/typer.cpp` in every list of `/CMakeLists.txt`).
 - Modify:
   - `/src/Engine/Interpreter/statement.h`: `FunctionStatement::nativeHash` (`std::string`, empty
     when none);
   - `/src/Engine/Compiler/ast/pass/type_inference.cpp`: after a `native fun` checks clean, set its
-    `nativeHash`, and append its JSON to `vm->typedNatives`;
-  - `/src/Engine/Compiler/vm.h`: `std::string typedNatives;` (a JSON array's entries, joined with
-    `,`);
-  - `/examples/PgCompiler/application.cpp` and `main.cpp`: `--typed-natives <file>` writes
-    `{"version":1,"natives":[<vm->typedNatives>]}` after the compile, and implies `-c`.
+    `nativeHash`, and add its `Native` object to `vm->typedNatives`;
+  - `/src/Engine/Compiler/vm.h`: `std::vector<std::string> typedNatives;` (each `Native` object's
+    text, with its hash);
+  - `/examples/PgCompiler/application.cpp` and `main.cpp`: `--typed-natives <file>` writes the
+    `.sz` file of "The `.sz` typed AST" after the compile, and implies `-c`.
 - Test: `/test/pgcompiler/unit/test_aot.cc` (add to `test_compiler`).
 
-**Interfaces:**
-- Produces (namespace `pg::aot`):
-  - `std::string typedJson(const ast::analysis::ProgramTypes& types, const FunctionStatement& marked, const std::string& file);`
-    gives one entry of `natives`.
-  - `std::string hashOf(const std::string& json);` is FNV-1a 64-bit of the bytes, as 16 lowercase
-    hex digits.
-  - `constexpr int AotVersion = 1;` goes into every entry, so a change to the JSON's meaning makes
-    every native stale.
+**Interfaces** (namespace `pg::aot`):
 
-- **The JSON schema.** Every field below is required.
-  - **Native entry:**
-    `{"version":1,"name":"mean","file":"<vm->currentFileName>","entry":"<function id>","functions":[...]}`.
-    The hash is taken over this exact text, and the generator receives it beside the text, as
-    `"hash"` added by the CLI.
-  - **Function:**
-    `{"id":"mean__0","name":"mean","line":3,"params":[{"name":"xs","key":"xs","type":"[float]","spec":"[float]"}],"returns":"float","returnSpec":"float","locals":{"total":"float","i":"int"},"body":<stmt>}`.
-    - `"spec"` and `"returnSpec"` are null when the source has none.
-    - `id` is `name + "__" + <index of the specialization in ProgramTypes::all() order among those
-      reached>`.
-    - `functions` lists the entry and every specialization reached through `CallFact::callee`,
-      each once.
-  - **Statements:**
-    - `{"k":"block","body":[...]}`
-    - `{"k":"var","key":"total","type":"float","spec":"float","value":<e>|null,"line":5}`
-    - `{"k":"expr","e":<e>,"line":n}`
-    - `{"k":"if","cond":<e>,"then":<s>,"else":<s>|null,"line":n}`
-    - `{"k":"while","cond":<e>,"body":<s>,"line":n}`
-    - `{"k":"for","init":<s>|null,"cond":<e>|null,"step":<e>|null,"body":<s>,"line":n}`
-    - `{"k":"forin","key":"j","type":"int","iter":<e>,"body":<s>,"line":n}`
-    - `{"k":"return","value":<e>|null,"line":n}`
-    - `{"k":"break","line":n}`, `{"k":"continue","line":n}`
-  - **Expressions.** Each has `"t":"<type text>"` and `"line":n`, and one of:
-    - literals: `{"k":"int","v":5}`, `{"k":"float","bits":"<16 hex digits of the double>"}`,
-      `{"k":"bool","v":true}`, `{"k":"string","v":"..."}`, `{"k":"none"}`;
-    - names: `{"k":"local","key":"total"}`, `{"k":"global","name":"PI"}`;
-    - `{"k":"assign","key":"total","value":<e>}`, or `{"k":"assignGlobal","name":"G","value":<e>}`;
-    - `{"k":"binary","op":"+","l":<e>,"r":<e>}` (op: `+ - * / % == != < <= > >=`);
-    - `{"k":"logic","op":"and","l":<e>,"r":<e>}`;
-    - `{"k":"unary","op":"-","e":<e>}` (op `-` or `!`);
-    - `{"k":"incr","op":"++","post":true,"key":"i"}`;
-    - `{"k":"index","obj":<e>,"idx":<e>}`, `{"k":"setIndex","obj":<e>,"idx":<e>,"value":<e>}`;
-    - `{"k":"field","obj":<e>,"name":"x"}`, `{"k":"setField","obj":<e>,"name":"x","value":<e>}`;
-    - `{"k":"list","table":false,"items":[{"key":<e>|null,"value":<e>}]}`;
-    - `{"k":"call","to":"script","fn":"cellKey__1","args":[...]}`;
-    - `{"k":"call","to":"native","name":"sqrt","args":[...]}`;
-    - `{"k":"call","to":"list","name":"push","args":[<list>, ...]}` (the method form normalized:
-      the list first).
-  - A local's `key` is the typer's local key (`x`, `x#2`).
+```cpp
+constexpr int AotVersion = 1;   // written into the file: a change of the typed AST's meaning makes every native stale
 
-- [ ] **Step 1: Write the failing tests** (`TEST(TypedJson, ...)`), compiling with a VM set up
-  through `EntitySystem::setupVm` and reading `vm.typedNatives`:
-  - `MeanIsSerialized`: `typed_specifiers.pg`'s `mean` gives one entry with `"name":"mean"` and a
-    function whose `params[0].spec` is `"[float]"`. The body contains a `forin`-free `for`, and
-    `"k":"index"` with `"t":"float?"`.
-  - `FloatLiteralsAreBits`: `native fun f(): float { return 0.1 }` contains `"bits":"3fb999999999999a"`.
+// The Native object of one native fun (without its hash): its text serialized alone in a fresh Archive
+std::string typedNative(const ast::analysis::ProgramTypes& types, const FunctionStatement& marked, const std::string& file);
+
+// FNV-1a 64-bit of the bytes, as 16 lowercase hex digits
+std::string hashOf(const std::string& text);
+
+// The whole file: "1.0.0", then typednatives: TypedNatives { version, natives: Vector { ... } }
+std::string typedNativesFile(const std::vector<std::string>& natives);
+```
+
+- [ ] **Step 1: Write the failing tests** (`TEST(TypedSz, ...)`). Compile with a VM set up through
+  `EntitySystem::setupVm`, read `vm.typedNatives`, and parse each entry back with
+  `UnserializedObject`:
+  - `SumSquaresIsWritten`: the worked example gives one `Native` with `name` `sumSquares`, and its
+    function's `params[0].spec` is `[float]`. The body is `Block` → `Var`, `ForIn`, `Return`; the
+    `ForIn`'s `type` is `float`.
+  - `FloatLiteralsAreBits`: `native fun f(): float { return 0.1 }` has a `Float` with `bits`
+    `3fb999999999999a`.
+  - `StringLiteralsAreCxx`: `native fun s(): string { return "a\"b\n" }` has a `String` whose `c`
+    is the 7 characters `a\"b\n` (backslash, quote, backslash, n).
   - `HashIsStableAndSensitive`:
     - the same source compiled twice gives the same `nativeHash`;
     - changing `0.1` to `0.2` changes it;
-    - adding a blank line above the function changes it (lines are in the JSON);
+    - adding a blank line above the function changes it (lines are in the typed AST);
     - the same source compiled at O0 and at O3 gives the same hash when no inferred const is read.
   - `ReachedFunctionsAreIncluded`: a `native fun` calling `fun key(a: int, b: int): int` lists 2
-    functions, and the call's `"fn"` names the second's `id`.
-  - `CliWritesTheFile`: running `PgCompilerBootstrap --typed-natives <tmp>/n.json <script>` (through
-    `process.h`'s run, as `test_process.cc` does) writes a file that parses with the `json` module,
-    with `version` 1.
+    functions, and the `Call`'s `fn` names the second's `id`.
+  - `CliWritesTheFile`: running `PgCompilerBootstrap --typed-natives <tmp>/n.sz <script>` (through
+    `process.h`'s run, as `test_process.cc` does) writes a file that `sz.parse` reads, with
+    `typednatives.version` 1.
 - [ ] **Step 2: Run** `cd /release && make -j4 test_compiler PgCompilerBootstrap` — fails to compile.
 - [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `./test_compiler --gtest_filter='TypedJson.*'` — pass. Then all of `./test_compiler`.
-- [ ] **Step 5: Commit**, message `PgScript: a native fun's typed AST as JSON, and its hash`.
+- [ ] **Step 4: Run** `./test_compiler --gtest_filter='TypedSz.*'` — pass. Then all of `./test_compiler`.
+- [ ] **Step 5: Commit**, message `PgScript: a native fun's typed AST in .sz, and its hash`.
 
 ---
 
-### Task 2: AotRegistry and `OP_Native_Or_Closure`
+### Task 3: AotRegistry and `OP_Native_Or_Closure`
 
 **Files:**
 - Create: `/src/Engine/Compiler/aot/registry.h`, `/src/Engine/Compiler/aot/registry.cpp`.
@@ -190,7 +490,6 @@ ECS types (section 5) are phase 4.
 - Test: `/test/pgcompiler/unit/test_aot.cc`
 
 **Interfaces:**
-- Produces:
 
 ```cpp
 namespace pg::aot {
@@ -205,29 +504,36 @@ public:
 }
 ```
 
-- **What the compiler emits** for a `native fun` whose `nativeHash` isn't empty, right after its
-  closure is compiled and before its define: the name constant (`writeConstant(name)`), the hash
-  constant (`writeConstant(hash)`), then `OP_Native_Or_Closure`.
-- **What the op does,** on the stack `[closure, name, hash]`:
-  1. Pop the hash.
-  2. If `AotRegistry::instance().find(name, hash)` gives a function, release the closure, put
-     `vm->createNativeFunction(fn)` in its place, and log at info level
-     `native fun '<name>': C++`.
-  3. Otherwise log `native fun '<name>': interpreted (no C++ for it)`.
-  4. Pop the name. The define that follows is unchanged.
+What the compiler emits for a `native fun` whose `nativeHash` isn't empty, right after its closure
+and before its define:
 
-  The same applies in the `keptOnce` path.
+```text
+OP_Closure       sumSquares            [closure]
+OP_Constant      "sumSquares"          [closure, name]
+OP_Constant      "9c1f0e6a5b2d4471"    [closure, name, hash]
+OP_Native_Or_Closure                   [closure or native]
+OP_Define_...    sumSquares            (unchanged)
+```
+
+What the op does:
+1. Pop the hash.
+2. If `AotRegistry::instance().find(name, hash)` gives a function, release the closure, put
+   `vm->createNativeFunction(fn)` in its place, and log at info level `native fun '<name>': C++`.
+3. Otherwise log `native fun '<name>': interpreted (no C++ for it)`.
+4. Pop the name. The define that follows is unchanged.
+
+The same applies in the `keptOnce` path.
 
 - [ ] **Step 1: Write the failing tests** (`TEST(AotSwap, ...)`). Each uses a script with
-  `native fun f(n: int): int { return n + 1 }` and `__dprint(toString(f(1)))`, and computes the
+  `native fun f(n: int): int { return n + 1 }` and `__dprint(toString(f(1)))`. Each computes the
   hash by compiling once and reading `nativeHash` from `vm.typedNatives`' entry.
   - `RegisteredRuns`: register `("f", hash)` → a function returning `makeIntValue(100)`. The script
     prints `100` at O0, at O3, and from a `.pgc` written with `-o` and run back.
   - `StaleRunsInterpreted` (Review Focus 2): register under the hash of the script with `n + 2`.
     The `n + 1` script prints `2`.
   - `DisabledRunsInterpreted`: with `setEnabled(false)` it prints `2`.
-  - `PgcBuiltBeforeTheNativeSwaps` (Review Focus 5): compile to `.pgc` first, then register, then
-    run the `.pgc`. It prints `100`.
+  - `PgcBuiltBeforeTheNativeSwaps`: compile to `.pgc` first, then register, then run the `.pgc`. It
+    prints `100`.
 - [ ] **Step 2: Run** — fails.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** `./test_compiler --gtest_filter='AotSwap.*'`, then all of `./test_compiler` — pass.
@@ -235,7 +541,7 @@ public:
 
 ---
 
-### Task 3: `aot_runtime.h`, the semantics the generated code calls
+### Task 4: `aot_runtime.h`, the semantics the generated code calls
 
 **Files:**
 - Create: `/src/Engine/Compiler/aot/aot_runtime.h`, header-only. Its functions are `inline`, and
@@ -243,7 +549,8 @@ public:
   `/benchmark/aot_experiment/aot_bench.cpp`'s helpers.
 - Test: `/test/pgcompiler/unit/test_aot.cc`
 
-**Interfaces** (namespace `pg::aot`). These names are what the generator writes.
+**Interfaces** (namespace `pg::aot`). These names are what the generator writes; the worked
+example's C++ uses `line`, `fail`, `length`, `elem`, `Ref` and `convertArg`.
 
 ```cpp
 inline thread_local int line = 0;                       // the line of the statement running
@@ -291,7 +598,7 @@ int64_t toIntChecked(double);   // a specifier's float -> int: trunc, the range 
 ```
 
 **The error message** of `fail` and of a rethrown VM error is completed by the native's entry
-(Task 4) with `\n[line <aot::line>] in native fun '<f>'`.
+(Task 5) with `\n[line <aot::line>] in native fun '<f>'`.
 
 - [ ] **Step 1: Write the failing differential tests** (`TEST(AotRuntime, ...)`). Each compares a
   helper with the VM's own operation on a grid of operands:
@@ -313,7 +620,7 @@ int64_t toIntChecked(double);   // a specifier's float -> int: trunc, the range 
 
 ---
 
-### Task 4: `gen_natives.pg` for scalars, control flow and calls; the build step; `test_aot`
+### Task 5: `gen_natives.pg` for scalars, control flow and calls; the build step; `test_aot`
 
 **Files:**
 - Create: `/tools/gen_natives.pg`.
@@ -323,57 +630,61 @@ int64_t toIntChecked(double);   // a specifier's float -> int: trunc, the range 
 - Modify: `/CMakeLists.txt`, a new target `test_aot`.
 
 **Interfaces:**
-- **Run as** `PgCompilerBootstrap /tools/gen_natives.pg <in.json> <out.cpp> <stem>`. It reads the
-  file the CLI wrote. It writes one `.cpp` with:
+- **Run as** `PgCompilerBootstrap /tools/gen_natives.pg <in.sz> <out.cpp> <stem>`. It reads the
+  file the CLI wrote with `sz.parse`. It writes one `.cpp` shaped as the worked example's step 5:
   - `#include "Compiler/aot/aot_runtime.h"` and `#include "Compiler/aot/registry.h"`;
-  - one C++ function per JSON function, `static <ret> <id>(pg::VM* vm, <params>)`, in an anonymous
+  - one C++ function per typed-AST `Function`, `<ret> <id>(pg::VM* vm, <params>)`, in an anonymous
     namespace, declared first and defined after (so calls between them compile);
   - one entry per native. The entry converts `args` by the specifiers in order, with
     `checkDistinct` before each list or table conversion, and the phase 1 message text (from the
-    JSON's names and types). It calls the function, boxes the result, and catches
+    typed AST's names and types). It calls the function, boxes the result, and catches
     `std::exception` to rethrow it with the line suffix.
   - a static registration,
-    `static const bool registered_<stem> = (pg::aot::AotRegistry::instance().add("<name>", "<hash>", &entry_<id>), true);`.
+    `const bool registered_<stem> = (pg::aot::AotRegistry::instance().add("<name>", "<hash>", &entry_<id>), true);`.
 - **C++ types by type text:**
-  - `int` → `int64_t`; `float` → `double`; `bool` → `bool`; `none` (a statement value) → nothing;
-  - `string`, `[T]`, `{T}`, and any `T?` → `pg::aot::Ref` for a local or parameter, and `pg::Value`
-    for a temporary read borrowed;
-  - a type the pass would have refused never reaches the generator. Meeting one is a generator
-    error naming the function and line.
+
+  | Type text | A local or parameter | A temporary |
+  |---|---|---|
+  | `int` | `int64_t` | `int64_t` |
+  | `float` | `double` | `double` |
+  | `bool` | `bool` | `bool` |
+  | `none` (a statement's value) | nothing | nothing |
+  | `string`, `[T]`, `{T}`, any `T?` | `pg::aot::Ref` | `pg::Value`, read borrowed |
+
+  A type the pass would have refused never reaches the generator. Meeting one is a generator error
+  naming the function and line.
 - **Expressions,** by node and types:
-  - **int and float mixed:** the int side gets a `static_cast<double>`;
-  - **`+ - *` on ints:** `addI`/`subI`/`mulI`; on floats, the C++ operator;
-  - **`/`, `%`:** `divI`/`modI`/`divF`/`modF`;
-  - **comparisons:** C++ for ints and for float orderings; `eqF`/`neF` for float equality;
-    `equalV` for anything boxed;
-  - **an operand typed `T?`** (a boxed `Value`): `floatOf`/`intOf` with the operation's `Op`;
-  - **`and`/`or`:** C++ `&&`/`||` on bools; boxed operands through `truthy`, keeping the value
-    chosen;
-  - **`incr`:** `addI(x, 1)` or `x + 1.0`;
-  - **calls:**
-    - `to:script`: the C++ function by `fn`;
-    - `to:native`: the inline forms table in the generator. For
-      `sqrt sin cos tan asin acos atan atan2 abs toFloat toInt`, it's the `std::` function or a
-      cast, exactly as the C++ body computes it. Any other native goes through
-      `vm->findGlobal(name)`'s `NativeFunction` with boxed arguments.
-    - `to:list`: `push`/`length`/the element reads.
-- **Statements:** they map one to one. Each statement sets `pg::aot::line = <line>;` first.
+
+  | Node | Generated |
+  |---|---|
+  | int and float mixed | the int side `static_cast<double>` |
+  | `+ - *` on ints / on floats | `addI`/`subI`/`mulI` / the C++ operator |
+  | `/`, `%` | `divI`/`modI`/`divF`/`modF` |
+  | comparisons | C++ for ints and float orderings; `eqF`/`neF` for float equality; `equalV` for anything boxed |
+  | an operand typed `T?` (boxed) | `floatOf`/`intOf` with the operation's `Op` |
+  | `and`/`or` | `&&`/`||` on bools; boxed operands through `truthy`, keeping the value chosen |
+  | `Incr` | `addI(x, 1)` or `x + 1.0` |
+  | `Call` to `script` | the C++ function by `fn` |
+  | `Call` to `native` | `sqrt sin cos tan asin acos atan atan2 abs toFloat toInt`: the `std::` function or a cast, exactly as the C++ body computes it; any other native through `vm->findGlobal(name)`'s `NativeFunction` with boxed arguments |
+  | `Call` to `list` | `push`/`length`/the element reads |
+
+- **Statements** map one to one. Each statement sets `pg::aot::line = <line>;` first.
 - **The build step:**
-  `pg_typed_natives(<target> <name> <entry.pg> [DEPENDS <other .pg>...])` adds a custom command.
-  1. It runs `PgCompilerBootstrap -O3 --typed-natives ${CMAKE_BINARY_DIR}/natives/<name>.json <entry.pg>`.
+  `pg_typed_natives(<target> <name> <entry.pg> [DEPENDS <other .pg>...])` adds a custom command:
+  1. It runs `PgCompilerBootstrap -O3 --typed-natives ${CMAKE_BINARY_DIR}/natives/<name>.sz <entry.pg>`.
   2. It runs the generator into `${CMAKE_BINARY_DIR}/natives/<name>.natives.cpp`.
   3. It adds that file to the target's sources.
 
   The DEPENDS are the scripts, `/tools/gen_natives.pg` and `PgCompilerBootstrap`.
 - **`test_aot`** links `ColumbaEngineMinimal` and gtest, and calls `pg_typed_natives` for each
   script in `/test/pgcompiler/aot/scripts/`. For each script, `test_aot_natives.cc` checks that
-  output and error are the same with the natives and without:
+  output and error are the same with the natives and without (the worked example's step 7):
   - it runs the script with `AotRegistry::instance().setEnabled(false)`, then `true`, through an
     `EntitySystem::setupVm` VM at O3;
   - `testOutput` must be byte-identical;
   - for a failing script, the first line of the error message and the result must be equal;
-  - it also checks the natives actually ran: the info log
-    `native fun '<f>': C++` was seen when enabled.
+  - it also checks the natives actually ran: the info log `native fun '<f>': C++` was seen when
+    enabled.
 
 - [ ] **Step 1: Write the failing test scripts** in `/test/pgcompiler/aot/scripts/`, each printing
   through `__dprint(toString(...))`:
@@ -385,31 +696,35 @@ int64_t toIntChecked(double);   // a specifier's float -> int: trunc, the range 
     itself to depth 2000.
   - `floats.pg`: a float division by `1e-7` (slow path), a `0.1 + 0.2 == 0.3` (almost equal:
     true), and a float division by `0.0` (its VM result, whatever it is).
+  - `strings.pg`: a `native fun` returning `"tab\there \"quoted\"\n"`, printed: the `String` node's
+    `c` pasted between quotes.
   - `test_aot_natives.cc` with the differential runner above. Then `cd /release && make -j4 test_aot`
     — fails (no generator).
 - [ ] **Step 2: Implement** `gen_natives.pg`, the CMake function and the target, for scalars,
   control flow and calls.
-- [ ] **Step 3: Run** `./test_aot` — all four scripts identical with the natives, and the `C++` log
+- [ ] **Step 3: Run** `./test_aot` — all five scripts identical with the natives, and the `C++` log
   seen for each `native fun`.
 - [ ] **Step 4: Commit**, message `PgScript: gen_natives.pg writes C++ for native funs; test_aot runs them against the interpreter`.
 
 ---
 
-### Task 5: Lists, typed parameters and failure clean-up
+### Task 6: Lists, typed parameters and failure clean-up
 
 **Files:**
 - Modify: `/tools/gen_natives.pg`.
-- Add: `/test/pgcompiler/aot/scripts/lists.pg`, `matmul.pg`, `mean.pg`, `failing_loop.pg`,
-  `same_list_twice.pg`.
+- Add: `/test/pgcompiler/aot/scripts/lists.pg`, `matmul.pg`, `sum_squares.pg`, `mean.pg`,
+  `failing_loop.pg`, `same_list_twice.pg`.
 
 What the generator adds:
 - a list literal (`vm->createVector()` into a `Ref::owned`);
-- `index`/`setIndex` on lists (`elem`/`setElem`), `push`, `len`;
-- `forin` over a list: index from 0, re-reading the length each pass, as the VM's for-in does;
+- `Index`/`SetIndex` on lists (`elem`/`setElem`), `push`, `len`;
+- `ForIn` over a list: index from 0, re-reading the length each pass, as the VM's for-in does (the
+  worked example's loop);
 - list parameters converted in place at entry, with their distinct checks;
-- `[float]` writes boxing with `FLOAT_VAL`.
+- `[float]` writes boxing with `makeFloatValue`.
 
 - [ ] **Step 1: Write the failing scripts:**
+  - `sum_squares.pg`: the worked example, as it stands above. Output `14`, then `1.000000`.
   - `mean.pg`: `typed_specifiers.pg`'s `mean`, plus a print of `data[0]` after the call (converted
     in place: `1.000000`).
   - `matmul.pg`: phase 2's `multiply`, `native`, on 12×12, printing the sum of `C`.
@@ -424,18 +739,20 @@ What the generator adds:
     `the same list is 'xs: [float]' and 'ys: [int]'`.
 - [ ] **Step 2: Run** `make -j4 test_aot && ./test_aot` — the new scripts fail.
 - [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `./test_aot` — all pass.
+- [ ] **Step 4: Run** `./test_aot` — all pass. Compare `natives/sum_squares.natives.cpp` with the
+  worked example's step 5: the same shape (names may differ). Where it differs in substance, update
+  the worked example in this plan so it stays true.
 - [ ] **Step 5: Commit**, message `PgScript: native funs on lists: reads, writes, push, for-in, conversions at entry`.
 
 ---
 
-### Task 6: Tables, globals and the boids loop; speed against the experiment
+### Task 7: Tables, globals and the boids loop; speed against the experiment
 
 **Files:**
 - Modify:
   - `/tools/gen_natives.pg`;
   - `/src/Engine/Compiler/ast/pass/type_inference.cpp`: a `native fun` reading or writing a table
-    (`IndexGet`/`IndexSet`/`Get`/`Set` on a `{T}` or table value) in a program for which
+    (`Index`/`SetIndex`/`Field`/`SetField` on a `{T}` or table value) in a program for which
     `ProgramView::namesMetamethod` is true is refused with
     `a table cannot be read in a native fun when the program names a metamethod`. The generated
     code doesn't run `__get`/`__set`, so this keeps "same behaviour".
@@ -449,7 +766,7 @@ What the generator adds:
 
 What the generator adds:
 - `tableGet`/`tableSet` for `{T}` and for literal tables, with int and string keys;
-- global reads: a const of a literal is written as its value from the JSON. A native variable
+- global reads: a const of a literal is written as its value from the typed AST. A native variable
   (`PI`) is read once at entry through `vm->findGlobal`, and the types say it's a float.
 - `print` and other signed natives through the boxed call.
 
@@ -462,23 +779,29 @@ What the generator adds:
 - [ ] **Step 4: Run** `./test_aot` (all), `./test_compiler` (all), then `./aot_natives_bench`
   pinned (`taskset -c 3`). The goal (design goal 5) is that each of pi 5M, matmul 150, boids 4000
   is within 20% of the hand-written typed times in `/benchmark/aot_experiment/README.md`:
-  - pi 24.5x;
-  - matmul 9.5x;
-  - boids 5.8x over the interpreter.
 
-  Record the numbers in that README. If one misses by more than 20%, profile it (`perf record`)
-  and say why in the README. Don't tune the generator in this task.
+  | Loop | Hand-written typed, over the interpreter | Generated must reach |
+  |---|---|---|
+  | pi 5M | 24.5x | ≥ 19.6x |
+  | matmul 150 | 9.5x | ≥ 7.6x |
+  | boids 4000 | 5.8x | ≥ 4.6x |
+
+  Record the numbers in that README, and add a bar figure of the three (interpreted, generated,
+  hand-written) to `figures/typed-natives-phase3/figures.pg` with the Writer's `charts.pg`. If one
+  misses by more than 20%, profile it (`perf record`) and say why in the README. Don't tune the
+  generator in this task.
 - [ ] **Step 5: Commit**, message `PgScript: native funs on tables and globals; the experiment's three loops generated`.
 
 ---
 
-### Task 7: Whole-suite check and as-built notes
+### Task 8: Whole-suite check and as-built notes
 
 - [ ] **Step 1:** `cd /release && make -j4 test_compiler test_aot test_chronicle PgCompilerBootstrap pgscript_run` — exit 0.
 - [ ] **Step 2:** `./test_compiler`, `./test_aot`, `./test_chronicle` — all pass. From the repo root,
   `bash benchmark/comparisons/script/check_semantics.sh` passes.
 - [ ] **Step 3:** In `/em-nothreads`, `make ChronicleWeb` still builds. Chronicle has no `native fun`,
   so this only proves the build step stays out of targets that don't ask for it.
-- [ ] **Step 4:** Add a "Phase 3 as built" note under the design's sections 6–7: the schema version,
-  the helper names, the measured speeds, and what differed from the text. Commit with message
+- [ ] **Step 4:** Add a "Phase 3 as built" note under the design's sections 6–7: the typed AST's
+  version, the helper names, the measured speeds, any string Task 1 found the `.sz` format cannot
+  carry, and what differed from the text. Commit with message
   `Design: typed natives, phase 3 as built`.

@@ -1,0 +1,72 @@
+// The figures of /docs/superpowers/plans/2026-12-01-typed-natives-phase3-cpp.md, drawn with the
+// Writer's flow diagrams. Run from the repo root:
+//   release/PgCompilerBootstrap docs/superpowers/plans/figures/typed-natives-phase3/figures.pg
+
+import "string"
+import "algorithm"
+import "file"
+import "../../../../../tools/writer/lib/util"
+import "../../../../../tools/writer/lib/svg"
+import "../../../../../tools/writer/lib/charts"
+import "../../../../../tools/writer/lib/flow"
+import "../../../../../tools/writer/lib/figurefix"
+
+var HERE = "docs/superpowers/plans/figures/typed-natives-phase3/"
+
+// The SVG with the Writer's figure styles inside, so it reads the same outside the site
+fun standalone(svg)
+{
+    var cut = indexOf(svg, "\n")
+    return substring(svg, 0, cut) + "\n<style>" + FIGURE_CSS + "</style>" + substring(svg, cut, len(svg))
+}
+
+fun draw(name, d)
+{
+    var problem = checkFlow(d)
+    if (problem != none)
+    {
+        print(name + ": " + problem)
+        return none
+    }
+    writeFile(HERE + name + ".svg", standalone(drawFlow(d)))
+    print("wrote " + HERE + name + ".svg")
+}
+
+draw("build", {
+    direction: "down",
+    title: "At build time: from a native fun to C++ in the binary",
+    nodes: [
+        {id: "src", label: "game.pg", note: "native fun sumSquares(xs: [float])"},
+        {id: "pass", label: "PgCompilerBootstrap --typed-natives", note: "TypeInferencePass types every value, or refuses the compile"},
+        {id: "sz", label: "natives/game.sz", note: "the typed AST and its hash"},
+        {id: "gen", label: "tools/gen_natives.pg", note: "PgScript, reads it with sz.parse"},
+        {id: "cpp", label: "natives/game.natives.cpp", note: "C++ calling aot_runtime.h, compiled into the target"},
+        {id: "bin", label: "the game's binary", note: "AotRegistry: (name, hash) -> C++"}
+    ],
+    edges: [
+        {"from": "src", to: "pass"},
+        {"from": "pass", to: "sz"},
+        {"from": "sz", to: "gen"},
+        {"from": "gen", to: "cpp"},
+        {"from": "cpp", to: "bin"}
+    ]
+})
+
+draw("run", {
+    direction: "right",
+    title: "At run time: the define picks C++ or bytecode",
+    nodes: [
+        {id: "def", label: "fun sumSquares defined", note: "closure, then OP_Native_Or_Closure"},
+        {id: "find", label: "AotRegistry.find", note: "(name, hash of its typed AST)"},
+        {id: "cpp", label: "C++ native", note: "the global holds it"},
+        {id: "vm", label: "bytecode closure", note: "no C++, or the script changed"},
+        {id: "call", label: "sumSquares(data)", note: "same output either way"}
+    ],
+    edges: [
+        {"from": "def", to: "find"},
+        {"from": "find", to: "cpp", label: "found"},
+        {"from": "find", to: "vm", label: "not found"},
+        {"from": "cpp", to: "call"},
+        {"from": "vm", to: "call"}
+    ]
+})
