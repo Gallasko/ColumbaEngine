@@ -36,16 +36,15 @@ ECS types (section 5) are phase 4.
   piped `tail`.
 - Other sessions share `/home/corse/Documents/PgEngine`: no `git stash`, no checkout or reset to get
   a baseline, targeted edits only, `git add` your files only.
-- Commit after each task. Each message ends with
-  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- Commit after each task. No `Co-Authored-By` line.
 - **Generators are PgScript, never Python.** `gen_natives.pg` reads JSON with the `json` module
   and writes files with the `file` module's natives.
 
 **Generated code:**
 - It reaches heap objects only through the VM's accessors (`vm->asVector`, `vm->asInstance`,
-  `vm->retainValue`, `vm->releaseAndDelete`, `vm->createVector`). A session's plan in progress,
-  `/docs/superpowers/plans/2026-12-01-pointer-heap-values.md`, changes what those accessors do
-  underneath. Code that goes through them keeps working.
+  `vm->retainValue`, `vm->releaseAndDelete`, `vm->createVector`). Since pointer heap values
+  (da090e92..f1ec6240), those accessors are a mask and a cast, and a count is one read at
+  `(v & INDEX_MASK) - 8`. Code that goes through them needs no change.
 - It's plain C++17, with no GCC extensions beyond what `/src/Engine/Compiler` already uses, so
   emscripten compiles it.
 - It's written to `${CMAKE_BINARY_DIR}/natives/` and never committed. There's no bootstrap cycle:
