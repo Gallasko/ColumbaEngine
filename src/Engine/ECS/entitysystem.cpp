@@ -79,6 +79,7 @@ namespace
 #include "Helpers/stringmodule.h"
 #include "Files/filemodule.h"
 #include "Helpers/jsonmodule.h"
+#include "Helpers/szmodule.h"
 
 // Full build modules are now in entitysystem_full.cpp or entitysystem_minimal.cpp
 
@@ -916,6 +917,7 @@ namespace pg
         vm.addNativeModule("string", StringModule{});
         vm.addNativeModule("file", FileModule{});
         vm.addNativeModule("json", JsonModule{});
+        vm.addNativeModule("sz", SzModule{});
         vm.addNativeModule("ecs", EcsCompiledModule{this});
 
         // Setup full build modules (implemented in entitysystem_full.cpp or entitysystem_minimal.cpp)
