@@ -2120,6 +2120,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/pgcompiler/unit/test_process.cc
             test/pgcompiler/unit/test_number_natives.cc
             test/pgcompiler/unit/test_native_specs.cc
+            test/pgcompiler/fixtures/native_spec_check.cpp
             test/pgcompiler/unit/test_typespec.cc
             test/pgcompiler/unit/test_typed_syntax.cc
             test/pgcompiler/unit/test_typed_conversions.cc

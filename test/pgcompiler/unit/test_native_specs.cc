@@ -15,11 +15,16 @@
 #include "Interpreter/statement.h"
 #include "Helpers/algorithmmodule.h"
 #include "Helpers/base_native_specs.h"
+#include "Helpers/randommodule.h"
+
+#include "../fixtures/native_spec_check.h"
 
 #include "../../mocklogger.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -1100,6 +1105,248 @@ namespace pg
 
             EXPECT_EQ(plain.output, "3\n");
             EXPECT_EQ(optimized.output, plain.output);
+        }
+
+        namespace
+        {
+            std::string joined(const std::vector<std::string>& lines)
+            {
+                std::string out;
+
+                for (const auto& line : lines)
+                    out += line + "\n";
+
+                return out;
+            }
+
+            // Pushes into its argument, declared as reading it only
+            Value pushesOne(VM* vm, int, Value* args)
+            {
+                vm->asVector(args[0])->fields.push_back(makeIntValue(1));
+                return makeNoneValue();
+            }
+
+            // Keeps each list it is given, declared as reading it only
+            std::vector<Value> keptLists;
+
+            Value keepsList(VM* vm, int, Value* args)
+            {
+                keptLists.push_back(vm->retainValue(args[0]));
+                return makeNoneValue();
+            }
+
+            // Keeps the function it is given, for callsKept to call once it has returned
+            Value keptFunction = makeNoneValue();
+
+            Value keepsFunction(VM* vm, int, Value* args)
+            {
+                vm->releaseAndDelete(keptFunction);
+                keptFunction = vm->retainValue(args[0]);
+                return makeNoneValue();
+            }
+
+            Value callsKept(VM* vm, int, Value*)
+            {
+                const Value one = makeIntValue(1);
+                return vm->callFromNative(keptFunction, 1, &one);
+            }
+
+            // Calls its function with a value none of its list holds
+            Value callsWithAStranger(VM* vm, int, Value* args)
+            {
+                const Value pair[2] = {makeIntValue(-1000), makeIntValue(-1000)};
+                vm->releaseAndDelete(vm->callFromNative(args[1], 2, pair));
+                return makeNoneValue();
+            }
+
+            // Keeps the list it is given beside a function
+            Value keepsListBesideAFunction(VM* vm, int, Value* args)
+            {
+                keptLists.push_back(vm->retainValue(args[0]));
+                return makeNoneValue();
+            }
+
+            // sort's overload turned the other way round
+            Value sortsDescending(VM* vm, int, Value* args)
+            {
+                auto& fields = vm->asVector(args[0])->fields;
+                auto valueOf = [](const Value& v) { return IS_INT(v) ? static_cast<double>(AS_INT(v)) : AS_DOUBLE(v); };
+
+                std::stable_sort(fields.begin(), fields.end(), [&](const Value& a, const Value& b) { return valueOf(a) > valueOf(b); });
+
+                return vm->retainValue(args[0]);
+            }
+
+            Value listOf(VM& vm, const std::vector<Value>& entries)
+            {
+                const Value list = vm.createVector();
+                vm.asVector(list)->fields = entries;
+                return list;
+            }
+
+            NativeDeclaration declared(NativeSpec spec)
+            {
+                NativeDeclaration d;
+                d.specs.push_back(std::move(spec));
+                return d;
+            }
+        }
+
+        TEST(NativeSpecCheck, EveryBaseNativeHoldsItsSpec)
+        {
+            MockLogger<MockSink> logger;
+            EntitySystem ecs;
+            VM vm;
+            ecs.setupVm(vm);
+            vm.addNativeModule("random", RandomModule{});
+
+            // Those needing an engine context or doing I/O have their specs parsed only; readFile is
+            // read on a file of the test's own
+            const std::set<std::string> skip = {"ecs", "file", "os", "sys", "texture", "ui", "scene", "input", "window", "renderer", "theme", "log"};
+
+            std::vector<std::string> notes;
+            std::vector<std::string> lines = checkModules(vm, skip, &notes);
+
+            const std::filesystem::path path = std::filesystem::temp_directory_path() / ("pg_native_spec_check_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()) + ".txt");
+
+            {
+                std::ofstream out(path, std::ios::trunc);
+                out << "first line\nsecond line\n";
+            }
+
+            const auto& file = vm.nativeModules.at("file");
+            const auto read = checkNativeOn(vm, "readFile", file.functions.at("readFile"), file.declarations.at("readFile"), {{vm.createString(path.string())}}, &notes);
+            lines.insert(lines.end(), read.begin(), read.end());
+
+            std::filesystem::remove(path);
+
+            EXPECT_TRUE(lines.empty()) << joined(lines);
+
+            // What cannot be tested is said, not passed over
+            EXPECT_NE(std::find(notes.begin(), notes.end(), "sqrt spec 0: Pure trusted, not tested"), notes.end()) << joined(notes);
+            EXPECT_NE(std::find(notes.begin(), notes.end(), "readFile spec 0: Outside trusted, not tested"), notes.end()) << joined(notes);
+            std::cout << joined(notes);
+        }
+
+        TEST(NativeSpecCheck, ALieIsCaught)
+        {
+            MockLogger<MockSink> logger;
+            VM vm;
+
+            const auto lines = checkNative(vm, "lies", pushesOne, declared(NativeSpec("none", {Param("[int]")})), 1);
+
+            ASSERT_EQ(lines.size(), 1u) << joined(lines);
+            EXPECT_NE(lines[0].find("WritesElements"), std::string::npos) << lines[0];
+            EXPECT_EQ(lines[0].rfind("lies spec 0: ", 0), 0u) << lines[0];
+        }
+
+        TEST(NativeSpecCheck, AKeptArgumentIsCaught)
+        {
+            MockLogger<MockSink> logger;
+            VM vm;
+
+            const auto lines = checkNative(vm, "keeps", keepsList, declared(NativeSpec("none", {Param("[int]")})), 1);
+
+            ASSERT_EQ(lines.size(), 1u) << joined(lines);
+            EXPECT_NE(lines[0].find("Keeps"), std::string::npos) << lines[0];
+
+            // Declared, the same native holds
+            EXPECT_TRUE(checkNative(vm, "keeps", keepsList, declared(NativeSpec("none", {Param("[int]", Reads | Keeps)})), 1).empty());
+
+            for (const Value& list : keptLists)
+                vm.releaseAndDelete(list);
+
+            keptLists.clear();
+        }
+
+        TEST(NativeSpecCheck, ACallAfterReturnIsCaught)
+        {
+            MockLogger<MockSink> logger;
+            VM vm;
+
+            const NativeDeclaration keep = declared(NativeSpec("none", {Param("(int)->any", Reads, CalledWith(declaredTypes(), DuringCall))}));
+            const auto lines = checkNative(vm, "keep", keepsFunction, keep, 1);
+
+            ASSERT_EQ(lines.size(), 1u) << joined(lines);
+            EXPECT_NE(lines[0].find("DuringCall"), std::string::npos) << lines[0];
+
+            // What the spec denies, in a script: the function is called by a later native, once the
+            // native that was given it returned
+            vm.defineNative("keep", keepsFunction);
+            vm.defineNative("fire", callsKept);
+            EXPECT_EQ(vm.interpretFromText("var n = 0\nfun add(x) { n = n + x }\nkeep(add)\nfire()\n__dprint(n)\n"), InterpretResult::OK);
+            EXPECT_EQ(vm.testOutput, "1\n");
+
+            vm.releaseAndDelete(keptFunction);
+            keptFunction = makeNoneValue();
+        }
+
+        TEST(NativeSpecCheck, AFunctionArgumentRunsInAScript)
+        {
+            // A native given a function is called from a script: its function is called, and what is
+            // reached from its arguments is counted, as for any other
+            MockLogger<MockSink> logger;
+            VM vm;
+
+            const NativeDeclaration stranger = declared(NativeSpec("none", {Param("[int]"), Param("(int,int)->any", Reads, CalledWith(elementsOf(0), DuringCall))}));
+            const auto called = checkNative(vm, "stranger", callsWithAStranger, stranger, 1);
+
+            ASSERT_EQ(called.size(), 1u) << joined(called);
+            EXPECT_NE(called[0].find("CalledWith"), std::string::npos) << called[0];
+
+            const NativeDeclaration keeps = declared(NativeSpec("none", {Param("[int]"), Param("(int)->any")}));
+            const auto kept = checkNative(vm, "keeps", keepsListBesideAFunction, keeps, 1);
+
+            ASSERT_EQ(kept.size(), 1u) << joined(kept);
+            EXPECT_NE(kept[0].find("Keeps"), std::string::npos) << kept[0];
+
+            for (const Value& list : keptLists)
+                vm.releaseAndDelete(list);
+
+            keptLists.clear();
+        }
+
+        TEST(NativeSpecCheck, TheNumbersOverloadEqualsTheGeneral)
+        {
+            // The worked example's last step: nativeSort and nativeSortNumbers on the same [int], [float]
+            // and [int|float] lists, and a comparator recording what it is called with
+            MockLogger<MockSink> logger;
+            EntitySystem ecs;
+            VM vm;
+            ecs.setupVm(vm);
+
+            const auto& algorithm = vm.nativeModules.at("algorithm");
+            const NativeFn sort = algorithm.functions.at("sort");
+            const NativeDeclaration& declaration = algorithm.declarations.at("sort");
+
+            ASSERT_EQ(declaration.overloads.size(), 1u);
+
+            for (uint32_t seed = 1; seed <= 5; ++seed)
+            {
+                const auto lines = checkNative(vm, "sort", sort, declaration, seed);
+                EXPECT_TRUE(lines.empty()) << "seed " << seed << "\n" << joined(lines);
+            }
+
+            // Equal numbers keep their order in both, an int before a float of its value; so do an empty
+            // list and a list of one
+            std::vector<std::vector<Value>> sets;
+            sets.push_back({listOf(vm, {makeIntValue(1), makeDoubleValue(1.0), makeIntValue(2), makeIntValue(1)})});
+            sets.push_back({listOf(vm, {})});
+            sets.push_back({listOf(vm, {makeIntValue(5)})});
+
+            const auto lines = checkNativeOn(vm, "sort", sort, declaration, std::move(sets));
+            EXPECT_TRUE(lines.empty()) << joined(lines);
+
+            // An overload that answers otherwise is caught
+            NativeDeclaration wrong = declaration;
+            wrong.overloads[0].function = sortsDescending;
+
+            const auto caught = checkNative(vm, "sort", sort, wrong, 1);
+
+            ASSERT_FALSE(caught.empty());
+
+            for (const auto& line : caught)
+                EXPECT_EQ(line.rfind("sort@0 spec 0: ", 0), 0u) << line;
         }
     }
 }
