@@ -7,6 +7,7 @@
 #include "Interpreter/typespec.h"
 
 #include <cctype>
+#include <set>
 
 namespace pg
 {
@@ -16,6 +17,24 @@ namespace pg
         {
             namespace
             {
+                // The names of the variables a type holds, at any depth
+                void variablesIn(const Type& t, std::set<std::string>& out)
+                {
+                    if (not t.variable.empty())
+                        out.insert(t.variable);
+
+                    if (t.element)
+                        variablesIn(*t.element, out);
+
+                    if (t.function)
+                    {
+                        for (const Type& parameter : t.function->parameters)
+                            variablesIn(parameter, out);
+
+                        variablesIn(t.function->result, out);
+                    }
+                }
+
                 // A recursive descent over one type text. Every failure is a nullopt, nothing is reported
                 class SpecParser
                 {
@@ -91,6 +110,14 @@ namespace pg
                             auto next = parseItem(levels, true);
 
                             if (not next)
+                                return std::nullopt;
+
+                            // A joined type keeps one variable name, so a union of two different ones says nothing
+                            std::set<std::string> names;
+                            variablesIn(out, names);
+                            variablesIn(*next, names);
+
+                            if (names.size() > 1)
                                 return std::nullopt;
 
                             out = out.join(*next);

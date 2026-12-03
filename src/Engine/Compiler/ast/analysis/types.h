@@ -54,6 +54,7 @@ namespace pg
                 bool operator==(const Type& other) const;
                 bool operator!=(const Type& other) const { return not (*this == other); }
 
+                // Meaningless for a Variable type: it stands for whatever the call binds it to
                 // Exactly one kind besides none, not unknown, and its element one type too (or nothing yet)
                 bool isOne() const;
 

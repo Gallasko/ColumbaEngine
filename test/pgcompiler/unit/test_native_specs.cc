@@ -146,6 +146,13 @@ namespace pg
             EXPECT_FALSE(ast::analysis::parseSpec(NativeSpec("[U]", {Param("[U]")})).has_value());
         }
 
+        TEST(NativeFactsParse, AUnionOfTwoVariablesIsRefused)
+        {
+            EXPECT_FALSE(ast::analysis::parseSpec(NativeSpec("<T,U> [T|U]", {Param("[T|U]")})).has_value());
+            EXPECT_FALSE(ast::analysis::parseSpec(NativeSpec("<T,U> T", {Param("T|[U]")})).has_value());
+            EXPECT_TRUE(ast::analysis::parseSpec(NativeSpec("<T> T|int", {Param("T|none")})).has_value());
+        }
+
         TEST(NativeFactsParse, AMalformedSpecIsDroppedSilently)
         {
             VM vm;
