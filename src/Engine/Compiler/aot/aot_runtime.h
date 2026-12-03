@@ -1,0 +1,249 @@
+#pragma once
+
+/**
+ * @file aot_runtime.h
+ * @brief The VM's rules as C++ helpers, for the code tools/gen_natives.pg writes from a native fun.
+ *
+ * Every helper has one shape: an inline check keeps the common case in plain C++, anything else goes
+ * out of line to the VM's own function (divideValues, convertValue...), so a result and an error's text
+ * cannot drift from the interpreter's. A VM error reaches the helper as the exception the VM throws
+ * today and goes up; the native's entry adds `\n[line <aot::line>] in native fun '<f>'` to it.
+ *
+ * Generated code reaches heap objects only through these helpers and the VM's accessors.
+ */
+
+#include "Compiler/vm.h"
+#include "Interpreter/typespec.h"
+#include "pgconstant.h"
+
+#include <cmath>
+#include <cstdint>
+#include <stdexcept>
+#include <string>
+
+namespace pg
+{
+    namespace aot
+    {
+        // The line of the last statement of a native that could fail: what an error names
+        inline thread_local int line = 0;
+
+        // Throws std::runtime_error(message)
+        [[noreturn]] void fail(const std::string& message);
+
+        // ---- Out of line: the VM's own paths, never taken by a hot loop that does not fail
+
+        [[gnu::noinline]] int64_t divISlow(VM* vm, int64_t a, int64_t b);
+        [[gnu::noinline]] int64_t modISlow(VM* vm, int64_t a, int64_t b);
+        [[gnu::noinline]] double divFSlow(VM* vm, double a, double b);
+        [[gnu::noinline]] double modFSlow(VM* vm, double a, double b);
+
+        enum class Op : uint8_t { Add, Sub, Mul, Div, Mod, Less, LessEqual, Greater, GreaterEqual };
+
+        [[gnu::noinline]] double floatOfSlow(VM* vm, Value v, Op op);
+        [[gnu::noinline]] int64_t intOfSlow(VM* vm, Value v, Op op);
+        [[gnu::noinline, noreturn]] void outOfBounds();
+        [[gnu::noinline]] void setElemSlow(VM* vm, Value list, int64_t index, Value value);
+        [[gnu::noinline]] void convertSlow(VM* vm, Value& arg, const TypeSpec& type);
+
+        // ---- Ints: 47 bits, the VM's errors
+
+        inline int64_t addI(int64_t a, int64_t b) { return checkedInt(a + b); }
+        inline int64_t subI(int64_t a, int64_t b) { return checkedInt(a - b); }
+        inline int64_t mulI(int64_t a, int64_t b) { return checkedMultiply(a, b); }
+        inline int64_t negI(int64_t a) { return checkedInt(-a); }
+
+        // Truncating; a zero divisor is vm->divideValues's (it raises)
+        inline int64_t divI(VM* vm, int64_t a, int64_t b) { return b != 0 ? checkedInt(a / b) : divISlow(vm, a, b); }
+        inline int64_t modI(VM* vm, int64_t a, int64_t b) { return b != 0 ? a % b : modISlow(vm, a, b); }
+
+        // ---- Floats
+
+        // An almost-zero divisor is vm->divideValues's, on the boxed pair
+        inline double divF(VM* vm, double a, double b)
+        {
+            return areNotAlmostEqual(static_cast<float>(b), 0.0f) ? a / b : divFSlow(vm, a, b);
+        }
+
+        inline double modF(VM* vm, double a, double b)
+        {
+            return areNotAlmostEqual(static_cast<float>(b), 0.0f) ? std::fmod(a, b) : modFSlow(vm, a, b);
+        }
+
+        // Float == and != are almost equal, as FEqual / FNotEqual
+        inline bool eqF(double a, double b) { return areAlmostEqual(static_cast<float>(a), static_cast<float>(b)); }
+        inline bool neF(double a, double b) { return areNotAlmostEqual(static_cast<float>(a), static_cast<float>(b)); }
+
+        // ---- A T? value boxed: the number, or the VM's own error for this operation
+
+        inline double floatOf(VM* vm, Value v, Op op)
+        {
+            if (IS_DOUBLE(v))
+                return AS_DOUBLE(v);
+
+            if (IS_INT(v))
+                return static_cast<double>(AS_INT(v));
+
+            return floatOfSlow(vm, v, op);
+        }
+
+        inline int64_t intOf(VM* vm, Value v, Op op)
+        {
+            return IS_INT(v) ? AS_INT(v) : intOfSlow(vm, v, op);
+        }
+
+        inline bool equalV(VM* vm, Value a, Value b) { return isValueTrue(vm->equalsValues(a, b)); }
+        inline bool truthy(VM*, Value v) { return isValueTrue(v); }
+
+        // ---- Lists, by the VM's rules
+
+        // Borrowed: a negative index counts from the end, past either end gives none (op_get_index)
+        inline Value elem(VM* vm, Value list, int64_t index)
+        {
+            const auto& fields = vm->asVector(list)->fields;
+            const int64_t size = static_cast<int64_t>(fields.size());
+
+            if (index < 0)
+                index += size;
+
+            return static_cast<uint64_t>(index) < static_cast<uint64_t>(size) ? fields[index] : makeNoneValue();
+        }
+
+        // A resized walk's read: past the end is op_table_at's error
+        inline Value walkAt(VM* vm, Value list, int64_t index)
+        {
+            const auto& fields = vm->asVector(list)->fields;
+
+            if (static_cast<uint64_t>(index) >= fields.size())
+                outOfBounds();
+
+            return fields[index];
+        }
+
+        // Takes value's reference; past the end, what op_set_index_decoded does (append at the end,
+        // the VM's error past it)
+        inline void setElem(VM* vm, Value list, int64_t index, Value value)
+        {
+            auto& fields = vm->asVector(list)->fields;
+            const int64_t size = static_cast<int64_t>(fields.size());
+
+            if (index < 0)
+                index += size;
+
+            if (index >= 0 and index < size)
+            {
+                vm->releaseAndDelete(fields[index]);
+                fields[index] = value;
+                return;
+            }
+
+            setElemSlow(vm, list, index, value);
+        }
+
+        // Takes value's reference
+        inline void push(VM* vm, Value list, Value value) { vm->asVector(list)->fields.push_back(value); }
+
+        inline int64_t length(VM* vm, Value list) { return static_cast<int64_t>(vm->asVector(list)->fields.size()); }
+
+        // A stable walk: where the elements are and how many, read once. Holds no reference: valid while
+        // the list is held elsewhere and not resized
+        struct ListView
+        {
+            const Value* data;
+            int64_t size;
+
+            ListView(VM* vm, Value list)
+            {
+                const auto& fields = vm->asVector(list)->fields;
+                data = fields.data();
+                size = static_cast<int64_t>(fields.size());
+            }
+        };
+
+        // ---- Owning a heap value in a C++ local, as a VM slot owns it
+
+        class Ref
+        {
+        public:
+            Ref() = default;
+            Ref(VM* vm, Value borrowed) : vm(vm), value(vm->retainValue(borrowed)) {}
+
+            // Takes a reference already held (a value just made)
+            static Ref owned(VM* vm, Value v)
+            {
+                Ref r;
+                r.vm = vm;
+                r.value = v;
+                return r;
+            }
+
+            Ref(const Ref& other) : vm(other.vm), value(other.vm ? other.vm->retainValue(other.value) : other.value) {}
+            Ref(Ref&& other) noexcept : vm(other.vm), value(other.value) { other.value = makeNoneValue(); }
+
+            Ref& operator=(const Ref& other)
+            {
+                if (this != &other)
+                {
+                    const Value old = value;
+                    VM* const oldVm = vm;
+
+                    vm = other.vm;
+                    value = vm ? vm->retainValue(other.value) : other.value;
+
+                    if (oldVm)
+                        oldVm->releaseAndDelete(old);
+                }
+
+                return *this;
+            }
+
+            Ref& operator=(Ref&& other) noexcept
+            {
+                if (this != &other)
+                {
+                    if (vm)
+                        vm->releaseAndDelete(value);
+
+                    vm = other.vm;
+                    value = other.value;
+                    other.value = makeNoneValue();
+                }
+
+                return *this;
+            }
+
+            ~Ref()
+            {
+                if (vm)
+                    vm->releaseAndDelete(value);
+            }
+
+            Value get() const { return value; }
+
+        private:
+            VM* vm = nullptr;
+            Value value = makeNoneValue();
+        };
+
+        // ---- Conversions (the specifier's): phase 1's VM::convertValue, its error through fail()
+
+        // In place; the type resolved once by the generated file (internType)
+        inline void convertArg(VM* vm, Value& arg, const TypeSpec& type)
+        {
+            if ((type.kind == TypeSpec::Kind::Float and IS_DOUBLE(arg)) or (type.kind == TypeSpec::Kind::Int and IS_INT(arg)))
+                return;
+
+            convertSlow(vm, arg, type);
+        }
+
+        // The same list or table entering under two types: OP_Check_Distinct's error
+        inline void checkDistinct(Value earlier, Value later, const char* message)
+        {
+            if (earlier == later and (IS_VECTOR(later) or IS_INSTANCE(later)))
+                fail(message);
+        }
+
+        // A specifier's float -> int: truncated, phase 1's range error
+        int64_t toIntChecked(double value);
+    }
+}

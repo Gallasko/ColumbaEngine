@@ -1,12 +1,15 @@
 #include "gtest/gtest.h"
 
 #include "Compiler/vm.h"
+#include "Compiler/aot/aot_runtime.h"
 #include "Compiler/aot/registry.h"
+#include "Compiler/decoded_fusion.h"
 #include "Compiler/aot/typed_sz.h"
 #include "ECS/entitysystem.h"
 #include "serialization.h"
 #include "Helpers/process.h"
 
+#include <cstring>
 #include <filesystem>
 #include <functional>
 #include <fstream>
@@ -436,6 +439,223 @@ namespace pg
         TEST(AotSwap, UnregisteredRunsInterpreted)
         {
             EXPECT_EQ(compile(PlusOne).output, "2\n");
+        }
+
+        // ---- aot_runtime.h: each helper against the VM's own operation
+
+        namespace
+        {
+            const std::vector<int64_t> Ints = {0, 1, -1, 7, (int64_t{1} << 46) - 1, -(int64_t{1} << 46)};
+            const std::vector<double> Floats = {0.0, 1e-7, -2.5, 3.0, 1e300};
+
+            // The VM's value, or "throws: <what>"
+            template <typename F>
+            std::string vmSays(F f)
+            {
+                try
+                {
+                    const Value v = f();
+
+                    if (IS_INT(v))
+                        return "int " + std::to_string(AS_INT(v));
+
+                    if (IS_DOUBLE(v))
+                    {
+                        const double d = AS_DOUBLE(v);
+                        uint64_t bits;
+                        std::memcpy(&bits, &d, sizeof(bits));
+                        return "float " + std::to_string(bits);
+                    }
+
+                    if (IS_BOOL(v))
+                        return AS_BOOL(v) ? "true" : "false";
+
+                    return "other";
+                }
+                catch (const std::exception& e)
+                {
+                    return std::string("throws: ") + e.what();
+                }
+            }
+
+            template <typename F>
+            std::string helperSays(F f)
+            {
+                try
+                {
+                    return f();
+                }
+                catch (const std::exception& e)
+                {
+                    return std::string("throws: ") + e.what();
+                }
+            }
+
+            std::string intText(int64_t i) { return "int " + std::to_string(i); }
+
+            std::string floatText(double d)
+            {
+                uint64_t bits;
+                std::memcpy(&bits, &d, sizeof(bits));
+                return "float " + std::to_string(bits);
+            }
+        }
+
+        TEST(AotRuntime, IntsMatchTheKernels)
+        {
+            VM vm;
+
+            for (int64_t a : Ints)
+            {
+                for (int64_t b : Ints)
+                {
+                    const std::string at = std::to_string(a) + ", " + std::to_string(b);
+
+                    EXPECT_EQ(helperSays([&] { return intText(aot::addI(a, b)); }), vmSays([&] { return fusion::FAdd::apply(&vm, INT_VAL(a), INT_VAL(b)); })) << at;
+                    EXPECT_EQ(helperSays([&] { return intText(aot::subI(a, b)); }), vmSays([&] { return fusion::FSubtract::apply(&vm, INT_VAL(a), INT_VAL(b)); })) << at;
+                    EXPECT_EQ(helperSays([&] { return intText(aot::mulI(a, b)); }), vmSays([&] { return fusion::FMultiply::apply(&vm, INT_VAL(a), INT_VAL(b)); })) << at;
+                    EXPECT_EQ(helperSays([&] { return intText(aot::divI(&vm, a, b)); }), vmSays([&] { return fusion::FDivide::apply(&vm, INT_VAL(a), INT_VAL(b)); })) << at;
+                    EXPECT_EQ(helperSays([&] { return intText(aot::modI(&vm, a, b)); }), vmSays([&] { return fusion::FModulo::apply(&vm, INT_VAL(a), INT_VAL(b)); })) << at;
+                }
+
+                EXPECT_EQ(helperSays([&] { return intText(aot::negI(a)); }), vmSays([&] { return vm.negateValue(INT_VAL(a)); })) << a;
+            }
+        }
+
+        TEST(AotRuntime, FloatsMatchTheKernels)
+        {
+            VM vm;
+
+            for (double a : Floats)
+            {
+                for (double b : Floats)
+                {
+                    const std::string at = std::to_string(a) + ", " + std::to_string(b);
+
+                    EXPECT_EQ(helperSays([&] { return floatText(aot::divF(&vm, a, b)); }), vmSays([&] { return fusion::FDivide::apply(&vm, FLOAT_VAL(a), FLOAT_VAL(b)); })) << at;
+                    EXPECT_EQ(helperSays([&] { return floatText(aot::modF(&vm, a, b)); }), vmSays([&] { return fusion::FModulo::apply(&vm, FLOAT_VAL(a), FLOAT_VAL(b)); })) << at;
+                    EXPECT_EQ(aot::eqF(a, b), fusion::FEqual::applyCond(&vm, FLOAT_VAL(a), FLOAT_VAL(b))) << at;
+                    EXPECT_EQ(aot::neF(a, b), isValueTrue(vm.notEqualsValues(FLOAT_VAL(a), FLOAT_VAL(b)))) << at;
+                }
+            }
+
+            // Almost zero: the slow path, the VM's own result
+            EXPECT_EQ(floatText(aot::divF(&vm, 1.0, 1e-7)), vmSays([&] { return vm.divideValues(FLOAT_VAL(1.0), FLOAT_VAL(1e-7)); }));
+        }
+
+        TEST(AotRuntime, NoneRaisesTheVmsError)
+        {
+            VM vm;
+
+            const std::string vmText = vmSays([&] { return vm.addValues(makeNoneValue(), INT_VAL(0)); });
+            ASSERT_EQ(vmText.rfind("throws: ", 0), 0u) << vmText;
+
+            EXPECT_EQ(helperSays([&] { return floatText(aot::floatOf(&vm, makeNoneValue(), aot::Op::Add)); }), vmText);
+            EXPECT_EQ(helperSays([&] { return intText(aot::intOf(&vm, makeNoneValue(), aot::Op::Less)); }), vmSays([&] { return vm.lessValues(makeNoneValue(), INT_VAL(0)); }));
+
+            EXPECT_EQ(aot::floatOf(&vm, INT_VAL(3), aot::Op::Add), 3.0);
+            EXPECT_EQ(aot::floatOf(&vm, FLOAT_VAL(2.5), aot::Op::Add), 2.5);
+        }
+
+        TEST(AotRuntime, ElemFollowsTheVm)
+        {
+            VM vm;
+            Value list = vm.createVector();
+
+            for (int64_t i = 1; i <= 3; ++i)
+                aot::push(&vm, list, INT_VAL(i));
+
+            EXPECT_EQ(AS_INT(aot::elem(&vm, list, -1)), 3);
+            EXPECT_TRUE(IS_NONE(aot::elem(&vm, list, 3)));
+            EXPECT_TRUE(IS_NONE(aot::elem(&vm, list, -4)));
+            EXPECT_EQ(aot::length(&vm, list), 3);
+
+            EXPECT_EQ(AS_INT(aot::walkAt(&vm, list, 2)), 3);
+            EXPECT_EQ(helperSays([&] { return intText(AS_INT(aot::walkAt(&vm, list, 3))); }), "throws: Vector index out of bounds");
+
+            // A write at the end appends, past it is the VM's error
+            aot::setElem(&vm, list, 3, INT_VAL(4));
+            EXPECT_EQ(aot::length(&vm, list), 4);
+            aot::setElem(&vm, list, -1, INT_VAL(9));
+            EXPECT_EQ(AS_INT(aot::elem(&vm, list, 3)), 9);
+            EXPECT_EQ(helperSays([&] { aot::setElem(&vm, list, 9, INT_VAL(1)); return std::string("wrote"); }), "throws: Vector index out of bounds");
+
+            vm.releaseAndDelete(list);
+        }
+
+        TEST(AotRuntime, ListViewSeesTheElements)
+        {
+            VM vm;
+            Value list = vm.createVector();
+            aot::push(&vm, list, FLOAT_VAL(1.5));
+            aot::push(&vm, list, FLOAT_VAL(2.5));
+
+            const aot::ListView view(&vm, list);
+            EXPECT_EQ(view.size, 2);
+            EXPECT_EQ(AS_DOUBLE(view.data[1]), 2.5);
+
+            vm.releaseAndDelete(list);
+        }
+
+        TEST(AotRuntime, ConvertArgInPlace)
+        {
+            VM vm;
+            const TypeSpec& floats = *internType("[float]");
+
+            Value list = vm.createVector();
+            aot::push(&vm, list, INT_VAL(1));
+            aot::push(&vm, list, INT_VAL(2));
+
+            aot::convertArg(&vm, list, floats);
+            EXPECT_EQ(AS_DOUBLE(aot::elem(&vm, list, 0)), 1.0);
+            EXPECT_EQ(AS_DOUBLE(aot::elem(&vm, list, 1)), 2.0);
+
+            Value mixed = vm.createVector();
+            aot::push(&vm, mixed, INT_VAL(1));
+            aot::push(&vm, mixed, vm.createString("a"));
+
+            std::string vmError;
+            Value copy = mixed;
+            vm.convertValue(copy, floats, vmError);
+            ASSERT_FALSE(vmError.empty());
+
+            Value fresh = vm.createVector();
+            aot::push(&vm, fresh, INT_VAL(1));
+            aot::push(&vm, fresh, vm.createString("a"));
+            EXPECT_EQ(helperSays([&] { aot::convertArg(&vm, fresh, floats); return std::string("converted"); }), "throws: " + vmError);
+
+            vm.releaseAndDelete(list);
+            vm.releaseAndDelete(mixed);
+            vm.releaseAndDelete(fresh);
+        }
+
+        TEST(AotRuntime, RefCounts)
+        {
+            VM vm;
+            Value list = vm.createVector();
+            const uint32_t before = vm.pools.countOf(list);
+
+            {
+                aot::Ref first(&vm, list);
+                EXPECT_EQ(vm.pools.countOf(list), before + 1);
+
+                {
+                    aot::Ref second = first;
+                    EXPECT_EQ(vm.pools.countOf(list), before + 2);
+                }
+
+                EXPECT_EQ(vm.pools.countOf(list), before + 1);
+            }
+
+            EXPECT_EQ(vm.pools.countOf(list), before);
+            vm.releaseAndDelete(list);
+        }
+
+        TEST(AotRuntime, FloatToIntChecked)
+        {
+            EXPECT_EQ(aot::toIntChecked(2.9), 2);
+            EXPECT_EQ(aot::toIntChecked(-2.9), -2);
+            EXPECT_EQ(helperSays([&] { return intText(aot::toIntChecked(1e300)); }), "throws: cannot convert float to int: past the int range");
         }
     }
 }

@@ -285,6 +285,7 @@ set(MINIMAL_ENGINESOURCE
     src/Engine/Compiler/ast/analysis/typer.cpp
     src/Engine/Compiler/aot/typed_sz.cpp
     src/Engine/Compiler/aot/registry.cpp
+    src/Engine/Compiler/aot/aot_runtime.cpp
     src/Engine/Compiler/ast/analysis/summaries.cpp
     src/Engine/Compiler/componentattach.cpp
     src/Engine/Compiler/componentproxy.cpp
@@ -400,6 +401,7 @@ set(ENGINESOURCE
     src/Engine/Compiler/ast/analysis/typer.cpp
     src/Engine/Compiler/aot/typed_sz.cpp
     src/Engine/Compiler/aot/registry.cpp
+    src/Engine/Compiler/aot/aot_runtime.cpp
     src/Engine/Compiler/ast/analysis/summaries.cpp
     src/Engine/ECS/commanddispatcher.cpp
     src/Engine/ECS/componentregistry.cpp
