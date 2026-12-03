@@ -503,6 +503,17 @@ namespace pg
             expectRefused("native fun f(n: int) { if (n < 1) { return 0 }\nreturn f(n - 1) }\n", "'f' calls itself: give it a return type");
         }
 
+        // The C++ of a native reads a table's keys where they stand, never running __get / __set: a
+        // program that names one keeps its natives off tables
+        TEST(TypeInferencePass, ATableWithMetamethodsIsRefused)
+        {
+            const std::string reads = "native fun f(t: {int}): int?\n{\n    return t[\"a\"]\n}\n";
+
+            expectRefused("var hook = \"__get\"\n" + reads, "a table cannot be read in a native fun when the program names a metamethod");
+            expectRefused("var hook = \"__set\"\nnative fun f(t: {int})\n{\n    t.a = 1\n}\n", "a table cannot be read in a native fun when the program names a metamethod");
+            expectCompiles(reads);
+        }
+
         TEST(TypeInferencePass, TypedCodeCompiles)
         {
             // typed_specifiers.pg's mean

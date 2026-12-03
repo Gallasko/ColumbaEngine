@@ -2163,6 +2163,16 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             get_filename_component(aotStem ${aotScript} NAME_WE)
             pg_typed_natives(test_aot ${aotStem} ${aotScript})
         endforeach()
+
+        # The AOT experiment's three loops as native funs, generated, against the interpreter
+        # (benchmark/aot_experiment/README.md)
+        add_executable(aot_natives_bench benchmark/aot_experiment/aot_natives_bench.cpp)
+        target_link_libraries(aot_natives_bench PRIVATE ColumbaEngineMinimal)
+        target_compile_definitions(aot_natives_bench PRIVATE AOT_BENCH_DIR="${CMAKE_SOURCE_DIR}/benchmark/aot_experiment/natives")
+
+        foreach(benchLoop pi matmul boids)
+            pg_typed_natives(aot_natives_bench bench_${benchLoop} ${CMAKE_SOURCE_DIR}/benchmark/aot_experiment/natives/${benchLoop}.pg)
+        endforeach()
     endif()
 endif()
 

@@ -1,0 +1,56 @@
+// matmul, its loop a native fun: timed interpreted and as generated C++ by aot_natives_bench
+import "string"
+import "algorithm"
+
+native fun multiply(A: [float], B: [float], C: [float], n: int)
+{
+    var i = 0
+    while (i < n)
+    {
+        var j = 0
+        while (j < n)
+        {
+            var s = 0.0
+            var k = 0
+            while (k < n)
+            {
+                s = s + A[i * n + k] * B[k * n + j]
+                k = k + 1
+            }
+            C[i * n + j] = s
+            j = j + 1
+        }
+        i = i + 1
+    }
+}
+
+var n = benchSize()
+var reps = benchReps()
+
+var A = []
+var B = []
+var C = []
+var i = 0
+while (i < n * n)
+{
+    push(A, toFloat(i % 7) * 0.5)
+    push(B, toFloat(i % 5) - 1.0)
+    push(C, 0.0)
+    i++
+}
+
+var best = 0
+for (var r = 0; r < reps; r++)
+{
+    var t0 = clockNs()
+    multiply(A, B, C, n)
+    var t = clockNs() - t0
+    if (r == 0 or t < best) { best = t }
+}
+
+var total = 0.0
+for (var v : C)
+    total = total + v
+
+__dprint("time " + toString(best))
+__dprint("check " + formatNumber(total, 13))

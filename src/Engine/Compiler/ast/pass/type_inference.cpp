@@ -314,10 +314,36 @@ namespace pg
             return key.substr(0, key.find('#'));
         }
 
+        // A read or write of a table's key or field: the C++ reads it where it stands, never through
+        // __get / __set, so a program that names a metamethod keeps its natives off tables
+        void findTableAccess(const FunctionTypes& types, Reporter& report)
+        {
+            ast::eachExpr(types.function->body, [&](const ExprPtr& e) {
+                const Expression* object = nullptr;
+
+                switch (e->kind())
+                {
+                    case AstKind::IndexGet: object = static_cast<const IndexGet*>(e.get())->object.get(); break;
+                    case AstKind::IndexSet: object = static_cast<const IndexSet*>(e.get())->object.get(); break;
+                    case AstKind::Get:      object = static_cast<const Get*>(e.get())->object.get(); break;
+                    case AstKind::Set:      object = static_cast<const Set*>(e.get())->object.get(); break;
+                    default:                return;
+                }
+
+                const auto typed = types.expressions.find(object);
+
+                if (typed != types.expressions.end() and (typed->second.kinds & Type::Table))
+                    report.tell(ast::lineOf(e), "a table cannot be read in a native fun when the program names a metamethod");
+            });
+        }
+
         // Everything in one specialization that C++ could not be written for, in the order of the design
-        void check(const FunctionTypes& types, Reporter& report)
+        void check(const FunctionTypes& types, Reporter& report, bool metamethods)
         {
             const FunctionStatement& f = *types.function;
+
+            if (metamethods)
+                findTableAccess(types, report);
 
             // Closures, nested funs and classes, this
             findNested(f.body, report);
@@ -484,7 +510,7 @@ namespace pg
             reachable(&types, runs, checked);
 
             for (const auto* run : runs)
-                check(*run, report);
+                check(*run, report, programTypes->program().namesMetamethod);
 
             if (errors.size() != errorsBefore)
                 continue;

@@ -1,0 +1,37 @@
+// Tables in a native: int and string keys, a literal, fields, a missing key read as none
+import "string"
+import "algorithm"
+
+native fun bump(t: {int}, k: string): int
+{
+    var before = t[k]
+    if (before == none)
+    {
+        t[k] = 1
+        return 0
+    }
+    t[k] = before + 1
+    return before
+}
+
+native fun counts(n: int): {int}
+{
+    var out = {}
+    out.zero = 0
+    var i = 0
+    while (i < n)
+    {
+        out[i % 3] = i
+        i++
+    }
+    out.zero = out.zero + n
+    return out
+}
+
+var t = {a: 4}
+__dprint(toString(bump(t, "a")))
+__dprint(toString(bump(t, "b")))
+__dprint(toString(t.a) + " " + toString(t.b))
+
+var c = counts(7)
+__dprint(toString(c[0]) + " " + toString(c[1]) + " " + toString(c[2]) + " " + toString(c.zero))

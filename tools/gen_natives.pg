@@ -211,7 +211,7 @@ fun canFail(node)
         return false
     }
     var c = node.__className
-    if (c == "Int" or c == "Float" or c == "Bool" or c == "None" or c == "Local" or c == "String")
+    if (c == "Int" or c == "Float" or c == "Bool" or c == "None" or c == "Local" or c == "String" or c == "Global")
     {
         return false
     }
@@ -681,6 +681,35 @@ fun expression(e)
     {
         return indexWrite(e)
     }
+    if (c == "Field" or c == "SetField")
+    {
+        if (not isTable(e.obj.t))
+        {
+            problem(e.line, "a field of a " + e.obj.t + " is not written yet")
+            return val("{}", "val")
+        }
+        var table = boxed(expression(e.obj))
+        if (c == "Field")
+        {
+            return val(asKind(val("pg::aot::fieldGet(vm, " + table + ", \"" + e.name + "\")", "val"), t, "Add", e.line), t)
+        }
+        var stored = expression(e.value)
+        if (e.postfix)
+        {
+            return val("([&]() -> pg::Value { const pg::Value old = pg::aot::fieldGet(vm, " + table + ", \"" + e.name + "\"); pg::aot::fieldSet(vm, " + table + ", \"" + e.name + "\", " + boxed(stored) + "); return old; }())", "val")
+        }
+        return val("pg::aot::fieldSet(vm, " + table + ", \"" + e.name + "\", " + boxed(stored) + ")", "val")
+    }
+    if (c == "Global")
+    {
+        // Read once where the function starts (globalsOf)
+        var read = val("g_" + e.name, "val")
+        if (t == "ref")
+        {
+            return read
+        }
+        return val(asKind(read, t, "Add", e.line), t)
+    }
     problem(e.line, "a " + c + " is not written yet")
     return val("{}", t)
 }
@@ -696,8 +725,18 @@ fun listLiteral(e)
 {
     if (e.table)
     {
-        problem(e.line, "a table literal is not written yet")
-        return val("{}", "ref")
+        var pairs = "pg::aot::newTable(vm, {"
+        var firstPair = true
+        for (var item : e.items)
+        {
+            if (not firstPair)
+            {
+                pairs = pairs + ", "
+            }
+            pairs = pairs + boxed(expression(item.key)) + ", " + boxed(expression(item.value))
+            firstPair = false
+        }
+        return val(pairs + "})", "ref")
     }
     var code = "pg::aot::newList(vm, {"
     var first = true
@@ -713,8 +752,17 @@ fun listLiteral(e)
     return val(code + "})", "ref")
 }
 
+fun isTable(t)
+{
+    return startsWith(baseOf(t), "{")
+}
+
 fun indexRead(e)
 {
+    if (isTable(e.obj.t))
+    {
+        return val("pg::aot::tableGet(vm, " + boxed(expression(e.obj)) + ", " + boxed(expression(e.idx)) + ")", "val")
+    }
     if (not isList(e.obj.t))
     {
         problem(e.line, "an index read of a " + e.obj.t + " is not written yet")
@@ -734,7 +782,7 @@ fun isPure(e)
 
 fun indexWrite(e)
 {
-    if (not isList(e.obj.t))
+    if (not isList(e.obj.t) and not isTable(e.obj.t))
     {
         problem(e.line, "an index write into a " + e.obj.t + " is not written yet")
         return val("{}", "val")
@@ -743,6 +791,17 @@ fun indexWrite(e)
     {
         problem(e.line, "a compound write into an element whose list or index is not a local or a literal")
         return val("{}", "val")
+    }
+    if (isTable(e.obj.t))
+    {
+        var table = boxed(expression(e.obj))
+        var key = boxed(expression(e.idx))
+        var stored = expression(e.value)
+        if (e.postfix)
+        {
+            return val("([&]() -> pg::Value { const pg::Value old = pg::aot::tableGet(vm, " + table + ", " + key + "); pg::aot::tableSet(vm, " + table + ", " + key + ", " + boxed(stored) + "); return old; }())", "val")
+        }
+        return val("pg::aot::tableSet(vm, " + table + ", " + key + ", " + boxed(stored) + ")", "val")
     }
     var list = boxed(expression(e.obj))
     var index = asKind(expression(e.idx), "int", "Add", e.line)
@@ -1088,11 +1147,59 @@ fun signature(f)
     return text + ")"
 }
 
+fun listHas(list, x)
+{
+    for (var item : list)
+    {
+        if (item == x)
+        {
+            return true
+        }
+    }
+    return false
+}
+
+// The names of the globals a node reads, each once
+fun globalsOf(node, names)
+{
+    if (typeOf(node) == "array")
+    {
+        for (var n : node)
+        {
+            globalsOf(n, names)
+        }
+        return names
+    }
+    if (typeOf(node) != "table")
+    {
+        return names
+    }
+    if (node.__className == "Global" and not listHas(names, node.name))
+    {
+        push(names, node.name)
+    }
+    for (var k : node)
+    {
+        if (k != "__className")
+        {
+            globalsOf(node[k], names)
+        }
+    }
+    return names
+}
+
 fun defineFunction(f, out)
 {
     CURRENT = f
     push(out, "    " + signature(f))
     push(out, "    {")
+
+    // A const of the file or a native variable (PI): the only globals the pass types, never written
+    // while a native runs, so each is read once here
+    for (var g : globalsOf(f.body, []))
+    {
+        push(out, "        const pg::Value g_" + g + " = pg::aot::global(vm, \"" + g + "\");")
+    }
     if (f.body.__className == "Block")
     {
         for (var s : f.body.body)

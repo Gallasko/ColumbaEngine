@@ -206,3 +206,28 @@ draw("for-in", {
         {"from": "walk", to: "resized", label: "may push, pop..."}
     ]
 })
+
+// Task 7: the experiment's three loops, speedup over the O3 interpreter (measured 2026-12-03,
+// benchmark/aot_experiment/README.md, `taskset -c 3 ./aot_natives_bench`)
+fun drawChart(name, d)
+{
+    var problem = checkDescription(d)
+    if (problem != none)
+    {
+        print(name + ": " + problem)
+        return none
+    }
+    writeFile(HERE + name + ".svg", standalone(drawBar(d)))
+    print("wrote " + HERE + name + ".svg")
+}
+
+drawChart("speed", {
+    kind: "bar",
+    title: "Speedup over the O3 interpreter",
+    unit: "x",
+    categories: ["pi 5M", "matmul 150", "boids 4000"],
+    series: [
+        {name: "generated (phase 3)", values: [13.2, 7.6, 4.0]},
+        {name: "hand-written typed (2026-12-01)", values: [24.5, 9.5, 5.8]}
+    ]
+})

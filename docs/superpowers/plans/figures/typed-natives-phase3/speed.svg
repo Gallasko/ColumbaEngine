@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" class="fig" style="max-width: 640px">
+<style>:root{--bg-primary:#fff;--bg-card:#fff;--text-primary:#1a1a1a;--text-secondary:#6c757d;--text-muted:#adb5bd;--border:#e9ecef;--accent:#6366f1;--fig-1:#6366f1;--fig-2:#10b981;--fig-3:#f59e0b;--fig-4:#ef4444}body{font-family:sans-serif}svg.fig{display:block;width:100%;height:auto}.fig text{fill:var(--text-primary);font-size:13px}.fig .fig-label,.fig .fig-legend,.fig .fig-value,.fig .fig-note,.fig .fig-edge-label{fill:var(--text-secondary);font-size:11px}.fig .fig-heading{font-weight:600}.fig .fig-grid{stroke:var(--border)}.fig .fig-axis{stroke:var(--text-muted)}.fig .s1{fill:var(--fig-1)}.fig .s2{fill:var(--fig-2)}.fig .s3{fill:var(--fig-3)}.fig .s4{fill:var(--fig-4)}.fig .fig-line{fill:none;stroke-width:2}.fig .fig-line.s1{stroke:var(--fig-1)}.fig .fig-line.s2{stroke:var(--fig-2)}.fig .fig-line.s3{stroke:var(--fig-3)}.fig .fig-line.s4{stroke:var(--fig-4)}.fig .fig-node{fill:var(--bg-card);stroke:var(--accent);stroke-width:1.5}.fig .fig-edge{fill:none;stroke:var(--text-secondary);stroke-width:1.5}.fig .fig-arrowhead{fill:var(--text-secondary)}.fig .fig-edge-label-bg{fill:var(--bg-primary)}.fig .fig-ink{fill:var(--text-primary)}.fig .fig-ink-line{stroke:var(--text-primary)}.fig .fig-muted{fill:var(--text-secondary)}.fig .fig-accent{fill:var(--accent)}.fig .fig-paper{fill:var(--bg-primary)}.fig .fig-paper-line{stroke:var(--bg-primary)}</style>
+<title>Speedup over the O3 interpreter</title>
+<text x="8" y="18" class="fig-heading" text-anchor="start">Speedup over the O3 interpreter</text>
+<rect x="12" y="35" width="10" height="10" class="fig-swatch s1"/>
+<text x="26" y="44" class="fig-legend" text-anchor="start">generated (phase 3)</text>
+<rect x="161" y="35" width="10" height="10" class="fig-swatch s2"/>
+<text x="175" y="44" class="fig-legend" text-anchor="start">hand-written typed (2026-12-01)</text>
+<text x="20.3" y="62" class="fig-label" text-anchor="end">x</text>
+<line x1="28.3" y1="330" x2="628" y2="330" class="fig-grid"/>
+<text x="22.3" y="334" class="fig-label" text-anchor="end">0</text>
+<line x1="28.3" y1="244" x2="628" y2="244" class="fig-grid"/>
+<text x="22.3" y="248" class="fig-label" text-anchor="end">10</text>
+<line x1="28.3" y1="158" x2="628" y2="158" class="fig-grid"/>
+<text x="22.3" y="162" class="fig-label" text-anchor="end">20</text>
+<line x1="28.3" y1="72" x2="628" y2="72" class="fig-grid"/>
+<text x="22.3" y="76" class="fig-label" text-anchor="end">30</text>
+<line x1="28.3" y1="330" x2="628" y2="330" class="fig-axis"/>
+<text x="128.3" y="348" class="fig-label" text-anchor="middle">pi 5M</text>
+<rect x="58.3" y="216.5" width="70" height="113.5" class="fig-bar s1"/>
+<text x="93.3" y="211.5" class="fig-value" text-anchor="middle">13.2</text>
+<rect x="128.3" y="119.3" width="70" height="210.7" class="fig-bar s2"/>
+<text x="163.2" y="114.3" class="fig-value" text-anchor="middle">24.5</text>
+<text x="328.2" y="348" class="fig-label" text-anchor="middle">matmul 150</text>
+<rect x="258.2" y="264.6" width="70" height="65.4" class="fig-bar s1"/>
+<text x="293.2" y="259.6" class="fig-value" text-anchor="middle">7.6</text>
+<rect x="328.2" y="248.3" width="70" height="81.7" class="fig-bar s2"/>
+<text x="363.1" y="243.3" class="fig-value" text-anchor="middle">9.5</text>
+<text x="528.1" y="348" class="fig-label" text-anchor="middle">boids 4000</text>
+<rect x="458.1" y="295.6" width="70" height="34.4" class="fig-bar s1"/>
+<text x="493.1" y="290.6" class="fig-value" text-anchor="middle">4</text>
+<rect x="528.1" y="280.1" width="70" height="49.9" class="fig-bar s2"/>
+<text x="563" y="275.1" class="fig-value" text-anchor="middle">5.8</text>
+</svg>

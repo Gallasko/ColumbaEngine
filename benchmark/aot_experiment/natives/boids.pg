@@ -1,0 +1,203 @@
+// The boids neighbour loop, a native fun: timed interpreted and as generated C++ by aot_natives_bench
+
+import "math"
+import "algorithm"
+import "string"
+
+const RADIUS = 40.0
+const SEPARATION_RADIUS = 16.0
+const SEPARATION = 2400.0
+const ALIGNMENT = 1.0
+const COHESION = 0.8
+const MIN_SPEED = 60.0
+const MAX_SPEED = 160.0
+
+fun cellKey(cx: int, cy: int): int
+{
+    return cx * 10000 + cy
+}
+
+native fun flockStep(xs: [float], ys: [float], vxs: [float], vys: [float], cxs: [int], cys: [int], grid: {[int]}, n: int, dt: float, width: float, height: float, outX: [float], outY: [float], outVx: [float], outVy: [float])
+{
+    var radius2 = RADIUS * RADIUS
+    var separation2 = SEPARATION_RADIUS * SEPARATION_RADIUS
+
+    for (var i = 0; i < n; i++)
+    {
+        var x = xs[i]
+        var y = ys[i]
+        var vx = vxs[i]
+        var vy = vys[i]
+
+        var cx = cxs[i]
+        var cy = cys[i]
+
+        var count = 0
+        var meanVx = 0.0
+        var meanVy = 0.0
+        var centreX = 0.0
+        var centreY = 0.0
+        var awayX = 0.0
+        var awayY = 0.0
+
+        for (var dx = -1; dx <= 1; dx++)
+        {
+            var column = cellKey(cx + dx, cy)
+
+            for (var dy = -1; dy <= 1; dy++)
+            {
+                var cell = grid[column + dy]
+
+                if (cell != none)
+                {
+                    for (var j : cell)
+                    {
+                        var ox = xs[j] - x
+                        var oy = ys[j] - y
+                        var d2 = ox * ox + oy * oy
+
+                        if (d2 < radius2)
+                        {
+                            count++
+                            meanVx = meanVx + vxs[j]
+                            meanVy = meanVy + vys[j]
+                            centreX = centreX + xs[j]
+                            centreY = centreY + ys[j]
+
+                            if (d2 < separation2 and d2 > 0.0001)
+                            {
+                                awayX = awayX - ox / d2
+                                awayY = awayY - oy / d2
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        count = count - 1
+        meanVx = meanVx - vx
+        meanVy = meanVy - vy
+        centreX = centreX - x
+        centreY = centreY - y
+
+        if (count > 0)
+        {
+            var c = toFloat(count)
+
+            var ax = ALIGNMENT * (meanVx / c - vx) + COHESION * (centreX / c - x) + SEPARATION * awayX
+            var ay = ALIGNMENT * (meanVy / c - vy) + COHESION * (centreY / c - y) + SEPARATION * awayY
+
+            vx = vx + ax * dt
+            vy = vy + ay * dt
+        }
+
+        var speed = sqrt(vx * vx + vy * vy)
+
+        if (speed > MAX_SPEED)
+        {
+            vx = vx * MAX_SPEED / speed
+            vy = vy * MAX_SPEED / speed
+        }
+        else if (speed < MIN_SPEED and speed > 0.0001)
+        {
+            vx = vx * MIN_SPEED / speed
+            vy = vy * MIN_SPEED / speed
+        }
+
+        x = x + vx * dt
+        y = y + vy * dt
+
+        if (x < 0.0) { x = x + width }
+        if (x >= width) { x = x - width }
+        if (y < 0.0) { y = y + height }
+        if (y >= height) { y = y - height }
+
+        outX[i] = x
+        outY[i] = y
+        outVx[i] = vx
+        outVy[i] = vy
+    }
+}
+
+// A fixed flock: Park-Miller, so every run sees the same boids
+var seed = 12345
+
+fun rnd()
+{
+    seed = (seed * 16807) % 2147483647
+    return toFloat(seed) / 2147483647.0
+}
+
+var n = benchSize()
+var width = 800.0
+var height = 600.0
+var dt = 1.0 / 60.0
+
+var xs = []
+var ys = []
+var vxs = []
+var vys = []
+
+for (var i = 0; i < n; i++)
+{
+    xs.push(rnd() * width)
+    ys.push(rnd() * height)
+    var angle = rnd() * 2.0 * PI
+    var speed = MIN_SPEED + rnd() * (MAX_SPEED - MIN_SPEED)
+    vxs.push(speed * cos(angle))
+    vys.push(speed * sin(angle))
+}
+
+var grid = {}
+var cxs = []
+var cys = []
+
+for (var i = 0; i < n; i++)
+{
+    var cx = toInt(xs[i] / RADIUS)
+    var cy = toInt(ys[i] / RADIUS)
+    cxs.push(cx)
+    cys.push(cy)
+
+    var key = cellKey(cx, cy)
+    var cell = grid[key]
+
+    if (cell == none)
+    {
+        cell = []
+        grid[key] = cell
+    }
+
+    cell.push(i)
+}
+
+var outX = []
+var outY = []
+var outVx = []
+var outVy = []
+for (var i = 0; i < n; i++)
+{
+    outX.push(0.0)
+    outY.push(0.0)
+    outVx.push(0.0)
+    outVy.push(0.0)
+}
+
+var reps = benchReps()
+var best = 0
+
+for (var r = 0; r < reps; r++)
+{
+    var t0 = clockNs()
+    flockStep(xs, ys, vxs, vys, cxs, cys, grid, n, dt, width, height, outX, outY, outVx, outVy)
+    var t = clockNs() - t0
+    if (r == 0 or t < best) { best = t }
+}
+
+var total = 0.0
+for (var i = 0; i < n; i++)
+    total = total + outX[i] + outY[i] + outVx[i] + outVy[i]
+
+__dprint("time " + toString(best))
+__dprint("check " + formatNumber(total, 13))

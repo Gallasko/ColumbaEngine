@@ -1057,6 +1057,11 @@ hand-written typed times in `/benchmark/aot_experiment/README.md`.
   - A loop that misses by more than 20%: profile it (`perf record`) and say why in the README.
     matmul's `elem` checks (see "What the generated code costs") are the first suspect. Don't tune
     the generator in this task.
+**As measured (2026-12-03):** pi 13.2x, matmul 7.6x, boids 4.0x; why, in
+`/benchmark/aot_experiment/README.md`.
+
+![Speedup over the O3 interpreter: generated 13.2x, 7.6x, 4.0x against hand-written 24.5x, 9.5x, 5.8x](figures/typed-natives-phase3/speed.svg)
+
 - [ ] Commit: `PgScript: native funs on tables and globals; the experiment's three loops generated`.
 
 ---

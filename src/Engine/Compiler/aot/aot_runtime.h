@@ -305,6 +305,21 @@ namespace pg
             return list;
         }
 
+        // ---- Tables: plain ones (TypeInferencePass refuses a native reading a table in a program that
+        // names a metamethod), int and string keys, a missing key read as none
+
+        Value tableGet(VM* vm, Value table, Value key);                  // borrowed
+        Value tableSet(VM* vm, Value table, Value key, Value value);     // value stored (its own reference taken), given back
+        Value fieldGet(VM* vm, Value table, const char* name);           // t.name, borrowed
+        Value fieldSet(VM* vm, Value table, const char* name, Value value);
+
+        // A table literal: keys and values in turn, each value retained, owned
+        Ref newTable(VM* vm, std::initializer_list<Value> keysAndValues);
+
+        // A global's value, borrowed: read once where a function starts (a const of the file, a native
+        // variable: the only globals the pass types)
+        inline Value global(VM* vm, const char* name) { return vm->findGlobal(name); }
+
         // An ordering of two boxed values (strings...): the VM's own
         bool compareV(VM* vm, Value a, Value b, Op op);
 

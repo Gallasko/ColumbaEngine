@@ -117,6 +117,85 @@ namespace pg
                 fail(error);
         }
 
+        namespace
+        {
+            ObjInstance* plainTable(VM* vm, Value table)
+            {
+                if (not IS_INSTANCE(table))
+                    fail(std::string("a ") + vm->kindName(table) + " where a table is needed");
+
+                ObjInstance* t = vm->asInstance(table);
+
+                if (t->proxyMeta != nullptr)
+                    fail("a native fun cannot read a component's table");
+
+                return t;
+            }
+
+            Value fieldOf(ObjInstance* t, const std::string& name)
+            {
+                const size_t slot = t->findField(name);
+
+                if (slot == ObjInstance::npos)
+                    return makeNoneValue();
+
+                const Value v = t->fieldValue(slot);
+                return IS_UNDEFINED(v) ? makeNoneValue() : v;
+            }
+        }
+
+        Value tableGet(VM* vm, Value table, Value key)
+        {
+            ObjInstance* t = plainTable(vm, table);
+
+            if (IS_INT(key))
+            {
+                const Value* at = t->findInt(AS_INT(key));
+                return at ? *at : makeNoneValue();
+            }
+
+            if (IS_STRING(key))
+                return fieldOf(t, vm->asString(key));
+
+            fail("a table key is an int or a string");
+        }
+
+        Value tableSet(VM* vm, Value table, Value key, Value value)
+        {
+            ObjInstance* t = plainTable(vm, table);
+
+            if (IS_INT(key))
+                t->setInt(AS_INT(key), vm->retainValue(value), vm);
+            else if (IS_STRING(key))
+                t->setField(vm->asString(key), vm->retainValue(value), vm, true);
+            else
+                fail("a table key is an int or a string");
+
+            return value;
+        }
+
+        Value fieldGet(VM* vm, Value table, const char* name)
+        {
+            return fieldOf(plainTable(vm, table), name);
+        }
+
+        Value fieldSet(VM* vm, Value table, const char* name, Value value)
+        {
+            plainTable(vm, table)->setField(name, vm->retainValue(value), vm, true);
+            return value;
+        }
+
+        Ref newTable(VM* vm, std::initializer_list<Value> keysAndValues)
+        {
+            Ref table = Ref::owned(vm, vm->createTable());
+            const Value* items = keysAndValues.begin();
+
+            for (size_t i = 0; i + 1 < keysAndValues.size(); i += 2)
+                tableSet(vm, table.get(), items[i], items[i + 1]);
+
+            return table;
+        }
+
         bool compareV(VM* vm, Value a, Value b, Op op)
         {
             switch (op)

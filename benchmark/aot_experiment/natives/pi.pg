@@ -1,0 +1,35 @@
+// compute_pi, its loop a native fun: timed interpreted and as generated C++ by aot_natives_bench
+import "string"
+
+native fun computePi(iterations: int): float
+{
+    var pi: float = 0
+    var i = 0
+    while (i < iterations)
+    {
+        var term = 1.0 / (2 * i + 1)
+        var even = i - (i / 2) * 2
+        if (even == 0)
+            pi = pi + term
+        if (even == 1)
+            pi = pi - term
+        i = i + 1
+    }
+    return 4 * pi
+}
+
+var n = benchSize()
+var reps = benchReps()
+var best = 0
+var result = 0.0
+
+for (var r = 0; r < reps; r++)
+{
+    var t0 = clockNs()
+    result = computePi(n)
+    var t = clockNs() - t0
+    if (r == 0 or t < best) { best = t }
+}
+
+__dprint("time " + toString(best))
+__dprint("check " + formatNumber(result, 13))

@@ -157,7 +157,8 @@ namespace pg
 
         INSTANTIATE_TEST_SUITE_P(Scripts, AotNatives, ::testing::Values(
             "pi", "ints", "calls", "floats", "strings", "lines",
-            "sum_squares", "mean", "matmul", "lists", "walks", "failing_loop", "same_list_twice"
+            "sum_squares", "mean", "matmul", "lists", "walks", "failing_loop", "same_list_twice",
+            "tables", "boids"
         ), [](const ::testing::TestParamInfo<std::string>& info) { return info.param; });
 
         // Review Focus 1: a native failing mid-loop, run three times on one VM, keeps nothing the
