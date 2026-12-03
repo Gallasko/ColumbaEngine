@@ -493,6 +493,15 @@ fun binaryOf(e, l, r)
         if (t == "float")
         {
             var a = asKind(l, "float", name, e.line)
+            // An int divisor: tested against 0 as the VM does, not through the float's almost-zero
+            if (r.kind == "int" and op == "/")
+            {
+                return val("pg::aot::divFI(vm, " + a + ", " + r.code + ")", "float")
+            }
+            if (r.kind == "int" and op == "%")
+            {
+                return val("pg::aot::modFI(vm, " + a + ", " + r.code + ")", "float")
+            }
             var b = asKind(r, "float", name, e.line)
             if (op == "/")
             {

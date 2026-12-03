@@ -13,26 +13,6 @@ namespace pg
 
         namespace
         {
-            // The VM's result of an operation its kernel left to it, as the type the typer gave it
-            double asDouble(Value result)
-            {
-                if (IS_DOUBLE(result))
-                    return AS_DOUBLE(result);
-
-                if (IS_INT(result))
-                    return static_cast<double>(AS_INT(result));
-
-                fail("a float operation gave no number");
-            }
-
-            int64_t asInt(Value result)
-            {
-                if (IS_INT(result))
-                    return AS_INT(result);
-
-                fail("an int operation gave no int");
-            }
-
             // What the VM does with a boxed operand of `op`, the other operand the int 0
             Value applyOp(VM* vm, Value v, Op op)
             {
@@ -55,24 +35,46 @@ namespace pg
             }
         }
 
+        // The slow paths of a 0 divisor and of a value of another kind raise the VM's own error. They
+        // never return, so a hot loop holds no float across their call: the callers' locals stay in
+        // registers (a path that returns makes GCC keep them in memory for the whole loop)
+        namespace
+        {
+            [[noreturn]] void raised(VM* vm, Value result, const std::string& what)
+            {
+                vm->releaseAndDelete(result);
+                fail(what);
+            }
+        }
+
         int64_t divISlow(VM* vm, int64_t a, int64_t b)
         {
-            return asInt(vm->divideValues(INT_VAL(a), INT_VAL(b)));
+            raised(vm, vm->divideValues(INT_VAL(a), INT_VAL(b)), "Division by zero");
         }
 
         int64_t modISlow(VM* vm, int64_t a, int64_t b)
         {
-            return asInt(vm->moduloValues(INT_VAL(a), INT_VAL(b)));
+            raised(vm, vm->moduloValues(INT_VAL(a), INT_VAL(b)), "Invalid types for modulo operation");
         }
 
         double divFSlow(VM* vm, double a, double b)
         {
-            return asDouble(vm->divideValues(FLOAT_VAL(a), FLOAT_VAL(b)));
+            raised(vm, vm->divideValues(FLOAT_VAL(a), FLOAT_VAL(b)), "Division by zero");
         }
 
         double modFSlow(VM* vm, double a, double b)
         {
-            return asDouble(vm->moduloValues(FLOAT_VAL(a), FLOAT_VAL(b)));
+            raised(vm, vm->moduloValues(FLOAT_VAL(a), FLOAT_VAL(b)), "Invalid types for modulo operation");
+        }
+
+        double divFISlow(VM* vm, double a, int64_t b)
+        {
+            raised(vm, vm->divideValues(FLOAT_VAL(a), INT_VAL(b)), "Division by zero");
+        }
+
+        double modFISlow(VM* vm, double a, int64_t b)
+        {
+            raised(vm, vm->moduloValues(FLOAT_VAL(a), INT_VAL(b)), "Invalid types for modulo operation");
         }
 
         double floatOfSlow(VM* vm, Value v, Op op)

@@ -45,7 +45,7 @@ reads, operands bound in order where one has an effect): pi 13.0x, matmul 7.6x, 
 The interpreter is not the one the hand-written ratios were taken against: it gained since
 (pointer heap values, -6.7% cycles geomean), so the same C++ would show a smaller ratio today.
 
-**Why pi misses** (perf was refused on this machine on 2026-12-03, so measured by variants of the
+**Why pi missed** (perf was refused on this machine on 2026-12-03, so measured by variants of the
 generated kernel compiled alone with the build's flags, `-O3`, best of 7):
 
 | Variant of the generated kernel | Time |
@@ -74,3 +74,40 @@ once a call from the globals, and `toFloat` goes through the boxed native call.
 Not tuned in phase 3 (the plan's rule). The first changes to try, in order: an int divisor kept an
 int (`divFI`), the entry calling the function rather than taking it inline (or no `try` around
 it), then index reads proved in range.
+
+**Tuned (2026-12-03, perf available again):** three changes to `aot_runtime.h` and the generator,
+each kept to what the VM does:
+
+| Loop | Before | After | Hand-written | Goal |
+|---|---|---|---|---|
+| pi | 12.7x | 27-30x | 24.5x | 19.6x: met |
+| matmul | 7.6x | 8.2-9.3x | 9.5x | 7.6x: met |
+| boids | 3.8-3.9x | 4.1-4.4x | 5.8x | 4.6x: still short |
+
+(Three runs pinned with `taskset -c 3` on a loaded machine, load average 3-7: the interpreted times
+moved by up to 30% between runs, the ratios by about 10%.)
+
+- **`divFI` / `modFI`: a float divided by an int tests the int against 0**, as `FDivide` does,
+  instead of converting it to a double and taking `divF`'s almost-zero test. In pi GCC then proves
+  `2 * i + 1` is never 0 and drops the slow call from the loop.
+- **`divF` tests the double epsilon alone.** `vm->divideValues` sends a divisor that is almost zero
+  as a float on to ElementType's division, which raises at or under `DBL_EPSILON` and divides above
+  it: the same result for every divisor, without the float conversions.
+- **The slow paths that always raise are `[[noreturn]]`** (a zero int divisor, an epsilon float
+  divisor, a remainder by an almost-zero float, a value of the wrong kind). A slow path that may
+  return keeps every float the loop holds alive across a call, and every `xmm` register is
+  caller-saved: GCC kept pi's `pi` and matmul's `s` on the stack for the whole loop, a store and a
+  reload on the loop's one dependency chain. Without a return, both stay in registers. (Marking the
+  calls `gnu::cold` instead changed nothing.) The `try` around the inlined function was not the
+  cause, and the `aot::line` stores already sink to the slow paths once nothing returns from them.
+
+New scripts pin the VM's answers and errors for each: `float_by_int`, `float_by_int_zero`,
+`float_divisors`, `float_remainder_zero`.
+
+**What boids still pays** per neighbour, read from `perf annotate` (about 60 instructions on the
+common path, spread over the loop with no single hot spot): each `xs[j]` / `ys[j]` reloads the list's
+data pointer (GCC cannot hoist a load past the earlier exits to the slow paths), adds the length to
+a negative index, tests the bound and the NaN box; `x` and `y` are `float?` (an index read may be
+none), so they are tested again on every neighbour. What would remove it needs analysis, not
+runtime helpers: index reads proved in range, a list proved unwritten during the loop (its data
+pointer read once), and a `float?` local proved read only after a successful read.

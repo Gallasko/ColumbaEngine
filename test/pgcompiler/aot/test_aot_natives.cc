@@ -159,7 +159,8 @@ namespace pg
             "pi", "ints", "calls", "floats", "strings", "lines",
             "sum_squares", "mean", "matmul", "lists", "walks", "failing_loop", "same_list_twice",
             "tables", "boids",
-            "alias", "order", "deep", "linecall", "nested_none"
+            "alias", "order", "deep", "linecall", "nested_none",
+            "float_by_int", "float_by_int_zero", "float_divisors", "float_remainder_zero"
         ), [](const ::testing::TestParamInfo<std::string>& info) { return info.param; });
 
         // Review Focus 1: a native failing mid-loop, run three times on one VM, keeps nothing the

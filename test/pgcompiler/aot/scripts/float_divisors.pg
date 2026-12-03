@@ -1,0 +1,20 @@
+// A float divisor: almost zero as a float but above the double epsilon still divides, at or under
+// it raises; a remainder by an almost-zero float raises
+import "string"
+
+native fun divide(a: float, b: float): float
+{
+    return a / b
+}
+
+native fun remainder(a: float, b: float): float
+{
+    return a % b
+}
+
+__dprint(toString(divide(1.0, 0.0000000001)))
+__dprint(toString(divide(-3.0, 0.000000000000001)))
+__dprint(toString(divide(1.0, -0.00000001)))
+__dprint(toString(remainder(7.5, 2.0)))
+__dprint(toString(remainder(7.5, 0.0001)))
+__dprint(toString(divide(1.0, 0.00000000000000000001)))

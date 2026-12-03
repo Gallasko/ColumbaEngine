@@ -21,6 +21,7 @@
 #include <cstring>
 #include <exception>
 #include <initializer_list>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -74,15 +75,17 @@ namespace pg
 
         // ---- Out of line: the VM's own paths, never taken by a hot loop that does not fail
 
-        [[gnu::noinline]] int64_t divISlow(VM* vm, int64_t a, int64_t b);
-        [[gnu::noinline]] int64_t modISlow(VM* vm, int64_t a, int64_t b);
-        [[gnu::noinline]] double divFSlow(VM* vm, double a, double b);
-        [[gnu::noinline]] double modFSlow(VM* vm, double a, double b);
+        [[gnu::noinline, noreturn]] int64_t divISlow(VM* vm, int64_t a, int64_t b);
+        [[gnu::noinline, noreturn]] int64_t modISlow(VM* vm, int64_t a, int64_t b);
+        [[gnu::noinline, noreturn]] double divFSlow(VM* vm, double a, double b);
+        [[gnu::noinline, noreturn]] double modFSlow(VM* vm, double a, double b);
+        [[gnu::noinline, noreturn]] double divFISlow(VM* vm, double a, int64_t b);
+        [[gnu::noinline, noreturn]] double modFISlow(VM* vm, double a, int64_t b);
 
         enum class Op : uint8_t { Add, Sub, Mul, Div, Mod, Less, LessEqual, Greater, GreaterEqual };
 
-        [[gnu::noinline]] double floatOfSlow(VM* vm, Value v, Op op);
-        [[gnu::noinline]] int64_t intOfSlow(VM* vm, Value v, Op op);
+        [[gnu::noinline, noreturn]] double floatOfSlow(VM* vm, Value v, Op op);
+        [[gnu::noinline, noreturn]] int64_t intOfSlow(VM* vm, Value v, Op op);
         [[gnu::noinline, noreturn]] void outOfBounds();
         [[gnu::noinline]] void setElemSlow(VM* vm, Value list, int64_t index, Value value);
         [[gnu::noinline]] void convertSlow(VM* vm, Value& arg, const TypeSpec& type);
@@ -100,16 +103,23 @@ namespace pg
 
         // ---- Floats
 
-        // An almost-zero divisor is vm->divideValues's, on the boxed pair
+        // What vm->divideValues gives: a divisor almost zero as a float goes on to ElementType's
+        // division, which raises at or under the double epsilon and divides above it. So the test is
+        // the epsilon's alone (a NaN divisor divides, as there)
         inline double divF(VM* vm, double a, double b)
         {
-            return areNotAlmostEqual(static_cast<float>(b), 0.0f) ? a / b : divFSlow(vm, a, b);
+            return not (std::abs(b) <= std::numeric_limits<double>::epsilon()) ? a / b : divFSlow(vm, a, b);
         }
 
+        // The VM's remainder by an almost-zero float raises (no ElementType path)
         inline double modF(VM* vm, double a, double b)
         {
             return areNotAlmostEqual(static_cast<float>(b), 0.0f) ? std::fmod(a, b) : modFSlow(vm, a, b);
         }
+
+        // An int divisor is tested against 0, as the VM's float-by-int path does
+        inline double divFI(VM* vm, double a, int64_t b) { return b != 0 ? a / static_cast<double>(b) : divFISlow(vm, a, b); }
+        inline double modFI(VM* vm, double a, int64_t b) { return b != 0 ? std::fmod(a, static_cast<double>(b)) : modFISlow(vm, a, b); }
 
         // Float == and != are almost equal, as FEqual / FNotEqual
         inline bool eqF(double a, double b) { return areAlmostEqual(static_cast<float>(a), static_cast<float>(b)); }
@@ -134,7 +144,7 @@ namespace pg
         }
 
         // A bool where one is needed (a for-in's element): the VM's truthiness is not a conversion
-        [[gnu::noinline]] bool boolOfSlow(VM* vm, Value v);
+        [[gnu::noinline, noreturn]] bool boolOfSlow(VM* vm, Value v);
         inline bool boolOf(VM* vm, Value v) { return IS_BOOL(v) ? AS_BOOL(v) : boolOfSlow(vm, v); }
 
         inline bool equalV(VM* vm, Value a, Value b) { return isValueTrue(vm->equalsValues(a, b)); }

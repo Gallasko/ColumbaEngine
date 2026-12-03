@@ -1,0 +1,9 @@
+// A float divided by the int 0: the VM's own error
+import "string"
+
+native fun divide(a: float, b: int): float
+{
+    return a / b
+}
+
+__dprint(toString(divide(7.5, 0)))

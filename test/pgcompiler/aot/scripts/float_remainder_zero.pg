@@ -1,0 +1,9 @@
+// A remainder by an almost-zero float: the VM's own error
+import "string"
+
+native fun remainder(a: float, b: float): float
+{
+    return a % b
+}
+
+__dprint(toString(remainder(7.5, 0.000001)))
