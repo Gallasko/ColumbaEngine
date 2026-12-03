@@ -2,6 +2,7 @@
 
 #include "Compiler/vm.h"
 #include "Compiler/native_spec.h"
+#include "Compiler/ast/analysis/native_facts.h"
 
 namespace pg
 {
@@ -99,6 +100,80 @@ namespace pg
             EXPECT_EQ(sortList.params[0].effects, static_cast<uint32_t>(Reorders | Returned));
             EXPECT_EQ(sortList.params[1].calls.with.kind, Source::ElementsOf);
             EXPECT_EQ(sortList.params[1].calls.when, DuringCall);
+        }
+
+        TEST(NativeFactsParse, ParsesTheSortList)
+        {
+            const auto shape = ast::analysis::parseSpec(sortList);
+
+            ASSERT_TRUE(shape.has_value());
+            EXPECT_EQ(shape->variables, std::vector<std::string>({"T"}));
+            ASSERT_EQ(shape->parameters.size(), 2u);
+            EXPECT_EQ(shape->parameters[0].text(), "[T]");
+            EXPECT_EQ(shape->parameters[1].text(), "(T,T)->any?");
+            EXPECT_EQ(shape->result.text(), "[T]");
+            EXPECT_EQ(shape->spec, &sortList);
+        }
+
+        TEST(NativeFactsParse, UnionsInsideAParameter)
+        {
+            const NativeSpec sortTable("[int|string]", {Param("{any}")});
+            const auto shape = ast::analysis::parseSpec(sortTable);
+
+            ASSERT_TRUE(shape.has_value());
+            EXPECT_EQ(shape->result.text(), "[int|string]");
+
+            const NativeSpec keys("none", {Param("(int|string,int|string)->any?")});
+            const auto callback = ast::analysis::parseSpec(keys);
+
+            ASSERT_TRUE(callback.has_value());
+            ASSERT_EQ(callback->parameters.size(), 1u);
+            EXPECT_EQ(callback->parameters[0].text(), "(int|string,int|string)->any?");
+        }
+
+        TEST(NativeFactsParse, VariadicAndNone)
+        {
+            const NativeSpec print("none", {Param("any...")});
+            const auto shape = ast::analysis::parseSpec(print);
+
+            ASSERT_TRUE(shape.has_value());
+            EXPECT_TRUE(shape->variadic);
+            EXPECT_EQ(shape->result.text(), "none");
+        }
+
+        TEST(NativeFactsParse, AnUndeclaredVariableIsRefused)
+        {
+            EXPECT_FALSE(ast::analysis::parseSpec(NativeSpec("[U]", {Param("[U]")})).has_value());
+        }
+
+        TEST(NativeFactsParse, AMalformedSpecIsDroppedSilently)
+        {
+            VM vm;
+            vm.addNativeModule("t", [] {
+                class M : public NativeModule
+                {
+                public:
+                    M() { addNativeFunction("half", returnsSeven, {NativeSpec("int", {Param("int")}), NativeSpec("[int", {Param("int")})}); }
+                };
+                return M();
+            }());
+
+            const ast::analysis::NativeFacts facts(&vm);
+
+            testing::internal::CaptureStderr();
+            const size_t count = facts.shapes("half").size();
+            const std::string err = testing::internal::GetCapturedStderr();
+
+            EXPECT_EQ(count, 1u);
+            EXPECT_TRUE(err.empty());
+        }
+
+        TEST(NativeFactsParse, NoVmReadsTheBaseTable)
+        {
+            const ast::analysis::NativeFacts facts(nullptr);
+
+            EXPECT_EQ(facts.declaration("nope"), nullptr);
+            EXPECT_TRUE(facts.shapes("nope").empty());
         }
     }
 }

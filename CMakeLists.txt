@@ -283,6 +283,7 @@ set(MINIMAL_ENGINESOURCE
     src/Engine/Compiler/ast/analysis/locations.cpp
     src/Engine/Compiler/ast/analysis/ssa.cpp
     src/Engine/Compiler/ast/analysis/types.cpp
+    src/Engine/Compiler/ast/analysis/native_facts.cpp
     src/Engine/Compiler/ast/analysis/typer.cpp
     src/Engine/Compiler/aot/typed_sz.cpp
     src/Engine/Compiler/aot/registry.cpp
@@ -324,6 +325,7 @@ set(MINIMAL_ENGINESOURCE
     src/Engine/Helpers/demangle.cpp
     src/Engine/Helpers/jsonmodule.cpp
     src/Engine/Helpers/szmodule.cpp
+    src/Engine/Helpers/base_native_specs.cpp
     src/Engine/Profiler/profiler.cpp
     src/Engine/Profiler/profilerstats.cpp
     # Core systems (provides EntityName component)
@@ -400,6 +402,7 @@ set(ENGINESOURCE
     src/Engine/Compiler/ast/analysis/locations.cpp
     src/Engine/Compiler/ast/analysis/ssa.cpp
     src/Engine/Compiler/ast/analysis/types.cpp
+    src/Engine/Compiler/ast/analysis/native_facts.cpp
     src/Engine/Compiler/ast/analysis/typer.cpp
     src/Engine/Compiler/aot/typed_sz.cpp
     src/Engine/Compiler/aot/registry.cpp
@@ -434,6 +437,7 @@ set(ENGINESOURCE
     src/Engine/Helpers/demangle.cpp
     src/Engine/Helpers/jsonmodule.cpp
     src/Engine/Helpers/szmodule.cpp
+    src/Engine/Helpers/base_native_specs.cpp
     src/Engine/Helpers/fsm.cpp
     src/Engine/Helpers/openglobject.cpp
     src/Engine/Helpers/tinyfiledialogs.cpp

@@ -49,6 +49,20 @@ namespace pg
                     return s.substr(start, s.find_last_not_of(" \t") - start + 1);
                 }
 
+                bool sameFunction(const std::shared_ptr<const FunctionShape>& a, const std::shared_ptr<const FunctionShape>& b)
+                {
+                    if (not a or not b)
+                        return not a and not b;
+
+                    return *a == *b;
+                }
+
+                // Inside a function type unknown reads as the specifier's own word
+                std::string shapeText(const Type& t)
+                {
+                    return t.kinds == Type::Unknown ? "any" : t.text();
+                }
+
                 std::optional<Type> typeOfText(const std::string& text)
                 {
                     if (text == "none")
@@ -120,11 +134,19 @@ namespace pg
                 out.sites = sites;
                 out.sites.insert(other.sites.begin(), other.sites.end());
 
+                out.variable = variable.empty() ? other.variable : variable;
+
+                // Two different shapes say nothing together
+                if (sameFunction(function, other.function))
+                    out.function = function;
+
                 // Unknown is anything: none and every other kind with it, no element to say
                 if (out.kinds & Unknown)
                 {
                     out.kinds = Unknown;
                     out.element = nullptr;
+                    out.variable.clear();
+                    out.function = nullptr;
                 }
 
                 return capped(out, 2);
@@ -139,7 +161,13 @@ namespace pg
 
             bool Type::operator==(const Type& other) const
             {
-                return kinds == other.kinds and sites == other.sites and sameElement(element, other.element);
+                return kinds == other.kinds and sites == other.sites and sameElement(element, other.element)
+                    and variable == other.variable and sameFunction(function, other.function);
+            }
+
+            bool FunctionShape::operator==(const FunctionShape& other) const
+            {
+                return variadic == other.variadic and parameters == other.parameters and result == other.result;
             }
 
             bool Type::isOne() const
@@ -171,8 +199,23 @@ namespace pg
                 if (kinds & String)   parts.push_back("string");
                 if (kinds & List)     parts.push_back("[" + (element ? element->text() : std::string("nothing")) + "]");
                 if (kinds & Table)    parts.push_back("{" + (element ? element->text() : std::string("nothing")) + "}");
-                if (kinds & Function) parts.push_back("function");
+                if (kinds & Function)
+                {
+                    if (function)
+                    {
+                        std::string shape = "(";
+
+                        for (size_t i = 0; i < function->parameters.size(); ++i)
+                            shape += (i ? "," : "") + shapeText(function->parameters[i]);
+
+                        parts.push_back(shape + (function->variadic ? "...)->" : ")->") + shapeText(function->result));
+                    }
+                    else
+                        parts.push_back("function");
+                }
+
                 if (kinds & Unknown)  parts.push_back("unknown");
+                if (kinds & Variable) parts.push_back(variable);
 
                 std::string out;
 

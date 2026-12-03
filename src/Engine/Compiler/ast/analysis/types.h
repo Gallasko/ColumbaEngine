@@ -27,13 +27,18 @@ namespace pg
     {
         namespace analysis
         {
+            struct FunctionShape;
+
             struct Type
             {
-                enum Kind : uint16_t { Int = 1, Float = 2, Bool = 4, String = 8, None = 16, List = 32, Table = 64, Function = 128, Unknown = 256 };
+                // Variable: a native spec's type variable (`T`), named in `variable`; the typer never makes one
+                enum Kind : uint16_t { Int = 1, Float = 2, Bool = 4, String = 8, None = 16, List = 32, Table = 64, Function = 128, Unknown = 256, Variable = 512 };
 
                 uint16_t kinds = 0;                   // 0: nothing yet (a loop's first round)
                 std::shared_ptr<const Type> element;  // List/Table: an element's type (nullptr: nothing yet)
                 std::set<uint32_t> sites;             // List/Table literals of the function it may be
+                std::string variable;                 // Variable: its name
+                std::shared_ptr<const FunctionShape> function;  // Function: its parameters and result, when a spec said them
 
                 static Type of(uint16_t kinds);
                 static Type listOf(const Type& element);
@@ -52,8 +57,18 @@ namespace pg
                 // Exactly one kind besides none, not unknown, and its element one type too (or nothing yet)
                 bool isOne() const;
 
-                // "int", "int|float", "float?", "[float]", "{int}?", "none", "nothing"
+                // "int", "int|float", "float?", "[float]", "{int}?", "none", "nothing", "T", "(T,T)->any"
                 std::string text() const;
+            };
+
+            // `(A,B)->R`, written `...` after the last parameter when it repeats
+            struct FunctionShape
+            {
+                std::vector<Type> parameters;
+                Type result;
+                bool variadic = false;
+
+                bool operator==(const FunctionShape& other) const;
             };
 
             // A native's declared types: its overloads, tried in order
