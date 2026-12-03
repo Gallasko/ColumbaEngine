@@ -1238,6 +1238,12 @@ namespace pg
             }
 
             // Define all native functions from the module into this VM's globals
+            std::unordered_map<std::string, const std::vector<NativeSpec>*> hiddenSpecs;
+
+            for (const auto& [owner, owned] : it->second.declarations)
+                for (const auto& overload : owned.overloads)
+                    hiddenSpecs[overload.hiddenName] = &overload.specs;
+
             for (const auto& [name, func] : it->second.functions)
             {
                 // Its declaration goes with it: the global now answers for the name
@@ -1254,17 +1260,10 @@ namespace pg
                 }
                 else
                 {
-                    defineNative(name, func);
+                    // An overload's hidden name has the specs of that overload
+                    const auto hidden = hiddenSpecs.find(name);
 
-                    // An overload's hidden name
-                    for (const auto& [owner, owned] : it->second.declarations)
-                    {
-                        for (const auto& overload : owned.overloads)
-                        {
-                            if (overload.hiddenName == name)
-                                globalDeclarations[name].specs = overload.specs;
-                        }
-                    }
+                    defineNative(name, func, hidden != hiddenSpecs.end() ? *hidden->second : std::vector<NativeSpec>());
                 }
             }
 
