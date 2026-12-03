@@ -1,0 +1,22 @@
+// Review Focus 1: a native that fails on its third pass, holding a list it built
+import "string"
+
+native fun fails(n: int): float
+{
+    var made = []
+    var total = 0.0
+    var i = 0
+    while (i < n)
+    {
+        made.push(total)
+        var v: float? = 1.0
+        if (i == 2)
+            v = none
+        total = total + v
+        i++
+    }
+    return total
+}
+
+__dprint("before")
+__dprint(toString(fails(5)))

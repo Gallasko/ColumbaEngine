@@ -1,0 +1,7 @@
+// Review Focus 4: one list given twice under two types is phase 1's error
+native fun f(xs: [float], ys: [int])
+{
+}
+
+var l = [1]
+f(l, l)

@@ -280,6 +280,31 @@ namespace pg
             return old;
         }
 
+        // A list literal: each item retained into a new list, owned
+        inline Ref newList(VM* vm, std::initializer_list<Value> items)
+        {
+            Ref list = Ref::owned(vm, vm->createVector());
+
+            for (Value item : items)
+                push(vm, list.get(), vm->retainValue(item));
+
+            return list;
+        }
+
+        // xs[i] = v as an expression: v stored (its own reference taken), v given back
+        inline Value setIndexed(VM* vm, Value list, int64_t index, Value value)
+        {
+            setElem(vm, list, index, vm->retainValue(value));
+            return value;
+        }
+
+        // xs.push(v) as an expression: v stored, the list given back
+        inline Value pushed(VM* vm, Value list, Value value)
+        {
+            push(vm, list, vm->retainValue(value));
+            return list;
+        }
+
         // An ordering of two boxed values (strings...): the VM's own
         bool compareV(VM* vm, Value a, Value b, Op op);
 

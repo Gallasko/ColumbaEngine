@@ -136,6 +136,10 @@ fun boxed(v)
     {
         return "pg::makeBoolValue(" + v.code + ")"
     }
+    if (v.kind == "val")
+    {
+        return v.code
+    }
     return "(" + v.code + ").get()"
 }
 
@@ -145,6 +149,30 @@ fun asKind(v, kind, op, line)
     if (v.kind == kind)
     {
         return v.code
+    }
+    if (kind == "val")
+    {
+        return boxed(v)
+    }
+    // A borrowed value (an element read): retained to be held, read where it stands otherwise
+    if (v.kind == "val")
+    {
+        if (kind == "ref")
+        {
+            return "pg::aot::Ref(vm, " + v.code + ")"
+        }
+        if (kind == "float")
+        {
+            return "pg::aot::floatOf(vm, " + v.code + ", pg::aot::Op::" + op + ")"
+        }
+        if (kind == "int")
+        {
+            return "pg::aot::intOf(vm, " + v.code + ", pg::aot::Op::" + op + ")"
+        }
+        if (kind == "bool")
+        {
+            return "pg::aot::truthy(vm, " + v.code + ")"
+        }
     }
     if (kind == "ref")
     {
@@ -568,8 +596,12 @@ fun call(e)
         return val(asKind(result, t, "Add", e.line), t)
     }
 
-    problem(e.line, "a call of the list's " + e.name + " is not written yet")
-    return val("{}", t)
+    var listed = listCall(e, args)
+    if (t == "none" or t == "ref")
+    {
+        return listed
+    }
+    return val(asKind(listed, t, "Add", e.line), t)
 }
 
 fun expression(e)
@@ -637,8 +669,114 @@ fun expression(e)
     {
         return call(e)
     }
+    if (c == "List")
+    {
+        return listLiteral(e)
+    }
+    if (c == "Index")
+    {
+        return indexRead(e)
+    }
+    if (c == "SetIndex")
+    {
+        return indexWrite(e)
+    }
     problem(e.line, "a " + c + " is not written yet")
     return val("{}", t)
+}
+
+// ---- Lists
+
+fun isList(t)
+{
+    return startsWith(baseOf(t), "[")
+}
+
+fun listLiteral(e)
+{
+    if (e.table)
+    {
+        problem(e.line, "a table literal is not written yet")
+        return val("{}", "ref")
+    }
+    var code = "pg::aot::newList(vm, {"
+    var first = true
+    for (var item : e.items)
+    {
+        if (not first)
+        {
+            code = code + ", "
+        }
+        code = code + boxed(expression(item.value))
+        first = false
+    }
+    return val(code + "})", "ref")
+}
+
+fun indexRead(e)
+{
+    if (not isList(e.obj.t))
+    {
+        problem(e.line, "an index read of a " + e.obj.t + " is not written yet")
+        return val("{}", "val")
+    }
+    var list = boxed(expression(e.obj))
+    var index = asKind(expression(e.idx), "int", "Add", e.line)
+    return val("pg::aot::elem(vm, " + list + ", " + index + ")", "val")
+}
+
+// What can be evaluated twice: a compound write reads its target in its value too
+fun isPure(e)
+{
+    var c = e.__className
+    return c == "Local" or c == "Int"
+}
+
+fun indexWrite(e)
+{
+    if (not isList(e.obj.t))
+    {
+        problem(e.line, "an index write into a " + e.obj.t + " is not written yet")
+        return val("{}", "val")
+    }
+    if (e.compound and (not isPure(e.obj) or not isPure(e.idx)))
+    {
+        problem(e.line, "a compound write into an element whose list or index is not a local or a literal")
+        return val("{}", "val")
+    }
+    var list = boxed(expression(e.obj))
+    var index = asKind(expression(e.idx), "int", "Add", e.line)
+    var value = expression(e.value)
+
+    if (e.postfix)
+    {
+        // xs[i]++ gives the element read before the write
+        return val("([&]() -> pg::Value { const pg::Value old = pg::aot::elem(vm, " + list + ", " + index + "); pg::aot::setIndexed(vm, " + list + ", " + index + ", " + boxed(value) + "); return old; }())", "val")
+    }
+    return val("pg::aot::setIndexed(vm, " + list + ", " + index + ", " + boxed(value) + ")", "val")
+}
+
+fun listCall(e, args)
+{
+    var name = e.name
+    var list = boxed(args[0])
+    if (name == "len")
+    {
+        return val("pg::aot::length(vm, " + list + ")", "int")
+    }
+    if (name == "push")
+    {
+        return val("pg::aot::pushed(vm, " + list + ", " + boxed(args[1]) + ")", "val")
+    }
+    // pop, insert, removeAt: the VM's own list natives
+    var code = "pg::aot::callNative(vm, \"__" + name + "\", {" + list
+    var i = 1
+    while (i < len(args))
+    {
+        code = code + ", " + boxed(args[i])
+        i++
+    }
+    return val(code + "})", "ref")
 }
 
 // ---- Statements
@@ -770,6 +908,11 @@ fun statement(s, depth, out)
         push(out, pad + "}")
         return none
     }
+    if (c == "ForIn")
+    {
+        forIn(s, depth, out)
+        return none
+    }
     if (c == "Return")
     {
         lineOf(s, depth, out)
@@ -807,6 +950,86 @@ fun statement(s, depth, out)
         return none
     }
     problem(s.line, "a " + c + " is not written yet")
+    return none
+}
+
+var LOOPS = 0
+
+// for (var x : xs) over a list, by its walk (Task 2's walkOf): the size read once, as emitForIn does;
+// a stable walk also keeps where the elements are, a resized one reads each through walkAt
+fun forIn(s, depth, out)
+{
+    var pad = indent(depth)
+    var inner = indent(depth + 1)
+
+    if (not isList(s.iter.t))
+    {
+        problem(s.line, "a for-in over a " + s.iter.t + " is not written yet")
+        return none
+    }
+
+    var n = toString(LOOPS)
+    LOOPS++
+
+    push(out, pad + "{")
+    lineOf(s.iter, depth + 1, out)
+
+    // Who holds the list: the local walked, unless the body assigns it (emitForIn's hidden __table)
+    var list = ""
+    if (s.iter.__className == "Local" and not assigns(s.body, s.iter.key))
+    {
+        list = localName(s.iter.key) + ".get()"
+    }
+    else
+    {
+        push(out, inner + "const pg::aot::Ref walked" + n + " = " + asKind(expression(s.iter), "ref", "Add", s.line) + ";")
+        list = "walked" + n + ".get()"
+    }
+
+    var kind = kindOf(s["type"])
+    var read = ""
+    if (s.walk == "stable")
+    {
+        push(out, inner + "const pg::aot::ListView view" + n + "(vm, " + list + ");")
+        push(out, inner + "for (int64_t i" + n + " = 0; i" + n + " < view" + n + ".size; ++i" + n + ")")
+        read = "view" + n + ".data[i" + n + "]"
+    }
+    else
+    {
+        push(out, inner + "const int64_t size" + n + " = pg::aot::length(vm, " + list + ");")
+        push(out, inner + "for (int64_t i" + n + " = 0; i" + n + " < size" + n + "; ++i" + n + ")")
+        read = "pg::aot::walkAt(vm, " + list + ", i" + n + ")"
+    }
+    push(out, inner + "{")
+    if (s.walk != "stable")
+    {
+        // A list that shrank under the walk is the VM's error, at the for-in's line
+        push(out, indent(depth + 2) + "pg::aot::line = " + toString(s.line) + ";")
+    }
+
+    // The element as the key's type: every element is of it (a specifier converted them, compiled
+    // writes keep them so)
+    var element = ""
+    if (kind == "float")
+    {
+        element = "pg::AS_DOUBLE(" + read + ")"
+    }
+    if (kind == "int")
+    {
+        element = "pg::AS_INT(" + read + ")"
+    }
+    if (kind == "bool")
+    {
+        element = "pg::AS_BOOL(" + read + ")"
+    }
+    if (kind == "ref")
+    {
+        element = "pg::aot::Ref(vm, " + read + ")"
+    }
+    push(out, indent(depth + 2) + cxxType(kind) + " " + localName(s.key) + " = " + element + ";")
+    body(s.body, depth + 2, out)
+    push(out, inner + "}")
+    push(out, pad + "}")
     return none
 }
 

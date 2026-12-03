@@ -1,0 +1,36 @@
+// Review Focus 6: a for-in whose body grows, reassigns or empties the list it walks
+import "string"
+import "algorithm"
+
+native fun grows(xs: [float]): int
+{
+    for (var x : xs)
+        xs.push(x * 2.0)
+    return len(xs)
+}
+
+native fun reassigns(xs: [float]): float
+{
+    var total = 0.0
+    for (var x : xs)
+    {
+        xs = [9.0]
+        total = total + x
+    }
+    return total
+}
+
+native fun empties(xs: [float]): float
+{
+    var total = 0.0
+    for (var x : xs)
+    {
+        total = total + x
+        xs.pop()
+    }
+    return total
+}
+
+__dprint(toString(grows([1.0, 2.0])))
+__dprint(toString(reassigns([1.0, 2.0])))
+__dprint(toString(empties([1.0, 2.0, 3.0])))

@@ -1,0 +1,19 @@
+// typed_specifiers.pg's mean: an index loop reading xs[i], the list converted in place
+import "string"
+
+native fun mean(xs: [float], n: int): float
+{
+    var total: float = 0
+
+    for (var i = 0; i < n; i++)
+    {
+        total = total + xs[i]
+    }
+
+    return total / n
+}
+
+var data = [1, 2, 3, 4]
+__dprint(toString(mean(data, 4)))
+__dprint(toString(mean(data, 2)))
+__dprint(toString(data[0]))

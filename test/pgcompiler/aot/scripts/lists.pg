@@ -1,0 +1,39 @@
+// A list built with push in a native, walked with for-in, read past its end
+import "string"
+import "algorithm"
+
+native fun build(n: int): [int]
+{
+    var out = []
+    var i = 0
+    while (i < n)
+    {
+        out.push(i * i)
+        i++
+    }
+    return out
+}
+
+native fun total(xs: [int]): int
+{
+    var s = 0
+    for (var x : xs)
+        s = s + x
+    return s
+}
+
+native fun past(xs: [int]): int?
+{
+    return xs[len(xs)]
+}
+
+native fun last(xs: [int]): int?
+{
+    return xs[-1]
+}
+
+var l = build(5)
+__dprint(toString(total(l)))
+__dprint(toString(len(l)))
+__dprint(toString(past(l)))
+__dprint(toString(last(l)))

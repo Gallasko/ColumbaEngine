@@ -1,0 +1,14 @@
+// The plan's worked example: a stable walk over a [float] converted in place at the call
+import "string"
+
+native fun sumSquares(xs: [float]): float
+{
+    var total = 0.0
+    for (var x : xs)
+        total = total + x * x
+    return total
+}
+
+var data = [1, 2, 3]
+print(sumSquares(data))      // 14
+print(toString(data[0]))     // 1.000000: the list was converted in place at the call

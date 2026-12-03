@@ -156,8 +156,33 @@ namespace pg
         }
 
         INSTANTIATE_TEST_SUITE_P(Scripts, AotNatives, ::testing::Values(
-            "pi", "ints", "calls", "floats", "strings", "lines"
+            "pi", "ints", "calls", "floats", "strings", "lines",
+            "sum_squares", "mean", "matmul", "lists", "walks", "failing_loop", "same_list_twice"
         ), [](const ::testing::TestParamInfo<std::string>& info) { return info.param; });
+
+        // Review Focus 1: a native failing mid-loop, run three times on one VM, keeps nothing the
+        // interpreter would not. (The interpreter itself keeps a few objects per failed run, 2026-12-03:
+        // the C++ must add none to that)
+        TEST(AotNativeErrors, FailingLoopLeavesNothing)
+        {
+            std::vector<ScriptRun> both[2];
+
+            for (bool natives : {false, true})
+            {
+                both[natives] = run("failing_loop", natives, 3);
+                ASSERT_EQ(both[natives].size(), 3u);
+
+                for (const ScriptRun& r : both[natives])
+                {
+                    EXPECT_EQ(r.result, InterpretResult::RUNTIME_ERROR) << natives;
+                    EXPECT_EQ(firstLine(r.error), "Cannot convert a none value to ElementType") << natives << ": " << r.error;
+                }
+            }
+
+            const auto grown = [](const std::vector<ScriptRun>& runs) { return static_cast<long>(runs[2].tracked) - static_cast<long>(runs[1].tracked); };
+
+            EXPECT_EQ(grown(both[true]), grown(both[false]));
+        }
 
         // The error of a native names the line of the statement that failed
         TEST(AotNativeErrors, NameTheirLine)
