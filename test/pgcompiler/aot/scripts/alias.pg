@@ -1,0 +1,18 @@
+// Final review, Critical 1: a fresh local aliased by another, the alias walked, the first one grown
+import "string"
+import "algorithm"
+
+native fun aliasPush(n: int): float
+{
+    var ys = [1.0, 2.0]
+    var zs = ys
+    var total = 0.0
+    for (var x : zs)
+    {
+        total = total + x
+        ys.push(x)
+    }
+    return total
+}
+
+__dprint(toString(aliasPush(1)))

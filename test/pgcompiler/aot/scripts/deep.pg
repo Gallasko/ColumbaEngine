@@ -1,0 +1,12 @@
+// Final review, Important 3: recursion with no end is the VM's Stack overflow, never a crash
+import "string"
+
+native fun inf(n: int): int
+{
+    if (n < 0)
+        return 0
+    return inf(n + 1) + 1
+}
+
+__dprint("start")
+__dprint(toString(inf(0)))

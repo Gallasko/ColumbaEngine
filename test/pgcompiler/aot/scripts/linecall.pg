@@ -1,0 +1,16 @@
+// Final review, Important 4: an error after a compiled-along call names the caller's line
+import "string"
+
+fun helper(a: int): int
+{
+    var b = a + 1
+    return b
+}
+
+native fun lc(n: int): int
+{
+    var big = 0
+    return helper(n) / big
+}
+
+__dprint(toString(lc(5)))

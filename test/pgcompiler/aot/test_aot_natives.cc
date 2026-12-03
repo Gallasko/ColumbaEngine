@@ -158,7 +158,8 @@ namespace pg
         INSTANTIATE_TEST_SUITE_P(Scripts, AotNatives, ::testing::Values(
             "pi", "ints", "calls", "floats", "strings", "lines",
             "sum_squares", "mean", "matmul", "lists", "walks", "failing_loop", "same_list_twice",
-            "tables", "boids"
+            "tables", "boids",
+            "alias", "order", "deep", "linecall", "nested_none"
         ), [](const ::testing::TestParamInfo<std::string>& info) { return info.param; });
 
         // Review Focus 1: a native failing mid-loop, run three times on one VM, keeps nothing the
@@ -183,6 +184,29 @@ namespace pg
             const auto grown = [](const std::vector<ScriptRun>& runs) { return static_cast<long>(runs[2].tracked) - static_cast<long>(runs[1].tracked); };
 
             EXPECT_EQ(grown(both[true]), grown(both[false]));
+        }
+
+        // Final review, Important 5: a list entering both as [int] and nested in a {[float]} is converted
+        // to floats by the second (phase 1 checks distinctness at the top level only). The interpreter
+        // goes on with floats; the C++ cannot hold one in an int local: it says so, and never reads the
+        // double's bits as an int
+        TEST(AotNativeErrors, NestedTypesRaiseNotGarbage)
+        {
+            const ScriptRun interpreted = run("nested_types", false).front();
+            const ScriptRun native = run("nested_types", true).front();
+
+            EXPECT_EQ(interpreted.output, "3\n");
+            EXPECT_EQ(native.result, InterpretResult::RUNTIME_ERROR);
+            EXPECT_NE(native.error.find("a float where an int is needed"), std::string::npos) << native.error;
+        }
+
+        // After a compiled-along call returns, an error names the caller's line, not the callee's
+        TEST(AotNativeErrors, NameTheirLineAfterACall)
+        {
+            const ScriptRun native = run("linecall", true).front();
+
+            EXPECT_EQ(native.result, InterpretResult::RUNTIME_ERROR);
+            EXPECT_NE(native.error.find("Division by zero\n[line 13] in native fun 'lc'"), std::string::npos) << native.error;
         }
 
         // The error of a native names the line of the statement that failed

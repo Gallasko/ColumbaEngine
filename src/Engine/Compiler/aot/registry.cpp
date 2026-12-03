@@ -27,13 +27,25 @@ namespace pg
         void AotRegistry::add(const std::string& name, const std::string& hash, NativeFn fn)
         {
             std::lock_guard<std::mutex> lock(mutex);
-            natives[keyOf(name, hash)] = std::move(fn);
+
+            if (natives.emplace(keyOf(name, hash), fn).second)
+                ++names[name];
+            else
+                natives[keyOf(name, hash)] = std::move(fn);
         }
 
         void AotRegistry::remove(const std::string& name, const std::string& hash)
         {
             std::lock_guard<std::mutex> lock(mutex);
-            natives.erase(keyOf(name, hash));
+
+            if (natives.erase(keyOf(name, hash)) > 0 and --names[name] == 0)
+                names.erase(name);
+        }
+
+        bool AotRegistry::hasName(const std::string& name) const
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            return on and names.count(name) > 0;
         }
 
         const NativeFn* AotRegistry::find(const std::string& name, const std::string& hash) const
@@ -80,6 +92,8 @@ namespace pg
 
             LOG_INFO("Typed natives", "native fun '" << fun << "': C++");
         }
+        else if (aot::AotRegistry::instance().hasName(fun))
+            LOG_WARNING("Typed natives", "native fun '" << fun << "': its C++ was built from another version of the script (or of a file it imports): interpreted until the natives are built again");
         else
             LOG_INFO("Typed natives", "native fun '" << fun << "': interpreted (no C++ for it)");
 

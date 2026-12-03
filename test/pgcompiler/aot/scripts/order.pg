@@ -1,0 +1,34 @@
+// Final review, Critical 2: calls with side effects in one expression run left to right, as the VM's
+import "string"
+
+fun add(l: [int], v: int): int
+{
+    l.push(v)
+    return v
+}
+
+native fun order(): int
+{
+    var l: [int] = [0]
+    var s = add(l, 1) * 10 + add(l, 2)
+    var a: int = l[1]
+    var b: int = l[2]
+    return a * 10 + b
+}
+
+__dprint(toString(order()))
+
+fun bump(t: {int}): int
+{
+    t.n = t.n + 1
+    return 100
+}
+
+native fun fieldThenCall(t: {int}): int
+{
+    return t.n + bump(t)
+}
+
+var counter = {}
+counter.n = 1
+__dprint(toString(fieldThenCall(counter)))

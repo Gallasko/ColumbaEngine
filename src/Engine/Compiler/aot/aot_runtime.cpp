@@ -90,6 +90,11 @@ namespace pg
             fail(std::string("a ") + vm->kindName(v) + " where an int is needed");
         }
 
+        bool boolOfSlow(VM* vm, Value v)
+        {
+            fail(std::string("a ") + vm->kindName(v) + " where a bool is needed");
+        }
+
         void outOfBounds()
         {
             fail("Vector index out of bounds");

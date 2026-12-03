@@ -7,11 +7,13 @@
 #include "Compiler/aot/typed_sz.h"
 #include "ECS/entitysystem.h"
 #include "serialization.h"
+#include "logger.h"
 #include "Helpers/process.h"
 
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <mutex>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -187,6 +189,9 @@ namespace pg
             EXPECT_EQ(walkOfBody("var ys = xs\nfor (var x : xs)\n    ys.push(x)"), "resized");
             EXPECT_EQ(walkOfBody("for (var x : xs)\n    drop(xs)", "fun drop(l)\n{\n    l.pop()\n}\n"), "resized");
             EXPECT_EQ(walkOfBody("for (var x : xs)\n    print(x)"), "stable");
+
+            // A fresh local read as a value (aliased) may be the walked list: final review, Critical 1
+            EXPECT_EQ(walkOfBody("var ys = [1.0]\nvar zs = ys\nfor (var x : zs)\n    ys.push(x)"), "resized");
         }
 
         TEST(TypedSz, FloatLiteralsAreBits)
@@ -436,6 +441,44 @@ namespace pg
         }
 
         // Nothing registered: the bytecode, as before phase 3
+        // Final review, Important 6: C++ built from another version of the script (an import edited
+        // since the build, say) is said loudly, not only at info level
+        TEST(AotSwap, StaleCxxWarns)
+        {
+            struct Warnings : public Logger::LogSink
+            {
+                std::mutex lock;
+                std::vector<std::string> seen;
+
+                void processLog(const Logger::Info& log) override
+                {
+                    std::lock_guard<std::mutex> guard(lock);
+
+                    if (log.level == Logger::InfoLevel::warning)
+                        seen.push_back(log.message);
+                }
+            };
+
+            std::string edited = PlusOne;
+            edited.replace(edited.find("n + 1"), 5, "n + 2");
+
+            Registered native("f", hashOfScript(edited), hundred);
+
+            auto sink = Logger::registerSink<Warnings>();
+            const std::string output = compile(PlusOne).output;
+            std::vector<std::string> seen = static_cast<Warnings*>(sink.get())->seen;
+            Logger::removeSink(sink);
+
+            EXPECT_EQ(output, "2\n");
+
+            bool warned = false;
+
+            for (const auto& message : seen)
+                warned = warned or message.find("native fun 'f': its C++ was built from another version of the script") != std::string::npos;
+
+            EXPECT_TRUE(warned);
+        }
+
         TEST(AotSwap, UnregisteredRunsInterpreted)
         {
             EXPECT_EQ(compile(PlusOne).output, "2\n");

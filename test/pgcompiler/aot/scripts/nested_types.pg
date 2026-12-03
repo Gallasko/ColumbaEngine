@@ -1,0 +1,13 @@
+// Final review, Important 5: a list converted under a nested type keeps the for-in's reads checked
+import "string"
+
+native fun total3(xs: [int], t: {[float]}): int
+{
+    var s = 0
+    for (var x : xs)
+        s = s + x
+    return s
+}
+
+var data = [1, 2]
+__dprint(toString(total3(data, {"l": data})))

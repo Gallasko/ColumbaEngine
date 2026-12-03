@@ -1,0 +1,15 @@
+// Final review, Important 5: none written through a nested type, read by a for-in
+import "string"
+
+native fun total(xs: [float], t: {[float?]}): float
+{
+    var s = 0.0
+    var l = t.l
+    l[0] = none
+    for (var x : xs)
+        s = s + x
+    return s
+}
+
+var data = [1.0, 2.0]
+__dprint(toString(total(data, {"l": data})))

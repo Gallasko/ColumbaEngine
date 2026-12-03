@@ -39,6 +39,9 @@ and both runs print the same check sum. Pinned with `taskset -c 3`, Release (`-O
 | `matmul 150`, best of 5 | 71 ms | 9.4 ms | 7.6x | 9.5x | 7.6x: at the line |
 | `boids 4000`, best of 7 | 23 ms | 5.9 ms | 4.0x | 5.8x | 4.6x: missed |
 
+After the final review's fixes (a frame guard in each generated function, checked for-in element
+reads, operands bound in order where one has an effect): pi 13.0x, matmul 7.6x, boids 3.8x.
+
 The interpreter is not the one the hand-written ratios were taken against: it gained since
 (pointer heap values, -6.7% cycles geomean), so the same C++ would show a smaller ratio today.
 

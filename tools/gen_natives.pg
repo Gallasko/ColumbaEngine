@@ -330,12 +330,138 @@ fun orderOp(op)
     return "GreaterEqual"
 }
 
+// ---- Order: PgScript evaluates operands and arguments left to right, C++ in no set order
+
+// A native that changes nothing its caller can read
+fun isPureNative(name)
+{
+    return name == "sqrt" or name == "sin" or name == "cos" or name == "tan" or name == "asin" or name == "acos" or name == "atan" or name == "atan2" or name == "abs" or name == "toFloat" or name == "toInt" or name == "toString" or name == "typeOf" or name == "len"
+}
+
+// Whether running a node may change what another operand reads (or raise before it)
+fun hasEffects(node)
+{
+    if (typeOf(node) == "array")
+    {
+        for (var n : node)
+        {
+            if (hasEffects(n))
+            {
+                return true
+            }
+        }
+        return false
+    }
+    if (typeOf(node) != "table")
+    {
+        return false
+    }
+    var c = node.__className
+    if (c == "Assign" or c == "AssignGlobal" or c == "Incr" or c == "SetIndex" or c == "SetField")
+    {
+        return true
+    }
+    if (c == "Call")
+    {
+        if (not ((node.to == "native" and isPureNative(node.name)) or (node.to == "list" and node.name == "len")))
+        {
+            return true
+        }
+    }
+    for (var k : node)
+    {
+        if (k != "__className" and hasEffects(node[k]))
+        {
+            return true
+        }
+    }
+    return false
+}
+
+fun isLiteralNode(node)
+{
+    var c = node.__className
+    return c == "Int" or c == "Float" or c == "Bool" or c == "String" or c == "None"
+}
+
+var SEQUENCES = 0
+
+// The operands as they will be read: as they are, or, when one has an effect another could see,
+// each bound in order in a braced tuple (evaluated left to right) inside a lambda that `wrapped`
+// closes. A borrowed value is held there, so a later operand cannot free it
+fun sequenced(nodes, vals)
+{
+    var s = {}
+    s.prefix = ""
+    s.vals = vals
+
+    var effects = 0
+    var others = 0
+    for (var n : nodes)
+    {
+        if (hasEffects(n))
+        {
+            effects++
+        }
+        if (not isLiteralNode(n))
+        {
+            others++
+        }
+    }
+    if (effects == 0 or others < 2)
+    {
+        return s
+    }
+
+    var name = "seq" + toString(SEQUENCES)
+    SEQUENCES++
+    var types = []
+    var inits = []
+    var held = []
+    var i = 0
+    for (var v : vals)
+    {
+        var kind = v.kind
+        var init = v.code
+        if (kind == "val")
+        {
+            kind = "ref"
+            init = "pg::aot::Ref(vm, " + v.code + ")"
+        }
+        push(types, cxxType(kind))
+        push(inits, init)
+        push(held, val("std::get<" + toString(i) + ">(" + name + ")", kind))
+        i++
+    }
+    s.prefix = "const std::tuple<" + join(types, ", ") + "> " + name + "{" + join(inits, ", ") + "};"
+    s.vals = held
+    return s
+}
+
+fun wrapped(s, v)
+{
+    if (s.prefix == "")
+    {
+        return v
+    }
+    // A borrowed result would outlive what holds it: held by the lambda's caller instead
+    if (v.kind == "val")
+    {
+        return val("([&]() -> pg::aot::Ref { " + s.prefix + " return pg::aot::Ref(vm, " + v.code + "); }())", "ref")
+    }
+    return val("([&]() { " + s.prefix + " return " + v.code + "; }())", v.kind)
+}
+
 fun binary(e)
+{
+    var s = sequenced([e.l, e.r], [expression(e.l), expression(e.r)])
+    return wrapped(s, binaryOf(e, s.vals[0], s.vals[1]))
+}
+
+fun binaryOf(e, l, r)
 {
     var op = e.op
     var t = kindOf(e.t)
-    var l = expression(e.l)
-    var r = expression(e.r)
     var lt = baseOf(e.l.t)
     var rt = baseOf(e.r.t)
 
@@ -535,11 +661,17 @@ fun functionNamed(id)
 
 fun call(e)
 {
-    var args = []
+    var evaluated = []
     for (var a : e.args)
     {
-        push(args, expression(a))
+        push(evaluated, expression(a))
     }
+    var s = sequenced(e.args, evaluated)
+    return wrapped(s, callOf(e, s.vals))
+}
+
+fun callOf(e, args)
+{
     var t = kindOf(e.t)
 
     if (e.to == "script")
@@ -688,17 +820,19 @@ fun expression(e)
             problem(e.line, "a field of a " + e.obj.t + " is not written yet")
             return val("{}", "val")
         }
-        var table = boxed(expression(e.obj))
         if (c == "Field")
         {
+            var table = boxed(expression(e.obj))
             return val(asKind(val("pg::aot::fieldGet(vm, " + table + ", \"" + e.name + "\")", "val"), t, "Add", e.line), t)
         }
-        var stored = expression(e.value)
+        var s = sequenced([e.obj, e.value], [expression(e.obj), expression(e.value)])
+        var table = boxed(s.vals[0])
+        var stored = s.vals[1]
         if (e.postfix)
         {
-            return val("([&]() -> pg::Value { const pg::Value old = pg::aot::fieldGet(vm, " + table + ", \"" + e.name + "\"); pg::aot::fieldSet(vm, " + table + ", \"" + e.name + "\", " + boxed(stored) + "); return old; }())", "val")
+            return wrapped(s, val("([&]() -> pg::Value { const pg::Value old = pg::aot::fieldGet(vm, " + table + ", \"" + e.name + "\"); pg::aot::fieldSet(vm, " + table + ", \"" + e.name + "\", " + boxed(stored) + "); return old; }())", "val"))
         }
-        return val("pg::aot::fieldSet(vm, " + table + ", \"" + e.name + "\", " + boxed(stored) + ")", "val")
+        return wrapped(s, val("pg::aot::fieldSet(vm, " + table + ", \"" + e.name + "\", " + boxed(stored) + ")", "val"))
     }
     if (c == "Global")
     {
@@ -759,18 +893,17 @@ fun isTable(t)
 
 fun indexRead(e)
 {
-    if (isTable(e.obj.t))
-    {
-        return val("pg::aot::tableGet(vm, " + boxed(expression(e.obj)) + ", " + boxed(expression(e.idx)) + ")", "val")
-    }
-    if (not isList(e.obj.t))
+    if (not isTable(e.obj.t) and not isList(e.obj.t))
     {
         problem(e.line, "an index read of a " + e.obj.t + " is not written yet")
         return val("{}", "val")
     }
-    var list = boxed(expression(e.obj))
-    var index = asKind(expression(e.idx), "int", "Add", e.line)
-    return val("pg::aot::elem(vm, " + list + ", " + index + ")", "val")
+    var s = sequenced([e.obj, e.idx], [expression(e.obj), expression(e.idx)])
+    if (isTable(e.obj.t))
+    {
+        return wrapped(s, val("pg::aot::tableGet(vm, " + boxed(s.vals[0]) + ", " + boxed(s.vals[1]) + ")", "val"))
+    }
+    return wrapped(s, val("pg::aot::elem(vm, " + boxed(s.vals[0]) + ", " + asKind(s.vals[1], "int", "Add", e.line) + ")", "val"))
 }
 
 // What can be evaluated twice: a compound write reads its target in its value too
@@ -792,27 +925,28 @@ fun indexWrite(e)
         problem(e.line, "a compound write into an element whose list or index is not a local or a literal")
         return val("{}", "val")
     }
+    var s = sequenced([e.obj, e.idx, e.value], [expression(e.obj), expression(e.idx), expression(e.value)])
     if (isTable(e.obj.t))
     {
-        var table = boxed(expression(e.obj))
-        var key = boxed(expression(e.idx))
-        var stored = expression(e.value)
+        var table = boxed(s.vals[0])
+        var key = boxed(s.vals[1])
+        var stored = s.vals[2]
         if (e.postfix)
         {
-            return val("([&]() -> pg::Value { const pg::Value old = pg::aot::tableGet(vm, " + table + ", " + key + "); pg::aot::tableSet(vm, " + table + ", " + key + ", " + boxed(stored) + "); return old; }())", "val")
+            return wrapped(s, val("([&]() -> pg::Value { const pg::Value old = pg::aot::tableGet(vm, " + table + ", " + key + "); pg::aot::tableSet(vm, " + table + ", " + key + ", " + boxed(stored) + "); return old; }())", "val"))
         }
-        return val("pg::aot::tableSet(vm, " + table + ", " + key + ", " + boxed(stored) + ")", "val")
+        return wrapped(s, val("pg::aot::tableSet(vm, " + table + ", " + key + ", " + boxed(stored) + ")", "val"))
     }
-    var list = boxed(expression(e.obj))
-    var index = asKind(expression(e.idx), "int", "Add", e.line)
-    var value = expression(e.value)
+    var list = boxed(s.vals[0])
+    var index = asKind(s.vals[1], "int", "Add", e.line)
+    var value = s.vals[2]
 
     if (e.postfix)
     {
         // xs[i]++ gives the element read before the write
-        return val("([&]() -> pg::Value { const pg::Value old = pg::aot::elem(vm, " + list + ", " + index + "); pg::aot::setIndexed(vm, " + list + ", " + index + ", " + boxed(value) + "); return old; }())", "val")
+        return wrapped(s, val("([&]() -> pg::Value { const pg::Value old = pg::aot::elem(vm, " + list + ", " + index + "); pg::aot::setIndexed(vm, " + list + ", " + index + ", " + boxed(value) + "); return old; }())", "val"))
     }
-    return val("pg::aot::setIndexed(vm, " + list + ", " + index + ", " + boxed(value) + ")", "val")
+    return wrapped(s, val("pg::aot::setIndexed(vm, " + list + ", " + index + ", " + boxed(value) + ")", "val"))
 }
 
 fun listCall(e, args)
@@ -1066,20 +1200,20 @@ fun forIn(s, depth, out)
         push(out, indent(depth + 2) + "pg::aot::line = " + toString(s.line) + ";")
     }
 
-    // The element as the key's type: every element is of it (a specifier converted them, compiled
-    // writes keep them so)
+    // The element as the key's type, checked: a list may also have entered under another type nested
+    // in a table (no distinctness check reaches there), so a bit cast could read a none or a pointer
     var element = ""
     if (kind == "float")
     {
-        element = "pg::AS_DOUBLE(" + read + ")"
+        element = "pg::aot::floatOf(vm, " + read + ", pg::aot::Op::Add)"
     }
     if (kind == "int")
     {
-        element = "pg::AS_INT(" + read + ")"
+        element = "pg::aot::intOf(vm, " + read + ", pg::aot::Op::Add)"
     }
     if (kind == "bool")
     {
-        element = "pg::AS_BOOL(" + read + ")"
+        element = "pg::aot::boolOf(vm, " + read + ")"
     }
     if (kind == "ref")
     {
@@ -1193,6 +1327,7 @@ fun defineFunction(f, out)
     CURRENT = f
     push(out, "    " + signature(f))
     push(out, "    {")
+    push(out, "        const pg::aot::Frame frame(vm);")
 
     // A const of the file or a native variable (PI): the only globals the pass types, never written
     // while a native runs, so each is read once here

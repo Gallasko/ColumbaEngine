@@ -173,13 +173,78 @@ namespace pg
 
                 walk(f.body);
 
+                // Where the local may be read without handing the list on: an element read or write, a
+                // list method's list, a walk. Read anywhere else (`var zs = ys`, `t.l = ys`, `g(ys)`), the
+                // list has another name, which may be the one walked
+                std::set<const Expression*> keptHere;
+
+                auto keep = [&](const ExprPtr& e) {
+                    if (e and e->kind() == AstKind::Var)
+                        keptHere.insert(e.get());
+                };
+
                 ast::eachExpr(f.body, [&](const ExprPtr& e) {
-                    if (e->kind() != AstKind::Assign)
+                    switch (e->kind())
+                    {
+                        case AstKind::IndexGet: keep(std::static_pointer_cast<IndexGet>(e)->object); return;
+                        case AstKind::IndexSet: keep(std::static_pointer_cast<IndexSet>(e)->object); return;
+
+                        case AstKind::CallExpression:
+                        {
+                            auto call = std::static_pointer_cast<CallExpression>(e);
+                            const CallFact* fact = factOf(in, call.get());
+
+                            if (not fact or fact->what != CallFact::What::ListNative)
+                                return;
+
+                            if (call->caller and call->caller->kind() == AstKind::Get)
+                                keep(std::static_pointer_cast<Get>(call->caller)->object);
+                            else if (not call->args.empty())
+                                keep(call->args.front());
+                            return;
+                        }
+
+                        default:
+                            return;
+                    }
+                });
+
+                std::function<void(const StatementPtr&)> walks = [&](const StatementPtr& s) {
+                    if (not s)
                         return;
 
+                    if (s->kind() == AstKind::ForInStatement)
+                    {
+                        keep(std::static_pointer_cast<ForInStatement>(s)->iterable);
+                        walks(std::static_pointer_cast<ForInStatement>(s)->body);
+                    }
+                    else if (s->kind() == AstKind::BlockStatement)
+                    {
+                        for (auto statements = std::static_pointer_cast<BlockStatement>(s)->statements; not statements.empty(); statements.pop())
+                            walks(statements.front());
+                    }
+                    else if (s->kind() == AstKind::IfStatement)
+                    {
+                        walks(std::static_pointer_cast<IfStatement>(s)->thenBranch);
+                        walks(std::static_pointer_cast<IfStatement>(s)->elseBranch);
+                    }
+                    else if (s->kind() == AstKind::WhileStatement)
+                        walks(std::static_pointer_cast<WhileStatement>(s)->body);
+                    else if (s->kind() == AstKind::ForStatement)
+                        walks(std::static_pointer_cast<ForStatement>(s)->body);
+                };
+
+                walks(f.body);
+
+                ast::eachExpr(f.body, [&](const ExprPtr& e) {
                     const auto it = in.localKeys.find(e.get());
 
-                    if (it != in.localKeys.end() and it->second == key and not isLiteral(std::static_pointer_cast<Assign>(e)->expr))
+                    if (it == in.localKeys.end() or it->second != key)
+                        return;
+
+                    if (e->kind() == AstKind::Assign and not isLiteral(std::static_pointer_cast<Assign>(e)->expr))
+                        fresh = false;
+                    else if (e->kind() == AstKind::Var and not keptHere.count(e.get()))
                         fresh = false;
                 });
 

@@ -31,6 +31,9 @@ namespace pg
             // Removes the pair, when there (the tests' own registrations)
             void remove(const std::string& name, const std::string& hash);
 
+            // Some C++ is registered under this name, whatever its hash (a stale build)
+            bool hasName(const std::string& name) const;
+
             // nullptr when the pair is not registered, or the registry is off
             const NativeFn* find(const std::string& name, const std::string& hash) const;
 
@@ -41,6 +44,7 @@ namespace pg
         private:
             mutable std::mutex mutex;
             std::unordered_map<std::string, NativeFn> natives;  // name + '\0' + hash
+            std::unordered_map<std::string, int> names;        // how many hashes a name is registered under
             bool on = true;
         };
     }

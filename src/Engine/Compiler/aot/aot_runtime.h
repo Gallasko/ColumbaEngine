@@ -19,9 +19,11 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <initializer_list>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace pg
@@ -33,6 +35,42 @@ namespace pg
 
         // Throws std::runtime_error(message)
         [[noreturn]] void fail(const std::string& message);
+
+        // How deep the generated functions running now call each other
+        inline thread_local int depth = 0;
+
+        // What each generated function holds while it runs:
+        // - its depth, which with the VM's frames may not pass FRAMES_MAX: the VM's own "Stack
+        //   overflow", where the C++ stack would otherwise run out and the process die;
+        // - its caller's line, given back as it returns, so an error after the call names the
+        //   caller's statement. Not on an error: the line of the failing statement stays
+        class Frame
+        {
+        public:
+            explicit Frame(VM* vm) : savedLine(line), exceptions(std::uncaught_exceptions())
+            {
+                if (++depth + vm->frameCount >= static_cast<int>(FRAMES_MAX))
+                {
+                    --depth;
+                    fail("Stack overflow");
+                }
+            }
+
+            Frame(const Frame&) = delete;
+            Frame& operator=(const Frame&) = delete;
+
+            ~Frame()
+            {
+                --depth;
+
+                if (std::uncaught_exceptions() == exceptions)
+                    line = savedLine;
+            }
+
+        private:
+            int savedLine;
+            int exceptions;
+        };
 
         // ---- Out of line: the VM's own paths, never taken by a hot loop that does not fail
 
@@ -94,6 +132,10 @@ namespace pg
         {
             return IS_INT(v) ? AS_INT(v) : intOfSlow(vm, v, op);
         }
+
+        // A bool where one is needed (a for-in's element): the VM's truthiness is not a conversion
+        [[gnu::noinline]] bool boolOfSlow(VM* vm, Value v);
+        inline bool boolOf(VM* vm, Value v) { return IS_BOOL(v) ? AS_BOOL(v) : boolOfSlow(vm, v); }
 
         inline bool equalV(VM* vm, Value a, Value b) { return isValueTrue(vm->equalsValues(a, b)); }
         inline bool truthy(VM*, Value v) { return isValueTrue(v); }

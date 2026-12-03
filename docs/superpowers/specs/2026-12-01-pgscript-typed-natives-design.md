@@ -504,7 +504,17 @@ skips the boxed call path. That table lives with the emitter (section 6).
   functions it calls, resizes a list that may be the walked one) or `resized`. A stable walk reads
   the size and where the elements are once (`ListView`); a resized one reads the size once and each
   element through `walkAt`, whose past-the-end is `op_table_at`'s `Vector index out of bounds` (what
-  the VM raises when the body pops the list it walks; the typer's element type is sound).
+  the VM raises when the body pops the list it walks). A local counts as fresh (a list of its own,
+  not the walked one) only when every value it holds is a list literal and it is never read as a
+  bare value (`var zs = ys`, `t.l = ys`, `g(ys)`). Elements are read checked (`floatOf`, `intOf`,
+  `boolOf`): a list can enter both at the top and nested in a table under another type, which phase
+  1's distinctness check does not see; the interpreter then goes on with the other type, the C++
+  raises `a float where an int is needed` (a divergence kept, never a misread).
+- **Order.** Where one operand or argument has an effect another could see, the generated code
+  binds them in order in a braced `std::tuple` (left to right, as the VM). **Depth and lines.**
+  Each generated function holds a `pg::aot::Frame`: past the VM's FRAMES_MAX with the VM's frames it
+  raises `Stack overflow`, and on return it gives the caller its line back. **A stale build** (C++
+  under the name, another hash) is a warning, not only an info line.
 - **Lines.** `aot::line` is written only before a statement that can raise; a native's error is the
   VM's message, then `[line <n>] in native fun '<f>'`.
 - **What leaves a native interpreted, with a warning, rather than refusing the compile:** a node the
@@ -514,8 +524,8 @@ skips the boxed call path. That table lives with the emitter (section 6).
   that is not a list or a table, a for-in over a table or a string, a compound write into an element
   whose list or index is not a local or a literal, a list argument of another type than a
   compiled-along function's list specifier.
-- **Speed** (`aot_natives_bench`, `/benchmark/aot_experiment/README.md`): pi 13.2x, matmul 7.6x,
-  boids 4.0x over the O3 interpreter, against the hand-written 24.5x, 9.5x, 5.8x. The goal (within
+- **Speed** (`aot_natives_bench`, `/benchmark/aot_experiment/README.md`): pi 13.0x, matmul 7.6x,
+  boids 3.8x (after the final review's fixes) over the O3 interpreter, against the hand-written 24.5x, 9.5x, 5.8x. The goal (within
   20%) is missed on pi and boids. pi's causes, measured: an int divisor taken through `divF`'s
   almost-zero test, and `pi` kept on the stack inside the entry's `try`.
 - **The `.sz` format** carries every string the tests tried but one with a newline, which
