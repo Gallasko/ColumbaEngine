@@ -58,6 +58,8 @@ namespace pg
             "[int|string]",
             {Param("{any}"), Param("(int|string,int|string)->any?", Reads, CalledWith(keysOf(0), DuringCall))},
         };
+        // sort's overload for a list proved to hold numbers only, no function to order them by
+        static inline const NativeSpec sortNumbers{"[int|float]", {Param("[int|float]", Reorders | Returned)}};
         static inline const NativeSpec removeAtSpec{"<T> T", {Param("[T]", Reads | WritesElements), Param("int")}, NoFlag, entryOf(0)};
 
         AlgorithmModule()
@@ -81,6 +83,7 @@ namespace pg
             addNativeFunction("pop", nativePop, {popSpec});
             addNativeFunction("insert", nativeInsert, {insertSpec});
             addNativeFunction("sort", nativeSort, {sortList, sortTable});
+            addOverload("sort", nativeSortNumbers, {sortNumbers});
             addNativeFunction("removeAt", nativeRemoveAt, {removeAtSpec});
         }
 
@@ -805,6 +808,18 @@ namespace pg
             {
                 std::stable_sort(vec->fields.begin(), vec->fields.end(), [&](const Value& a, const Value& b) { return std::string(vm->asString(a)) < std::string(vm->asString(b)); });
             }
+            return vm->retainValue(args[0]);
+        }
+
+        // sort(list) where the compiler proved the list holds numbers only (NativeOverloadsPass): ordered
+        // as sort orders numbers, stable, by their values as doubles, with no scan of what it holds
+        static Value nativeSortNumbers(VM* vm, int, Value* args)
+        {
+            ObjVector* vec = vm->asVector(args[0]);
+            auto valueOf = [](const Value& v) { return IS_INT(v) ? static_cast<double>(AS_INT(v)) : AS_DOUBLE(v); };
+
+            std::stable_sort(vec->fields.begin(), vec->fields.end(), [&](const Value& a, const Value& b) { return valueOf(a) < valueOf(b); });
+
             return vm->retainValue(args[0]);
         }
 

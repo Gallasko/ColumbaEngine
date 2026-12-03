@@ -94,6 +94,7 @@ namespace
 #include "Compiler/ast/pass/function_inlining.h"
 #include "Compiler/ast/pass/length_hoisting.h"
 #include "Compiler/ast/pass/list_methods.h"
+#include "Compiler/ast/pass/native_overloads.h"
 #include "Compiler/ast/pass/row_hoisting.h"
 #include "Compiler/ast/pass/run_once.h"
 #include "Compiler/ast/pass/program_consts.h"
@@ -1187,6 +1188,11 @@ namespace pg
             // conditions next, on the tests as they were written.
             vm.addAstPass(std::make_unique<EntityLoopLoweringPass>());
             vm.addAstPass(std::make_unique<FunctionInliningPass>());
+
+            // A native's call to its overload where the arguments are proved: on the calls inlining
+            // left, before anything moves them
+            vm.addAstPass(std::make_unique<NativeOverloadsPass>());
+
             vm.addAstPass(std::make_unique<UselessStatementsPass>());
             vm.addAstPass(std::make_unique<SettledConditionsPass>());
             vm.addAstPass(std::make_unique<StaticLoopEvaluationPass>());

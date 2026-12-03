@@ -2,11 +2,13 @@
 
 #include "Compiler/vm.h"
 #include "Compiler/native_spec.h"
+#include "Compiler/module_cache.h"
 #include "Compiler/ast/analysis/native_facts.h"
 #include "Compiler/ast/analysis/ssa.h"
 #include "Compiler/ast/analysis/typer.h"
 #include "Compiler/ast/pass/program_view.h"
 #include "Compiler/ast/pass/effects.h"
+#include "Compiler/ast/pass/native_overloads.h"
 #include "ECS/entitysystem.h"
 #include "Interpreter/lexer.h"
 #include "Interpreter/parser.h"
@@ -16,9 +18,13 @@
 
 #include "../../mocklogger.h"
 
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <queue>
+#include <regex>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -721,6 +727,319 @@ namespace pg
             ASSERT_TRUE(sort.has_value());
             EXPECT_EQ(ProgramTypes::instantiate(*sort, {Type::listOf(Type::of(Type::Int))})->text(), "[int]");
             EXPECT_FALSE(ProgramTypes::instantiate(*sort, {}).has_value());
+        }
+
+        namespace
+        {
+            // The errors a run logged
+            std::string overloadRunErrors;
+
+            struct OverloadErrorCollector : public Logger::LogSink
+            {
+                virtual void processLog(const Logger::Info& info) override
+                {
+                    if (info.level == Logger::InfoLevel::error)
+                        overloadRunErrors += info.message + "\n";
+                }
+            };
+
+            // A list as text: [1, 2.000000, 3]
+            const std::string ShowList =
+                "import \"string\"\n"
+                "fun show(xs) { var out = \"[\"\nvar first = true\n"
+                "for (var v : xs) { if (not first) { out = out + \", \" }\nout = out + toString(v)\nfirst = false }\n"
+                "return out + \"]\" }\n";
+
+            // The worked example: a list of ints the function makes, pushed an int, sorted
+            const std::string WorkedExample =
+                "import \"algorithm\"\n" + ShowList +
+                "fun f() { var xs = [3, 1, 2]\nxs.push(4)\nreturn sort(xs) }\n"
+                "__dprint(show(f()))\n";
+
+            struct OverloadRun
+            {
+                InterpretResult result = InterpretResult::OK;
+                std::string output;
+                std::string errors;
+                bool fHoldsOverload = false;  // the function `f` calls sort@0
+            };
+
+            // The source run at a level, through the game's VM setup and the Ast front end
+            OverloadRun runAt(const std::string& source, VmOptimizationLevel level)
+            {
+                MockLogger<OverloadErrorCollector> logger;
+                overloadRunErrors.clear();
+
+                EntitySystem ecs;
+                ecs.setVMOptimizationLevel(level);
+                ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+                VM vm;
+                ecs.setupVm(vm);
+
+                OverloadRun run;
+                run.result = vm.interpretFromText(source);
+                run.output = vm.testOutput;
+                // Each script compiled is numbered: `<script #4>` in one run is `<script #5>` in the next
+                run.errors = std::regex_replace(overloadRunErrors, std::regex("<script #[0-9]+>"), "<script>");
+
+                const Value f = vm.findGlobal("f");
+
+                if (IS_CLOSURE(f))
+                {
+                    const Chunk& chunk = vm.asClosure(f)->function->chunk;
+
+                    for (const Value& constant : chunk.constants)
+                        run.fHoldsOverload = run.fHoldsOverload or (IS_STRING(constant) and vm.asString(constant, chunk) == overloadName("sort", 0));
+                }
+
+                return run;
+            }
+
+            // What the pass alone does to the source, in a VM set up as the game's
+            struct OverloadPassRun
+            {
+                size_t rewritten = 0;
+                size_t typed = 0;
+            };
+
+            OverloadPassRun passOn(const std::string& source)
+            {
+                MockLogger<MockSink> logger;
+                EntitySystem ecs;
+                VM vm;
+                ecs.setupVm(vm);
+
+                Lexer lexer;
+                lexer.readFromText(source);
+                Parser parser(lexer.getTokens());
+                auto statements = parser.parse();
+                EXPECT_FALSE(parser.hasError()) << source;
+
+                NativeOverloadsPass pass;
+                pass.runPass(&vm, statements);
+
+                return {pass.rewrittenCalls(), pass.programsTyped()};
+            }
+        }
+
+        TEST(NativeOverloads, AProvedIntListGoesToTheOverload)
+        {
+            EXPECT_EQ(passOn(WorkedExample).rewritten, 1u);
+
+            // With a function to order them by, or a list of strings: the general one
+            EXPECT_EQ(passOn("import \"algorithm\"\nfun f() { var xs = [3, 1]\nreturn sort(xs, fun(a, b) { return a > b }) }\n").rewritten, 0u);
+            EXPECT_EQ(passOn("import \"algorithm\"\nfun f() { var xs = [\"b\", \"a\"]\nreturn sort(xs) }\n").rewritten, 0u);
+
+            const OverloadRun plain = runAt(WorkedExample, VmOptimizationLevel::O0);
+            const OverloadRun optimized = runAt(WorkedExample, VmOptimizationLevel::O3);
+
+            EXPECT_EQ(plain.result, InterpretResult::OK) << plain.errors;
+            EXPECT_EQ(optimized.result, InterpretResult::OK) << optimized.errors;
+            EXPECT_EQ(plain.output, "[1, 2, 3, 4]\n");
+            EXPECT_EQ(optimized.output, plain.output);
+
+            // The general function below O2, the overload at O3
+            EXPECT_FALSE(plain.fHoldsOverload);
+            EXPECT_TRUE(optimized.fHoldsOverload);
+        }
+
+        TEST(NativeOverloads, EqualNumbersKeepTheirOrder)
+        {
+            // An empty list and a list of one, proved lists of ints: an int pushed and taken back
+            const std::string source =
+                "import \"algorithm\"\n" + ShowList +
+                "fun mixed() { var xs = [1, 1.0, 2, 1]\nreturn sort(xs) }\n"
+                "fun empty() { var xs = [5]\nxs.pop()\nreturn sort(xs) }\n"
+                "fun one() { var xs = [5]\nreturn sort(xs) }\n"
+                "__dprint(show(mixed()))\n__dprint(show(empty()))\n__dprint(show(one()))\n";
+
+            EXPECT_EQ(passOn(source).rewritten, 3u);
+
+            const OverloadRun plain = runAt(source, VmOptimizationLevel::O0);
+            const OverloadRun optimized = runAt(source, VmOptimizationLevel::O3);
+
+            EXPECT_EQ(plain.result, InterpretResult::OK) << plain.errors;
+            EXPECT_EQ(optimized.result, InterpretResult::OK) << optimized.errors;
+            EXPECT_EQ(plain.output, "[1, 1.000000, 1, 2]\n[]\n[5]\n");
+            EXPECT_EQ(optimized.output, plain.output);
+        }
+
+        TEST(NativeOverloads, AnEscapedListIsNotProved)
+        {
+            const std::string source =
+                "import \"algorithm\"\n"
+                "fun g(v) { v.push(\"a\") }\n"
+                "fun f() { var xs = [2, 1]\ng(xs)\nreturn sort(xs) }\n"
+                "__dprint(f())\n";
+
+            EXPECT_EQ(passOn(source).rewritten, 0u);
+
+            // Held in a table and written through it, kept by the function that made it, or a parameter
+            EXPECT_EQ(passOn("import \"algorithm\"\nfun f() { var xs = [2, 1]\nvar t = {}\nt.k = xs\nt.k.push(\"a\")\nreturn sort(xs) }\n").rewritten, 0u);
+            EXPECT_EQ(passOn("import \"algorithm\"\nvar keep = []\nfun mk() { var l = [2, 1]\nkeep = l\nreturn l }\nfun spoil() { keep.push(\"a\") }\n"
+                             "fun f() { var ys = mk()\nspoil()\nreturn sort(ys) }\n").rewritten, 0u);
+            EXPECT_EQ(passOn("import \"algorithm\"\nfun f(xs) { return sort(xs) }\n").rewritten, 0u);
+
+            const OverloadRun plain = runAt(source, VmOptimizationLevel::O0);
+            const OverloadRun optimized = runAt(source, VmOptimizationLevel::O3);
+
+            EXPECT_EQ(plain.result, InterpretResult::RUNTIME_ERROR);
+            EXPECT_EQ(optimized.result, InterpretResult::RUNTIME_ERROR);
+            EXPECT_NE(plain.errors.find("sort expects all numbers or all strings"), std::string::npos) << plain.errors;
+            EXPECT_EQ(optimized.errors, plain.errors);
+            EXPECT_FALSE(optimized.fHoldsOverload);
+        }
+
+        TEST(NativeOverloads, TheProgramsSortIsLeftAlone)
+        {
+            const std::string source =
+                "import \"algorithm\"\n"
+                "fun sort(x) { return 0 }\n"
+                "fun f() { var xs = [3, 1]\nreturn sort(xs) }\n"
+                "__dprint(f())\n";
+
+            EXPECT_EQ(passOn(source).rewritten, 0u);
+
+            const OverloadRun plain = runAt(source, VmOptimizationLevel::O0);
+            const OverloadRun optimized = runAt(source, VmOptimizationLevel::O3);
+
+            EXPECT_EQ(plain.output, "0\n");
+            EXPECT_EQ(optimized.output, plain.output);
+            EXPECT_FALSE(optimized.fHoldsOverload);
+        }
+
+        TEST(NativeOverloads, NoImportNoRewrite)
+        {
+            const std::string source =
+                "fun f() { var xs = [3, 1, 2]\nxs.push(4)\nreturn sort(xs) }\n"
+                "__dprint(f())\n";
+
+            EXPECT_EQ(passOn(source).rewritten, 0u);
+
+            const OverloadRun plain = runAt(source, VmOptimizationLevel::O0);
+            const OverloadRun optimized = runAt(source, VmOptimizationLevel::O3);
+
+            EXPECT_EQ(optimized.result, InterpretResult::RUNTIME_ERROR);
+            EXPECT_NE(optimized.errors.find("Undefined global variable 'sort'."), std::string::npos) << optimized.errors;
+            EXPECT_EQ(optimized.errors, plain.errors);
+        }
+
+        TEST(NativeOverloads, APgcWithTheOverloadRunsInAFreshVm)
+        {
+            MockLogger<MockSink> logger;
+
+            const std::filesystem::path dir = std::filesystem::temp_directory_path() / ("pg_native_overloads_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
+            std::filesystem::create_directories(dir);
+
+            const std::string script = (dir / "s.pg").string();
+            const std::string pgc = (dir / "s.pgc").string();
+
+            {
+                std::ofstream out(script);
+                out << WorkedExample;
+            }
+
+            {
+                EntitySystem ecs;
+                ecs.setVMOptimizationLevel(VmOptimizationLevel::O3);
+                ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+                VM vm;
+                ecs.setupVm(vm);
+                EXPECT_EQ(vm.interpretFromFile(script, true, pgc), InterpretResult::OK);
+            }
+
+            {
+                std::ifstream in(pgc, std::ios::binary);
+                const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                EXPECT_NE(bytes.find(overloadName("sort", 0)), std::string::npos);
+            }
+
+            EntitySystem ecs;
+            VM vm;
+            ecs.setupVm(vm);
+            EXPECT_EQ(vm.interpretFromBytecodeFile(pgc), InterpretResult::OK);
+            EXPECT_EQ(vm.testOutput, "[1, 2, 3, 4]\n");
+
+            std::filesystem::remove_all(dir);
+        }
+
+        TEST(NativeOverloads, AModuleFollowsTheProgramItIsImportedBy)
+        {
+            // A module's sort is the program's own when the script defines one: the module compiled
+            // under another program, with the overload, is not taken from the cache
+            MockLogger<MockSink> logger;
+            modulecache::clear();
+
+            const std::filesystem::path dir = std::filesystem::temp_directory_path() / ("pg_native_overloads_module_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
+            std::filesystem::create_directories(dir);
+
+            const auto write = [&dir](const std::string& name, const std::string& text) {
+                std::ofstream out(dir / name, std::ios::trunc);
+                out << text;
+            };
+
+            write("lib.pg", "import \"algorithm\"\nfun f() { var xs = [3, 1, 2]\nreturn sort(xs) }\n");
+            write("a.pg", "import \"lib\"\n__dprint(f()[0])\n");
+            write("b.pg", "import \"lib\"\nfun sort(x) { return [0] }\n__dprint(f()[0])\n");
+
+            // What it printed, and whether the module's `f` calls the overload
+            const auto run = [&dir](const std::string& name, VmOptimizationLevel level) {
+                EntitySystem ecs;
+                ecs.setVMOptimizationLevel(level);
+                ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+                VM vm;
+                ecs.setupVm(vm);
+                EXPECT_EQ(vm.interpretFromFile((dir / name).string()), InterpretResult::OK) << name;
+
+                bool overload = false;
+                const Value f = vm.findGlobal("f");
+
+                if (IS_CLOSURE(f))
+                {
+                    const Chunk& chunk = vm.asClosure(f)->function->chunk;
+
+                    for (const Value& constant : chunk.constants)
+                        overload = overload or (IS_STRING(constant) and vm.asString(constant, chunk) == overloadName("sort", 0));
+                }
+
+                return vm.testOutput + (overload ? "overload" : "");
+            };
+
+            EXPECT_EQ(run("a.pg", VmOptimizationLevel::O3), "1\noverload");
+            EXPECT_EQ(run("b.pg", VmOptimizationLevel::O3), "0\n");
+            EXPECT_EQ(run("b.pg", VmOptimizationLevel::O0), "0\n");
+
+            // The same program again takes what it compiled
+            const size_t taken = modulecache::counts().taken;
+            EXPECT_EQ(run("a.pg", VmOptimizationLevel::O3), "1\noverload");
+            EXPECT_EQ(modulecache::counts().taken, taken + 1);
+
+            std::filesystem::remove_all(dir);
+            modulecache::clear();
+        }
+
+        TEST(NativeOverloads, NoOverloadedCallTypesNothing)
+        {
+            const std::string source =
+                "import \"algorithm\"\n"
+                "fun f() { var xs = [3, 1]\nxs.push(2)\nreturn len(xs) }\n"
+                "__dprint(f())\n";
+
+            const OverloadPassRun none = passOn(source);
+            EXPECT_EQ(none.rewritten, 0u);
+            EXPECT_EQ(none.typed, 0u);
+
+            EXPECT_EQ(passOn(WorkedExample).typed, 1u);
+
+            // A sort in top-level code only: no function to type
+            EXPECT_EQ(passOn("import \"algorithm\"\nvar xs = [3, 1]\n__dprint(len(sort(xs)))\n").typed, 0u);
+
+            const OverloadRun plain = runAt(source, VmOptimizationLevel::O0);
+            const OverloadRun optimized = runAt(source, VmOptimizationLevel::O3);
+
+            EXPECT_EQ(plain.output, "3\n");
+            EXPECT_EQ(optimized.output, plain.output);
         }
     }
 }

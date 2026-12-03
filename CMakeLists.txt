@@ -275,6 +275,7 @@ set(MINIMAL_ENGINESOURCE
     src/Engine/Compiler/ast/pass/length_hoisting.cpp
     src/Engine/Compiler/ast/pass/list_methods.cpp
     src/Engine/Compiler/ast/pass/loop_ownership.cpp
+    src/Engine/Compiler/ast/pass/native_overloads.cpp
     src/Engine/Compiler/ast/pass/row_hoisting.cpp
     src/Engine/Compiler/ast/pass/program_view.cpp
     src/Engine/Compiler/ast/pass/run_once.cpp
@@ -396,6 +397,7 @@ set(ENGINESOURCE
     src/Engine/Compiler/ast/pass/length_hoisting.cpp
     src/Engine/Compiler/ast/pass/list_methods.cpp
     src/Engine/Compiler/ast/pass/loop_ownership.cpp
+    src/Engine/Compiler/ast/pass/native_overloads.cpp
     src/Engine/Compiler/ast/pass/row_hoisting.cpp
     src/Engine/Compiler/ast/pass/program_view.cpp
     src/Engine/Compiler/ast/pass/run_once.cpp
