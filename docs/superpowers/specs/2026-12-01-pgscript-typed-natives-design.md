@@ -476,6 +476,55 @@ skips the boxed call path. That table lives with the emitter (section 6).
 - **Errors.** A runtime error raised in a native reaches the VM as a native's error does today, with
   the file:line of the failing expression in its message.
 
+**Phase 3 as built (2026-12-03).** Plan: `/docs/superpowers/plans/2026-12-01-typed-natives-phase3-cpp.md`
+(commits 4fcd259d..8efa9b30). Where the code says more than, or other than, sections 6–7:
+- **The typed AST is `.sz`, not JSON** (the user's rule), `AotVersion` 1, written by
+  `/src/Engine/Compiler/aot/typed_sz.{h,cpp}` and read by the `sz` PgScript module
+  (`/src/Engine/Helpers/szmodule.{h,cpp}`: `parse`, `stringify`, `check`; a class in `__className`).
+  `PgCompilerBootstrap --typed-natives <file>` writes it.
+- **The registry key is (name, hash), not (script path, name, hash).** The `Native` holds no file
+  name: the path a script was reached by (the build's, the game's, `<script>`) changed the hash, and
+  nothing swapped. The hash is FNV-1a 64 of the `Native` text without its `hash`. It covers lines
+  and every reached function; native signatures and the generator's version are not in it
+  (`AotVersion` stands for a change of the typed AST's meaning).
+- **The op** is `OP_Native_Or_Closure` (`[closure, name, hash]` → the native or the closure),
+  emitted by `AstCompiler::emitNativeSwap` after the closure, before the define, in both define
+  paths. It logs `native fun '<f>': C++` or `... interpreted (no C++ for it)` at info level. Its
+  handler is in `aot/registry.cpp`; `AotRegistry::setEnabled(false)` is the tests' interpreted run.
+- **The helpers** are `/src/Engine/Compiler/aot/aot_runtime.h`: ints (`addI` `subI` `mulI` `divI`
+  `modI` `negI`), floats (`divF` `modF` `eqF` `neF`), boxed operands (`floatOf` `intOf` `equalV`
+  `truthy` `compareV` `applyV`), lists (`elem` `walkAt` `setElem` `setIndexed` `push` `pushed`
+  `length` `newList` `ListView`), tables (`tableGet` `tableSet` `fieldGet` `fieldSet` `newTable`),
+  `global`, `Ref`, `convertArg` `checkDistinct` `toIntChecked`, `f64` `makeString` `postStep`
+  `callNative`, `line` and `fail`. A slow path calls the VM's own `*Values` function.
+- **The generator** is `/tools/gen_natives.pg`; the build step `pg_typed_natives` is
+  `/cmake/typed_natives.cmake`; `test_aot` runs each script of `/test/pgcompiler/aot/scripts`
+  with its C++ and without (17 tests).
+- **For-in walks.** The typed AST marks a for-in over a list `stable` (nothing in its body, or the
+  functions it calls, resizes a list that may be the walked one) or `resized`. A stable walk reads
+  the size and where the elements are once (`ListView`); a resized one reads the size once and each
+  element through `walkAt`, whose past-the-end is `op_table_at`'s `Vector index out of bounds` (what
+  the VM raises when the body pops the list it walks; the typer's element type is sound).
+- **Lines.** `aot::line` is written only before a statement that can raise; a native's error is the
+  VM's message, then `[line <n>] in native fun '<f>'`.
+- **What leaves a native interpreted, with a warning, rather than refusing the compile:** a node the
+  typed AST has no form for (`__dprint`, which the typer does not type). New refusal: a native
+  reading or writing a table when the program names a metamethod.
+- **Not written yet (a generator error):** `++`/`--` on a global, an index or field of something
+  that is not a list or a table, a for-in over a table or a string, a compound write into an element
+  whose list or index is not a local or a literal, a list argument of another type than a
+  compiled-along function's list specifier.
+- **Speed** (`aot_natives_bench`, `/benchmark/aot_experiment/README.md`): pi 13.2x, matmul 7.6x,
+  boids 4.0x over the O3 interpreter, against the hand-written 24.5x, 9.5x, 5.8x. The goal (within
+  20%) is missed on pi and boids. pi's causes, measured: an int divisor taken through `divF`'s
+  almost-zero test, and `pi` kept on the stack inside the entry's `try`.
+- **The `.sz` format** carries every string the tests tried but one with a newline, which
+  `sz.stringify` refuses. The engine's reader gives a class name with extra characters
+  (`parseString` takes `substr(pos, endPos - 1)`, not `endPos - pos`): `"SaveData {"`, and one
+  character short at indent 0. The module and the tests cut it; the reader is unchanged.
+- **Found on the way, not fixed:** the interpreter keeps a few objects for each run that ends in a
+  runtime error (5 for `failing_loop.pg`); the C++ adds none to it.
+
 ### 8. Same behaviour
 
 The experiment found every rule that must hold for results to be bit-identical. The emitter and
