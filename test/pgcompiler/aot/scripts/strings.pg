@@ -1,0 +1,13 @@
+// A string literal pasted between quotes: a tab, quotes, a newline
+native fun text(): string
+{
+    return "tab\there \"quoted\"\n"
+}
+
+native fun joined(a: string, b: string): string
+{
+    return a + ", " + b
+}
+
+__dprint(text())
+__dprint(joined("left", "right"))

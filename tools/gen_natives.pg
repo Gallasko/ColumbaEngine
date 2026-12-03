@@ -1,0 +1,1130 @@
+// gen_natives.pg - the C++ of each native fun, from the typed AST the compile wrote in .sz.
+//
+//   PgCompilerBootstrap tools/gen_natives.pg <in.sz> <out.cpp> <stem>
+//
+// The typed AST's nodes are the table "The .sz typed AST" of
+// /docs/superpowers/plans/2026-12-01-typed-natives-phase3-cpp.md; the C++ calls
+// /src/Engine/Compiler/aot/aot_runtime.h, which keeps the VM's rules. One file is written:
+//   - the includes, then each specifier's type resolved once (type_<k>);
+//   - per native, every Function declared, then defined (calls compile in any order);
+//   - per native, its entry (the specifiers' conversions, the call, the result boxed, the line on
+//     an error), and its registration by (name, hash).
+// A node it cannot write is an error naming the native and the line: the file then holds an
+// #error with it, so the build stops there instead of running anything stale.
+
+import "sz" as sz
+import "file"
+import "string"
+import "algorithm"
+import "os" as os
+
+// ---- What is being written
+
+var PROBLEMS = []
+var TYPE_NAMES = {}     // specifier text -> type_<k>
+var TYPE_TEXTS = []     // in the order met
+var FUNCTIONS = {}      // id -> Function node, of the native being written
+var PREFIX = ""         // n<i>_: a function reached by two natives is written once for each
+var NATIVE = ""         // the native fun being written, for problems
+var CURRENT = none      // the Function being written
+
+fun problem(line, what)
+{
+    push(PROBLEMS, "native fun '" + NATIVE + "', line " + toString(line) + ": " + what)
+}
+
+// ---- Types
+
+// "int", "float", "bool", "none", or "ref" for anything a VM value holds (a string, a list, T?)
+fun kindOf(t)
+{
+    if (t == "int" or t == "float" or t == "bool" or t == "none")
+    {
+        return t
+    }
+    return "ref"
+}
+
+fun cxxType(kind)
+{
+    if (kind == "int")
+    {
+        return "int64_t"
+    }
+    if (kind == "float")
+    {
+        return "double"
+    }
+    if (kind == "bool")
+    {
+        return "bool"
+    }
+    if (kind == "none")
+    {
+        return "void"
+    }
+    return "pg::aot::Ref"
+}
+
+// The type without its `?`
+fun baseOf(t)
+{
+    if (endsWith(t, "?"))
+    {
+        return substring(t, 0, strlen(t) - 1)
+    }
+    return t
+}
+
+fun typeName(spec)
+{
+    var known = TYPE_NAMES[spec]
+    if (typeOf(known) == "string")
+    {
+        return known
+    }
+    var name = "type_" + toString(len(TYPE_TEXTS))
+    TYPE_NAMES[spec] = name
+    push(TYPE_TEXTS, spec)
+    return name
+}
+
+fun localName(key)
+{
+    return "l_" + replace(key, "#", "_")
+}
+
+fun functionName(id)
+{
+    return PREFIX + id
+}
+
+fun localType(key)
+{
+    for (var l : CURRENT.locals)
+    {
+        if (l.key == key)
+        {
+            return l["type"]
+        }
+    }
+    return "unknown"
+}
+
+// ---- Values: {code, kind}
+
+fun val(code, kind)
+{
+    var v = {}
+    v.code = code
+    v.kind = kind
+    return v
+}
+
+// The value as a VM Value: boxed, or a ref's own (borrowed)
+fun boxed(v)
+{
+    if (v.kind == "int")
+    {
+        return "pg::makeIntValue(" + v.code + ")"
+    }
+    if (v.kind == "float")
+    {
+        return "pg::makeDoubleValue(" + v.code + ")"
+    }
+    if (v.kind == "bool")
+    {
+        return "pg::makeBoolValue(" + v.code + ")"
+    }
+    return "(" + v.code + ").get()"
+}
+
+// `v` as a value of `kind`; `op` names the operation whose error a boxed operand raises
+fun asKind(v, kind, op, line)
+{
+    if (v.kind == kind)
+    {
+        return v.code
+    }
+    if (kind == "ref")
+    {
+        return "pg::aot::Ref::owned(vm, " + boxed(v) + ")"
+    }
+    if (kind == "float" and v.kind == "int")
+    {
+        return "static_cast<double>(" + v.code + ")"
+    }
+    if (kind == "int" and v.kind == "float")
+    {
+        return "pg::aot::toIntChecked(" + v.code + ")"
+    }
+    if (kind == "float" and v.kind == "ref")
+    {
+        return "pg::aot::floatOf(vm, (" + v.code + ").get(), pg::aot::Op::" + op + ")"
+    }
+    if (kind == "int" and v.kind == "ref")
+    {
+        return "pg::aot::intOf(vm, (" + v.code + ").get(), pg::aot::Op::" + op + ")"
+    }
+    if (kind == "bool")
+    {
+        return "pg::aot::truthy(vm, " + boxed(v) + ")"
+    }
+    problem(line, "a " + v.kind + " where a " + kind + " is needed")
+    return "{}"
+}
+
+// ---- Can a statement or an expression raise? Only then does it write its line
+
+fun canFail(node)
+{
+    if (typeOf(node) != "table")
+    {
+        return false
+    }
+    var c = node.__className
+    if (c == "Int" or c == "Float" or c == "Bool" or c == "None" or c == "Local" or c == "String")
+    {
+        return false
+    }
+    if (c == "Binary")
+    {
+        var op = node.op
+        var l = kindOf(node.l.t)
+        var r = kindOf(node.r.t)
+        var numbers = (l == "int" or l == "float") and (r == "int" or r == "float")
+        if (op == "/" or op == "%")
+        {
+            return true
+        }
+        if (op == "+" or op == "-" or op == "*")
+        {
+            // Int arithmetic overflows; float arithmetic never raises
+            if (not numbers or kindOf(node.t) == "int")
+            {
+                return true
+            }
+            return canFail(node.l) or canFail(node.r)
+        }
+        // A comparison of numbers or bools never raises
+        if (not numbers and not (l == "bool" and r == "bool"))
+        {
+            return true
+        }
+        return canFail(node.l) or canFail(node.r)
+    }
+    if (c == "Logic")
+    {
+        return canFail(node.l) or canFail(node.r)
+    }
+    if (c == "Unary")
+    {
+        if (node.op == "-" and kindOf(node.t) != "float")
+        {
+            return true
+        }
+        return canFail(node.e)
+    }
+    if (c == "Assign")
+    {
+        var target = kindOf(localType(node.key))
+        if (target == "int" and kindOf(node.value.t) == "float")
+        {
+            return true
+        }
+        return canFail(node.value)
+    }
+    if (c == "Incr")
+    {
+        return kindOf(node.t) != "float"
+    }
+    if (c == "Expr")
+    {
+        return canFail(node.e)
+    }
+    if (c == "Var")
+    {
+        if (node.value == none)
+        {
+            return false
+        }
+        var target = kindOf(node["type"])
+        if (target == "int" and kindOf(node.value.t) != "int")
+        {
+            return true
+        }
+        return canFail(node.value)
+    }
+    if (c == "Return")
+    {
+        return canFail(node.value)
+    }
+    return true
+}
+
+// ---- Expressions
+
+fun arithmeticOp(op)
+{
+    if (op == "+")
+    {
+        return "Add"
+    }
+    if (op == "-")
+    {
+        return "Sub"
+    }
+    if (op == "*")
+    {
+        return "Mul"
+    }
+    if (op == "/")
+    {
+        return "Div"
+    }
+    return "Mod"
+}
+
+fun orderOp(op)
+{
+    if (op == "<")
+    {
+        return "Less"
+    }
+    if (op == "<=")
+    {
+        return "LessEqual"
+    }
+    if (op == ">")
+    {
+        return "Greater"
+    }
+    return "GreaterEqual"
+}
+
+fun binary(e)
+{
+    var op = e.op
+    var t = kindOf(e.t)
+    var l = expression(e.l)
+    var r = expression(e.r)
+    var lt = baseOf(e.l.t)
+    var rt = baseOf(e.r.t)
+
+    if (op == "+" or op == "-" or op == "*" or op == "/" or op == "%")
+    {
+        var name = arithmeticOp(op)
+        if (t == "int")
+        {
+            var a = asKind(l, "int", name, e.line)
+            var b = asKind(r, "int", name, e.line)
+            if (op == "+")
+            {
+                return val("pg::aot::addI(" + a + ", " + b + ")", "int")
+            }
+            if (op == "-")
+            {
+                return val("pg::aot::subI(" + a + ", " + b + ")", "int")
+            }
+            if (op == "*")
+            {
+                return val("pg::aot::mulI(" + a + ", " + b + ")", "int")
+            }
+            if (op == "/")
+            {
+                return val("pg::aot::divI(vm, " + a + ", " + b + ")", "int")
+            }
+            return val("pg::aot::modI(vm, " + a + ", " + b + ")", "int")
+        }
+        if (t == "float")
+        {
+            var a = asKind(l, "float", name, e.line)
+            var b = asKind(r, "float", name, e.line)
+            if (op == "/")
+            {
+                return val("pg::aot::divF(vm, " + a + ", " + b + ")", "float")
+            }
+            if (op == "%")
+            {
+                return val("pg::aot::modF(vm, " + a + ", " + b + ")", "float")
+            }
+            return val("(" + a + " " + op + " " + b + ")", "float")
+        }
+        // A string's +, or what the C++ has no kind for: the VM's own operation
+        return val("pg::aot::applyV(vm, " + boxed(l) + ", " + boxed(r) + ", pg::aot::Op::" + name + ")", "ref")
+    }
+
+    var ints = lt == "int" and rt == "int"
+    var numbers = (lt == "int" or lt == "float") and (rt == "int" or rt == "float")
+
+    if (op == "==" or op == "!=")
+    {
+        if (ints or (lt == "bool" and rt == "bool"))
+        {
+            return val("(" + asKind(l, kindOf(lt), "Add", e.line) + " " + op + " " + asKind(r, kindOf(rt), "Add", e.line) + ")", "bool")
+        }
+        if (numbers)
+        {
+            var f = "pg::aot::eqF("
+            if (op == "!=")
+            {
+                f = "pg::aot::neF("
+            }
+            return val(f + asKind(l, "float", "Add", e.line) + ", " + asKind(r, "float", "Add", e.line) + ")", "bool")
+        }
+        var test = "pg::aot::equalV(vm, " + boxed(l) + ", " + boxed(r) + ")"
+        if (op == "!=")
+        {
+            test = "(not " + test + ")"
+        }
+        return val(test, "bool")
+    }
+
+    // Orderings
+    var name = orderOp(op)
+    if (ints)
+    {
+        return val("(" + asKind(l, "int", name, e.line) + " " + op + " " + asKind(r, "int", name, e.line) + ")", "bool")
+    }
+    if (numbers)
+    {
+        return val("(" + asKind(l, "float", name, e.line) + " " + op + " " + asKind(r, "float", name, e.line) + ")", "bool")
+    }
+    return val("pg::aot::compareV(vm, " + boxed(l) + ", " + boxed(r) + ", pg::aot::Op::" + name + ")", "bool")
+}
+
+fun logic(e)
+{
+    var t = kindOf(e.t)
+    var l = expression(e.l)
+    var r = expression(e.r)
+
+    if (t == "bool" and l.kind == "bool" and r.kind == "bool")
+    {
+        if (e.op == "and")
+        {
+            return val("(" + l.code + " and " + r.code + ")", "bool")
+        }
+        return val("(" + l.code + " or " + r.code + ")", "bool")
+    }
+
+    // The value chosen, the left one evaluated once
+    var keep = "not pg::aot::truthy(vm, a.get())"
+    if (e.op == "or")
+    {
+        keep = "pg::aot::truthy(vm, a.get())"
+    }
+    var chosen = val("([&]() -> pg::aot::Ref { pg::aot::Ref a = " + asKind(l, "ref", "Add", e.line) + "; if (" + keep + ") return a; return " + asKind(r, "ref", "Add", e.line) + "; }())", "ref")
+    return val(asKind(chosen, t, "Add", e.line), t)
+}
+
+fun unary(e)
+{
+    var t = kindOf(e.t)
+    var operand = expression(e.e)
+
+    if (e.op == "!")
+    {
+        return val("(not " + asKind(operand, "bool", "Add", e.line) + ")", "bool")
+    }
+    if (t == "int")
+    {
+        return val("pg::aot::negI(" + asKind(operand, "int", "Sub", e.line) + ")", "int")
+    }
+    if (t == "float")
+    {
+        return val("(-" + asKind(operand, "float", "Sub", e.line) + ")", "float")
+    }
+    return val("pg::aot::Ref::owned(vm, vm->negateValue(" + boxed(operand) + "))", "ref")
+}
+
+fun increment(e)
+{
+    if (typeOf(e.key) != "string")
+    {
+        problem(e.line, "++ or -- on a global is not written yet")
+        return val("0", "int")
+    }
+    var name = localName(e.key)
+    var kind = kindOf(localType(e.key))
+    var step = "1"
+    if (kind == "float")
+    {
+        step = "1.0"
+    }
+    if (e.op == "--")
+    {
+        step = "-" + step
+    }
+    if (kind != "int" and kind != "float")
+    {
+        problem(e.line, "++ or -- on a " + localType(e.key))
+        return val("0", "int")
+    }
+    if (e.post)
+    {
+        return val("pg::aot::postStep(" + name + ", " + step + ")", kind)
+    }
+    if (kind == "int")
+    {
+        return val("(" + name + " = pg::aot::addI(" + name + ", " + step + "))", "int")
+    }
+    return val("(" + name + " = " + name + " + " + step + ")", "float")
+}
+
+// The math natives as their C++ bodies compute them (mathmodule.h)
+fun inlineNative(e, args)
+{
+    var name = e.name
+    if (name == "sqrt" or name == "sin" or name == "cos" or name == "tan" or name == "asin" or name == "acos" or name == "atan")
+    {
+        return val("std::" + name + "(" + asKind(args[0], "float", "Add", e.line) + ")", "float")
+    }
+    if (name == "atan2")
+    {
+        return val("std::atan2(" + asKind(args[0], "float", "Add", e.line) + ", " + asKind(args[1], "float", "Add", e.line) + ")", "float")
+    }
+    if (name == "abs" and args[0].kind == "int")
+    {
+        return val("pg::checkedInt(std::abs(" + args[0].code + "))", "int")
+    }
+    if (name == "abs" and args[0].kind == "float")
+    {
+        return val("std::fabs(" + args[0].code + ")", "float")
+    }
+    return none
+}
+
+fun functionNamed(id)
+{
+    var f = FUNCTIONS[id]
+    if (typeOf(f) != "table")
+    {
+        return none
+    }
+    return f
+}
+
+fun call(e)
+{
+    var args = []
+    for (var a : e.args)
+    {
+        push(args, expression(a))
+    }
+    var t = kindOf(e.t)
+
+    if (e.to == "script")
+    {
+        var callee = functionNamed(e.fn)
+        if (callee == none)
+        {
+            problem(e.line, "a call of a function not written: " + e.fn)
+            return val("{}", t)
+        }
+        var given = []
+        var i = 0
+        for (var p : callee.params)
+        {
+            var kind = kindOf(p["type"])
+            if (kind == "ref" and typeOf(p.spec) == "string" and e.args[i].t != p.spec)
+            {
+                problem(e.line, "an argument of type " + e.args[i].t + " for '" + p.key + ": " + p.spec + "' (a conversion in place is not written yet)")
+            }
+            push(given, asKind(args[i], kind, "Add", e.line))
+            i++
+        }
+        var code = functionName(e.fn) + "(vm"
+        for (var g : given)
+        {
+            code = code + ", " + g
+        }
+        return val(code + ")", kindOf(callee.returns))
+    }
+
+    if (e.to == "native")
+    {
+        var inlined = inlineNative(e, args)
+        if (inlined != none)
+        {
+            return val(asKind(inlined, t, "Add", e.line), t)
+        }
+        var code = "pg::aot::callNative(vm, \"" + e.name + "\", {"
+        var first = true
+        for (var a : args)
+        {
+            if (not first)
+            {
+                code = code + ", "
+            }
+            code = code + boxed(a)
+            first = false
+        }
+        var result = val(code + "})", "ref")
+        if (t == "none")
+        {
+            return val(result.code, "ref")
+        }
+        return val(asKind(result, t, "Add", e.line), t)
+    }
+
+    problem(e.line, "a call of the list's " + e.name + " is not written yet")
+    return val("{}", t)
+}
+
+fun expression(e)
+{
+    var c = e.__className
+    var t = kindOf(e.t)
+
+    if (c == "Int")
+    {
+        return val("int64_t{" + toString(e.v) + "}", "int")
+    }
+    if (c == "Float")
+    {
+        return val("pg::aot::f64(0x" + e.bits + "ull)", "float")
+    }
+    if (c == "Bool")
+    {
+        if (e.v)
+        {
+            return val("true", "bool")
+        }
+        return val("false", "bool")
+    }
+    if (c == "String")
+    {
+        return val("pg::aot::makeString(vm, \"" + e.c + "\", sizeof(\"" + e.c + "\") - 1)", "ref")
+    }
+    if (c == "None")
+    {
+        return val("pg::aot::Ref()", "ref")
+    }
+    if (c == "Local")
+    {
+        var held = val(localName(e.key), kindOf(localType(e.key)))
+        // A local narrowed where it is read (`x != none`): unboxed there
+        if (held.kind == t or t == "ref")
+        {
+            return held
+        }
+        return val(asKind(held, t, "Add", e.line), t)
+    }
+    if (c == "Assign")
+    {
+        var kind = kindOf(localType(e.key))
+        var value = expression(e.value)
+        return val("(" + localName(e.key) + " = " + asKind(value, kind, "Add", e.line) + ")", kind)
+    }
+    if (c == "Binary")
+    {
+        return binary(e)
+    }
+    if (c == "Logic")
+    {
+        return logic(e)
+    }
+    if (c == "Unary")
+    {
+        return unary(e)
+    }
+    if (c == "Incr")
+    {
+        return increment(e)
+    }
+    if (c == "Call")
+    {
+        return call(e)
+    }
+    problem(e.line, "a " + c + " is not written yet")
+    return val("{}", t)
+}
+
+// ---- Statements
+
+fun indent(depth)
+{
+    var parts = []
+    var i = 0
+    while (i < depth)
+    {
+        push(parts, "    ")
+        i++
+    }
+    return join(parts, "")
+}
+
+fun lineOf(s, depth, out)
+{
+    if (canFail(s))
+    {
+        push(out, indent(depth) + "pg::aot::line = " + toString(s.line) + ";")
+    }
+}
+
+// The body of a statement in braces: a Block's statements, or the one statement
+fun body(s, depth, out)
+{
+    push(out, indent(depth) + "{")
+    if (s.__className == "Block")
+    {
+        for (var inner : s.body)
+        {
+            statement(inner, depth + 1, out)
+        }
+    }
+    else
+    {
+        statement(s, depth + 1, out)
+    }
+    push(out, indent(depth) + "}")
+}
+
+fun condition(e)
+{
+    return asKind(expression(e), "bool", "Add", e.line)
+}
+
+fun statement(s, depth, out)
+{
+    var c = s.__className
+    var pad = indent(depth)
+
+    if (c == "Block")
+    {
+        body(s, depth, out)
+        return none
+    }
+    if (c == "Expr")
+    {
+        lineOf(s, depth, out)
+        push(out, pad + "(void)(" + expression(s.e).code + ");")
+        return none
+    }
+    if (c == "Var")
+    {
+        lineOf(s, depth, out)
+        var kind = kindOf(s["type"])
+        var init = ""
+        if (s.value == none)
+        {
+            // phase 1: a var without a value is the int 0, converted by its specifier
+            init = asKind(val("int64_t{0}", "int"), kind, "Add", s.line)
+        }
+        else
+        {
+            init = asKind(expression(s.value), kind, "Add", s.line)
+        }
+        push(out, pad + cxxType(kind) + " " + localName(s.key) + " = " + init + ";")
+        // A list or table specifier converts in place where it is declared (phase 1)
+        if (kind == "ref" and typeOf(s.spec) == "string" and (startsWith(s.spec, "[") or startsWith(s.spec, "{")) and s.value != none and s.value.t != s.spec)
+        {
+            push(out, pad + "{ pg::Value converted = " + localName(s.key) + ".get(); pg::aot::convertArg(vm, converted, *" + typeName(s.spec) + "); }")
+        }
+        return none
+    }
+    if (c == "If")
+    {
+        lineOf(s.cond, depth, out)
+        push(out, pad + "if (" + condition(s.cond) + ")")
+        body(s["then"], depth, out)
+        if (s["else"] != none)
+        {
+            push(out, pad + "else")
+            body(s["else"], depth, out)
+        }
+        return none
+    }
+    if (c == "While")
+    {
+        // The condition's line is set where it is tested, each pass
+        push(out, pad + "while (true)")
+        push(out, pad + "{")
+        lineOf(s.cond, depth + 1, out)
+        push(out, indent(depth + 1) + "if (not " + condition(s.cond) + ")")
+        push(out, indent(depth + 2) + "break;")
+        body(s.body, depth + 1, out)
+        push(out, pad + "}")
+        return none
+    }
+    if (c == "For")
+    {
+        push(out, pad + "{")
+        if (s.init != none)
+        {
+            statement(s.init, depth + 1, out)
+        }
+        var test = "true"
+        if (s.cond != none)
+        {
+            test = condition(s.cond)
+        }
+        var step = ""
+        if (s.step != none)
+        {
+            step = "(void)(" + expression(s.step).code + ")"
+        }
+        push(out, indent(depth + 1) + "for (; " + test + "; " + step + ")")
+        body(s.body, depth + 1, out)
+        push(out, pad + "}")
+        return none
+    }
+    if (c == "Return")
+    {
+        lineOf(s, depth, out)
+        var kind = kindOf(CURRENT.returns)
+        if (s.value == none)
+        {
+            if (kind == "none")
+            {
+                push(out, pad + "return;")
+            }
+            else
+            {
+                push(out, pad + "return " + asKind(val("pg::aot::Ref()", "ref"), kind, "Add", s.line) + ";")
+            }
+            return none
+        }
+        var value = expression(s.value)
+        if (kind == "none")
+        {
+            push(out, pad + "(void)(" + value.code + ");")
+            push(out, pad + "return;")
+            return none
+        }
+        push(out, pad + "return " + asKind(value, kind, "Add", s.line) + ";")
+        return none
+    }
+    if (c == "Break")
+    {
+        push(out, pad + "break;")
+        return none
+    }
+    if (c == "Continue")
+    {
+        push(out, pad + "continue;")
+        return none
+    }
+    problem(s.line, "a " + c + " is not written yet")
+    return none
+}
+
+// ---- Functions
+
+// A parameter the function assigns is its own copy; one it only reads is the caller's
+fun assigns(node, key)
+{
+    if (typeOf(node) == "array")
+    {
+        for (var n : node)
+        {
+            if (assigns(n, key))
+            {
+                return true
+            }
+        }
+        return false
+    }
+    if (typeOf(node) != "table")
+    {
+        return false
+    }
+    if ((node.__className == "Assign" or node.__className == "Incr") and node.key == key)
+    {
+        return true
+    }
+    for (var k : node)
+    {
+        if (k != "__className" and assigns(node[k], key))
+        {
+            return true
+        }
+    }
+    return false
+}
+
+fun signature(f)
+{
+    var params = []
+    for (var p : f.params)
+    {
+        var kind = kindOf(p["type"])
+        var declared = cxxType(kind) + " " + localName(p.key)
+        if (kind == "ref" and not assigns(f.body, p.key))
+        {
+            declared = "const pg::aot::Ref& " + localName(p.key)
+        }
+        push(params, declared)
+    }
+    var text = cxxType(kindOf(f.returns)) + " " + functionName(f.id) + "(pg::VM* vm"
+    for (var p : params)
+    {
+        text = text + ", " + p
+    }
+    return text + ")"
+}
+
+fun defineFunction(f, out)
+{
+    CURRENT = f
+    push(out, "    " + signature(f))
+    push(out, "    {")
+    if (f.body.__className == "Block")
+    {
+        for (var s : f.body.body)
+        {
+            statement(s, 2, out)
+        }
+    }
+    else
+    {
+        statement(f.body, 2, out)
+    }
+    // Falling off the end gives none: what a typed return makes of it
+    var kind = kindOf(f.returns)
+    if (kind == "ref")
+    {
+        push(out, "        return pg::aot::Ref();")
+    }
+    if (kind == "int" or kind == "float" or kind == "bool")
+    {
+        push(out, "        pg::aot::fail(\"cannot convert none to " + f.returns + "\");")
+    }
+    push(out, "    }")
+    push(out, "")
+}
+
+// What the VM calls: the specifiers' conversions, the call, the result boxed, the line on an error
+fun defineEntry(marked, entry, out)
+{
+    var name = "entry_" + PREFIX + "native"
+    push(out, "    pg::Value " + name + "(pg::VM* vm, int argCount, pg::Value* args)")
+    push(out, "    {")
+    push(out, "        try")
+    push(out, "        {")
+    push(out, "            if (argCount != " + toString(len(entry.params)) + ")")
+    push(out, "                pg::aot::fail(\"Expected " + toString(len(entry.params)) + " arguments but got: \" + std::to_string(argCount) + \".\");")
+    push(out, "")
+    push(out, "            pg::aot::line = " + toString(entry.line) + ";")
+
+    var i = 0
+    var earlier = []
+    for (var p : entry.params)
+    {
+        var spec = p.spec
+        if (startsWith(spec, "[") or startsWith(spec, "{"))
+        {
+            // The same list or table given twice under two types: phase 1's error
+            for (var before : earlier)
+            {
+                if (before.spec != spec and (startsWith(before.spec, "[") == startsWith(spec, "[")) and (startsWith(before.spec, "[") or startsWith(before.spec, "{")))
+                {
+                    var what = "table"
+                    if (startsWith(spec, "["))
+                    {
+                        what = "list"
+                    }
+                    push(out, "            pg::aot::checkDistinct(args[" + toString(before.index) + "], args[" + toString(i) + "], \"the same " + what + " is '" + before.key + ": " + before.spec + "' and '" + p.key + ": " + spec + "'\");")
+                }
+            }
+        }
+        push(out, "            pg::aot::convertArg(vm, args[" + toString(i) + "], *" + typeName(spec) + ");")
+        var seen = {}
+        seen.spec = spec
+        seen.key = p.key
+        seen.index = i
+        push(earlier, seen)
+        i++
+    }
+
+    var call = functionName(entry.id) + "(vm"
+    i = 0
+    for (var p : entry.params)
+    {
+        var kind = kindOf(p["type"])
+        var arg = "args[" + toString(i) + "]"
+        if (kind == "int")
+        {
+            call = call + ", pg::AS_INT(" + arg + ")"
+        }
+        if (kind == "float")
+        {
+            call = call + ", pg::AS_DOUBLE(" + arg + ")"
+        }
+        if (kind == "bool")
+        {
+            call = call + ", pg::AS_BOOL(" + arg + ")"
+        }
+        if (kind == "ref")
+        {
+            call = call + ", pg::aot::Ref(vm, " + arg + ")"
+        }
+        i++
+    }
+    call = call + ")"
+
+    var kind = kindOf(entry.returns)
+    if (kind == "none")
+    {
+        push(out, "            " + call + ";")
+        push(out, "            return pg::makeNoneValue();")
+    }
+    if (kind == "int")
+    {
+        push(out, "            return pg::makeIntValue(" + call + ");")
+    }
+    if (kind == "float")
+    {
+        push(out, "            return pg::makeDoubleValue(" + call + ");")
+    }
+    if (kind == "bool")
+    {
+        push(out, "            return pg::makeBoolValue(" + call + ");")
+    }
+    if (kind == "ref")
+    {
+        push(out, "            const pg::aot::Ref result = " + call + ";")
+        push(out, "            return vm->retainValue(result.get());")
+    }
+    push(out, "        }")
+    push(out, "        catch (const std::exception& e)")
+    push(out, "        {")
+    push(out, "            pg::aot::fail(std::string(e.what()) + \"\\n[line \" + std::to_string(pg::aot::line) + \"] in native fun '" + marked.name + "'\");")
+    push(out, "        }")
+    push(out, "    }")
+    push(out, "")
+    return name
+}
+
+fun writeNative(marked, index, out, registrations)
+{
+    NATIVE = marked.name
+    PREFIX = "n" + toString(index) + "_"
+    FUNCTIONS = {}
+
+    var entry = none
+    for (var f : marked.functions)
+    {
+        FUNCTIONS[f.id] = f
+        if (f.id == marked.entry)
+        {
+            entry = f
+        }
+    }
+    if (entry == none)
+    {
+        problem(0, "its entry " + marked.entry + " is not among its functions")
+        return none
+    }
+
+    push(out, "    // native fun '" + marked.name + "' (" + marked.hash + ")")
+    for (var f : marked.functions)
+    {
+        CURRENT = f
+        push(out, "    " + signature(f) + ";")
+    }
+    push(out, "")
+
+    for (var f : marked.functions)
+    {
+        defineFunction(f, out)
+    }
+
+    var entryName = defineEntry(marked, entry, out)
+    push(registrations, "(pg::aot::AotRegistry::instance().add(\"" + marked.name + "\", \"" + marked.hash + "\", &" + entryName + "), true)")
+}
+
+// ---- The file
+
+fun main()
+{
+    var inPath = getArg(2)
+    var outPath = getArg(3)
+    var stem = getArg(4)
+
+    if (inPath == "" or outPath == "" or stem == "")
+    {
+        print("usage: PgCompilerBootstrap tools/gen_natives.pg <in.sz> <out.cpp> <stem>")
+        os.exit(2)
+    }
+
+    if (not fileExists(inPath))
+    {
+        print("gen_natives: no typed AST at " + inPath + " (did the compile fail?)")
+        os.exit(1)
+    }
+
+    var text = readFile(inPath)
+    var file = sz.parse(text)
+    if (file == none)
+    {
+        print("gen_natives: " + inPath + " is not .sz: " + toString(sz.check(text)))
+        os.exit(1)
+    }
+
+    var typed = file.typednatives
+    if (typed.version != 1)
+    {
+        print("gen_natives: " + inPath + " is of version " + toString(typed.version) + ", this generator writes version 1")
+        os.exit(1)
+    }
+
+    var body = []
+    var registrations = []
+    var index = 0
+    for (var marked : typed.natives)
+    {
+        writeNative(marked, index, body, registrations)
+        index++
+    }
+
+    var out = []
+    push(out, "// Generated by tools/gen_natives.pg from " + inPath + ": never edit, never commit")
+    if (len(PROBLEMS) > 0)
+    {
+        for (var p : PROBLEMS)
+        {
+            print("gen_natives: " + p)
+            push(out, "#error \"gen_natives: " + replace(p, "\"", "'") + "\"")
+        }
+    }
+    push(out, "#include \"Compiler/aot/aot_runtime.h\"")
+    push(out, "#include \"Compiler/aot/registry.h\"")
+    push(out, "")
+    push(out, "#include <cmath>")
+    push(out, "#include <cstdlib>")
+    push(out, "")
+    push(out, "namespace")
+    push(out, "{")
+    if (len(TYPE_TEXTS) > 0)
+    {
+        push(out, "    // Each specifier's type, looked up once when the program starts, not at every call")
+        for (var spec : TYPE_TEXTS)
+        {
+            push(out, "    const pg::TypeSpec* const " + TYPE_NAMES[spec] + " = pg::internType(\"" + spec + "\");")
+        }
+        push(out, "")
+    }
+    for (var line : body)
+    {
+        push(out, line)
+    }
+    push(out, "    const bool registered_" + stem + "[] = {")
+    for (var r : registrations)
+    {
+        push(out, "        " + r + ",")
+    }
+    push(out, "        true")
+    push(out, "    };")
+    push(out, "}")
+
+    writeFile(outPath, join(out, "\n") + "\n")
+
+    if (len(PROBLEMS) > 0)
+    {
+        os.exit(1)
+    }
+}
+
+main()

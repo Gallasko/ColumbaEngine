@@ -1,0 +1,9 @@
+// The error of a native names the line of the statement that failed
+native fun f(a: int): int
+{
+    var x = a + 1
+    var y = x * 2.0
+    return a / 0
+}
+
+__dprint(f(2))

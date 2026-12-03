@@ -18,8 +18,11 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstring>
+#include <initializer_list>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace pg
 {
@@ -245,5 +248,45 @@ namespace pg
 
         // A specifier's float -> int: truncated, phase 1's range error
         int64_t toIntChecked(double value);
+
+        // ---- What the generated code writes for literals, ++ and boxed operations
+
+        // A float literal from the typed AST's bits, never re-read from its text
+        inline double f64(uint64_t bits)
+        {
+            double value;
+            std::memcpy(&value, &bits, sizeof(value));
+            return value;
+        }
+
+        // A string literal: `size` is sizeof the C++ literal less one, so an escaped \000 stays in
+        inline Ref makeString(VM* vm, const char* text, size_t size)
+        {
+            return Ref::owned(vm, vm->createString(std::string(text, size)));
+        }
+
+        // x++ and x-- on a local: the old value, the local moved on
+        inline int64_t postStep(int64_t& x, int64_t step)
+        {
+            const int64_t old = x;
+            x = addI(x, step);
+            return old;
+        }
+
+        inline double postStep(double& x, double step)
+        {
+            const double old = x;
+            x = x + step;
+            return old;
+        }
+
+        // An ordering of two boxed values (strings...): the VM's own
+        bool compareV(VM* vm, Value a, Value b, Op op);
+
+        // A binary operation on boxed values the C++ has no kind for (a string's +): the VM's own, owned
+        Ref applyV(VM* vm, Value a, Value b, Op op);
+
+        // A native called by its global's name, with borrowed arguments; what it returns, owned
+        Ref callNative(VM* vm, const char* name, std::initializer_list<Value> args);
     }
 }

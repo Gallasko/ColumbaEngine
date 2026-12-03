@@ -512,6 +512,7 @@ file(GLOB COMPONENT_DEFINITIONS
 
 # columba_generate_components(), shared by the engine and the examples that have their own .pgcomp
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ColumbaComponents.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/typed_natives.cmake)
 
 # Note: ColumbaEngine library will be created AFTER component generation
 
@@ -2149,6 +2150,19 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:test_compiler>"
             LABELS compiler
         )
+
+        # Typed natives: each script of test/pgcompiler/aot/scripts with its native funs as C++, run
+        # against the interpreter (tools/gen_natives.pg, cmake/typed_natives.cmake)
+        add_executable(test_aot test/pgcompiler/aot/test_aot_natives.cc)
+        target_link_libraries(test_aot PRIVATE gtest gtest_main ColumbaEngineMinimal)
+        target_compile_definitions(test_aot PRIVATE AOT_SCRIPTS_DIR="${CMAKE_SOURCE_DIR}/test/pgcompiler/aot/scripts")
+
+        file(GLOB AOT_TEST_SCRIPTS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/test/pgcompiler/aot/scripts/*.pg)
+
+        foreach(aotScript ${AOT_TEST_SCRIPTS})
+            get_filename_component(aotStem ${aotScript} NAME_WE)
+            pg_typed_natives(test_aot ${aotStem} ${aotScript})
+        endforeach()
     endif()
 endif()
 

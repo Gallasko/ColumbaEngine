@@ -1,0 +1,23 @@
+// compute_pi from phase 2's test, a native fun: ints, floats, a while, ifs
+import "string"
+
+native fun computePi(iterations: int): float
+{
+    var pi: float = 0
+    var i = 0
+    while (i < iterations)
+    {
+        var term = 1.0 / (2 * i + 1)
+        var even = i - (i / 2) * 2
+        if (even == 0)
+            pi = pi + term
+        if (even == 1)
+            pi = pi - term
+        i = i + 1
+    }
+    return 4 * pi
+}
+
+__dprint(toString(computePi(1000) * 1000000000.0))
+__dprint(toString(computePi(0)))
+__dprint(toString(computePi(1)))

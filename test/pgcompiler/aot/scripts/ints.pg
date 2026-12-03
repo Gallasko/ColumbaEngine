@@ -1,0 +1,34 @@
+// Int arithmetic, a parameter written to, and the VM's overflow error
+import "string"
+
+native fun collatz(n: int): int
+{
+    var steps = 0
+    while (n != 1)
+    {
+        if (n % 2 == 0)
+        {
+            n = n / 2
+        }
+        else
+        {
+            n = 3 * n + 1
+        }
+        steps++
+    }
+    return steps
+}
+
+native fun big(): int
+{
+    var x = 1
+    while (true)
+    {
+        x = x * 3
+    }
+    return x
+}
+
+__dprint(toString(collatz(27)))
+__dprint(toString(collatz(97)))
+__dprint(toString(big()))

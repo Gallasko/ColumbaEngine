@@ -1,0 +1,171 @@
+// Each script of test/pgcompiler/aot/scripts runs twice on a VM set up as the engine's, at O3: its
+// native funs interpreted (AotRegistry off), then as the C++ tools/gen_natives.pg wrote for them (on).
+// Output and errors must be the same, and the C++ must have run.
+
+#include "gtest/gtest.h"
+
+#include "Compiler/aot/registry.h"
+#include "Compiler/vm.h"
+#include "ECS/entitysystem.h"
+#include "logger.h"
+
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <mutex>
+#include <regex>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace pg
+{
+    namespace test
+    {
+        namespace
+        {
+            // The log's errors and infos, as they come
+            struct Capture : public Logger::LogSink
+            {
+                std::mutex lock;
+                std::vector<std::string> errors;
+                std::vector<std::string> infos;
+
+                void processLog(const Logger::Info& log) override
+                {
+                    std::lock_guard<std::mutex> guard(lock);
+
+                    if (log.level == Logger::InfoLevel::error)
+                        errors.push_back(log.message);
+                    else if (log.level == Logger::InfoLevel::info)
+                        infos.push_back(log.message);
+                }
+            };
+
+            struct ScriptRun
+            {
+                InterpretResult result;
+                std::string output;
+                std::string error;              // the first error's text
+                std::vector<std::string> infos;
+                size_t tracked = 0;             // vm.getTotalTrackedObjects() after the run
+            };
+
+            std::string script(const std::string& stem)
+            {
+                return std::string(AOT_SCRIPTS_DIR) + "/" + stem + ".pg";
+            }
+
+            // `runs` runs of the script on one VM (the later runs see what the earlier left)
+            std::vector<ScriptRun> run(const std::string& stem, bool natives, int runs = 1)
+            {
+                auto sink = Logger::registerSink<Capture>();
+                auto* capture = static_cast<Capture*>(sink.get());
+
+                aot::AotRegistry::instance().setEnabled(natives);
+
+                std::vector<ScriptRun> out;
+
+                {
+                    EntitySystem ecs;
+                    ecs.setVMOptimizationLevel(VmOptimizationLevel::O3);
+                    ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+                    VM vm;
+                    ecs.setupVm(vm);
+
+                    for (int i = 0; i < runs; ++i)
+                    {
+                        {
+                            std::lock_guard<std::mutex> guard(capture->lock);
+                            capture->errors.clear();
+                            capture->infos.clear();
+                        }
+
+                        vm.testOutput.clear();
+
+                        ScriptRun r;
+                        r.result = vm.interpretFromFile(script(stem));
+                        r.output = vm.testOutput;
+                        r.tracked = vm.getTotalTrackedObjects();
+
+                        std::lock_guard<std::mutex> guard(capture->lock);
+                        r.error = capture->errors.empty() ? "" : capture->errors.front();
+                        r.infos = capture->infos;
+                        out.push_back(r);
+                    }
+                }
+
+                aot::AotRegistry::instance().setEnabled(true);
+                Logger::removeSink(sink);
+                return out;
+            }
+
+            std::string firstLine(const std::string& text)
+            {
+                return text.substr(0, text.find('\n'));
+            }
+
+            // The names of the script's native funs
+            std::vector<std::string> nativeFuns(const std::string& stem)
+            {
+                std::ifstream in(script(stem));
+                std::stringstream text;
+                text << in.rdbuf();
+
+                const std::string source = text.str();
+                const std::regex declaration("native fun ([A-Za-z_][A-Za-z0-9_]*)");
+
+                std::vector<std::string> names;
+
+                for (auto it = std::sregex_iterator(source.begin(), source.end(), declaration); it != std::sregex_iterator(); ++it)
+                    names.push_back((*it)[1]);
+
+                return names;
+            }
+
+            bool sawInfo(const ScriptRun& r, const std::string& text)
+            {
+                for (const auto& info : r.infos)
+                    if (info == text)
+                        return true;
+
+                return false;
+            }
+        }
+
+        class AotNatives : public ::testing::TestWithParam<std::string> {};
+
+        // Same output, same error, and the C++ of every native fun ran
+        TEST_P(AotNatives, SameWithTheirCxx)
+        {
+            const std::string stem = GetParam();
+
+            const ScriptRun interpreted = run(stem, false).front();
+            const ScriptRun native = run(stem, true).front();
+
+            EXPECT_EQ(native.result, interpreted.result);
+            EXPECT_EQ(native.output, interpreted.output);
+            EXPECT_EQ(firstLine(native.error), firstLine(interpreted.error)) << native.error;
+
+            for (const std::string& name : nativeFuns(stem))
+            {
+                EXPECT_TRUE(sawInfo(native, "native fun '" + name + "': C++")) << name;
+                EXPECT_TRUE(sawInfo(interpreted, "native fun '" + name + "': interpreted (no C++ for it)")) << name;
+            }
+        }
+
+        INSTANTIATE_TEST_SUITE_P(Scripts, AotNatives, ::testing::Values(
+            "pi", "ints", "calls", "floats", "strings", "lines"
+        ), [](const ::testing::TestParamInfo<std::string>& info) { return info.param; });
+
+        // The error of a native names the line of the statement that failed
+        TEST(AotNativeErrors, NameTheirLine)
+        {
+            const ScriptRun native = run("lines", true).front();
+
+            EXPECT_EQ(native.result, InterpretResult::RUNTIME_ERROR);
+            EXPECT_NE(native.error.find("Division by zero\n[line 6] in native fun 'f'"), std::string::npos) << native.error;
+        }
+    }
+}

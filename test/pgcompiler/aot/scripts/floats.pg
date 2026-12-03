@@ -1,0 +1,31 @@
+// The VM's float rules: an almost-zero divisor, almost-equal ==, a zero divisor's error
+import "string"
+
+native fun slowDivision(): float
+{
+    return 1.0 / 0.0000001
+}
+
+native fun almostEqual(): bool
+{
+    return 0.1 + 0.2 == 0.3
+}
+
+native fun mixed(a: int, b: float): float
+{
+    var x = a * b - a / 2
+    if (x >= 1.5)
+        return x
+    return -x
+}
+
+native fun byZero(): float
+{
+    return 1.0 / 0.0
+}
+
+__dprint(toString(slowDivision()))
+__dprint(toString(almostEqual()))
+__dprint(toString(mixed(3, 0.5)))
+__dprint(toString(mixed(1, 0.25)))
+__dprint(toString(byZero()))

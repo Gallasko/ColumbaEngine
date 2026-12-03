@@ -488,6 +488,10 @@ void CompilerApp::runFile(bool needCompile)
 
         result = vm->interpret(tokens, needCompileOnly, compiledFile);
 
+        // A compile that failed leaves no file behind: a stale one would build the last good natives
+        if (not typedNativesFile.empty() and result == InterpretResult::COMPILE_ERROR)
+            std::remove(typedNativesFile.c_str());
+
         if (not typedNativesFile.empty() and result != InterpretResult::COMPILE_ERROR)
         {
             std::ofstream out(typedNativesFile, std::ios::binary | std::ios::trunc);

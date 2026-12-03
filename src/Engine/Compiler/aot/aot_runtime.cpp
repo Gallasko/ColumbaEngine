@@ -117,6 +117,42 @@ namespace pg
                 fail(error);
         }
 
+        bool compareV(VM* vm, Value a, Value b, Op op)
+        {
+            switch (op)
+            {
+                case Op::Less:         return isValueTrue(vm->lessValues(a, b));
+                case Op::LessEqual:    return isValueTrue(vm->lessEqualValues(a, b));
+                case Op::Greater:      return isValueTrue(vm->greaterValues(a, b));
+                case Op::GreaterEqual: return isValueTrue(vm->greaterEqualValues(a, b));
+                default:               fail("compareV: not an ordering");
+            }
+        }
+
+        Ref applyV(VM* vm, Value a, Value b, Op op)
+        {
+            switch (op)
+            {
+                case Op::Add: return Ref::owned(vm, vm->addValues(a, b));
+                case Op::Sub: return Ref::owned(vm, vm->subtractValues(a, b));
+                case Op::Mul: return Ref::owned(vm, vm->multiplyValues(a, b));
+                case Op::Div: return Ref::owned(vm, vm->divideValues(a, b));
+                case Op::Mod: return Ref::owned(vm, vm->moduloValues(a, b));
+                default:      fail("applyV: not an arithmetic operation");
+            }
+        }
+
+        Ref callNative(VM* vm, const char* name, std::initializer_list<Value> args)
+        {
+            const Value fn = vm->findGlobal(name);
+
+            if (not IS_NAT_FUNC(fn))
+                fail(std::string("'") + name + "' is not a native function here");
+
+            std::vector<Value> given(args);
+            return Ref::owned(vm, vm->asNativeFunc(fn)->function(vm, static_cast<int>(given.size()), given.data()));
+        }
+
         int64_t toIntChecked(double value)
         {
             const double whole = std::trunc(value);

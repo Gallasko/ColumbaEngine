@@ -1,0 +1,30 @@
+// Review Focus 3: a compiled-along function called 10 000 times, and a native calling itself
+import "string"
+
+fun key(a: int, b: int): int
+{
+    return a * 10000 + b
+}
+
+native fun sumKeys(n: int): int
+{
+    var total = 0
+    var i = 0
+    while (i < n)
+    {
+        total = total + key(i, i)
+        i = i + 1
+    }
+    return total
+}
+
+// 900 deep: the interpreter stops at 1024 frames, the C++ would not, and the two must agree
+native fun depth(n: int): int
+{
+    if (n == 0)
+        return 0
+    return depth(n - 1) + 1
+}
+
+__dprint(toString(sumKeys(10000)))
+__dprint(toString(depth(900)))
