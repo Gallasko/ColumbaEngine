@@ -23,6 +23,7 @@
  */
 
 #include "locations.h"
+#include "native_facts.h"
 
 #include <functional>
 #include <map>
@@ -49,20 +50,6 @@ namespace pg
             enum class Op : uint8_t { Const, Param, Global, Literal, Field, Phi, Call, Native, Pure, Unknown };
 
             // What a native known to the analysis does with its arguments
-            enum class NativeKind : uint8_t
-            {
-                None,     // Not a native known
-                Fresh,    // Returns a value of its own (a number, a string, a new list of strings)
-                Lookup,   // Returns the field of its first named by its second, or its third (lookup, pick)
-                Entry,    // Returns an entry of its first (findBy)
-                IndexBy,  // Returns a new table of the entries of its first
-                Copy,     // Returns a new table or list holding what its first holds
-                Push,     // Writes its first, puts its second in it
-                Insert,   // Writes its first, puts its third in it
-                Take,     // Writes its first, returns an entry of it (pop, removeAt)
-                Merge,    // Writes its first, puts what its second holds in it, returns the first
-            };
-
             NativeKind nativeKind(const std::string& name);
 
             struct Node

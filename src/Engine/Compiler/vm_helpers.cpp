@@ -504,11 +504,8 @@ namespace pg
 
         // A list's methods under names of their own, which no import is needed for and no script
         // defines: ListMethodsPass turns `v.push(x)` into `__push(v, x)` when nothing else can be called
-        defineNative("__push", AlgorithmModule::nativePush);
-        defineNative("__pop", AlgorithmModule::nativePop);
-        defineNative("__insert", AlgorithmModule::nativeInsert);
-        defineNative("__removeAt", AlgorithmModule::nativeRemoveAt);
-        defineNative("__len", AlgorithmModule::nativeLen);
+        for (const auto& builtin : AlgorithmModule::listMethodBuiltins())
+            defineNative(builtin.name, builtin.function, builtin.specs);
     }
 
     Value VM::createString(const ElementType& element)

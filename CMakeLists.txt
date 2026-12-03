@@ -326,6 +326,8 @@ set(MINIMAL_ENGINESOURCE
     src/Engine/Helpers/jsonmodule.cpp
     src/Engine/Helpers/szmodule.cpp
     src/Engine/Helpers/base_native_specs.cpp
+    # The random module's generator: the base specs are read off the modules, the random one too
+    src/Engine/Maths/randomnumbergenerator.cpp
     src/Engine/Profiler/profiler.cpp
     src/Engine/Profiler/profilerstats.cpp
     # Core systems (provides EntityName component)

@@ -17,29 +17,47 @@ namespace pg
     class StringModule : public NativeModule
     {
     public:
+        // What each function takes, gives and does to its arguments (native_spec.h). None calls script
+        // code. A new list is not Pure: two calls give two lists, each its caller's to write
+        static inline const NativeSpec toStringSpec{"string", {Param("any")}, Pure};
+        static inline const NativeSpec formatNumberSpec{"string", {Param("int|float"), Param("int")}, Pure};
+        static inline const NativeSpec strlenSpec{"int", {Param("string")}, Measures | Pure};
+        static inline const NativeSpec splitSpec{"[string]", {Param("string"), Param("string")}};
+        static inline const NativeSpec splitLinesSpec{"[string]", {Param("string")}};
+        // startsWith, endsWith, contains
+        static inline const NativeSpec stringTest{"bool", {Param("string"), Param("string")}, Pure};
+        static inline const NativeSpec charAtSpec{"string", {Param("string"), Param("int")}, Pure};
+        static inline const NativeSpec substringFrom{"string", {Param("string"), Param("int")}, Pure};
+        static inline const NativeSpec substringBetween{"string", {Param("string"), Param("int"), Param("int")}, Pure};
+        static inline const NativeSpec replaceSpec{"string", {Param("string"), Param("string"), Param("string")}, Pure};
+        static inline const NativeSpec joinSpec{"string", {Param("[any]"), Param("string")}, Pure};
+        // capitalize, lowerize, toLowerCase, toUpperCase, trim
+        static inline const NativeSpec stringOfString{"string", {Param("string")}, Pure};
+        static inline const NativeSpec indexOfSpec{"int", {Param("string"), Param("string")}, Pure};
+
         StringModule()
         {
             // Add utility functions
-            addNativeFunction("toString", nativeToString, "string(any)");
-            addNativeFunction("formatNumber", nativeFormatNumber);
-            addNativeFunction("strlen", nativeStrlen);
-            addNativeFunction("split", nativeSplit);
-            addNativeFunction("splitLines", nativeSplitLines);
+            addNativeFunction("toString", nativeToString, {toStringSpec});
+            addNativeFunction("formatNumber", nativeFormatNumber, {formatNumberSpec});
+            addNativeFunction("strlen", nativeStrlen, {strlenSpec});
+            addNativeFunction("split", nativeSplit, {splitSpec});
+            addNativeFunction("splitLines", nativeSplitLines, {splitLinesSpec});
 
             // New string manipulation functions
-            addNativeFunction("startsWith", nativeStartsWith);
-            addNativeFunction("endsWith", nativeEndsWith);
-            addNativeFunction("contains", nativeContains);
-            addNativeFunction("charAt", nativeCharAt);
-            addNativeFunction("substring", nativeSubstring);
-            addNativeFunction("replace", nativeReplace);
-            addNativeFunction("join", nativeJoin);
-            addNativeFunction("capitalize", nativeCapitalize);
-            addNativeFunction("lowerize", nativeLowerize);
-            addNativeFunction("toLowerCase", nativeToLowerCase);
-            addNativeFunction("toUpperCase", nativeToUpperCase);
-            addNativeFunction("trim", nativeTrim);
-            addNativeFunction("indexOf", nativeIndexOf);
+            addNativeFunction("startsWith", nativeStartsWith, {stringTest});
+            addNativeFunction("endsWith", nativeEndsWith, {stringTest});
+            addNativeFunction("contains", nativeContains, {stringTest});
+            addNativeFunction("charAt", nativeCharAt, {charAtSpec});
+            addNativeFunction("substring", nativeSubstring, {substringFrom, substringBetween});
+            addNativeFunction("replace", nativeReplace, {replaceSpec});
+            addNativeFunction("join", nativeJoin, {joinSpec});
+            addNativeFunction("capitalize", nativeCapitalize, {stringOfString});
+            addNativeFunction("lowerize", nativeLowerize, {stringOfString});
+            addNativeFunction("toLowerCase", nativeToLowerCase, {stringOfString});
+            addNativeFunction("toUpperCase", nativeToUpperCase, {stringOfString});
+            addNativeFunction("trim", nativeTrim, {stringOfString});
+            addNativeFunction("indexOf", nativeIndexOf, {indexOfSpec});
         }
 
     private:

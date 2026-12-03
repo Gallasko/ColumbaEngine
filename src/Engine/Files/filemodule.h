@@ -19,12 +19,16 @@ namespace pg
         FileModule()
         {
             // Add utility functions
-            addNativeFunction("readFile", nativeReadFile);
+            addNativeFunction("readFile", nativeReadFile, {readFileSpec});
             addNativeFunction("writeFile", nativeWriteFile);
             addNativeFunction("appendFile", nativeAppendFile);
             addNativeFunction("readFileExact", nativeReadFileExact);
             addNativeFunction("fileExists", nativeFileExists);
         }
+
+        // A file read is state outside its argument: never dropped nor moved (native_spec.h). The
+        // other functions declare nothing yet, an unknown call each
+        static inline const NativeSpec readFileSpec{"string", {Param("string")}, Outside};
 
     private:
         static Value nativeReadFile(VM* vm, int argCount, Value* args)

@@ -19,22 +19,33 @@ namespace pg
             addNativeVariable("E", 2.71828182845904523536);
 
             // Add mathematical functions
-            addNativeFunction("sqrt", nativeSqrt, "float(float)");
-            addNativeFunction("abs", nativeAbs, "int(int)|float(float)");
-            addNativeFunction("pow", nativePow);
-            addNativeFunction("floor", nativeFloor);
-            addNativeFunction("ceil", nativeCeil);
-            addNativeFunction("log10", nativeLog10);
+            addNativeFunction("sqrt", nativeSqrt, {floatOfFloat});
+            addNativeFunction("abs", nativeAbs, {absInt, absFloat});
+            addNativeFunction("pow", nativePow, {powSpec});
+            addNativeFunction("floor", nativeFloor, {roundedSpec});
+            addNativeFunction("ceil", nativeCeil, {roundedSpec});
+            addNativeFunction("log10", nativeLog10, {log10Spec});
 
             // Add trigonometric functions
-            addNativeFunction("sin", nativeSin, "float(float)");
-            addNativeFunction("cos", nativeCos, "float(float)");
-            addNativeFunction("tan", nativeTan, "float(float)");
-            addNativeFunction("atan2", nativeAtan2, "float(float, float)");
-            addNativeFunction("asin", nativeAsin, "float(float)");
-            addNativeFunction("acos", nativeAcos, "float(float)");
-            addNativeFunction("atan", nativeAtan, "float(float)");
+            addNativeFunction("sin", nativeSin, {floatOfFloat});
+            addNativeFunction("cos", nativeCos, {floatOfFloat});
+            addNativeFunction("tan", nativeTan, {floatOfFloat});
+            addNativeFunction("atan2", nativeAtan2, {atan2Spec});
+            addNativeFunction("asin", nativeAsin, {floatOfFloat});
+            addNativeFunction("acos", nativeAcos, {floatOfFloat});
+            addNativeFunction("atan", nativeAtan, {floatOfFloat});
         }
+
+        // What each function takes and gives (native_spec.h): all Pure. sqrt and the trigonometric
+        // ones take an int too, but are declared on floats, the types the inference pass knew them by
+        static inline const NativeSpec floatOfFloat{"float", {Param("float")}, Pure};
+        static inline const NativeSpec absInt{"int", {Param("int")}, Pure};
+        static inline const NativeSpec absFloat{"float", {Param("float")}, Pure};
+        static inline const NativeSpec powSpec{"float", {Param("int|float"), Param("int|float")}, Pure};
+        // floor and ceil
+        static inline const NativeSpec roundedSpec{"int", {Param("int|float")}, Pure};
+        static inline const NativeSpec log10Spec{"float", {Param("int|float")}, Pure};
+        static inline const NativeSpec atan2Spec{"float", {Param("float"), Param("float")}, Pure};
 
     private:
         // Base-10 logarithm, a float

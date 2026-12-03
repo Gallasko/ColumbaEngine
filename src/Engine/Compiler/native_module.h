@@ -35,21 +35,10 @@ namespace pg
         virtual void init(VM*) const {}
 
         /**
-         * Register a native function to be exported by this module
+         * Register a native function to be exported by this module, with the specs it is declared by:
+         * the shapes it accepts, tried in order (none: an unknown call to the analyses)
          * @param name The name of the function as it will appear in the script
          * @param function The C++ function pointer
-         * @param signature Its types, for the inference pass ("float(float)"): empty when it has none
-         */
-        void addNativeFunction(const std::string& name, NativeFn function, const std::string& signature)
-        {
-            exportedFunctions[name] = function;
-
-            if (not signature.empty())
-                exportedSignatures[name] = signature;
-        }
-
-        /**
-         * Register a native function with the specs it is declared by: the shapes it accepts, tried in order
          */
         void addNativeFunction(const std::string& name, NativeFn function, std::vector<NativeSpec> specs = {})
         {
@@ -84,13 +73,12 @@ namespace pg
             exportedVariables[name] = value;
         }
 
+    public:
+        // Its functions' declarations by name, for the analyses' table of the base natives, read with no VM
+        const std::map<std::string, NativeDeclaration>& declarations() const { return exportedDeclarations; }
+
     private:
         std::map<std::string, NativeFn> exportedFunctions;
-
-        // The types each function takes and gives, for the inference pass: "float(float)", "int(int)|float(float)"
-        // (/src/Engine/Compiler/ast/analysis/types.h, parseSignature). A function without one cannot be
-        // called from a native fun
-        std::map<std::string, std::string> exportedSignatures;
         std::map<std::string, NativeDeclaration> exportedDeclarations;
         std::map<std::string, ElementType> exportedVariables;
     };

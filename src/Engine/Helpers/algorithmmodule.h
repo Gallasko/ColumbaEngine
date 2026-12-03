@@ -16,28 +16,95 @@ namespace pg
     class AlgorithmModule : public NativeModule
     {
     public:
+        // What each function takes, gives and does to its arguments (native_spec.h), in the order of
+        // the functions below. A spec is the whole truth: what it does not say, the function does not do
+
+        // A proxy (sysData, a component) is asked for its key, which reads what is behind it: not Pure
+        static inline const NativeSpec containTable{"bool", {Param("{any}"), Param("int|string")}};
+        static inline const NativeSpec containString{"bool", {Param("string"), Param("string")}};
+        static inline const NativeSpec lookupSpec{"any", {Param("{any}"), Param("int|string"), Param("any")}, NoFlag, fieldOf(0, 1, 2)};
+        static inline const NativeSpec pickTable{"any", {Param("{any}"), Param("int|string"), Param("any")}, NoFlag, fieldOf(0, 1, 2)};
+        static inline const NativeSpec pickList{"any", {Param("[any]"), Param("int"), Param("any")}, NoFlag, fieldOf(0, 1, 2)};
+        static inline const NativeSpec findBySpec{"<T> T?", {Param("[T]"), Param("string"), Param("any")}, NoFlag, entryOf(0)};
+        static inline const NativeSpec indexBySpec{"<T> {T}", {Param("[T]"), Param("string")}, NoFlag, holding(0)};
+        static inline const NativeSpec copyList{"<T> [T]", {Param("[T]")}, NoFlag, holding(0)};
+        static inline const NativeSpec copyTable{"<T> {T}", {Param("{T}")}, NoFlag, holding(0)};
+        static inline const NativeSpec deepCopySpec{"<T> T", {Param("T")}};
+        // Its second's int keys are written into the first too, not only its fields
+        static inline const NativeSpec mergeSpec{
+            "{any}",
+            {Param("{any}", Reads | AddsFields | WritesFields | WritesElements | Returned), Param("{any}", Reads, EntriesStoredIn(0))},
+        };
+        static inline const NativeSpec toIntSpec{"int", {Param("any")}, Pure};
+        static inline const NativeSpec toFloatSpec{"float", {Param("any")}, Pure};
+        static inline const NativeSpec typeOfSpec{"string", {Param("any")}, Pure};
+
+        // A list's shape first: a list's method (`xs.len()`) is the list one
+        static inline const NativeSpec lenList{"int", {Param("[any]")}, Measures | Pure};
+        static inline const NativeSpec lenAny{"int", {Param("any")}, Measures | Pure};
+        static inline const NativeSpec pushSpec{"<T> [T]", {Param("[T]", Reads | WritesElements | Returned), Param("any", Reads, StoredIn(0))}};
+        // pop throws on an empty list
+        static inline const NativeSpec popSpec{"<T> T?", {Param("[T]", Reads | WritesElements)}, NoFlag, entryOf(0)};
+        static inline const NativeSpec insertSpec{
+            "<T> [T]",
+            {Param("[T]", Reads | WritesElements | Returned), Param("int"), Param("any", Reads, StoredIn(0))},
+        };
+        static inline const NativeSpec sortList{
+            "<T> [T]",
+            {Param("[T]", Reorders | Returned), Param("(T,T)->any?", Reads, CalledWith(elementsOf(0), DuringCall))},
+        };
+        // A new list of the table's keys; the table is not changed
+        static inline const NativeSpec sortTable{
+            "[int|string]",
+            {Param("{any}"), Param("(int|string,int|string)->any?", Reads, CalledWith(keysOf(0), DuringCall))},
+        };
+        static inline const NativeSpec removeAtSpec{"<T> T", {Param("[T]", Reads | WritesElements), Param("int")}, NoFlag, entryOf(0)};
+
         AlgorithmModule()
         {
             // Add utility functions
-            addNativeFunction("contain", nativeContain);
-            addNativeFunction("lookup", nativeLookup);
-            addNativeFunction("pick", nativePick);
-            addNativeFunction("findBy", nativeFindBy);
-            addNativeFunction("indexBy", nativeIndexBy);
-            addNativeFunction("copy", nativeCopy);
-            addNativeFunction("deepCopy", nativeDeepCopy);
-            addNativeFunction("merge", nativeMerge);
-            addNativeFunction("toInt", nativeToInt, "int(any)");
-            addNativeFunction("toFloat", nativeToFloat, "float(any)");
-            addNativeFunction("typeOf", nativeTypeOf);
+            addNativeFunction("contain", nativeContain, {containTable, containString});
+            addNativeFunction("lookup", nativeLookup, {lookupSpec});
+            addNativeFunction("pick", nativePick, {pickTable, pickList});
+            addNativeFunction("findBy", nativeFindBy, {findBySpec});
+            addNativeFunction("indexBy", nativeIndexBy, {indexBySpec});
+            addNativeFunction("copy", nativeCopy, {copyList, copyTable});
+            addNativeFunction("deepCopy", nativeDeepCopy, {deepCopySpec});
+            addNativeFunction("merge", nativeMerge, {mergeSpec});
+            addNativeFunction("toInt", nativeToInt, {toIntSpec});
+            addNativeFunction("toFloat", nativeToFloat, {toFloatSpec});
+            addNativeFunction("typeOf", nativeTypeOf, {typeOfSpec});
 
             // Array functions
-            addNativeFunction("len", nativeLen, "int(any)");
-            addNativeFunction("push", nativePush);
-            addNativeFunction("pop", nativePop);
-            addNativeFunction("insert", nativeInsert);
-            addNativeFunction("sort", nativeSort);
-            addNativeFunction("removeAt", nativeRemoveAt);
+            addNativeFunction("len", nativeLen, {lenList, lenAny});
+            addNativeFunction("push", nativePush, {pushSpec});
+            addNativeFunction("pop", nativePop, {popSpec});
+            addNativeFunction("insert", nativeInsert, {insertSpec});
+            addNativeFunction("sort", nativeSort, {sortList, sortTable});
+            addNativeFunction("removeAt", nativeRemoveAt, {removeAtSpec});
+        }
+
+        // A function the VM defines as a global of its own, with its specs
+        struct Builtin
+        {
+            const char* name;
+            Value (*function)(VM*, int, Value*);
+            std::vector<NativeSpec> specs;
+        };
+
+        // A list's methods under names of their own, `__` before them (VM::initialize_builtin_classes),
+        // declared as their plain names are; the analyses' base table reads the same list
+        static const std::vector<Builtin>& listMethodBuiltins()
+        {
+            static const std::vector<Builtin> builtins = {
+                {"__push", nativePush, {pushSpec}},
+                {"__pop", nativePop, {popSpec}},
+                {"__insert", nativeInsert, {insertSpec}},
+                {"__removeAt", nativeRemoveAt, {removeAtSpec}},
+                {"__len", nativeLen, {lenList, lenAny}},
+            };
+
+            return builtins;
         }
 
     private:

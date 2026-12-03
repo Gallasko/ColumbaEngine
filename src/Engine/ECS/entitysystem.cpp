@@ -969,7 +969,7 @@ namespace pg
             }
             std::cout << std::endl;
             return makeNoneValue();
-        }, "none(any...)");
+        }, {NativeSpec("none", {Param("any...")}, Outside)});  // stdout is outside its arguments: never dropped nor moved
 
         vm.registerNative("debugTable", [](VM *vm, int argCount, Value* args) -> Value {
             if (argCount != 1) return makeBoolValue(false);

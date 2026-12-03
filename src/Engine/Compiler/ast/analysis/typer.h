@@ -100,7 +100,8 @@ namespace pg
                 // A top-level `const NAME = <literal>` of the file: the literal's type (nullptr: none)
                 const Type* constType(const std::string& name) const;
 
-                // A native's parsed signature, nullptr when it declares none (parsed once a name)
+                // A native's shapes from its specs (NativeFacts) as the typer reads them, nullptr when it declares
+                // none (read once a name)
                 const NativeSignature* signatureOf(const std::string& name);
 
             private:

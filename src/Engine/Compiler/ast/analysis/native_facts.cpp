@@ -363,6 +363,246 @@ namespace pg
 
                 return parsed;
             }
+
+            namespace
+            {
+                // A type that may hold a list or a table: a variable or unknown may
+                bool mayBeTable(const Type& t)
+                {
+                    return t.kinds & (Type::List | Type::Table | Type::Unknown | Type::Variable);
+                }
+
+                // Read, and maybe returned, nothing else: not written, not put anywhere, not called
+                bool readOnlyParam(const Param& param, const Type& type)
+                {
+                    return (param.effects & ~(Reads | Returned)) == 0 and param.placement.kind == Placement::Nowhere and
+                           param.calls.with.kind == Source::Unsaid and not (type.kinds & Type::Function);
+                }
+
+                bool storedInFirst(const Param& param)
+                {
+                    return param.placement.kind == Placement::StoredIn and param.placement.into == 0;
+                }
+
+                NativeKind kindOfShape(const NativeShape& shape)
+                {
+                    const NativeSpec& spec = *shape.spec;
+
+                    // What the old kinds have no word for reads as an unknown call
+                    if (spec.flags & (RunsScripts | Outside))
+                        return NativeKind::None;
+
+                    for (size_t i = 0; i < spec.params.size(); ++i)
+                    {
+                        const Param& param = spec.params[i];
+
+                        if ((param.effects & (Keeps | Reorders)) or param.calls.with.kind != Source::Unsaid or (shape.parameters[i].kinds & Type::Function))
+                            return NativeKind::None;
+                    }
+
+                    // Before the field writes are refused: merge adds and writes the fields of its first,
+                    // and Merge is what the analyses model for that
+                    if (spec.params.size() > 1 and spec.params[1].placement.kind == Placement::EntriesStoredIn and spec.params[1].placement.into == 0)
+                        return NativeKind::Merge;
+
+                    for (const Param& param : spec.params)
+                    {
+                        if (param.effects & (WritesFields | AddsFields))
+                            return NativeKind::None;
+                    }
+
+                    if (not spec.params.empty() and (spec.params[0].effects & WritesElements))
+                    {
+                        if (spec.params.size() > 1 and storedInFirst(spec.params[1]))
+                            return NativeKind::Push;
+
+                        if (spec.params.size() > 2 and storedInFirst(spec.params[2]))
+                            return NativeKind::Insert;
+
+                        if (spec.from.kind == ResultFrom::EntryOf and spec.from.arg == 0)
+                            return NativeKind::Take;
+
+                        return NativeKind::None;
+                    }
+
+                    for (size_t i = 0; i < spec.params.size(); ++i)
+                    {
+                        if (not readOnlyParam(spec.params[i], shape.parameters[i]))
+                            return NativeKind::None;
+                    }
+
+                    switch (spec.from.kind)
+                    {
+                        case ResultFrom::FieldOf: return NativeKind::Lookup;
+                        case ResultFrom::EntryOf: return NativeKind::Entry;
+                        case ResultFrom::Holding: return NativeKind::Copy;
+                        case ResultFrom::Fresh: break;
+                    }
+
+                    for (const Param& param : spec.params)
+                    {
+                        if (param.effects & Returned)
+                            return NativeKind::None;
+                    }
+
+                    return NativeKind::Fresh;
+                }
+
+                // Whether every shape of a name holds, false for a name with none
+                template <typename Pred>
+                bool everyShape(const std::vector<NativeShape>& shapes, Pred holds)
+                {
+                    if (shapes.empty())
+                        return false;
+
+                    for (const NativeShape& shape : shapes)
+                    {
+                        if (not holds(shape))
+                            return false;
+                    }
+
+                    return true;
+                }
+            }
+
+            NativeKind NativeFacts::kindOf(const std::string& name) const
+            {
+                const auto& all = shapes(name);
+
+                if (all.empty())
+                    return NativeKind::None;
+
+                const NativeKind first = kindOfShape(all.front());
+
+                for (const NativeShape& shape : all)
+                {
+                    if (kindOfShape(shape) != first)
+                        return NativeKind::None;
+                }
+
+                return first;
+            }
+
+            bool NativeFacts::makesTable(const std::string& name) const
+            {
+                if (kindOf(name) != NativeKind::Fresh)
+                    return false;
+
+                for (const NativeShape& shape : shapes(name))
+                {
+                    if (mayBeTable(shape.result))
+                        return true;
+                }
+
+                return false;
+            }
+
+            bool NativeFacts::readOnly(const std::string& name) const
+            {
+                return everyShape(shapes(name), [](const NativeShape& shape) {
+                    if (shape.spec->flags & RunsScripts)
+                        return false;
+
+                    for (size_t i = 0; i < shape.spec->params.size(); ++i)
+                    {
+                        if (not readOnlyParam(shape.spec->params[i], shape.parameters[i]))
+                            return false;
+                    }
+
+                    return true;
+                });
+            }
+
+            bool NativeFacts::listWriter(const std::string& name) const
+            {
+                return everyShape(shapes(name), [](const NativeShape& shape) {
+                    return not (shape.spec->flags & RunsScripts) and not shape.parameters.empty() and
+                           (shape.parameters[0].kinds & Type::List) and (shape.spec->params[0].effects & WritesElements);
+                });
+            }
+
+            bool NativeFacts::returnsEntry(const std::string& name) const
+            {
+                return everyShape(shapes(name), [](const NativeShape& shape) {
+                    return shape.spec->from.kind == ResultFrom::EntryOf and shape.spec->from.arg == 0;
+                });
+            }
+
+            bool NativeFacts::noTable(const std::string& name) const
+            {
+                // A variable may be bound to a table at a call, so it counts as one
+                return everyShape(shapes(name), [](const NativeShape& shape) {
+                    return not (shape.spec->flags & RunsScripts) and not mayBeTable(shape.result);
+                });
+            }
+
+            bool NativeFacts::measures(const std::string& name) const
+            {
+                return everyShape(shapes(name), [](const NativeShape& shape) { return (shape.spec->flags & Measures) != 0; });
+            }
+
+            int NativeFacts::storedFrom(const std::string& name) const
+            {
+                int found = -1;
+                bool first = true;
+
+                for (const NativeShape& shape : shapes(name))
+                {
+                    int at = -1;
+
+                    for (size_t i = 0; i < shape.spec->params.size(); ++i)
+                    {
+                        if (storedInFirst(shape.spec->params[i]))
+                            at = static_cast<int>(i);
+                    }
+
+                    if (not first and at != found)
+                        return -1;
+
+                    found = at;
+                    first = false;
+                }
+
+                return found;
+            }
+
+            std::set<std::string> NativeFacts::listWriters() const
+            {
+                std::set<std::string> names;
+
+                if (vm)
+                {
+                    for (const auto& [name, declaration] : vm->globalDeclarations)
+                        names.insert(name);
+
+                    for (const auto& [module, data] : vm->nativeModules)
+                        for (const auto& [name, declaration] : data.declarations)
+                            names.insert(name);
+                }
+                else
+                {
+                    for (const auto& [name, declaration] : baseNativeSpecs())
+                        names.insert(name);
+                }
+
+                std::set<std::string> out;
+
+                for (const std::string& name : names)
+                {
+                    bool measuresList = false;
+
+                    if (measures(name))
+                    {
+                        for (const NativeShape& shape : shapes(name))
+                            measuresList = measuresList or (not shape.parameters.empty() and (shape.parameters[0].kinds & Type::List));
+                    }
+
+                    if (listWriter(name) or measuresList)
+                        out.insert(name);
+                }
+
+                return out;
+            }
         }
     }
 }

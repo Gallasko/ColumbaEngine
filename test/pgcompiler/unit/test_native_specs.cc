@@ -3,6 +3,16 @@
 #include "Compiler/vm.h"
 #include "Compiler/native_spec.h"
 #include "Compiler/ast/analysis/native_facts.h"
+#include "ECS/entitysystem.h"
+#include "Helpers/algorithmmodule.h"
+#include "Helpers/base_native_specs.h"
+
+#include "../../mocklogger.h"
+
+#include <map>
+#include <set>
+#include <string>
+#include <unordered_map>
 
 namespace pg
 {
@@ -181,6 +191,237 @@ namespace pg
 
             EXPECT_EQ(facts.declaration("nope"), nullptr);
             EXPECT_TRUE(facts.shapes("nope").empty());
+        }
+
+        // ---------------------------------------------------------------------------------------
+        // The base natives' specs give again what the analyses' lists said
+        // ---------------------------------------------------------------------------------------
+
+        namespace
+        {
+            using ast::analysis::NativeFacts;
+            using ast::analysis::NativeKind;
+
+            // The lists the analyses read before the specs, as they were written (ssa.cpp nativeKind,
+            // summaries.cpp makesTable, loop_ownership.cpp, ast_analysis.h isLen)
+            const std::unordered_map<std::string, NativeKind> oldNativeKind = {
+                // algorithm
+                {"contain", NativeKind::Fresh}, {"lookup", NativeKind::Lookup}, {"pick", NativeKind::Lookup},
+                {"findBy", NativeKind::Entry}, {"indexBy", NativeKind::IndexBy}, {"copy", NativeKind::Copy},
+                {"deepCopy", NativeKind::Fresh},
+                {"merge", NativeKind::Merge}, {"toInt", NativeKind::Fresh}, {"toFloat", NativeKind::Fresh},
+                {"typeOf", NativeKind::Fresh}, {"len", NativeKind::Fresh}, {"push", NativeKind::Push},
+                {"pop", NativeKind::Take}, {"insert", NativeKind::Insert}, {"removeAt", NativeKind::Take},
+                // the same, under the names a list's methods are called by (ListMethodsPass)
+                {"__len", NativeKind::Fresh}, {"__push", NativeKind::Push}, {"__pop", NativeKind::Take},
+                {"__insert", NativeKind::Insert}, {"__removeAt", NativeKind::Take},
+                // string
+                {"toString", NativeKind::Fresh}, {"strlen", NativeKind::Fresh}, {"split", NativeKind::Fresh},
+                {"splitLines", NativeKind::Fresh}, {"startsWith", NativeKind::Fresh}, {"endsWith", NativeKind::Fresh},
+                {"contains", NativeKind::Fresh}, {"charAt", NativeKind::Fresh}, {"substring", NativeKind::Fresh},
+                {"replace", NativeKind::Fresh}, {"join", NativeKind::Fresh}, {"capitalize", NativeKind::Fresh},
+                {"lowerize", NativeKind::Fresh}, {"toLowerCase", NativeKind::Fresh}, {"toUpperCase", NativeKind::Fresh},
+                {"trim", NativeKind::Fresh}, {"indexOf", NativeKind::Fresh},
+                // math
+                {"sqrt", NativeKind::Fresh}, {"abs", NativeKind::Fresh}, {"pow", NativeKind::Fresh}, {"floor", NativeKind::Fresh},
+                {"ceil", NativeKind::Fresh}, {"sin", NativeKind::Fresh}, {"cos", NativeKind::Fresh}, {"tan", NativeKind::Fresh},
+                {"asin", NativeKind::Fresh}, {"acos", NativeKind::Fresh}, {"atan", NativeKind::Fresh},
+            };
+
+            const std::set<std::string> oldMakesTable = {"split", "splitLines", "deepCopy"};
+
+            const std::set<std::string> oldReadOnlyNatives = {
+                "len", "__len", "contain", "lookup", "toInt", "toFloat", "typeOf",
+                "sqrt", "abs", "pow", "floor", "ceil", "sin", "cos", "tan", "atan2", "asin", "acos", "atan",
+                "toString", "strlen", "split", "splitLines", "startsWith", "endsWith", "contains", "charAt",
+                "substring", "replace", "join", "capitalize", "lowerize", "toLowerCase", "toUpperCase", "trim", "indexOf",
+                "random", "randomRange", "randomInt"
+            };
+
+            const std::set<std::string> oldListNatives = {"push", "insert", "pop", "removeAt", "__push", "__insert", "__pop", "__removeAt"};
+
+            const std::set<std::string> oldNoTableNatives = {
+                "readFile", "len", "__len", "toInt", "toFloat", "toString", "strlen", "charAt", "substring", "replace", "join",
+                "capitalize", "lowerize", "toLowerCase", "toUpperCase", "trim"
+            };
+
+            const std::set<std::string> oldIsLen = {"len", "__len"};
+
+            // What the specs give that the lists did not, each with why it holds
+
+            // Pure, and unlisted before
+            const std::map<std::string, NativeKind> kindGains = {
+                {"atan2", NativeKind::Fresh}, {"log10", NativeKind::Fresh}, {"formatNumber", NativeKind::Fresh},
+            };
+
+            // They read their arguments and nothing else of the program's tables, and call no script code
+            const std::set<std::string> readOnlyGains = {
+                "copy", "deepCopy", "findBy", "pick", "indexBy", "log10", "formatNumber",
+                // Outside: a file and the random seed are no table of the program's
+                "readFile", "randomSeed",
+            };
+
+            // Their result is a number, a bool, a string or none, never a table
+            const std::set<std::string> noTableGains = {
+                // Pure numeric or string natives
+                "typeOf", "sqrt", "abs", "pow", "floor", "ceil", "log10", "sin", "cos", "tan", "atan2", "asin", "acos", "atan",
+                "formatNumber", "startsWith", "endsWith", "contains", "indexOf",
+                // a bool, though not Pure (a proxy's keys are read behind it)
+                "contain",
+                // Outside, a number or none
+                "random", "randomRange", "randomInt", "randomSeed",
+            };
+
+            // A string's length is measured as a list's is
+            const std::set<std::string> measuresGains = {"strlen"};
+
+            // Every name a derivation is asked of: those the base table declares and those the old lists name
+            std::set<std::string> everyName()
+            {
+                std::set<std::string> names;
+
+                for (const auto& [name, declaration] : baseNativeSpecs())
+                    names.insert(name);
+
+                for (const auto& [name, kind] : oldNativeKind)
+                    names.insert(name);
+
+                for (const auto* list : {&oldMakesTable, &oldReadOnlyNatives, &oldListNatives, &oldNoTableNatives, &oldIsLen})
+                    names.insert(list->begin(), list->end());
+
+                return names;
+            }
+
+            std::set<std::string> joined(std::set<std::string> a, const std::set<std::string>& b)
+            {
+                a.insert(b.begin(), b.end());
+                return a;
+            }
+
+            // The names a predicate holds for, against those expected: "" when they are the same
+            template <typename Pred>
+            std::string differs(const std::set<std::string>& expected, Pred holds)
+            {
+                std::string out;
+
+                for (const std::string& name : everyName())
+                {
+                    const bool got = holds(name);
+
+                    if (got != (expected.count(name) > 0))
+                        out += (got ? " +" : " -") + name;
+                }
+
+                return out;
+            }
+        }
+
+        TEST(BaseSpecs, DerivedListsMatchTheOldOnes)
+        {
+            const NativeFacts facts(nullptr);
+
+            std::string kinds;
+
+            for (const std::string& name : everyName())
+            {
+                const auto old = oldNativeKind.find(name);
+                NativeKind expected = old == oldNativeKind.end() ? NativeKind::None : old->second;
+
+                // Every switch on the kind handles both alike
+                if (expected == NativeKind::IndexBy)
+                    expected = NativeKind::Copy;
+
+                const auto gain = kindGains.find(name);
+
+                if (gain != kindGains.end())
+                    expected = gain->second;
+
+                const NativeKind got = facts.kindOf(name);
+
+                if (got != expected)
+                    kinds += " " + name + "(" + std::to_string(static_cast<int>(got)) + " not " + std::to_string(static_cast<int>(expected)) + ")";
+            }
+
+            EXPECT_EQ(kinds, "") << "kindOf";
+            EXPECT_EQ(differs(oldMakesTable, [&](const std::string& n) { return facts.makesTable(n); }), "") << "makesTable";
+            EXPECT_EQ(differs(joined(oldReadOnlyNatives, readOnlyGains), [&](const std::string& n) { return facts.readOnly(n); }), "") << "readOnly";
+            EXPECT_EQ(differs(oldListNatives, [&](const std::string& n) { return facts.listWriter(n); }), "") << "listWriter";
+            EXPECT_EQ(differs(joined(oldNoTableNatives, noTableGains), [&](const std::string& n) { return facts.noTable(n); }), "") << "noTable";
+            EXPECT_EQ(differs(joined(oldIsLen, measuresGains), [&](const std::string& n) { return facts.measures(n); }), "") << "measures";
+
+            // The list natives and `len`, a list's methods
+            EXPECT_EQ(facts.listWriters(), joined(oldListNatives, oldIsLen));
+
+            // Where push and insert put their value, and what pop and removeAt give
+            EXPECT_EQ(facts.storedFrom("push"), 1);
+            EXPECT_EQ(facts.storedFrom("__insert"), 2);
+            EXPECT_EQ(facts.storedFrom("merge"), -1);
+            EXPECT_EQ(differs({"pop", "__pop", "removeAt", "__removeAt", "findBy"}, [&](const std::string& n) { return facts.returnsEntry(n); }), "");
+        }
+
+        TEST(BaseSpecs, EveryBaseSpecParses)
+        {
+            // Every native the old lists name is declared
+            EXPECT_FALSE(baseNativeSpecs().empty());
+            EXPECT_EQ(differs({}, [](const std::string& n) { return baseNativeSpecs().lookup(n) == nullptr; }), "");
+
+            // And those the method-inline proof reads
+            for (const char* name : {"sort", "readFile", "formatNumber", "log10", "random", "randomRange", "randomInt", "randomSeed"})
+                EXPECT_NE(baseNativeSpecs().lookup(name), nullptr) << name;
+
+            for (const auto& [name, declaration] : baseNativeSpecs())
+            {
+                EXPECT_FALSE(declaration.specs.empty()) << name;
+
+                for (const NativeSpec& spec : declaration.specs)
+                    EXPECT_TRUE(ast::analysis::parseSpec(spec).has_value()) << name << ": " << spec.result;
+
+                for (const NativeOverload& overload : declaration.overloads)
+                    for (const NativeSpec& spec : overload.specs)
+                        EXPECT_TRUE(ast::analysis::parseSpec(spec).has_value()) << overload.hiddenName << ": " << spec.result;
+            }
+        }
+
+        TEST(BaseSpecs, SortHasTwoShapesAndNoKind)
+        {
+            const NativeFacts facts(nullptr);
+            const auto& shapes = facts.shapes("sort");
+
+            ASSERT_EQ(shapes.size(), 2u);
+            EXPECT_EQ(shapes[0].variables, std::vector<std::string>({"T"}));
+            EXPECT_EQ(shapes[0].parameters[0].text(), "[T]");
+            EXPECT_EQ(shapes[0].parameters[1].text(), "(T,T)->any?");
+            EXPECT_EQ(shapes[0].result.text(), "[T]");
+            EXPECT_EQ(shapes[0].spec->params[1].calls.with.kind, Source::ElementsOf);
+            EXPECT_EQ(shapes[1].parameters[0].text(), "{unknown}");
+            EXPECT_EQ(shapes[1].result.text(), "[int|string]");
+            EXPECT_EQ(shapes[1].spec->params[1].calls.with.kind, Source::KeysOf);
+            EXPECT_EQ(shapes[0].spec->result, AlgorithmModule::sortList.result);
+
+            // Reorders and CalledWith are outside the old vocabulary: an unknown call, as before
+            EXPECT_EQ(facts.kindOf("sort"), NativeKind::None);
+            EXPECT_FALSE(facts.readOnly("sort"));
+            EXPECT_FALSE(facts.listWriter("sort"));
+
+            EXPECT_EQ(facts.kindOf("push"), NativeKind::Push);
+            EXPECT_EQ(facts.kindOf("atan2"), NativeKind::Fresh);
+        }
+
+        TEST(BaseSpecs, PrintIsDeclaredOutside)
+        {
+            MockLogger<MockSink> logger;
+            EntitySystem ecs;
+            VM vm;
+            ecs.setupVm(vm);
+
+            const NativeFacts facts(&vm);
+            const auto& shapes = facts.shapes("print");
+
+            ASSERT_EQ(shapes.size(), 1u);
+            EXPECT_TRUE(shapes[0].variadic);
+            EXPECT_EQ(shapes[0].result.text(), "none");
+            EXPECT_EQ(shapes[0].spec->flags, static_cast<uint32_t>(Outside));
+            EXPECT_EQ(facts.kindOf("print"), NativeKind::None);
         }
     }
 }

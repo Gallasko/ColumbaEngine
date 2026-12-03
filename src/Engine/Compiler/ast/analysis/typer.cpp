@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include "typer.h"
+#include "native_facts.h"
 
 #include "../pass/program_view.h"
 #include "../pass/ast_analysis.h"
@@ -1234,14 +1235,50 @@ namespace pg
                 return it == consts.end() ? nullptr : &it->second;
             }
 
+            namespace
+            {
+                // A spec's type as the typer reads it until it binds variables and calls function types:
+                // a variable unknown, a function type a function
+                Type typerType(const Type& t)
+                {
+                    if (t.kinds & Type::Variable)
+                        return Type::of(Type::Unknown);
+
+                    Type out = t;
+                    out.function = nullptr;
+
+                    if (out.element)
+                        out.element = std::make_shared<const Type>(typerType(*out.element));
+
+                    return out;
+                }
+            }
+
             const NativeSignature* ProgramTypes::signatureOf(const std::string& name)
             {
                 auto it = signatures.find(name);
 
                 if (it == signatures.end())
                 {
-                    const std::string text = vmPtr ? vmPtr->nativeSignatureOf(name) : "";
-                    it = signatures.emplace(name, text.empty() ? std::nullopt : parseSignature(text)).first;
+                    std::optional<NativeSignature> signature;
+                    const NativeFacts facts(vmPtr);
+
+                    for (const NativeShape& shape : facts.shapes(name))
+                    {
+                        NativeSignature::Overload overload;
+                        overload.result = typerType(shape.result);
+                        overload.variadic = shape.variadic;
+
+                        for (const Type& parameter : shape.parameters)
+                            overload.parameters.push_back(typerType(parameter));
+
+                        if (not signature)
+                            signature.emplace();
+
+                        signature->overloads.push_back(std::move(overload));
+                    }
+
+                    it = signatures.emplace(name, std::move(signature)).first;
                 }
 
                 return it->second ? &*it->second : nullptr;

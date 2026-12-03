@@ -1,6 +1,7 @@
 #include "gtest/gtest.h"
 
 #include "Compiler/ast/analysis/types.h"
+#include "Compiler/ast/analysis/native_facts.h"
 #include "Compiler/ast/analysis/typer.h"
 #include "Compiler/ast/analysis/ssa.h"
 #include "Compiler/ast/pass/program_view.h"
@@ -94,6 +95,28 @@ namespace pg
         // Natives declare their types
         // ---------------------------------------------------------------------------------------
 
+        namespace
+        {
+            // A native's shapes as the signature strings wrote them: "int(int)|float(float)", "" for none
+            std::string signatureText(const VM* vm, const std::string& name)
+            {
+                std::string out;
+                const NativeFacts facts(vm);
+
+                for (const NativeShape& shape : facts.shapes(name))
+                {
+                    std::string parameters;
+
+                    for (const Type& parameter : shape.parameters)
+                        parameters += (parameters.empty() ? "" : ", ") + parameter.text();
+
+                    out += (out.empty() ? "" : "|") + shape.result.text() + "(" + parameters + (shape.variadic ? "...)" : ")");
+                }
+
+                return out;
+            }
+        }
+
         TEST(NativeSignatures, ModulesDeclareTheirs)
         {
             MockLogger<MockSink> logger;
@@ -102,21 +125,21 @@ namespace pg
             ecs.setupVm(vm);
 
             // From the registered modules, with no import run
-            EXPECT_EQ(vm.nativeSignatureOf("sqrt"), "float(float)");
-            EXPECT_EQ(vm.nativeSignatureOf("abs"), "int(int)|float(float)");
-            EXPECT_EQ(vm.nativeSignatureOf("len"), "int(any)");
-            EXPECT_EQ(vm.nativeSignatureOf("toString"), "string(any)");
-            EXPECT_EQ(vm.nativeSignatureOf("print"), "none(any...)");
+            EXPECT_EQ(signatureText(&vm, "sqrt"), "float(float)");
+            EXPECT_EQ(signatureText(&vm, "abs"), "int(int)|float(float)");
+            EXPECT_EQ(signatureText(&vm, "len"), "int([unknown])|int(unknown)");
+            EXPECT_EQ(signatureText(&vm, "toString"), "string(unknown)");
+            EXPECT_EQ(signatureText(&vm, "print"), "none(unknown...)");
         }
 
         TEST(NativeSignatures, GlobalsDeclareTheirs)
         {
             VM vm;
 
-            vm.defineNative("twice", [](VM*, int, Value* args) -> Value { return makeIntValue(AS_INT(args[0]) * 2); }, "int(int)");
+            vm.defineNative("twice", [](VM*, int, Value* args) -> Value { return makeIntValue(AS_INT(args[0]) * 2); }, {NativeSpec("int", {Param("int")})});
 
-            EXPECT_EQ(vm.nativeSignatureOf("twice"), "int(int)");
-            EXPECT_EQ(vm.nativeSignatureOf("nope"), "");
+            EXPECT_EQ(signatureText(&vm, "twice"), "int(int)");
+            EXPECT_EQ(signatureText(&vm, "nope"), "");
         }
 
         TEST(NativeSignatures, EverySignatureParses)
@@ -128,10 +151,11 @@ namespace pg
 
             for (const std::string name : { "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "abs", "toFloat", "toInt", "len", "toString", "print" })
             {
-                const std::string signature = vm.nativeSignatureOf(name);
+                const NativeDeclaration* declaration = vm.nativeDeclarationOf(name);
 
-                EXPECT_NE(signature, "") << name;
-                EXPECT_TRUE(parseSignature(signature).has_value()) << name << ": " << signature;
+                ASSERT_NE(declaration, nullptr) << name;
+                const NativeFacts facts(&vm);
+                EXPECT_EQ(facts.shapes(name).size(), declaration->specs.size()) << name;
             }
         }
 

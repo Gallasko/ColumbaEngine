@@ -17,11 +17,18 @@ namespace pg
         RandomModule()
         {
             // Add random number generation functions
-            addNativeFunction("random", nativeRandom);
-            addNativeFunction("randomRange", nativeRandomRange);
-            addNativeFunction("randomInt", nativeRandomInt);
-            addNativeFunction("randomSeed", nativeRandomSeed);
+            addNativeFunction("random", nativeRandom, {randomSpec});
+            addNativeFunction("randomRange", nativeRandomRange, {randomRangeSpec});
+            addNativeFunction("randomInt", nativeRandomInt, {randomIntSpec});
+            addNativeFunction("randomSeed", nativeRandomSeed, {randomSeedSpec});
         }
+
+        // What each function takes and gives (native_spec.h): all read or set the generator's state,
+        // outside their arguments, so a call is neither dropped nor moved
+        static inline const NativeSpec randomSpec{"float", {}, Outside};
+        static inline const NativeSpec randomRangeSpec{"float", {Param("int|float"), Param("int|float")}, Outside};
+        static inline const NativeSpec randomIntSpec{"int", {Param("int|float"), Param("int|float")}, Outside};
+        static inline const NativeSpec randomSeedSpec{"none", {Param("int|float")}, Outside};
 
     private:
         // Generate random float between 0.0 and 1.0
