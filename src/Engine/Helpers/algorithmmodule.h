@@ -773,7 +773,8 @@ namespace pg
             Value value = vec->fields.back();
             vec->fields.pop_back();
 
-            return vm->retainValue(value); // Retain before returning
+            // The list's reference is the result's now: it no longer holds the value
+            return value;
         }
 
         /**

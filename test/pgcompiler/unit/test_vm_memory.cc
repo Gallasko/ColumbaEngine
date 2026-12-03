@@ -4,6 +4,7 @@
 #include "Compiler/value_nanbox.h"
 #include "Compiler/chunk_serializer.h"
 #include "Compiler/object.h"
+#include "Helpers/algorithmmodule.h"
 
 #include <sstream>
 
@@ -508,6 +509,23 @@ TEST_F(VMMemoryTest, CountIsOneReadFromTheValue)
 
     EXPECT_EQ(&vm->pools.countOf(vec), reinterpret_cast<uint32_t*>((vec & INDEX_MASK) - 8));
 
+    vm->releaseAndDelete(vec);
+}
+
+TEST_F(VMMemoryTest, PopHandsOverTheListsReference)
+{
+    // The list held the entry once; popped, the result holds it instead, and nothing else does
+    Value str = vm->createString("a string long enough to live on the heap");
+    Value vec = vm->createVector();
+    vm->asVector(vec)->fields.push_back(str);
+
+    Value popped = AlgorithmModule::nativePop(vm, 1, &vec);
+
+    EXPECT_EQ(popped, str);
+    EXPECT_TRUE(vm->asVector(vec)->fields.empty());
+    EXPECT_EQ(vm->pools.countOf(str), 1u);
+
+    vm->releaseAndDelete(popped);
     vm->releaseAndDelete(vec);
 }
 
