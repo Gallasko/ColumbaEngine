@@ -101,8 +101,10 @@ namespace pg
             // from any other (`origins`, ProgramFiles: factsOf says it). False when code of the
             // program runs behind what the bodies show (a metamethod, a function a field of a table may
             // hold where a method is called) or a `return` in a top-level statement decides whether
-            // what follows runs at all: then nothing it says may be used
-            bool analyze(const std::vector<std::vector<StatementPtr>>& files, const FileImports& imports = {}, const std::vector<std::string>& origins = {});
+            // what follows runs at all: then nothing it says may be used. `natives`: what a name the
+            // program does not define does, kept for the questions after
+            bool analyze(const std::vector<std::vector<StatementPtr>>& files, const FileImports& imports = {}, const std::vector<std::string>& origins = {},
+                         const analysis::NativeFacts& natives = analysis::NativeFacts(nullptr));
 
             // A top-level statement of the program; any other is unknown: it may do anything, and
             // onlyMakes refuses it
@@ -231,6 +233,9 @@ namespace pg
 
             std::vector<ConstexprProblem> problems;
             std::string refused;
+
+            // What the natives do, by their specs: a copy, the questions come after analyze returns
+            analysis::NativeFacts natives{nullptr};
 
             // Every location is made where it is first needed, questions included
             mutable analysis::Locations locs;

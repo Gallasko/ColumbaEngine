@@ -26,6 +26,7 @@ namespace pg
     {
         namespace analysis
         {
+            class NativeFacts;
             class ProgramTypes;
             struct FunctionTypes;
         }
@@ -36,11 +37,11 @@ namespace pg
         // Written into the file: a change of what the typed AST means makes every native built before it stale
         constexpr int AotVersion = 1;
 
-        // What the body of a for-in over a list may do to the list it walks. Only a stable walk may keep
-        // where the elements are across passes
+        // What the body of a for-in over a list may do to the list it walks, by what `natives` say of
+        // the natives it calls. Only a stable walk may keep where the elements are across passes
         enum class Walk { Stable, Resized };
 
-        Walk walkOf(const ast::analysis::FunctionTypes& in, const ForInStatement& loop);
+        Walk walkOf(const ast::analysis::FunctionTypes& in, const ForInStatement& loop, const ast::analysis::NativeFacts& natives);
 
         // A node the typed AST has no form for (a bug of the writer or a construct the pass let through):
         // the native fun stays interpreted, with a warning (TypeInferencePass)

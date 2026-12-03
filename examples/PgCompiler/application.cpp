@@ -71,6 +71,7 @@ namespace {
                 defined.insert(std::static_pointer_cast<FunctionStatement>(scan.front())->name.text);
 
         auto isNative = [&defined](const std::string& name) { return defined.count(name) == 0; };
+        const ast::analysis::NativeFacts natives(vm);
 
         ast::analysis::ProgramTypes types(vm, ast::readProgram(vm, statements), &statements);
 
@@ -113,7 +114,7 @@ namespace {
                 auto f = std::static_pointer_cast<FunctionStatement>(s);
                 ast::analysis::Locations locs;
 
-                print((f->isNative ? "native fun " : "fun ") + f->name.text, ast::analysis::buildFunction(*f, locs, isNative));
+                print((f->isNative ? "native fun " : "fun ") + f->name.text, ast::analysis::buildFunction(*f, locs, isNative, natives));
             }
             else if (s->kind() == AstKind::ClassStatement)
             {
@@ -123,7 +124,7 @@ namespace {
                 {
                     ast::analysis::Locations locs;
 
-                    print("method " + c->name.text + "." + methods.front()->name.text, ast::analysis::buildMethod(*methods.front(), locs, isNative, nullptr));
+                    print("method " + c->name.text + "." + methods.front()->name.text, ast::analysis::buildMethod(*methods.front(), locs, isNative, natives, nullptr));
                 }
             }
         }

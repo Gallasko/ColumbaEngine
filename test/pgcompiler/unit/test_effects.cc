@@ -118,7 +118,7 @@ namespace pg
                 for (const auto& s : statements)
                 {
                     if (s->kind() == AstKind::FunctionStatement)
-                        return buildFunction(*std::static_pointer_cast<FunctionStatement>(s), locs, [&](const std::string& n) { return defined.count(n) == 0; });
+                        return buildFunction(*std::static_pointer_cast<FunctionStatement>(s), locs, [&](const std::string& n) { return defined.count(n) == 0; }, NativeFacts(nullptr));
                 }
 
                 ADD_FAILURE() << "no function in the source";
@@ -254,7 +254,7 @@ namespace pg
             auto statements = parsed("fun k(o, f)\n{\n    var n = len(o)\n    helper(o)\n    o.m(n)\n    f(2)\n}\n");
             ASSERT_EQ(statements.size(), 1u);
             Locations locs;
-            auto kir = buildFunction(*std::static_pointer_cast<FunctionStatement>(statements[0]), locs, [](const std::string& n) { return n != "helper"; });
+            auto kir = buildFunction(*std::static_pointer_cast<FunctionStatement>(statements[0]), locs, [](const std::string& n) { return n != "helper"; }, NativeFacts(nullptr));
 
             std::vector<const Node*> calls;
             const Node* native = nullptr;
@@ -269,8 +269,8 @@ namespace pg
 
             ASSERT_NE(native, nullptr);
             EXPECT_EQ(native->name, "len");
-            EXPECT_EQ(nativeKind("len"), NativeKind::Fresh);
-            EXPECT_EQ(nativeKind("helper"), NativeKind::None);
+            EXPECT_EQ(NativeFacts(nullptr).kindOf("len"), NativeKind::Fresh);
+            EXPECT_EQ(NativeFacts(nullptr).kindOf("helper"), NativeKind::None);
 
             ASSERT_EQ(calls.size(), 3u);
             EXPECT_EQ(calls[0]->name, "helper");
@@ -292,18 +292,18 @@ namespace pg
             ASSERT_EQ(statements.size(), 3u);
             auto native = [](const std::string&) { return true; };
 
-            auto defined = buildTopLevel(statements[0], locs, native);
+            auto defined = buildTopLevel(statements[0], locs, native, NativeFacts(nullptr));
             ASSERT_EQ(defined.defines.size(), 1u);
             EXPECT_EQ(defined.defines[0].first, "a");
             EXPECT_EQ(defined.nodes[defined.defines[0].second].op, Op::Call);
             EXPECT_TRUE(defined.rebinds.empty());
 
-            auto rebound = buildTopLevel(statements[1], locs, native);
+            auto rebound = buildTopLevel(statements[1], locs, native, NativeFacts(nullptr));
             ASSERT_EQ(rebound.rebinds.size(), 1u);
             EXPECT_EQ(rebound.rebinds[0].first, "b");
 
             // A var of a block is a local, even at the top level
-            auto block = buildTopLevel(statements[2], locs, native);
+            auto block = buildTopLevel(statements[2], locs, native, NativeFacts(nullptr));
             EXPECT_TRUE(block.defines.empty());
             EXPECT_TRUE(block.rebinds.empty());
         }
@@ -350,7 +350,7 @@ namespace pg
             std::static_pointer_cast<IfStatement>(body->statements.front())->thenBranch = bare[0];
 
             Locations locs;
-            auto ir = buildFunction(*f, locs, [](const std::string&) { return true; });
+            auto ir = buildFunction(*f, locs, [](const std::string&) { return true; }, NativeFacts(nullptr));
             ASSERT_EQ(ir.returns.size(), 1u);
             EXPECT_EQ(leafTexts(ir, ir.returns[0]), (std::vector<std::string>{"const 1", "unknown"}));
         }
@@ -482,13 +482,13 @@ namespace pg
                     if (s->kind() == AstKind::FunctionStatement)
                     {
                         auto f = std::static_pointer_cast<FunctionStatement>(s);
-                        out->bodies[f->name.text] = buildFunction(*f, out->locs, isNative);
+                        out->bodies[f->name.text] = buildFunction(*f, out->locs, isNative, NativeFacts(nullptr));
                     }
                 }
 
                 auto once = [&defined](const std::string& n) { auto it = defined.find(n); return it != defined.end() and it->second == 1; };
                 auto isDefined = [&defined](const std::string& n) { return defined.count(n) > 0; };
-                out->summaries = summarize(out->bodies, out->locs, once, isDefined, out->collapsed);
+                out->summaries = summarize(out->bodies, out->locs, once, isDefined, NativeFacts(nullptr), out->collapsed);
                 return out;
             }
 
@@ -787,12 +787,13 @@ namespace pg
             Locations locs;
             auto statements = parsed("var index = rows[0]\n");
             ASSERT_EQ(statements.size(), 1u);
-            auto ir = buildTopLevel(statements[0], locs, [](const std::string&) { return true; });
+            auto ir = buildTopLevel(statements[0], locs, [](const std::string&) { return true; }, NativeFacts(nullptr));
 
             const std::map<std::string, Summary> none;
             const std::set<std::string> nothing;
+            const NativeFacts natives(nullptr);  // The evaluator keeps it
             Evaluator evaluator(locs, none, [nothing](const std::string& n) { return nothing.count(n) > 0; },
-                                [nothing](const std::string& n) { return nothing.count(n) > 0; });
+                                [nothing](const std::string& n) { return nothing.count(n) > 0; }, natives);
 
             const Summary s = evaluator.evaluate(ir);
             ASSERT_EQ(s.edges.size(), 1u);
@@ -899,11 +900,12 @@ namespace pg
             Locations locs;
             auto statements = parsed("var cfg = {a: level}\n");
             ASSERT_EQ(statements.size(), 1u);
-            auto ir = buildTopLevel(statements[0], locs, [](const std::string&) { return true; });
+            auto ir = buildTopLevel(statements[0], locs, [](const std::string&) { return true; }, NativeFacts(nullptr));
 
             const std::map<std::string, Summary> none;
             auto no = [](const std::string&) { return false; };
-            const Summary s = Evaluator(locs, none, no, no).evaluate(ir);
+            const NativeFacts natives(nullptr);
+            const Summary s = Evaluator(locs, none, no, no, natives).evaluate(ir);
 
             ASSERT_EQ(s.writes.size(), 1u);
             EXPECT_EQ(locs.text(s.writes[0].at), "@0.a");

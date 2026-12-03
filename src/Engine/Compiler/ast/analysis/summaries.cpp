@@ -41,12 +41,6 @@ namespace pg
                     return a.at == b.at and a.value == b.value;
                 }
 
-                // A native of the Fresh kind whose result is a table a body may write: a list of its own
-                bool makesTable(const std::string& name)
-                {
-                    return name == "split" or name == "splitLines" or name == "deepCopy";
-                }
-
                 uint32_t arityOf(const BodyIR& body)
                 {
                     uint32_t arity = 0;
@@ -122,8 +116,8 @@ namespace pg
                 public:
                     Run(Locations& locs, const std::map<std::string, Summary>& summaries,
                         const std::function<bool(const std::string&)>& followed,
-                        const std::function<bool(const std::string&)>& defined, const BodyIR& body) :
-                        locs(locs), summaries(summaries), followed(followed), defined(defined), body(body), pts(body.nodes.size())
+                        const std::function<bool(const std::string&)>& defined, const NativeFacts& natives, const BodyIR& body) :
+                        locs(locs), summaries(summaries), followed(followed), defined(defined), natives(natives), body(body), pts(body.nodes.size())
                     {
                     }
 
@@ -180,6 +174,7 @@ namespace pg
                     const std::map<std::string, Summary>& summaries;
                     const std::function<bool(const std::string&)>& followed;
                     const std::function<bool(const std::string&)>& defined;
+                    const NativeFacts& natives;
                     const BodyIR& body;
 
                     std::vector<LocSet> pts;
@@ -410,11 +405,11 @@ namespace pg
 
                             case Op::Native:
                             {
-                                switch (nativeKind(n.name))
+                                switch (natives.kindOf(n.name))
                                 {
                                     case NativeKind::Fresh:
                                     {
-                                        if (makesTable(n.name))
+                                        if (natives.makesTable(n.name))
                                             out.push_back(siteOf(n));
 
                                         break;
@@ -549,7 +544,7 @@ namespace pg
                             }
                             else if (n.op == Op::Native)
                             {
-                                switch (nativeKind(n.name))
+                                switch (natives.kindOf(n.name))
                                 {
                                     // Their store of what they put in is in the body's stores
                                     case NativeKind::Push:
@@ -850,7 +845,7 @@ namespace pg
                             case Op::Native:
                             case Op::Pure:
                             {
-                                fine = n.op == Op::Pure or (nativeKind(n.name) == NativeKind::Fresh and not makesTable(n.name));
+                                fine = n.op == Op::Pure or (natives.kindOf(n.name) == NativeKind::Fresh and not natives.makesTable(n.name));
 
                                 for (auto in : n.in)
                                     fine = fine and invariantMade(in, out, state);
@@ -1055,14 +1050,15 @@ namespace pg
             }
 
             Evaluator::Evaluator(Locations& locs, const std::map<std::string, Summary>& summaries,
-                                 std::function<bool(const std::string&)> followed, std::function<bool(const std::string&)> defined) :
-                locs(locs), summaries(summaries), followed(std::move(followed)), defined(std::move(defined))
+                                 std::function<bool(const std::string&)> followed, std::function<bool(const std::string&)> defined,
+                                 const NativeFacts& natives) :
+                locs(locs), summaries(summaries), followed(std::move(followed)), defined(std::move(defined)), natives(natives)
             {
             }
 
             Summary Evaluator::evaluate(const BodyIR& body)
             {
-                return Run(locs, summaries, followed, defined, body).go(collapsedCount);
+                return Run(locs, summaries, followed, defined, natives, body).go(collapsedCount);
             }
 
             size_t Evaluator::collapsed() const
@@ -1072,7 +1068,8 @@ namespace pg
 
             std::map<std::string, Summary> summarize(const std::map<std::string, BodyIR>& bodies, Locations& locs,
                                                      const std::function<bool(const std::string&)>& followed,
-                                                     const std::function<bool(const std::string&)>& defined, size_t& collapsed)
+                                                     const std::function<bool(const std::string&)>& defined, const NativeFacts& natives,
+                                                     size_t& collapsed)
             {
                 collapsed = 0;
 
@@ -1118,7 +1115,7 @@ namespace pg
                     if (component.size() == 1 and not selfCall[component[0]])
                     {
                         const std::string& name = names[component[0]];
-                        Evaluator evaluator(locs, out, followed, defined);
+                        Evaluator evaluator(locs, out, followed, defined, natives);
                         out[name] = evaluator.evaluate(bodies.at(name));
                         collapsed += evaluator.collapsed();
                         continue;
@@ -1146,7 +1143,7 @@ namespace pg
                         for (auto f : component)
                         {
                             const std::string& name = names[f];
-                            Evaluator evaluator(locs, out, followed, defined);
+                            Evaluator evaluator(locs, out, followed, defined, natives);
                             Summary next = joined(out[name], evaluator.evaluate(bodies.at(name)));
                             lastCollapsed[name] = evaluator.collapsed();
                             widenIfTooBig(next, locs);

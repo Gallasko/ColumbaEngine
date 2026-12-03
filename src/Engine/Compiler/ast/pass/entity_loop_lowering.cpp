@@ -4,6 +4,7 @@
 
 #include "ast_analysis.h"
 
+#include "Compiler/ast/analysis/native_facts.h"
 #include "Interpreter/expression.h"
 #include "Interpreter/statement.h"
 
@@ -23,6 +24,7 @@ namespace pg
 
         struct Ctx
         {
+            const ast::analysis::NativeFacts& natives;
             int loopCounter = 0;
             bool changed = false;
         };
@@ -743,7 +745,7 @@ namespace pg
                 return;
 
             // Nor is it the entity's table a list method would see: `e.len()` counts the entries
-            if (std::any_of(usage.members.begin(), usage.members.end(), [](const std::string& m) { return ast::isListMethod(m); }))
+            if (std::any_of(usage.members.begin(), usage.members.end(), [&ctx](const std::string& m) { return ctx.natives.isListMethod(m); }))
                 return;
 
             // __entityId is always populated by the view; it is not a component
@@ -954,7 +956,7 @@ namespace pg
         }
     }
 
-    bool EntityLoopLoweringPass::runPass(VM*, std::queue<StatementPtr>& statements)
+    bool EntityLoopLoweringPass::runPass(VM* vm, std::queue<StatementPtr>& statements)
     {
         // Shadow guard: any declaration/assignment of the involved names
         // anywhere in the program disables the whole pass
@@ -969,7 +971,8 @@ namespace pg
             }
         }
 
-        Ctx ctx;
+        const ast::analysis::NativeFacts natives(vm);
+        Ctx ctx{natives};
 
         auto walk = statements;
         while (not walk.empty())

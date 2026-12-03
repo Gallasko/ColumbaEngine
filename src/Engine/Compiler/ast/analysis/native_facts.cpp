@@ -566,8 +566,11 @@ namespace pg
                 return found;
             }
 
-            std::set<std::string> NativeFacts::listWriters() const
+            const std::set<std::string>& NativeFacts::listWriters() const
             {
+                if (writers)
+                    return *writers;
+
                 std::set<std::string> names;
 
                 if (vm)
@@ -601,7 +604,27 @@ namespace pg
                         out.insert(name);
                 }
 
-                return out;
+                writers = std::move(out);
+                return *writers;
+            }
+
+            bool NativeFacts::isListMethod(const std::string& m) const
+            {
+                // `__len` takes any value too: one list shape is enough
+                for (const NativeShape& shape : shapes("__" + m))
+                {
+                    if (not shape.parameters.empty() and (shape.parameters[0].kinds & Type::List))
+                        return true;
+                }
+
+                return false;
+            }
+
+            int NativeFacts::arity(const std::string& name) const
+            {
+                const auto& all = shapes(name);
+
+                return all.empty() ? -1 : static_cast<int>(all.front().parameters.size());
             }
         }
     }

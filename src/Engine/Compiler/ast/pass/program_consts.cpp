@@ -51,7 +51,7 @@ namespace pg
             analyzed = enabled and files.complete;
 
             if (analyzed)
-                analyzed = effects.analyze(files.files, files.imports, files.origins);
+                analyzed = effects.analyze(files.files, files.imports, files.origins, ast::analysis::NativeFacts(vm));
 
             if (not analyzed)
             {

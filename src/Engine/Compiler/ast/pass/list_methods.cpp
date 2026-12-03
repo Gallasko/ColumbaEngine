@@ -6,6 +6,7 @@
 #include "loop_ownership.h"
 #include "program_view.h"
 
+#include "Compiler/ast/analysis/native_facts.h"
 #include "Compiler/vm.h"
 #include "logger.h"
 
@@ -19,8 +20,19 @@ namespace pg
 
         const char* DOM = "ListMethods";
 
-        // The arguments each method takes, besides the list
-        const std::map<std::string, size_t> arities = {{"push", 1}, {"pop", 0}, {"insert", 2}, {"removeAt", 1}, {"len", 0}};
+        // The arguments each method of a list takes, besides the list: those of its `__` global
+        std::map<std::string, size_t> aritiesOf(const analysis::NativeFacts& natives)
+        {
+            std::map<std::string, size_t> out;
+
+            for (const auto& name : natives.listWriters())
+            {
+                if (natives.isListMethod(name) and natives.arity(listMethodGlobal(name)) >= 1)
+                    out[name] = static_cast<size_t>(natives.arity(listMethodGlobal(name)) - 1);
+            }
+
+            return out;
+        }
 
         // The methods of every class a statement defines, in the functions and methods it holds too
         // (the function values of its expressions are the caller's to give)
@@ -64,7 +76,7 @@ namespace pg
 
         // The list methods a call can run nothing but, in a program read whole: no class has a
         // method of the name and no field can have it
-        std::set<std::string> methodsAlone(const ProgramFiles& program)
+        std::set<std::string> methodsAlone(const ProgramFiles& program, const std::map<std::string, size_t>& arities)
         {
             if (not program.complete)
                 return {};
@@ -120,8 +132,10 @@ namespace pg
     {
         // The whole program: the script compiled (outermost) and every module it imports. A module
         // compiled while it is (deeper) belongs to that program
+        const std::map<std::string, size_t> arities = aritiesOf(analysis::NativeFacts(vm));
+
         if (not vm or vm->astCompileDepth <= 1)
-            callable = methodsAlone(readProgramFiles(vm, statements));
+            callable = methodsAlone(readProgramFiles(vm, statements), arities);
 
         rewritten = 0;
 
@@ -141,7 +155,9 @@ namespace pg
             auto g = std::static_pointer_cast<Get>(c->caller);
             const std::string& method = g->name.text;
 
-            if (not callable.count(method) or c->args.size() != arities.at(method))
+            const auto arity = arities.find(method);
+
+            if (not callable.count(method) or arity == arities.end() or c->args.size() != arity->second)
                 return;
 
             std::queue<ExprPtr> args;

@@ -19,8 +19,20 @@ namespace pg
 
         const char* DOM = "LengthHoisting";
 
-        // The x of `len(x)` when it is a path, or of `strlen(x)` when it is a name, or nullptr
-        ExprPtr lenArgOf(const ExprPtr& e)
+        // A native measuring a string, as strlen does: a string cannot be changed, what it measured
+        // stays as long as the name does
+        bool measuresString(const analysis::NativeFacts& natives, const std::string& callee)
+        {
+            const auto& shapes = natives.shapes(callee);
+
+            return natives.measures(callee) and std::all_of(shapes.begin(), shapes.end(), [](const analysis::NativeShape& shape) {
+                return not shape.parameters.empty() and shape.parameters[0].kinds == analysis::Type::String;
+            });
+        }
+
+        // The x of `len(x)` when it is a path, or of `strlen(x)` when it is a name, or nullptr: what a
+        // native measures (NativeFacts::measures)
+        ExprPtr lenArgOf(const ExprPtr& e, const analysis::NativeFacts& natives)
         {
             if (not e or e->kind() != AstKind::CallExpression)
                 return nullptr;
@@ -28,10 +40,10 @@ namespace pg
             auto c = std::static_pointer_cast<CallExpression>(e);
             const std::string callee = varName(c->caller);
 
-            if (c->args.size() != 1 or pathOf(c->args.front()).empty())
+            if (c->args.size() != 1 or pathOf(c->args.front()).empty() or not natives.measures(callee))
                 return nullptr;
 
-            if (isLen(callee) or (callee == "strlen" and c->args.front()->kind() == AstKind::Var))
+            if (not measuresString(natives, callee) or c->args.front()->kind() == AstKind::Var)
                 return c->args.front();
 
             return nullptr;
@@ -43,21 +55,21 @@ namespace pg
         }
 
         // The call and its path: `len(t)` and `strlen(t)` are hoisted apart
-        std::string lenKey(const ExprPtr& e)
+        std::string lenKey(const ExprPtr& e, const analysis::NativeFacts& natives)
         {
-            auto x = lenArgOf(e);
+            auto x = lenArgOf(e, natives);
             return x ? calleeOf(e) + " " + pathOf(x) : "";
         }
 
         // The `len` and `strlen` calls a condition makes on its first evaluation, by lenKey
-        void firstLens(const ExprPtr& e, std::map<std::string, ExprPtr>& out)
+        void firstLens(const ExprPtr& e, std::map<std::string, ExprPtr>& out, const analysis::NativeFacts& natives)
         {
             if (not e)
                 return;
 
-            if (lenArgOf(e))
+            if (lenArgOf(e, natives))
             {
-                out[lenKey(e)] = e;
+                out[lenKey(e, natives)] = e;
                 return;
             }
 
@@ -66,20 +78,20 @@ namespace pg
             if (type == AstKind::BinaryExpression)
             {
                 auto b = std::static_pointer_cast<BinaryExpression>(e);
-                firstLens(b->leftExpr, out);
-                firstLens(b->rightExpr, out);
+                firstLens(b->leftExpr, out, natives);
+                firstLens(b->rightExpr, out, natives);
             }
             else if (type == AstKind::LogicExpression)
                 // The right side may not be evaluated
-                firstLens(std::static_pointer_cast<LogicExpression>(e)->leftExpr, out);
+                firstLens(std::static_pointer_cast<LogicExpression>(e)->leftExpr, out, natives);
             else if (type == AstKind::UnaryExpression)
-                firstLens(std::static_pointer_cast<UnaryExpression>(e)->expr, out);
+                firstLens(std::static_pointer_cast<UnaryExpression>(e)->expr, out, natives);
             else if (type == AstKind::CompoundAtom)
-                firstLens(std::static_pointer_cast<CompoundAtom>(e)->expr, out);
+                firstLens(std::static_pointer_cast<CompoundAtom>(e)->expr, out, natives);
             else if (type == AstKind::CallExpression)
             {
                 for (const auto& a : listOf(std::static_pointer_cast<CallExpression>(e)->args))
-                    firstLens(a, out);
+                    firstLens(a, out, natives);
             }
         }
 
@@ -101,7 +113,7 @@ namespace pg
             }
 
             std::map<std::string, ExprPtr> lens;
-            firstLens(condition, lens);
+            firstLens(condition, lens, *ctx.natives);
 
             if (lens.empty())
                 return s;
@@ -113,7 +125,7 @@ namespace pg
 
             for (const auto& [key, call] : lens)
             {
-                const ExprPtr x = lenArgOf(call);
+                const ExprPtr x = lenArgOf(call, *ctx.natives);
                 const std::string callee = calleeOf(call);
 
                 if (not ctx.isNative(callee))
@@ -129,7 +141,7 @@ namespace pg
 
                 // A string cannot be changed: what strlen measured stays as long as the name does. The
                 // check still refuses script code in the region, and a write into a list it may be a row of
-                const bool isStrlen = callee == "strlen";
+                const bool isStrlen = measuresString(*ctx.natives, callee);
 
                 RegionCheck check{ctx, root, isStrlen or ctx.beyondWrites(x), false, isStrlen or ctx.isList(x)};
                 check.stmt(s);
@@ -159,7 +171,8 @@ namespace pg
             if (hidden.empty())
                 return s;
 
-            Replace replace{hidden, lenKey};
+            const analysis::NativeFacts& natives = *ctx.natives;
+            Replace replace{hidden, [&natives](const ExprPtr& e) { return lenKey(e, natives); }};
             replace.stmt(s);
 
             ctx.hoisted += hidden.size();
@@ -184,7 +197,7 @@ namespace pg
 
             declsOf(body, ctx.locals);
 
-            ctx.ownership = Ownership::ofFunction(parameters, body);
+            ctx.ownership = Ownership::ofFunction(parameters, body, *ctx.natives);
 
             ctx.inFunction = true;
             ctx.slotsUsed = extraSlots + static_cast<int>(parameters.size()) + ast::countLocalSlots(body);
@@ -329,11 +342,14 @@ namespace pg
             programComplete = program.complete;
         }
 
+        const ast::analysis::NativeFacts natives(vm);
+        listNatives = natives.listWriters();
+
         // A module read as bytecode only could define `len` or `push`
         if (not programComplete)
             return false;
 
-        FunctionScope ctx{scriptNames};
+        FunctionScope ctx{scriptNames, &natives};
 
         // The script's own nested blocks declare locals too: their lists are the script's as a
         // function's are, a global's are not (a function could reach it)
@@ -345,7 +361,7 @@ namespace pg
             ctx.slotsUsed += ast::countLocalSlots(s);
         }
 
-        ctx.ownership = Ownership::ofScript(statements, ctx.locals);
+        ctx.ownership = Ownership::ofScript(statements, ctx.locals, natives);
         ctx.scriptRead = true;
 
         std::vector<StatementPtr> out;
@@ -364,6 +380,6 @@ namespace pg
 
     std::string LengthHoistingPass::factsAbout(const std::set<std::string>& names, std::vector<std::shared_ptr<const void>>&) const
     {
-        return listNativeFacts(names, scriptNames, programComplete);
+        return listNativeFacts(listNatives, names, scriptNames, programComplete);
     }
 }

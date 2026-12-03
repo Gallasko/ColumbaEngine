@@ -29,15 +29,16 @@ namespace pg
             return std::static_pointer_cast<IndexGet>(e)->object->kind() == AstKind::Var ? pathOf(e) : "";
         }
 
-        // The `x` of `len(x)` (or `__len(x)`), the real one or not
-        ExprPtr measuredBy(const ExprPtr& e)
+        // The `x` of `len(x)` (or `__len(x)`, or what else measures, NativeFacts::measures), the real
+        // one or not
+        ExprPtr measuredBy(const ExprPtr& e, const analysis::NativeFacts& natives)
         {
             if (not e or e->kind() != AstKind::CallExpression)
                 return nullptr;
 
             auto c = std::static_pointer_cast<CallExpression>(e);
 
-            return isLen(varName(c->caller)) and c->args.size() == 1 ? c->args.front() : nullptr;
+            return c->args.size() == 1 and natives.measures(varName(c->caller)) ? c->args.front() : nullptr;
         }
 
         struct Rows : FunctionScope
@@ -87,7 +88,7 @@ namespace pg
             if (not e)
                 return;
 
-            if (auto x = measuredBy(e))
+            if (auto x = measuredBy(e, *ctx.natives))
             {
                 const std::string callee = varName(std::static_pointer_cast<CallExpression>(e)->caller);
 
@@ -135,7 +136,7 @@ namespace pg
                 // '@' cannot start a source name: this is one of the passes' own
                 if (v->name.text[0] != '@')
                     ctx.justRead.clear();
-                else if (auto x = measuredBy(v->expr))
+                else if (auto x = measuredBy(v->expr, *ctx.natives))
                     ctx.justRead.insert(pathOf(x));
 
                 return;
@@ -340,8 +341,8 @@ namespace pg
                     for (size_t k = d; k <= b->at; ++k)
                         since.push(statements[k]);
 
-                    auto scope = std::make_unique<FunctionScope>(FunctionScope{ctx.scriptNames, ctx.locals,
-                        Ownership::ofFunction({}, std::make_shared<BlockStatement>(since))});
+                    auto scope = std::make_unique<FunctionScope>(FunctionScope{ctx.scriptNames, ctx.natives, ctx.locals,
+                        Ownership::ofFunction({}, std::make_shared<BlockStatement>(since), *ctx.natives)});
                     scope->inFunction = ctx.inFunction;
                     scope->scriptRead = ctx.scriptRead;
 
@@ -456,7 +457,7 @@ namespace pg
             ctx.measured.clear();
             ctx.justRead.clear();
             ctx.blocks.clear();
-            ctx.ownership = Ownership::ofFunction(parameters, body);
+            ctx.ownership = Ownership::ofFunction(parameters, body, *ctx.natives);
             ctx.inFunction = true;
             ctx.slotsUsed = extraSlots + static_cast<int>(parameters.size()) + countLocalSlots(body);
 
@@ -612,11 +613,14 @@ namespace pg
             metamethods = program.namesMetamethod;
         }
 
+        const analysis::NativeFacts natives(vm);
+        listNatives = natives.listWriters();
+
         // A module read as bytecode only could define `len` or `push`. A read may run code
         if (not programComplete or metamethods)
             return false;
 
-        Rows ctx{{scriptNames}};
+        Rows ctx{{scriptNames, &natives}};
         std::vector<StatementPtr> out;
 
         // Hidden locals at top level are the script's, and so are the lists of its nested blocks (a
@@ -629,7 +633,7 @@ namespace pg
             ctx.slotsUsed += countLocalSlots(s);
         }
 
-        ctx.ownership = Ownership::ofScript(statements, ctx.locals);
+        ctx.ownership = Ownership::ofScript(statements, ctx.locals, natives);
         ctx.scriptRead = true;
 
         for (const auto& s : listOf(statements))
@@ -646,6 +650,6 @@ namespace pg
 
     std::string RowHoistingPass::factsAbout(const std::set<std::string>& names, std::vector<std::shared_ptr<const void>>&) const
     {
-        return (metamethods ? "metamethods;" : "") + listNativeFacts(names, scriptNames, programComplete);
+        return (metamethods ? "metamethods;" : "") + listNativeFacts(listNatives, names, scriptNames, programComplete);
     }
 }

@@ -108,11 +108,6 @@ namespace pg
                     std::vector<Env> continues;
                 };
 
-                bool isListMethod(const std::string& name, const char* method)
-                {
-                    return name == method or name == std::string("__") + method;
-                }
-
                 class FunctionTyper
                 {
                 public:

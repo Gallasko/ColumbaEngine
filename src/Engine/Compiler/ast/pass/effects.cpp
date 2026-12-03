@@ -184,7 +184,7 @@ namespace pg
             auto isFollowed = [this](const std::string& name) { return followed.count(name) > 0; };
             auto isDefined = [this](const std::string& name) { return defined.count(name) > 0; };
 
-            Evaluator evaluator(locs, summaries, isFollowed, isDefined);
+            Evaluator evaluator(locs, summaries, isFollowed, isDefined, natives);
             Summary out = evaluator.evaluate(body);
             collapsed += evaluator.collapsed();
             return out;
@@ -1384,11 +1384,13 @@ namespace pg
             return found;
         }
 
-        bool ProgramEffects::analyze(const std::vector<std::vector<StatementPtr>>& files, const FileImports& imports, const std::vector<std::string>& fileOrigins)
+        bool ProgramEffects::analyze(const std::vector<std::vector<StatementPtr>>& files, const FileImports& imports, const std::vector<std::string>& fileOrigins,
+                                     const NativeFacts& nativeFacts)
         {
             *this = ProgramEffects();
 
             origins = fileOrigins;
+            natives = nativeFacts;
 
             // What the top levels define
             std::map<std::string, int> functions;
@@ -1520,7 +1522,7 @@ namespace pg
                         if (s->kind() == AstKind::FunctionStatement)
                         {
                             auto f = std::static_pointer_cast<FunctionStatement>(s);
-                            functionBodies.emplace_back(f->name.text, buildFunction(*f, locs, isNative, &classes, &typedGlobals));
+                            functionBodies.emplace_back(f->name.text, buildFunction(*f, locs, isNative, natives, &classes, &typedGlobals));
                             noteRebinds(functionBodies.back().second);
                         }
                         else if (s->kind() != AstKind::ImportStatement)
@@ -1533,12 +1535,12 @@ namespace pg
                                 {
                                     const auto& m = methods.front();
 
-                                    functionBodies.emplace_back(ClassModel::functionOf(c->name.text, m->name.text), buildMethod(*m, locs, isNative, &classes, &typedGlobals));
+                                    functionBodies.emplace_back(ClassModel::functionOf(c->name.text, m->name.text), buildMethod(*m, locs, isNative, natives, &classes, &typedGlobals));
                                     noteRebinds(functionBodies.back().second);
                                 }
                             }
 
-                            statementBodies.emplace_back(s.get(), buildTopLevel(s, locs, isNative, &classes, &typedGlobals));
+                            statementBodies.emplace_back(s.get(), buildTopLevel(s, locs, isNative, natives, &classes, &typedGlobals));
                             noteRebinds(statementBodies.back().second);
                         }
                     }
@@ -1553,7 +1555,7 @@ namespace pg
 
             for (const auto& name : rebinds)
             {
-                if (nativeKind(name) != NativeKind::None and defined.count(name) == 0)
+                if (natives.declaration(name) != nullptr and defined.count(name) == 0)
                 {
                     ++defined[name];
                     nativeRebound = true;
@@ -1596,7 +1598,7 @@ namespace pg
             for (size_t i = 0; i < statementBodies.size(); ++i)
                 statementBodyAt[statementBodies[i].first] = i;
 
-            summaries = summarize(followedBodies, locs, [this](const std::string& name) { return followed.count(name) > 0; }, isDefined, collapsedValues);
+            summaries = summarize(followedBodies, locs, [this](const std::string& name) { return followed.count(name) > 0; }, isDefined, natives, collapsedValues);
 
             // Who writes what, each with the edges it adds: the statements, and every function (a host
             // may call one by name, or a statement read as anything may), but for what it does to its
@@ -1710,7 +1712,7 @@ namespace pg
             if (invariantConsts.count(name) or followed.count(name))
                 return true;
 
-            if (nativeKind(name) != NativeKind::None and definitions(name) == 0)
+            if (natives.declaration(name) != nullptr and definitions(name) == 0)
                 return true;
 
             return inferred.count(name) > 0;

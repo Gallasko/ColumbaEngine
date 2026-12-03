@@ -2,6 +2,7 @@
 
 #include "typed_sz.h"
 
+#include "Compiler/ast/analysis/native_facts.h"
 #include "Compiler/ast/analysis/typer.h"
 #include "Compiler/ast/pass/ast_analysis.h"
 #include "Interpreter/expression.h"
@@ -70,25 +71,9 @@ namespace pg
 
             // ---- Walks
 
-            bool isResizing(const std::string& method)
-            {
-                return method == "push" or method == "insert" or method == "pop" or method == "removeAt";
-            }
-
             std::string plainName(const std::string& name)
             {
                 return name.rfind("__", 0) == 0 ? name.substr(2) : name;
-            }
-
-            // A native a for-in body may call without the walked list changing. TODO: read the natives'
-            // own specs once they land (/docs/superpowers/specs/2026-12-02-native-specs-design.md)
-            bool leavesListsAlone(const std::string& name)
-            {
-                static const std::set<std::string> harmless = {
-                    "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "abs", "toFloat", "toInt",
-                    "len", "print", "toString", "typeOf"};
-
-                return harmless.count(plainName(name)) > 0;
             }
 
             const CallFact* factOf(const FunctionTypes& in, const Expression* call)
@@ -277,7 +262,8 @@ namespace pg
             }
 
             // Whether anything under `body` of `in` may resize the walked list, following calls into callees
-            bool resizes(const FunctionTypes& in, const StatementPtr& body, const std::string& walked, std::set<const FunctionTypes*>& followed)
+            bool resizes(const FunctionTypes& in, const StatementPtr& body, const std::string& walked, std::set<const FunctionTypes*>& followed,
+                         const NativeFacts& natives)
             {
                 bool found = false;
 
@@ -305,7 +291,8 @@ namespace pg
                     {
                         case CallFact::What::ListNative:
                         {
-                            if (not isResizing(plainName(fact->name)))
+                            // A list's method that writes its entries, under its `__` name
+                            if (not natives.listWriter("__" + plainName(fact->name)))
                                 return;
 
                             ExprPtr list;
@@ -322,12 +309,13 @@ namespace pg
                         case CallFact::What::Script:
                         {
                             if (fact->callee and followed.insert(fact->callee).second)
-                                found = resizes(*fact->callee, fact->callee->function->body, "", followed);
+                                found = resizes(*fact->callee, fact->callee->function->body, "", followed, natives);
                             return;
                         }
 
+                        // Reading its arguments only, it leaves the walked list alone (Outside too: print)
                         case CallFact::What::Native:
-                            found = not leavesListsAlone(fact->name);
+                            found = not natives.readOnly(fact->name);
                             return;
 
                         default:
@@ -344,7 +332,7 @@ namespace pg
             class Writer
             {
             public:
-                Writer(ProgramTypes& program, const std::vector<const FunctionTypes*>& reached) : reached(reached)
+                Writer(ProgramTypes& program, const std::vector<const FunctionTypes*>& reached) : reached(reached), natives(program.vm())
                 {
                     // Ids by ProgramTypes::all() order among the reached ones
                     std::vector<const FunctionTypes*> ordered;
@@ -391,6 +379,7 @@ namespace pg
 
             private:
                 const std::vector<const FunctionTypes*>& reached;
+                const NativeFacts natives;
                 std::map<const FunctionTypes*, std::string> ids;
                 Archive archive;
                 const FunctionTypes* in = nullptr;
@@ -614,7 +603,7 @@ namespace pg
                             text("type", typeOfLocal(key, line));
 
                             if (iterable != in->expressions.end() and (iterable->second.kinds & Type::List))
-                                text("walk", walkOf(*in, *f) == Walk::Stable ? "stable" : "resized");
+                                text("walk", walkOf(*in, *f, natives) == Walk::Stable ? "stable" : "resized");
 
                             expression("iter", f->iterable);
                             statement("body", f->body);
@@ -975,7 +964,7 @@ namespace pg
             }
         }
 
-        Walk walkOf(const FunctionTypes& in, const ForInStatement& loop)
+        Walk walkOf(const FunctionTypes& in, const ForInStatement& loop, const NativeFacts& natives)
         {
             std::string walked;
             ExprPtr iterable = loop.iterable;
@@ -992,7 +981,7 @@ namespace pg
             }
 
             std::set<const FunctionTypes*> followed;
-            return resizes(in, loop.body, walked, followed) ? Walk::Resized : Walk::Stable;
+            return resizes(in, loop.body, walked, followed, natives) ? Walk::Resized : Walk::Stable;
         }
 
         std::string typedNative(ProgramTypes& types, const FunctionStatement& marked, const std::string& hash)

@@ -17,36 +17,6 @@ namespace pg
     {
         namespace analysis
         {
-            NativeKind nativeKind(const std::string& name)
-            {
-                static const std::unordered_map<std::string, NativeKind> known = {
-                    // algorithm
-                    {"contain", NativeKind::Fresh}, {"lookup", NativeKind::Lookup}, {"pick", NativeKind::Lookup},
-                    {"findBy", NativeKind::Entry}, {"indexBy", NativeKind::IndexBy}, {"copy", NativeKind::Copy},
-                    {"deepCopy", NativeKind::Fresh},
-                    {"merge", NativeKind::Merge}, {"toInt", NativeKind::Fresh}, {"toFloat", NativeKind::Fresh},
-                    {"typeOf", NativeKind::Fresh}, {"len", NativeKind::Fresh}, {"push", NativeKind::Push},
-                    {"pop", NativeKind::Take}, {"insert", NativeKind::Insert}, {"removeAt", NativeKind::Take},
-                    // the same, under the names a list's methods are called by (ListMethodsPass)
-                    {"__len", NativeKind::Fresh}, {"__push", NativeKind::Push}, {"__pop", NativeKind::Take},
-                    {"__insert", NativeKind::Insert}, {"__removeAt", NativeKind::Take},
-                    // string
-                    {"toString", NativeKind::Fresh}, {"strlen", NativeKind::Fresh}, {"split", NativeKind::Fresh},
-                    {"splitLines", NativeKind::Fresh}, {"startsWith", NativeKind::Fresh}, {"endsWith", NativeKind::Fresh},
-                    {"contains", NativeKind::Fresh}, {"charAt", NativeKind::Fresh}, {"substring", NativeKind::Fresh},
-                    {"replace", NativeKind::Fresh}, {"join", NativeKind::Fresh}, {"capitalize", NativeKind::Fresh},
-                    {"lowerize", NativeKind::Fresh}, {"toLowerCase", NativeKind::Fresh}, {"toUpperCase", NativeKind::Fresh},
-                    {"trim", NativeKind::Fresh}, {"indexOf", NativeKind::Fresh},
-                    // math
-                    {"sqrt", NativeKind::Fresh}, {"abs", NativeKind::Fresh}, {"pow", NativeKind::Fresh}, {"floor", NativeKind::Fresh},
-                    {"ceil", NativeKind::Fresh}, {"sin", NativeKind::Fresh}, {"cos", NativeKind::Fresh}, {"tan", NativeKind::Fresh},
-                    {"asin", NativeKind::Fresh}, {"acos", NativeKind::Fresh}, {"atan", NativeKind::Fresh},
-                };
-
-                auto it = known.find(name);
-                return it == known.end() ? NativeKind::None : it->second;
-            }
-
             std::vector<ValueId> BodyIR::leaves(ValueId v) const
             {
                 std::vector<bool> seen(nodes.size(), false);
@@ -350,7 +320,7 @@ namespace pg
                 class Builder
                 {
                 public:
-                    Builder(Locations& locs, const std::function<bool(const std::string&)>& isNative, const ClassModel* classes, const TypedNames* typedGlobals) : locs(locs), isNative(isNative), classes(classes), typedGlobals(typedGlobals)
+                    Builder(Locations& locs, const std::function<bool(const std::string&)>& isNative, const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals) : locs(locs), isNative(isNative), natives(natives), classes(classes), typedGlobals(typedGlobals)
                     {
                         ir.keyNames[Locations::AnyKey] = "*";
                     }
@@ -413,6 +383,7 @@ namespace pg
                 private:
                     Locations& locs;
                     const std::function<bool(const std::string&)>& isNative;
+                    const NativeFacts& natives;
                     const ClassModel* classes;
                     const TypedNames* typedGlobals;
                     bool inMethod = false;
@@ -893,7 +864,7 @@ namespace pg
 
                             // A list's own method is no class's: under that name a call may run
                             // either, so it is the call of a value unknown
-                            if (classes and not isListMethod(g->name.text))
+                            if (classes and not natives.isListMethod(g->name.text))
                             {
                                 auto method = classes->methods.find(g->name.text);
 
@@ -974,7 +945,7 @@ namespace pg
                         if (classes and classes->classes.count(name))
                             return construct(c, name, args);
 
-                        const NativeKind kind = isNative(name) ? nativeKind(name) : NativeKind::None;
+                        const NativeKind kind = isNative(name) ? natives.kindOf(name) : NativeKind::None;
 
                         if (kind == NativeKind::Lookup)
                         {
@@ -1334,19 +1305,19 @@ namespace pg
                 };
             }
 
-            BodyIR buildFunction(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative, const ClassModel* classes, const TypedNames* typedGlobals)
+            BodyIR buildFunction(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative, const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals)
             {
-                return Builder(locs, isNative, classes, typedGlobals).function(f);
+                return Builder(locs, isNative, natives, classes, typedGlobals).function(f);
             }
 
-            BodyIR buildMethod(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative, const ClassModel* classes, const TypedNames* typedGlobals)
+            BodyIR buildMethod(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative, const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals)
             {
-                return Builder(locs, isNative, classes, typedGlobals).function(f, true);
+                return Builder(locs, isNative, natives, classes, typedGlobals).function(f, true);
             }
 
-            BodyIR buildTopLevel(const std::shared_ptr<Statement>& s, Locations& locs, const std::function<bool(const std::string&)>& isNative, const ClassModel* classes, const TypedNames* typedGlobals)
+            BodyIR buildTopLevel(const std::shared_ptr<Statement>& s, Locations& locs, const std::function<bool(const std::string&)>& isNative, const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals)
             {
-                return Builder(locs, isNative, classes, typedGlobals).topLevel(s);
+                return Builder(locs, isNative, natives, classes, typedGlobals).topLevel(s);
             }
         }
     }

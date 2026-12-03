@@ -9,27 +9,6 @@ namespace pg
 {
     namespace ast
     {
-        // Natives that change no table and call no script code
-        const std::set<std::string> readOnlyNatives = {
-            "len", "__len", "contain", "lookup", "toInt", "toFloat", "typeOf",
-            "sqrt", "abs", "pow", "floor", "ceil", "sin", "cos", "tan", "atan2", "asin", "acos", "atan",
-            "toString", "strlen", "split", "splitLines", "startsWith", "endsWith", "contains", "charAt",
-            "substring", "replace", "join", "capitalize", "lowerize", "toLowerCase", "toUpperCase", "trim", "indexOf",
-            "random", "randomRange", "randomInt"
-        };
-
-        // Natives that change the list they are given first
-        const std::set<std::string> listNatives = {"push", "insert", "pop", "removeAt", "__push", "__insert", "__pop", "__removeAt"};
-
-        namespace
-        {
-            // Natives whose result is never a table
-            const std::set<std::string> noTableNatives = {
-                "readFile", "len", "__len", "toInt", "toFloat", "toString", "strlen", "charAt", "substring", "replace", "join",
-                "capitalize", "lowerize", "toLowerCase", "toUpperCase", "trim"
-            };
-        }
-
         // The t of `t` or `t[i][j]`, or ""
         std::string rootOf(const ExprPtr& e)
         {
@@ -149,14 +128,14 @@ namespace pg
             }
         }
 
-        std::string listNativeFacts(const std::set<std::string>& names, const std::set<std::string>& scriptNames, bool programComplete)
+        std::string listNativeFacts(const std::set<std::string>& listNatives, const std::set<std::string>& names, const std::set<std::string>& scriptNames, bool programComplete)
         {
             std::string facts = programComplete ? "complete;" : "incomplete;";
 
-            for (const auto& native : {"len", "push", "insert", "pop", "removeAt", "__len", "__push", "__insert", "__pop", "__removeAt"})
+            for (const auto& native : listNatives)
             {
                 if (scriptNames.count(native))
-                    facts += std::string(native) + ";";
+                    facts += native + ";";
             }
 
             for (const auto& name : names)
@@ -281,7 +260,7 @@ namespace pg
 
             const std::string callee = varName(std::static_pointer_cast<CallExpression>(e)->caller);
 
-            if (not noTableNatives.count(callee))
+            if (not natives->noTable(callee))
                 return false;
 
             nativesTrusted.insert(callee);
@@ -425,9 +404,10 @@ namespace pg
             return true;
         }
 
-        Ownership Ownership::ofFunction(const std::queue<ExprPtr>& parameters, const StatementPtr& body)
+        Ownership Ownership::ofFunction(const std::queue<ExprPtr>& parameters, const StatementPtr& body, const analysis::NativeFacts& natives)
         {
             Ownership o;
+            o.natives = &natives;
             o.scopes.emplace_back();
 
             for (const auto& p : listOf(parameters))
@@ -445,21 +425,24 @@ namespace pg
 
             ownStmt(body, o, false);
             o.scopes.clear();
+            o.natives = nullptr;
 
             o.settleInts();
 
             return o;
         }
 
-        Ownership Ownership::ofScript(const std::queue<StatementPtr>& statements, const std::set<std::string>& locals)
+        Ownership Ownership::ofScript(const std::queue<StatementPtr>& statements, const std::set<std::string>& locals, const analysis::NativeFacts& natives)
         {
             Ownership o;
+            o.natives = &natives;
             o.scopes.emplace_back();
 
             for (const auto& s : listOf(statements))
                 ownStmt(s, o, false);
 
             o.scopes.clear();
+            o.natives = nullptr;
 
             // A global is any function's, an imported module's too: none of its lists is the script's
             for (const auto& [name, count] : o.listDecls)
@@ -560,23 +543,27 @@ namespace pg
                 if (callee.empty())
                     ownExpr(c->caller, o, nested);
 
+                const bool listNative = o.natives->listWriters().count(callee) > 0;
+
                 for (size_t i = 0; i < args.size(); ++i)
                 {
-                    if (i == 0 and (isLen(callee) or listNatives.count(callee)))
+                    if (i == 0 and listNative)
                         ownObject(args[i], o, nested);
                     else
                         ownExpr(args[i], o, nested);
                 }
 
-                if (listNatives.count(callee) and not args.empty())
+                if (listNative and o.natives->listWriter(callee) and not args.empty())
                 {
                     // What comes off a list is a row read, what goes in is given
-                    if (callee == "pop" or callee == "removeAt" or callee == "__pop" or callee == "__removeAt")
+                    const int stored = o.natives->storedFrom(callee);
+
+                    if (o.natives->returnsEntry(callee))
                         o.rowsRead.insert(rootOf(args[0]));
-                    else if (args.size() < 2)
+                    else if (stored < 0 or static_cast<size_t>(stored) >= args.size())
                         o.given.insert(rootOf(args[0]));
                     else
-                        o.gave(rootOf(args[0]), args.back());
+                        o.gave(rootOf(args[0]), args[stored]);
                 }
             }
             else if (type == AstKind::IndexGet)
@@ -859,7 +846,7 @@ namespace pg
                     return;
                 }
 
-                if (listNatives.count(callee))
+                if (ctx.natives->listWriter(callee))
                 {
                     if (args.empty() or not mayWrite(args[0]))
                     {
@@ -867,7 +854,7 @@ namespace pg
                         return;
                     }
                 }
-                else if (not readOnlyNatives.count(callee))
+                else if (not ctx.natives->readOnly(callee))
                 {
                     ok = false;
                     return;

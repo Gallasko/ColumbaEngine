@@ -119,7 +119,10 @@ namespace pg
                 std::ofstream((dir / "main.pg").string()) << script;
                 std::ofstream((dir / "joined.pg").string()) << module;
 
+                // The engine's natives registered: the analysis knows a native by its VM's specs
+                EntitySystem ecs;
                 VM vm;
+                ecs.setupVm(vm);
                 ProgramConstsPass consts;
                 RunOncePass pass(false);
                 vm.currentFileName = (dir / "main.pg").string();

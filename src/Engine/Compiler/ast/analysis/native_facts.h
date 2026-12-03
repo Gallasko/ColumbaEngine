@@ -91,12 +91,19 @@ namespace pg
                 // The argument it puts into its first, -1 when none
                 int storedFrom(const std::string& name) const;
 
-                // Every name declared that is a listWriter, or measures a list: a list's methods
-                std::set<std::string> listWriters() const;
+                // Every name declared that is a listWriter, or measures a list: a list's methods. Made once
+                const std::set<std::string>& listWriters() const;
+
+                // `"__" + m` declared, a list its first argument by one of its specs: `xs.m(...)` may run it
+                bool isListMethod(const std::string& m) const;
+
+                // The parameter count of its first shape, -1 when it has none
+                int arity(const std::string& name) const;
 
             private:
                 const VM* vm;
                 mutable std::map<std::string, std::vector<NativeShape>> cache;
+                mutable std::optional<std::set<std::string>> writers;
             };
         }
     }

@@ -59,7 +59,10 @@ namespace pg
 
                 EXPECT_FALSE(parser.hasError()) << "test source failed to parse";
 
+                // The engine's natives registered: the analysis knows a native by its VM's specs
+                EntitySystem ecs;
                 VM vm;
+                ecs.setupVm(vm);
                 vm.currentFileName = (dir.path / "main.pg").string();
                 vm.astCompileDepth = 1;
 

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "ast_analysis.h"
+#include "Compiler/ast/analysis/native_facts.h"
 #include "Compiler/vm.h"
 
 namespace pg
@@ -62,6 +63,8 @@ namespace pg
             std::string function = "<top level>";
             std::set<std::string> locals;
             int loopDepth = 0;
+
+            const ast::analysis::NativeFacts* natives = nullptr;
         };
 
         void walkStmt(Survey& s, const StatementPtr& st);
@@ -151,8 +154,8 @@ namespace pg
             }
         }
 
-        // `len(x)` calls of an expression: the x's
-        void lenArgs(const ExprPtr& e, std::set<std::string>& out)
+        // `len(x)` calls of an expression, of what measures (NativeFacts::measures): the x's
+        void lenArgs(const ExprPtr& e, std::set<std::string>& out, const ast::analysis::NativeFacts& natives)
         {
             if (not e)
                 return;
@@ -164,34 +167,36 @@ namespace pg
                 auto c = std::static_pointer_cast<CallExpression>(e);
                 auto args = listOf(c->args);
 
-                if (ast::isLen(varName(c->caller)) and args.size() == 1 and not varName(args[0]).empty())
+                if (natives.measures(varName(c->caller)) and args.size() == 1 and not varName(args[0]).empty())
                     out.insert(varName(args[0]));
 
                 for (const auto& a : args)
-                    lenArgs(a, out);
+                    lenArgs(a, out, natives);
             }
             else if (type == AstKind::BinaryExpression)
             {
                 auto b = std::static_pointer_cast<BinaryExpression>(e);
-                lenArgs(b->leftExpr, out);
-                lenArgs(b->rightExpr, out);
+                lenArgs(b->leftExpr, out, natives);
+                lenArgs(b->rightExpr, out, natives);
             }
             else if (type == AstKind::LogicExpression)
             {
                 auto l = std::static_pointer_cast<LogicExpression>(e);
-                lenArgs(l->leftExpr, out);
-                lenArgs(l->rightExpr, out);
+                lenArgs(l->leftExpr, out, natives);
+                lenArgs(l->rightExpr, out, natives);
             }
             else if (type == AstKind::CompoundAtom)
-                lenArgs(std::static_pointer_cast<CompoundAtom>(e)->expr, out);
+                lenArgs(std::static_pointer_cast<CompoundAtom>(e)->expr, out, natives);
             else if (type == AstKind::UnaryExpression)
-                lenArgs(std::static_pointer_cast<UnaryExpression>(e)->expr, out);
+                lenArgs(std::static_pointer_cast<UnaryExpression>(e)->expr, out, natives);
         }
 
-        // What a body changes in place: what it passes first to push / insert / removeAt / pop, and
-        // what it writes a field or an index of. Field reads it repeats: "base.name" -> count
+        // What a body changes in place: what it passes first to push / insert / removeAt / pop (a
+        // NativeFacts::listWriter), and what it writes a field or an index of. Field reads it repeats:
+        // "base.name" -> count
         struct BodyFacts
         {
+            const ast::analysis::NativeFacts& natives;
             std::set<std::string> grown;
             std::map<std::string, int> gets;
         };
@@ -212,8 +217,7 @@ namespace pg
                 const std::string name = varName(c->caller);
                 auto args = listOf(c->args);
 
-                if ((name == "push" or name == "insert" or name == "removeAt" or name == "pop" or
-                     name == "__push" or name == "__insert" or name == "__removeAt" or name == "__pop") and not args.empty() and not varName(args[0]).empty())
+                if (f.natives.listWriter(name) and not args.empty() and not varName(args[0]).empty())
                     f.grown.insert(varName(args[0]));
 
                 for (const auto& a : args)
@@ -336,11 +340,11 @@ namespace pg
             if (facts.hasCalls)
                 ++s.loopsWithCalls;
 
-            BodyFacts inBody;
+            BodyFacts inBody{*s.natives, {}, {}};
             bodyStmt(body, inBody);
 
             std::set<std::string> lens;
-            lenArgs(condition, lens);
+            lenArgs(condition, lens, *s.natives);
 
             for (const auto& x : lens)
             {
@@ -472,7 +476,10 @@ namespace pg
 
     bool AstSurveyPass::runPass(VM* vm, std::queue<StatementPtr>& statements)
     {
+        const ast::analysis::NativeFacts natives(vm);
+
         Survey s;
+        s.natives = &natives;
 
         for (const auto& st : listOf(statements))
             walkStmt(s, st);

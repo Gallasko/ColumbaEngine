@@ -92,8 +92,10 @@ namespace pg
                 // `followed(name)`: a program function defined once, never rebound; its summary is in `summaries`.
                 // `defined(name)`: the program defines that name, as a function, a class or a global (a global
                 // may hold a function); a name it does not define is an engine native
+                // `natives` outlives the evaluator
                 Evaluator(Locations& locs, const std::map<std::string, Summary>& summaries,
-                          std::function<bool(const std::string&)> followed, std::function<bool(const std::string&)> defined);
+                          std::function<bool(const std::string&)> followed, std::function<bool(const std::string&)> defined,
+                          const NativeFacts& natives);
 
                 Summary evaluate(const BodyIR& body);
                 size_t collapsed() const;  // values that hit MaxLocsPerValue
@@ -103,13 +105,15 @@ namespace pg
                 const std::map<std::string, Summary>& summaries;
                 std::function<bool(const std::string&)> followed;
                 std::function<bool(const std::string&)> defined;
+                const NativeFacts& natives;
                 size_t collapsedCount = 0;
             };
 
             // Every followed function summed up: reverse topological order of the call graph, a fixpoint inside each cycle
             std::map<std::string, Summary> summarize(const std::map<std::string, BodyIR>& bodies, Locations& locs,
                                                      const std::function<bool(const std::string&)>& followed,
-                                                     const std::function<bool(const std::string&)>& defined, size_t& collapsed);
+                                                     const std::function<bool(const std::string&)>& defined, const NativeFacts& natives,
+                                                     size_t& collapsed);
         }
     }
 }

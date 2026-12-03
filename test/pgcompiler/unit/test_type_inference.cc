@@ -642,7 +642,7 @@ namespace pg
             Typed t("fun f(x: float) { var y = x * 2\nreturn y }\n", "f");
 
             Locations locs;
-            const BodyIR ir = buildFunction(*t.f->function, locs, [](const std::string&) { return true; });
+            const BodyIR ir = buildFunction(*t.f->function, locs, [](const std::string&) { return true; }, NativeFacts(nullptr));
 
             const auto& expressions = t.f->expressions;
             const std::string noted = ir.dump([&expressions](const void* origin) -> std::string {

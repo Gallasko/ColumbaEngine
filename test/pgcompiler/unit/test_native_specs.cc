@@ -3,7 +3,11 @@
 #include "Compiler/vm.h"
 #include "Compiler/native_spec.h"
 #include "Compiler/ast/analysis/native_facts.h"
+#include "Compiler/ast/analysis/ssa.h"
+#include "Compiler/ast/pass/effects.h"
 #include "ECS/entitysystem.h"
+#include "Interpreter/lexer.h"
+#include "Interpreter/parser.h"
 #include "Helpers/algorithmmodule.h"
 #include "Helpers/base_native_specs.h"
 
@@ -422,6 +426,120 @@ namespace pg
             EXPECT_EQ(shapes[0].result.text(), "none");
             EXPECT_EQ(shapes[0].spec->flags, static_cast<uint32_t>(Outside));
             EXPECT_EQ(facts.kindOf("print"), NativeKind::None);
+        }
+
+        namespace
+        {
+            using ast::analysis::BodyIR;
+            using ast::analysis::Locations;
+            using ast::analysis::Op;
+
+            // The top-level statements of a source
+            std::vector<StatementPtr> parsedSource(const std::string& source)
+            {
+                Lexer lexer;
+                lexer.readFromText(source);
+
+                Parser parser(lexer.getTokens());
+                auto statements = parser.parse();
+
+                EXPECT_FALSE(parser.hasError()) << "test source failed to parse";
+
+                std::vector<StatementPtr> out;
+
+                for (; not statements.empty(); statements.pop())
+                {
+                    if (statements.front())
+                        out.push_back(statements.front());
+                }
+
+                return out;
+            }
+
+            // The ops of a body's nodes named `name`
+            std::vector<Op> opsNamed(const BodyIR& body, const std::string& name)
+            {
+                std::vector<Op> out;
+
+                for (const auto& n : body.nodes)
+                {
+                    if (n.name == name)
+                        out.push_back(n.op);
+                }
+
+                return out;
+            }
+        }
+
+        TEST(NativeFactsUse, ADeclaredNativeIsFollowedByItsSpec)
+        {
+            const NativeFacts natives(nullptr);
+            auto statements = parsedSource("fun f(v)\n{\n    push(v, 1)\n}\n");
+            ASSERT_EQ(statements.size(), 1u);
+
+            Locations locs;
+            const BodyIR ir = ast::analysis::buildFunction(*std::static_pointer_cast<FunctionStatement>(statements[0]), locs,
+                                                            [](const std::string&) { return true; }, natives);
+
+            // What the name table gave push: a native call that puts its second into its first
+            EXPECT_EQ(ir.dump(), "%0 = param 0\n%1 = const 1\n%2 = native push %0 %1\nstore %0 * %1\n");
+        }
+
+        TEST(NativeFactsUse, TheProgramsOwnNameIsNotTheNative)
+        {
+            const NativeFacts natives(nullptr);
+            auto statements = parsedSource("fun split(s)\n{\n    return 1\n}\nfun f(s)\n{\n    return split(s)\n}\n");
+            ASSERT_EQ(statements.size(), 2u);
+
+            Locations locs;
+            const BodyIR ir = ast::analysis::buildFunction(*std::static_pointer_cast<FunctionStatement>(statements[1]), locs,
+                                                            [](const std::string& n) { return n != "split" and n != "f"; }, natives);
+
+            EXPECT_EQ(opsNamed(ir, "split"), std::vector<Op>({Op::Call}));
+
+            // A native the program assigns is a name of the program's: its calls are calls of a value
+            ast::ProgramEffects plain;
+            ASSERT_TRUE(plain.analyze({parsedSource("fun f(s)\n{\n    return split(s)\n}\n")}, {}, {}, natives));
+            ASSERT_NE(plain.bodyOf("f"), nullptr);
+            EXPECT_EQ(opsNamed(*plain.bodyOf("f"), "split"), std::vector<Op>({Op::Native}));
+
+            ast::ProgramEffects rebound;
+            ASSERT_TRUE(rebound.analyze({parsedSource("split = 3\nfun f(s)\n{\n    return split(s)\n}\n")}, {}, {}, natives));
+            ASSERT_NE(rebound.bodyOf("f"), nullptr);
+            EXPECT_EQ(opsNamed(*rebound.bodyOf("f"), "split"), std::vector<Op>({Op::Call}));
+            EXPECT_FALSE(rebound.invariant("split"));
+        }
+
+        TEST(NativeFactsUse, AnUnspeccedHostNativeIsUnknown)
+        {
+            VM vm;
+            vm.defineNative("split", returnsSeven);
+
+            const NativeFacts facts(&vm);
+            EXPECT_EQ(facts.declaration("split"), nullptr);
+            EXPECT_EQ(facts.kindOf("split"), NativeKind::None);
+
+            // The base table's split is Fresh: the host's definition is what counts
+            EXPECT_EQ(NativeFacts(nullptr).kindOf("split"), NativeKind::Fresh);
+        }
+
+        TEST(NativeFactsUse, AListsMethodsAndTheirArities)
+        {
+            const NativeFacts facts(nullptr);
+
+            for (const char* method : {"push", "pop", "insert", "removeAt", "len"})
+                EXPECT_TRUE(facts.isListMethod(method)) << method;
+
+            // No `__` global of these names, or one that is not a list's
+            for (const char* other : {"sort", "split", "__push", "strlen"})
+                EXPECT_FALSE(facts.isListMethod(other)) << other;
+
+            EXPECT_EQ(facts.arity("__push"), 2);
+            EXPECT_EQ(facts.arity("__pop"), 1);
+            EXPECT_EQ(facts.arity("__insert"), 3);
+            EXPECT_EQ(facts.arity("__removeAt"), 2);
+            EXPECT_EQ(facts.arity("__len"), 1);
+            EXPECT_EQ(facts.arity("noSuchNative"), -1);
         }
     }
 }

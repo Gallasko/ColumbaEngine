@@ -69,5 +69,8 @@ namespace pg
         // Of the program being compiled: read anew for each outermost script
         std::set<std::string> scriptNames;
         bool programComplete = false;
+
+        // The natives taken for a list's (NativeFacts::listWriters), of the last run
+        std::set<std::string> listNatives;
     };
 }

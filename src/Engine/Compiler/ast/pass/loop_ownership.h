@@ -18,9 +18,11 @@
 
 #include "ast_analysis.h"
 
+#include "Compiler/ast/analysis/native_facts.h"
 #include "Interpreter/expression.h"
 #include "Interpreter/statement.h"
 
+#include <functional>
 #include <map>
 #include <queue>
 #include <set>
@@ -31,12 +33,6 @@ namespace pg
 {
     namespace ast
     {
-        // Natives that change no table and call no script code
-        extern const std::set<std::string> readOnlyNatives;
-
-        // Natives that change the list they are given first
-        extern const std::set<std::string> listNatives;
-
         // The t of `t` or `t[i][j]`, or ""
         std::string rootOf(const ExprPtr& e);
 
@@ -56,10 +52,10 @@ namespace pg
         // The names a function body declares
         void declsOf(const StatementPtr& s, std::set<std::string>& out);
 
-        // What a pass that took the list natives for the natives decided rests on, as text
-        // (AstPass::factsAbout): whether the program could be read, and which of the names, and of
-        // those natives, may be script code
-        std::string listNativeFacts(const std::set<std::string>& names, const std::set<std::string>& scriptNames, bool programComplete);
+        // What a pass that took the list natives (`listNatives`, NativeFacts::listWriters) for the
+        // natives decided rests on, as text (AstPass::factsAbout): whether the program could be read,
+        // and which of the names, and of those natives, may be script code
+        std::string listNativeFacts(const std::set<std::string>& listNatives, const std::set<std::string>& names, const std::set<std::string>& scriptNames, bool programComplete);
 
         // Per name of a function: how it is declared and assigned, and whether it leaves
         // Per name of a function: how it is declared and assigned, and whether it leaves
@@ -73,7 +69,7 @@ namespace pg
             std::set<std::string> rowsRead;                // A row read anywhere it could leave the function
             std::set<std::string> noTables;                // Declared or assigned what is no table
             std::set<std::string> maybeTables;             // Declared or assigned what may be one
-            std::set<std::string> nativesTrusted;          // The noTableNatives noTables rests on
+            std::set<std::string> nativesTrusted;          // The natives (NativeFacts::noTable) noTables rests on
             std::map<std::string, std::set<std::string>> rowOf;  // A local given rows of these: `var row = t[i]`
             std::set<std::string> notRows;                 // Given anything else: a parameter, a list of its own
             std::map<std::string, int> declared;           // Parameters and `var` by name
@@ -94,12 +90,14 @@ namespace pg
             std::set<ExprPtr> keyMixed;                    // A node met at two places: told by its name
             std::set<std::string> readUnbound;             // Names read where no declaration of theirs stands
 
+            const analysis::NativeFacts* natives = nullptr;  // While read: what the natives do
+
             // What is known of a function: its parameters and its body read whole
-            static Ownership ofFunction(const std::queue<ExprPtr>& parameters, const StatementPtr& body);
+            static Ownership ofFunction(const std::queue<ExprPtr>& parameters, const StatementPtr& body, const analysis::NativeFacts& natives);
 
             // What is known of the script's top level read whole: the locals of its nested blocks are
             // its own as a function's are, a global is no one's (`locals`: those of its nested blocks)
-            static Ownership ofScript(const std::queue<StatementPtr>& statements, const std::set<std::string>& locals);
+            static Ownership ofScript(const std::queue<StatementPtr>& statements, const std::set<std::string>& locals, const analysis::NativeFacts& natives);
 
             bool owned(const std::string& name) const
             {
@@ -166,6 +164,7 @@ namespace pg
         struct FunctionScope
         {
             const std::set<std::string>& scriptNames;
+            const analysis::NativeFacts* natives;      // The pass's, made once a run
 
             std::set<std::string> locals;
             Ownership ownership;
@@ -187,7 +186,7 @@ namespace pg
                 if (not inFunction and not scriptRead)
                     return false;
 
-                for (const auto& native : {"len", "push", "insert", "pop", "removeAt", "__len", "__push", "__insert", "__pop", "__removeAt"})
+                for (const auto& native : natives->listWriters())
                 {
                     if (not isNative(native))
                         return false;
@@ -248,7 +247,7 @@ namespace pg
         struct Replace
         {
             const std::map<std::string, std::string>& hidden;
-            std::string (*keyOf)(const ExprPtr&);
+            std::function<std::string(const ExprPtr&)> keyOf;
 
             ExprPtr expr(const ExprPtr& e);
             void stmt(const StatementPtr& s);
