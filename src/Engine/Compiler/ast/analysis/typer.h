@@ -18,6 +18,7 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <queue>
 #include <set>
 #include <string>
@@ -41,6 +42,8 @@ namespace pg
         {
             // What a call of the function runs, as far as the typer can tell
             struct FunctionTypes;
+            struct NativeShape;
+            class NativeFacts;
 
             struct CallFact
             {
@@ -100,9 +103,20 @@ namespace pg
                 // A top-level `const NAME = <literal>` of the file: the literal's type (nullptr: none)
                 const Type* constType(const std::string& name) const;
 
-                // A native's shapes from its specs (NativeFacts) as the typer reads them, nullptr when it declares
-                // none (read once a name)
-                const NativeSignature* signatureOf(const std::string& name);
+                // The natives' specs, read from the VM (none: the base table), each parsed once
+                const NativeFacts& natives() const { return *facts; }
+
+                // A native's result for these arguments by one of its shapes; nullopt when the shape does not
+                // take them (a count it does not take, an argument of kinds its parameter refuses, as a
+                // `native fun` checks them). Each variable binds to the first argument part of known kinds
+                // (`T?` given an int? binds the int), to nothing yet when its only parts are nothing yet (a
+                // loop's first round), else it is unknown. Trailing `?` parameters may be left out
+                static std::optional<Type> instantiate(const NativeShape& shape, const std::vector<Type>& given);
+
+                // The argument proved to be of the parameter's type, for choosing an overload: no unknown, its
+                // kinds among the parameter's (none too, no int for a float), its elements so at each level,
+                // and nothing yet does not fit. `any` and a variable take anything
+                static bool fits(const Type& parameter, const Type& argument);
 
             private:
                 VM* vmPtr;
@@ -113,7 +127,7 @@ namespace pg
                 std::set<std::pair<const FunctionStatement*, std::string>> inProgress;
 
                 std::map<std::string, Type> consts;
-                std::map<std::string, std::optional<NativeSignature>> signatures;
+                std::unique_ptr<NativeFacts> facts;
             };
         }
     }

@@ -71,26 +71,6 @@ namespace pg
             EXPECT_EQ(deep.join(deep).text(), "[[unknown]]");
         }
 
-        TEST(TypeLattice, Signatures)
-        {
-            auto abs = parseSignature("int(int)|float(float)");
-            ASSERT_TRUE(abs.has_value());
-            ASSERT_EQ(abs->overloads.size(), 2u);
-            EXPECT_EQ(abs->overloads[1].result.text(), "float");
-            EXPECT_EQ(abs->overloads[0].parameters[0].text(), "int");
-
-            auto atan2 = parseSignature("float(float, float)");
-            ASSERT_TRUE(atan2.has_value());
-            EXPECT_EQ(atan2->overloads[0].parameters.size(), 2u);
-
-            auto print = parseSignature("none(any)");
-            ASSERT_TRUE(print.has_value());
-            EXPECT_EQ(print->overloads[0].result.text(), "none");
-
-            EXPECT_FALSE(parseSignature("float(").has_value());
-            EXPECT_FALSE(parseSignature("flaot(int)").has_value());
-        }
-
         // ---------------------------------------------------------------------------------------
         // Natives declare their types
         // ---------------------------------------------------------------------------------------

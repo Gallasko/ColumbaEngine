@@ -39,16 +39,6 @@ namespace pg
                     return *a == *b;
                 }
 
-                std::string trim(const std::string& s)
-                {
-                    const size_t start = s.find_first_not_of(" \t");
-
-                    if (start == std::string::npos)
-                        return "";
-
-                    return s.substr(start, s.find_last_not_of(" \t") - start + 1);
-                }
-
                 bool sameFunction(const std::shared_ptr<const FunctionShape>& a, const std::shared_ptr<const FunctionShape>& b)
                 {
                     if (not a or not b)
@@ -61,19 +51,6 @@ namespace pg
                 std::string shapeText(const Type& t)
                 {
                     return t.kinds == Type::Unknown ? "any" : t.text();
-                }
-
-                std::optional<Type> typeOfText(const std::string& text)
-                {
-                    if (text == "none")
-                        return Type::of(Type::None);
-
-                    TypeSpecPtr spec = parseTypeText(text);
-
-                    if (not spec)
-                        return std::nullopt;
-
-                    return Type::fromSpec(*spec);
                 }
             }
 
@@ -226,73 +203,6 @@ namespace pg
                     out += parts.size() == 1 ? "?" : "|none";
 
                 return out;
-            }
-
-            std::optional<NativeSignature> parseSignature(const std::string& text)
-            {
-                NativeSignature signature;
-
-                size_t start = 0;
-
-                while (start <= text.size())
-                {
-                    size_t bar = text.find('|', start);
-
-                    if (bar == std::string::npos)
-                        bar = text.size();
-
-                    const std::string overload = trim(text.substr(start, bar - start));
-                    const size_t open = overload.find('(');
-
-                    if (open == std::string::npos or overload.empty() or overload.back() != ')')
-                        return std::nullopt;
-
-                    NativeSignature::Overload parsed;
-
-                    auto result = typeOfText(trim(overload.substr(0, open)));
-
-                    if (not result)
-                        return std::nullopt;
-
-                    parsed.result = *result;
-
-                    const std::string inside = trim(overload.substr(open + 1, overload.size() - open - 2));
-
-                    size_t from = 0;
-
-                    while (not inside.empty() and from <= inside.size())
-                    {
-                        size_t comma = inside.find(',', from);
-
-                        if (comma == std::string::npos)
-                            comma = inside.size();
-
-                        std::string text = trim(inside.substr(from, comma - from));
-
-                        // `T...`: the last parameter repeats
-                        if (text.size() > 3 and text.compare(text.size() - 3, 3, "...") == 0)
-                        {
-                            if (comma != inside.size())
-                                return std::nullopt;
-
-                            parsed.variadic = true;
-                            text = trim(text.substr(0, text.size() - 3));
-                        }
-
-                        auto parameter = typeOfText(text);
-
-                        if (not parameter)
-                            return std::nullopt;
-
-                        parsed.parameters.push_back(*parameter);
-                        from = comma + 1;
-                    }
-
-                    signature.overloads.push_back(std::move(parsed));
-                    start = bar + 1;
-                }
-
-                return signature;
             }
         }
     }

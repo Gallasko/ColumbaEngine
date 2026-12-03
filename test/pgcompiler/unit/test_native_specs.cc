@@ -4,16 +4,21 @@
 #include "Compiler/native_spec.h"
 #include "Compiler/ast/analysis/native_facts.h"
 #include "Compiler/ast/analysis/ssa.h"
+#include "Compiler/ast/analysis/typer.h"
+#include "Compiler/ast/pass/program_view.h"
 #include "Compiler/ast/pass/effects.h"
 #include "ECS/entitysystem.h"
 #include "Interpreter/lexer.h"
 #include "Interpreter/parser.h"
+#include "Interpreter/statement.h"
 #include "Helpers/algorithmmodule.h"
 #include "Helpers/base_native_specs.h"
 
 #include "../../mocklogger.h"
 
 #include <map>
+#include <memory>
+#include <queue>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -540,6 +545,151 @@ namespace pg
             EXPECT_EQ(facts.arity("__removeAt"), 2);
             EXPECT_EQ(facts.arity("__len"), 1);
             EXPECT_EQ(facts.arity("noSuchNative"), -1);
+        }
+
+        namespace
+        {
+            using ast::analysis::CallFact;
+            using ast::analysis::FunctionTypes;
+            using ast::analysis::ProgramTypes;
+            using ast::analysis::Type;
+
+            // A source typed with the base modules registered: what its function `f` was typed as
+            struct TypedF
+            {
+                MockLogger<MockSink> logger;
+                EntitySystem ecs;
+                VM vm;
+                std::queue<StatementPtr> statements;
+                std::unique_ptr<ast::ProgramView> program;
+                std::unique_ptr<ProgramTypes> types;
+                const FunctionTypes* f = nullptr;
+
+                explicit TypedF(const std::string& source)
+                {
+                    ecs.setupVm(vm);
+
+                    Lexer lexer;
+                    lexer.readFromText(source);
+                    Parser parser(lexer.getTokens());
+                    statements = parser.parse();
+                    EXPECT_FALSE(parser.hasError()) << source;
+
+                    program = std::make_unique<ast::ProgramView>(ast::readProgram(&vm, statements));
+                    types = std::make_unique<ProgramTypes>(&vm, *program, &statements);
+
+                    for (auto scan = statements; not scan.empty(); scan.pop())
+                    {
+                        const auto& s = scan.front();
+
+                        if (s and s->kind() == AstKind::FunctionStatement and std::static_pointer_cast<FunctionStatement>(s)->name.text == "f")
+                            f = &types->typeOf(*std::static_pointer_cast<FunctionStatement>(s), {});
+                    }
+
+                    EXPECT_NE(f, nullptr);
+                }
+
+                std::string returns() const { return f ? f->returns.text() : "<no f>"; }
+
+                const CallFact* call(const std::string& name) const
+                {
+                    for (const auto& c : f->calls)
+                        if (c.name == name)
+                            return &c;
+
+                    return nullptr;
+                }
+            };
+        }
+
+        TEST(NativeShapesTyped, SortOfAnIntListIsAnIntList)
+        {
+            // The worked example: sortList binds T to int, and its first parameter is Returned
+            TypedF t("fun f() { var xs = [3, 1, 2]\nxs.push(4)\nreturn sort(xs) }\n");
+
+            EXPECT_EQ(t.returns(), "[int]");
+
+            const CallFact* sort = t.call("sort");
+            ASSERT_NE(sort, nullptr);
+            EXPECT_EQ(sort->what, CallFact::What::Native);
+            EXPECT_EQ(sort->why, "");
+        }
+
+        TEST(NativeShapesTyped, PushWidensTheSite)
+        {
+            TypedF t("fun f() { var xs = [1]\nxs.push(\"a\")\nreturn xs }\n");
+
+            EXPECT_EQ(t.returns(), "[int|string]");
+
+            const CallFact* push = t.call("push");
+            ASSERT_NE(push, nullptr);
+            EXPECT_EQ(push->what, CallFact::What::ListNative);
+        }
+
+        TEST(NativeShapesTyped, PopIsTheElementOrNone)
+        {
+            TypedF t("fun f() { var xs = [1.5]\nreturn xs.pop() }\n");
+
+            EXPECT_EQ(t.returns(), "float?");
+        }
+
+        TEST(NativeShapesTyped, AFreshListIsASiteOfItsCall)
+        {
+            // A copy is a list of its own: a later push widens it, and it is not taken for a typed list
+            TypedF copied("fun f() { var xs = [1]\nvar ys = copy(xs)\nys.push(\"a\")\nreturn ys }\n");
+            EXPECT_EQ(copied.returns(), "[int|string]");
+            EXPECT_TRUE(copied.f->typedWrites.empty());
+
+            // indexBy's table holds the list's very entries: a write through it reaches them
+            TypedF indexed("fun f() { var people = [{\"name\": \"a\"}]\nvar byName = indexBy(people, \"name\")\nbyName[\"a\"].age = 3\nreturn people[0] }\n");
+            EXPECT_EQ(indexed.returns(), "{int|string}?");
+            EXPECT_TRUE(indexed.f->typedWrites.empty());
+        }
+
+        TEST(NativeShapesTyped, FitsIsStrictOnElements)
+        {
+            const Type numbers = Type::listOf(Type::of(Type::Int | Type::Float));
+
+            EXPECT_TRUE(ProgramTypes::fits(numbers, Type::listOf(Type::of(Type::Int))));
+            EXPECT_FALSE(ProgramTypes::fits(numbers, Type::listOf(Type::of(Type::String))));
+            EXPECT_FALSE(ProgramTypes::fits(Type::listOf(Type::of(Type::Int)), Type::listOf(Type::of(Type::Unknown))));
+
+            // Nothing proved yet, a none not declared, an int where a float is: none fits
+            EXPECT_FALSE(ProgramTypes::fits(numbers, Type::listOf(Type())));
+            EXPECT_FALSE(ProgramTypes::fits(numbers, Type::listOf(Type::of(Type::Int)).join(Type::of(Type::None))));
+            EXPECT_FALSE(ProgramTypes::fits(Type::of(Type::Float), Type::of(Type::Int)));
+        }
+
+        TEST(NativeShapesTyped, InstantiateBindsFromTheFirstKnownArgument)
+        {
+            const NativeSpec pair("<T> [T]", {Param("[T]"), Param("T")});
+            const auto shape = ast::analysis::parseSpec(pair);
+            ASSERT_TRUE(shape.has_value());
+
+            // A list whose elements are nothing yet binds nothing: the second argument does
+            auto bound = ProgramTypes::instantiate(*shape, {Type::listOf(Type()), Type::of(Type::String)});
+            ASSERT_TRUE(bound.has_value());
+            EXPECT_EQ(bound->text(), "[string]");
+
+            // Bound only to what is nothing yet (a loop's first round), it is nothing yet, not unknown
+            EXPECT_EQ(ProgramTypes::instantiate(*shape, {Type::listOf(Type()), Type()})->text(), "[nothing]");
+
+            // A table where a list is wanted, or a count it does not take: no result
+            EXPECT_FALSE(ProgramTypes::instantiate(*shape, {Type::tableOf(Type::of(Type::Int)), Type::of(Type::Int)}).has_value());
+            EXPECT_FALSE(ProgramTypes::instantiate(*shape, {Type::listOf(Type::of(Type::Int))}).has_value());
+
+            // A variable no argument binds is unknown
+            const NativeSpec loose("<T> T", {Param("int")});
+            const auto unbound = ast::analysis::parseSpec(loose);
+            ASSERT_TRUE(unbound.has_value());
+            EXPECT_EQ(ProgramTypes::instantiate(*unbound, {Type::of(Type::Int)})->text(), "unknown");
+
+            // A trailing `?` parameter may be left out, others may not
+            const NativeSpec sorting("<T> [T]", {Param("[T]"), Param("(T,T)->any?")});
+            const auto sort = ast::analysis::parseSpec(sorting);
+            ASSERT_TRUE(sort.has_value());
+            EXPECT_EQ(ProgramTypes::instantiate(*sort, {Type::listOf(Type::of(Type::Int))})->text(), "[int]");
+            EXPECT_FALSE(ProgramTypes::instantiate(*sort, {}).has_value());
         }
     }
 }

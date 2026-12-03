@@ -108,6 +108,117 @@ namespace pg
                     std::vector<Env> continues;
                 };
 
+                // A parameter of a shape takes the argument: its kinds (none aside) fit, a float takes an int
+                bool accepts(const Type& parameter, const Type& argument)
+                {
+                    if (parameter.kinds & Type::Unknown)
+                        return true;
+
+                    const uint16_t given = argument.withoutNone().kinds;
+
+                    if (given == 0)
+                        return true;
+
+                    const uint16_t allowed = parameter.kinds | ((parameter.kinds & Type::Float) ? Type::Int : 0);
+
+                    return (given & ~allowed) == 0;
+                }
+
+                // The fewest arguments a shape takes: a variadic last parameter takes none or more, and
+                // trailing parameters written with `?` may be left out (`sort(xs)`: no comparator)
+                size_t fewestArguments(const NativeShape& shape)
+                {
+                    size_t fewest = shape.parameters.size() - (shape.variadic ? 1 : 0);
+
+                    while (fewest > 0)
+                    {
+                        const Type& last = shape.parameters[fewest - 1];
+
+                        // `any` holds none too, but a parameter written `any` is still to be given
+                        if (not (last.kinds & Type::None) or (last.kinds & Type::Unknown))
+                            break;
+
+                        --fewest;
+                    }
+
+                    return fewest;
+                }
+
+                // A variable seen: bound to the first argument part of known kinds, or only to parts that
+                // are nothing yet (a loop's first round), which bind it to nothing yet
+                struct Binding
+                {
+                    std::optional<Type> type;
+                    bool nothingYet = false;
+                };
+
+                void bind(const Type& parameter, const Type& argument, std::map<std::string, Binding>& bindings)
+                {
+                    if (parameter.kinds & Type::Variable)
+                    {
+                        Binding& binding = bindings[parameter.variable];
+
+                        // `T?` given an int?: T is the int
+                        const Type value = (parameter.kinds & Type::None) ? argument.withoutNone() : argument;
+
+                        if (not binding.type and value.kinds != 0)
+                            binding.type = value;
+                        else if (not binding.type)
+                            binding.nothingYet = true;
+                    }
+
+                    if (parameter.element and argument.element and (parameter.kinds & argument.kinds & (Type::List | Type::Table)))
+                        bind(*parameter.element, *argument.element, bindings);
+
+                    if (parameter.function and argument.function)
+                    {
+                        const auto& p = *parameter.function;
+                        const auto& a = *argument.function;
+
+                        for (size_t i = 0; i < p.parameters.size() and i < a.parameters.size(); ++i)
+                            bind(p.parameters[i], a.parameters[i], bindings);
+
+                        bind(p.result, a.result, bindings);
+                    }
+                }
+
+                Type substitute(const Type& t, const std::map<std::string, Binding>& bindings)
+                {
+                    Type out = t;
+
+                    if (t.element)
+                        out.element = std::make_shared<const Type>(substitute(*t.element, bindings));
+
+                    if (t.function)
+                    {
+                        auto shape = std::make_shared<FunctionShape>(*t.function);
+
+                        for (Type& parameter : shape->parameters)
+                            parameter = substitute(parameter, bindings);
+
+                        shape->result = substitute(shape->result, bindings);
+                        out.function = shape;
+                    }
+
+                    if (t.kinds & Type::Variable)
+                    {
+                        out.kinds &= static_cast<uint16_t>(~Type::Variable);
+                        out.variable.clear();
+
+                        const auto it = bindings.find(t.variable);
+                        Type bound = Type::of(Type::Unknown);
+
+                        if (it != bindings.end() and it->second.type)
+                            bound = *it->second.type;
+                        else if (it != bindings.end() and it->second.nothingYet)
+                            bound = Type();
+
+                        out = out.join(bound);
+                    }
+
+                    return out;
+                }
+
                 class FunctionTyper
                 {
                 public:
@@ -181,7 +292,7 @@ namespace pg
                     Type returns;
                     std::vector<Loop> loops;
 
-                    std::unordered_map<const void*, uint32_t> siteOf;  // A literal's site id, the same each round
+                    std::unordered_map<const void*, uint32_t> siteOf;  // A literal's (or a call's) site id, the same each round
                     std::set<uint32_t> escaped;
 
                     std::unordered_map<const void*, std::string> keyOfDeclaration;  // A declaration's key in out.locals
@@ -588,17 +699,23 @@ namespace pg
                         return out_;
                     }
 
-                    Type literal(const std::shared_ptr<List>& list)
+                    // The site of a literal, or of a call making a list or table, the same each round
+                    uint32_t siteFor(const void* by)
                     {
-                        auto it = siteOf.find(list.get());
+                        auto it = siteOf.find(by);
 
                         if (it == siteOf.end())
                         {
-                            it = siteOf.emplace(list.get(), static_cast<uint32_t>(out.sites.size())).first;
+                            it = siteOf.emplace(by, static_cast<uint32_t>(out.sites.size())).first;
                             out.sites.emplace_back();
                         }
 
-                        const uint32_t site = it->second;
+                        return it->second;
+                    }
+
+                    Type literal(const std::shared_ptr<List>& list)
+                    {
+                        const uint32_t site = siteFor(list.get());
 
                         Type t = Type::of(list->braceForm or list->hasExplicitKeys ? Type::Table : Type::List);
                         t.sites = {site};
@@ -640,51 +757,133 @@ namespace pg
                         return Type::of(Type::Unknown);
                     }
 
-                    // A parameter of a signature takes the argument: its kinds (none aside) fit, a float takes an int
-                    static bool accepts(const Type& parameter, const Type& argument)
-                    {
-                        if (parameter.kinds & Type::Unknown)
-                            return true;
-
-                        const uint16_t given = argument.withoutNone().kinds;
-
-                        if (given == 0)
-                            return true;
-
-                        const uint16_t allowed = parameter.kinds | ((parameter.kinds & Type::Float) ? Type::Int : 0);
-
-                        return (given & ~allowed) == 0;
-                    }
-
                     // A list given to a script function: a list of its elements (the callee does not see the site)
                     Type passed(const Type& t)
                     {
                         return t.sites.empty() ? t : resolved(t);
                     }
 
-                    // push, insert, pop, removeAt, len on a list: what they give, the list not escaping
-                    std::optional<Type> listNative(const std::string& name, const Type& list, const std::vector<Type>& rest, const Expression* at)
+                    // What a list or table holds; unknown for a value that is not one known
+                    Type entriesOf(const Type& t)
                     {
-                        // Both give the list back
-                        if (name == "push" and rest.size() == 1)
+                        if ((t.kinds & Type::Unknown) or (not t.element and t.sites.empty()))
+                            return Type::of(Type::Unknown);
+
+                        return elementOf(t);
+                    }
+
+                    // A type with its sites' elements written in at each level, its sites kept: a variable bound
+                    // to an element still shares the lists and tables it is (indexBy's table holds the very
+                    // entries of its list, so a write through it reaches them)
+                    Type opened(const Type& t, int depth = 0)
+                    {
+                        if (depth > 3 or (t.sites.empty() and not t.element))
+                            return t;
+
+                        Type out_ = t;
+                        out_.element = std::make_shared<Type>(opened(elementOf(t), depth + 1));
+                        return out_;
+                    }
+
+                    // A native's call by the first of its shapes that takes the arguments (nullopt: none does)
+                    std::optional<Type> native(const std::vector<NativeShape>& shapes, const std::vector<Type>& given, const CallExpression* at)
+                    {
+                        // Its variables bind to what the sites hold now
+                        std::vector<Type> seen;
+
+                        for (const auto& g : given)
+                            seen.push_back(opened(g));
+
+                        for (const NativeShape& shape : shapes)
                         {
-                            writeInto(list, rest[0], at);
-                            return list;
+                            if (auto instantiated = ProgramTypes::instantiate(shape, seen))
+                                return applied(shape, *instantiated, given, at);
                         }
-
-                        if (name == "insert" and rest.size() == 2)
-                        {
-                            writeInto(list, rest[1], at);
-                            return list;
-                        }
-
-                        if ((name == "pop" and rest.empty()) or (name == "removeAt" and rest.size() == 1))
-                            return elementOf(list.withoutNone()).join(Type::of(Type::None));
-
-                        if (name == "len" and rest.empty())
-                            return Type::of(Type::Int);
 
                         return std::nullopt;
+                    }
+
+                    // A call by its shape: each argument put somewhere is written there, and only what the
+                    // spec says may be kept or handed to a function escapes; then its result
+                    Type applied(const NativeShape& shape, const Type& instantiated, const std::vector<Type>& given, const CallExpression* at)
+                    {
+                        const NativeSpec& spec = *shape.spec;
+                        const size_t count = shape.parameters.size();
+
+                        // A variadic last parameter takes every argument past it
+                        auto parameterOf = [count](size_t i) { return std::min(i, count - 1); };
+
+                        auto argument = [&given](int8_t i) -> const Type* {
+                            return i >= 0 and static_cast<size_t>(i) < given.size() ? &given[static_cast<size_t>(i)] : nullptr;
+                        };
+
+                        // A script run, or a function given that is called with what the spec does not say:
+                        // anything given may be kept by what runs
+                        bool unknown = (spec.flags & RunsScripts) != 0;
+
+                        for (size_t i = 0; i < given.size(); ++i)
+                        {
+                            const size_t p = parameterOf(i);
+
+                            if ((shape.parameters[p].kinds & Type::Function) and spec.params[p].calls.with.kind == Source::Unsaid)
+                                unknown = true;
+                        }
+
+                        for (size_t i = 0; i < given.size(); ++i)
+                        {
+                            const Param& param = spec.params[parameterOf(i)];
+
+                            if (unknown or (param.effects & Keeps))
+                                escape(given[i]);
+
+                            if (const Type* into = argument(param.placement.into))
+                            {
+                                if (param.placement.kind == Placement::StoredIn)
+                                    writeInto(*into, given[i], at);
+                                else if (param.placement.kind == Placement::EntriesStoredIn)
+                                    writeInto(*into, entriesOf(given[i]), at);
+                            }
+
+                            // The function given is called with an argument's entries: what it does to them
+                            // is not followed (its keys are ints and strings, nothing to follow)
+                            if (param.calls.with.kind == Source::ElementsOf)
+                            {
+                                if (const Type* of = argument(param.calls.with.arg))
+                                    escape(entriesOf(*of));
+                            }
+                        }
+
+                        if (spec.from.kind == ResultFrom::EntryOf)
+                        {
+                            if (const Type* of = argument(spec.from.arg))
+                                return entriesOf(*of).join(Type::of(Type::None));
+                        }
+
+                        // The argument itself, after the writes
+                        for (size_t i = 0; i < given.size(); ++i)
+                        {
+                            if (spec.params[parameterOf(i)].effects & Returned)
+                                return given[i];
+                        }
+
+                        // A new list or table of its own is a site of this call, as a literal is: what is
+                        // written into it later is seen, not taken as a specifier's type
+                        const bool fresh = spec.from.kind == ResultFrom::Fresh or spec.from.kind == ResultFrom::Holding;
+
+                        if (fresh and (instantiated.kinds & (Type::List | Type::Table)) and not (instantiated.kinds & Type::Unknown))
+                        {
+                            const uint32_t site = siteFor(at);
+
+                            if (instantiated.element)
+                                out.sites[site] = out.sites[site].join(*instantiated.element);
+
+                            Type t = instantiated;
+                            t.element = nullptr;
+                            t.sites = {site};
+                            return t;
+                        }
+
+                        return instantiated;
                     }
 
                     Type call(const std::shared_ptr<CallExpression>& c)
@@ -709,9 +908,13 @@ namespace pg
 
                             const bool aList = (object.kinds & Type::List) and not (object.kinds & ~(Type::List | Type::None));
 
-                            if (aList)
+                            // A list's method runs its `__` native, the list first
+                            if (aList and program.natives().isListMethod(get->name.text))
                             {
-                                if (auto given = listNative(get->name.text, object, rest, c.get()))
+                                std::vector<Type> all{object};
+                                all.insert(all.end(), rest.begin(), rest.end());
+
+                                if (auto given = native(program.natives().shapes("__" + get->name.text), all, c.get()))
                                 {
                                     callFact(c.get(), CallFact::What::ListNative, get->name.text);
                                     return *given;
@@ -815,56 +1018,30 @@ namespace pg
                             return Type::of(Type::Unknown);
                         }
 
-                        // push(xs, v), __push(xs, v) and the other list natives
-                        const std::string plain = name.rfind("__", 0) == 0 ? name.substr(2) : name;
+                        // A native, by the first of its shapes that takes these arguments
+                        const std::vector<NativeShape>& shapes = program.natives().shapes(name);
 
-                        if (not given.empty() and (plain == "push" or plain == "insert" or plain == "pop" or plain == "removeAt" or plain == "len"))
+                        if (shapes.empty())
                         {
-                            const Type list = given.front();
+                            for (const auto& g : given)
+                                escape(g);
 
-                            if ((list.kinds & Type::List) and not (list.kinds & ~(Type::List | Type::None)))
-                            {
-                                const std::vector<Type> rest(given.begin() + 1, given.end());
-
-                                if (auto result = listNative(plain, list, rest, c.get()))
-                                {
-                                    callFact(c.get(), CallFact::What::ListNative, name);
-                                    return *result;
-                                }
-                            }
-                        }
-
-                        // A native, by its signature
-                        const NativeSignature* signature = program.signatureOf(name);
-
-                        for (const auto& g : given)
-                            escape(g);
-
-                        if (not signature)
-                        {
                             callFact(c.get(), CallFact::What::Unknown, name, "has no signature");
                             return Type::of(Type::Unknown);
                         }
 
-                        for (const auto& overload : signature->overloads)
+                        if (auto result = native(shapes, given, c.get()))
                         {
-                            const size_t count = overload.parameters.size();
+                            // push(xs, v), __push(xs, v) and a list's other methods on a list: a list's call
+                            const std::string plain = name.rfind("__", 0) == 0 ? name.substr(2) : name;
+                            const bool onAList = not given.empty() and (given.front().kinds & Type::List) and not (given.front().kinds & ~(Type::List | Type::None));
 
-                            // A variadic overload's last parameter takes any number of arguments, none too
-                            if (overload.variadic ? given.size() + 1 < count : given.size() != count)
-                                continue;
-
-                            bool fits = true;
-
-                            for (size_t i = 0; i < given.size() and fits; ++i)
-                                fits = accepts(overload.parameters[std::min(i, count - 1)], given[i]);
-
-                            if (fits)
-                            {
-                                callFact(c.get(), CallFact::What::Native, name);
-                                return overload.result;
-                            }
+                            callFact(c.get(), onAList and program.natives().isListMethod(plain) ? CallFact::What::ListNative : CallFact::What::Native, name);
+                            return *result;
                         }
+
+                        for (const auto& g : given)
+                            escape(g);
 
                         std::string types;
 
@@ -1155,7 +1332,8 @@ namespace pg
                 }
             }
 
-            ProgramTypes::ProgramTypes(VM* vm, const ProgramView& program, const std::queue<std::shared_ptr<Statement>>* statements) : vmPtr(vm), view(std::make_unique<ProgramView>(program))
+            ProgramTypes::ProgramTypes(VM* vm, const ProgramView& program, const std::queue<std::shared_ptr<Statement>>* statements)
+                : vmPtr(vm), view(std::make_unique<ProgramView>(program)), facts(std::make_unique<NativeFacts>(vm))
             {
                 if (not statements)
                     return;
@@ -1230,56 +1408,47 @@ namespace pg
                 return it == consts.end() ? nullptr : &it->second;
             }
 
-            namespace
-            {
-                // A spec's type as the typer reads it until it binds variables and calls function types:
-                // a variable unknown, a function type a function
-                Type typerType(const Type& t)
-                {
-                    if (t.kinds & Type::Variable)
-                        return Type::of(Type::Unknown);
-
-                    Type out = t;
-                    out.function = nullptr;
-
-                    if (out.element)
-                        out.element = std::make_shared<const Type>(typerType(*out.element));
-
-                    return out;
-                }
-            }
-
-            const NativeSignature* ProgramTypes::signatureOf(const std::string& name)
-            {
-                auto it = signatures.find(name);
-
-                if (it == signatures.end())
-                {
-                    std::optional<NativeSignature> signature;
-                    const NativeFacts facts(vmPtr);
-
-                    for (const NativeShape& shape : facts.shapes(name))
-                    {
-                        NativeSignature::Overload overload;
-                        overload.result = typerType(shape.result);
-                        overload.variadic = shape.variadic;
-
-                        for (const Type& parameter : shape.parameters)
-                            overload.parameters.push_back(typerType(parameter));
-
-                        if (not signature)
-                            signature.emplace();
-
-                        signature->overloads.push_back(std::move(overload));
-                    }
-
-                    it = signatures.emplace(name, std::move(signature)).first;
-                }
-
-                return it->second ? &*it->second : nullptr;
-            }
-
             ProgramTypes::~ProgramTypes() = default;
+
+            std::optional<Type> ProgramTypes::instantiate(const NativeShape& shape, const std::vector<Type>& given)
+            {
+                const size_t count = shape.parameters.size();
+
+                if (given.size() < fewestArguments(shape) or (not shape.variadic and given.size() > count))
+                    return std::nullopt;
+
+                std::map<std::string, Binding> bindings;
+
+                for (size_t i = 0; i < given.size(); ++i)
+                {
+                    const Type& parameter = shape.parameters[std::min(i, count - 1)];
+
+                    // A variable stands for whatever the call binds it to
+                    if (not (parameter.kinds & Type::Variable) and not accepts(parameter, given[i]))
+                        return std::nullopt;
+
+                    bind(parameter, given[i], bindings);
+                }
+
+                return substitute(shape.result, bindings);
+            }
+
+            bool ProgramTypes::fits(const Type& parameter, const Type& argument)
+            {
+                // Any value fits `any`, and a variable alone stands for any (whether two parameters bind it
+                // alike is not this one's to say)
+                if (parameter.kinds & (Type::Unknown | Type::Variable))
+                    return true;
+
+                if (argument.kinds == 0 or (argument.kinds & Type::Unknown) or (argument.kinds & ~parameter.kinds))
+                    return false;
+
+                // What a list or table holds, proved too: nothing yet is not
+                if (argument.kinds & (Type::List | Type::Table))
+                    return argument.element and parameter.element and fits(*parameter.element, *argument.element);
+
+                return true;
+            }
 
             const FunctionTypes& ProgramTypes::typeOf(const FunctionStatement& f, const std::vector<Type>& given)
             {
