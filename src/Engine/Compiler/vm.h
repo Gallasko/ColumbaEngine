@@ -292,6 +292,7 @@ namespace pg
 
             globalCells.clear();
             globalSlots.clear();
+            globalDeclarations.clear();
             tableClassSlot = UINT32_MAX;
 
             // Clean up any remaining Values on the stack
@@ -314,7 +315,9 @@ namespace pg
 
             for (auto [name, fun] : registeredNativeFunctions)
             {
-                defineNative(name, fun);
+                const auto declaration = registeredDeclarations.find(name);
+
+                defineNative(name, fun, declaration != registeredDeclarations.end() ? declaration->second.specs : std::vector<NativeSpec>());
             }
 
             // Note: Native modules are registered but not auto-loaded into global scope
@@ -807,6 +810,7 @@ namespace pg
         {
             std::map<std::string, NativeFn> functions;
             std::map<std::string, std::string> signatures;  // The types of those that declare them
+            std::map<std::string, NativeDeclaration> declarations;
             std::map<std::string, ElementType> variables;
             std::function<void(VM*)> init;
         };
@@ -1008,11 +1012,21 @@ namespace pg
 
         void addAstPass(std::unique_ptr<AstPass> pass);
 
-        inline void registerNative(const std::string& name, NativeFn function, const std::string& signature = "")
+        inline void registerNative(const std::string& name, NativeFn function, const std::string& signature)
         {
             registeredNativeFunctions[name] = function;
 
             defineNative(name, function, signature);
+        }
+
+        inline void registerNative(const std::string& name, NativeFn function, std::vector<NativeSpec> specs = {})
+        {
+            registeredNativeFunctions[name] = function;
+
+            if (not specs.empty())
+                registeredDeclarations[name].specs = specs;
+
+            defineNative(name, function, std::move(specs));
         }
 
         /**
@@ -1035,21 +1049,45 @@ namespace pg
          * Value funcValue = vm->createNativeFunction(myLambda);
          * table->fields["myMethod"] = funcValue;
          */
-        Value createNativeFunction(NativeFn function)
+        Value createNativeFunction(NativeFn function, std::vector<NativeSpec> specs = {})
         {
             auto [nativeFunc, index] = pools.nativeFuncPool.allocateWithIndex();
             nativeFunc->function = function;
             nativeFunc->measures = isLenNative(function);
+            nativeFunc->specIndex = 0;
+
+            if (not specs.empty())
+            {
+                if (objectSpecs.empty())
+                    objectSpecs.emplace_back();
+
+                nativeFunc->specIndex = static_cast<uint32_t>(objectSpecs.size());
+                objectSpecs.push_back(std::move(specs));
+            }
 
             Value val = makeNativeFuncValue(static_cast<uint32_t>(index));
 
             return trackNewValue(val);
         }
 
+        // The specs a native object was made with, nullptr when with none (the test mode reads them)
+        const std::vector<NativeSpec>* specsOfObject(Value nativeFunction) const
+        {
+            const NativeFunction* native = pools.nativeFuncPool.getElement(AS_NATIVE_INDEX(nativeFunction));
+
+            if (native == nullptr or native->specIndex == 0)
+                return nullptr;
+
+            return &objectSpecs[native->specIndex];
+        }
+
+        // The specs of the natives made with them; index 0 stays empty, a NativeFunction's specIndex of 0 is none
+        std::vector<std::vector<NativeSpec>> objectSpecs;
+
         // Whether it is the native `len` (AlgorithmModule::nativeLen)
         static bool isLenNative(const NativeFn& function);
 
-        void defineNative(const std::string& name, NativeFn function, const std::string& signature = "")
+        void defineNative(const std::string& name, NativeFn function, const std::string& signature)
         {
             // Skip if already defined in globals
             if (not IS_UNDEFINED(findGlobal(name)))
@@ -1060,8 +1098,51 @@ namespace pg
             if (not signature.empty())
                 nativeSignatures[name] = signature;
 
+            globalDeclarations[name];
+
             defineGlobal(name, createNativeFunction(function));
         }
+
+        void defineNative(const std::string& name, NativeFn function, std::vector<NativeSpec> specs = {})
+        {
+            // Skip if already defined in globals
+            if (not IS_UNDEFINED(findGlobal(name)))
+            {
+                return;
+            }
+
+            // Recorded even with no specs: a name defined with nothing hides a module's declaration of it
+            globalDeclarations[name].specs = specs;
+
+            defineGlobal(name, createNativeFunction(function, std::move(specs)));
+        }
+
+        // What a native name is declared by: its definition's when it was defined as a global through
+        // defineNative (nullptr if defined with none), else the first registered module that declares it
+        // (an import need not have run yet), else nullptr
+        const NativeDeclaration* nativeDeclarationOf(const std::string& name) const
+        {
+            const auto global = globalDeclarations.find(name);
+
+            if (global != globalDeclarations.end())
+                return global->second.specs.empty() and global->second.overloads.empty() ? nullptr : &global->second;
+
+            for (const auto& [module, data] : nativeModules)
+            {
+                const auto it = data.declarations.find(name);
+
+                if (it != data.declarations.end())
+                    return &it->second;
+            }
+
+            return nullptr;
+        }
+
+        // The declarations of the natives defined as globals, an empty one for those defined with none
+        std::unordered_map<std::string, NativeDeclaration> globalDeclarations;
+
+        // The declarations of the natives registered on this VM, defined again by reset()
+        std::unordered_map<std::string, NativeDeclaration> registeredDeclarations;
 
         // The types a native takes and gives ("float(float)"), for the inference pass: the one it was
         // defined with as a global, else the one a registered module exports under that name (an import
@@ -1116,7 +1197,7 @@ namespace pg
          * // var obj = MyClass();
          * // obj.greet("World");  // argCount=2: args[0]=obj, args[1]="World"
          */
-        void addNativeMethod(Value classValue, const std::string& methodName, NativeFn function)
+        void addNativeMethod(Value classValue, const std::string& methodName, NativeFn function, std::vector<NativeSpec> specs = {})
         {
             if (not IS_CLASS(classValue))
             {
@@ -1124,7 +1205,7 @@ namespace pg
             }
 
             Klass* klass = asClass(classValue);
-            Value nativeFunc = createNativeFunction(function);
+            Value nativeFunc = createNativeFunction(function, std::move(specs));
             klass->setMethod(methodName, nativeFunc);
         }
 
@@ -1137,6 +1218,7 @@ namespace pg
             NativeModuleData data;
             data.functions = moduleData.exportedFunctions;
             data.signatures = moduleData.exportedSignatures;
+            data.declarations = moduleData.exportedDeclarations;
             data.variables = moduleData.exportedVariables;
             // Capture the full derived type, not just the base class
             data.init = [moduleData](VM* vm) { moduleData.init(vm); };
@@ -1158,7 +1240,32 @@ namespace pg
             // Define all native functions from the module into this VM's globals
             for (const auto& [name, func] : it->second.functions)
             {
-                defineNative(name, func);
+                // Its declaration goes with it: the global now answers for the name
+                const auto declaration = it->second.declarations.find(name);
+
+                if (declaration != it->second.declarations.end())
+                {
+                    defineNative(name, func, declaration->second.specs);
+
+                    const auto defined = globalDeclarations.find(name);
+
+                    if (defined != globalDeclarations.end())
+                        defined->second.overloads = declaration->second.overloads;
+                }
+                else
+                {
+                    defineNative(name, func);
+
+                    // An overload's hidden name
+                    for (const auto& [owner, owned] : it->second.declarations)
+                    {
+                        for (const auto& overload : owned.overloads)
+                        {
+                            if (overload.hiddenName == name)
+                                globalDeclarations[name].specs = overload.specs;
+                        }
+                    }
+                }
             }
 
             // Define all native variables from the module into this VM's globals

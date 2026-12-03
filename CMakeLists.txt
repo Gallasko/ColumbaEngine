@@ -242,6 +242,7 @@ set(MINIMAL_ENGINESOURCE
     src/Engine/Compiler/compiler_debug.cpp
     src/Engine/Compiler/vm_core.cpp
     src/Engine/Compiler/vm_helpers.cpp
+    src/Engine/Compiler/native_spec.cpp
     src/Engine/Compiler/vm_binary_op.cpp
     src/Engine/Compiler/vm_struct_op.cpp
     src/Engine/Compiler/vm_convert.cpp
@@ -353,6 +354,7 @@ set(ENGINESOURCE
     src/Engine/Compiler/compiler_debug.cpp
     src/Engine/Compiler/vm_core.cpp
     src/Engine/Compiler/vm_helpers.cpp
+    src/Engine/Compiler/native_spec.cpp
     src/Engine/Compiler/vm_binary_op.cpp
     src/Engine/Compiler/vm_struct_op.cpp
     src/Engine/Compiler/vm_convert.cpp
@@ -2109,6 +2111,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/pgcompiler/unit/test_os_module.cc
             test/pgcompiler/unit/test_process.cc
             test/pgcompiler/unit/test_number_natives.cc
+            test/pgcompiler/unit/test_native_specs.cc
             test/pgcompiler/unit/test_typespec.cc
             test/pgcompiler/unit/test_typed_syntax.cc
             test/pgcompiler/unit/test_typed_conversions.cc

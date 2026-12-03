@@ -1,8 +1,10 @@
 #pragma once
 
 #include "object.h"
+#include "native_spec.h"
 #include <map>
 #include <string>
+#include <vector>
 
 namespace pg
 {
@@ -38,12 +40,36 @@ namespace pg
          * @param function The C++ function pointer
          * @param signature Its types, for the inference pass ("float(float)"): empty when it has none
          */
-        void addNativeFunction(const std::string& name, NativeFn function, const std::string& signature = "")
+        void addNativeFunction(const std::string& name, NativeFn function, const std::string& signature)
         {
             exportedFunctions[name] = function;
 
             if (not signature.empty())
                 exportedSignatures[name] = signature;
+        }
+
+        /**
+         * Register a native function with the specs it is declared by: the shapes it accepts, tried in order
+         */
+        void addNativeFunction(const std::string& name, NativeFn function, std::vector<NativeSpec> specs = {})
+        {
+            exportedFunctions[name] = function;
+
+            if (not specs.empty())
+                exportedDeclarations[name].specs = std::move(specs);
+        }
+
+        /**
+         * Register a specific function for a name that has an addNativeFunction: it is also defined as a
+         * global under its hidden name ("sort@0"), so that an import and a .pgc replay find it
+         */
+        void addOverload(const std::string& name, NativeFn function, std::vector<NativeSpec> specs)
+        {
+            NativeDeclaration& declaration = exportedDeclarations[name];
+            const std::string hiddenName = overloadName(name, declaration.overloads.size());
+
+            exportedFunctions[hiddenName] = function;
+            declaration.overloads.push_back(NativeOverload{hiddenName, function, std::move(specs)});
         }
 
         /**
@@ -65,6 +91,7 @@ namespace pg
         // (/src/Engine/Compiler/ast/analysis/types.h, parseSignature). A function without one cannot be
         // called from a native fun
         std::map<std::string, std::string> exportedSignatures;
+        std::map<std::string, NativeDeclaration> exportedDeclarations;
         std::map<std::string, ElementType> exportedVariables;
     };
 }
