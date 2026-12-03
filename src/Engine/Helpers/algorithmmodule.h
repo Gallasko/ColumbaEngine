@@ -812,9 +812,13 @@ namespace pg
         }
 
         // sort(list) where the compiler proved the list holds numbers only (NativeOverloadsPass): ordered
-        // as sort orders numbers, stable, by their values as doubles, with no scan of what it holds
-        static Value nativeSortNumbers(VM* vm, int, Value* args)
+        // as sort orders numbers, stable, by their values as doubles, with no scan of what it holds. A
+        // script may call it by its hidden name: what it is given is checked, what the list holds is not
+        static Value nativeSortNumbers(VM* vm, int argCount, Value* args)
         {
+            if (argCount != 1 or not IS_VECTOR(args[0]))
+                throw std::runtime_error("sort@0 expects exactly 1 list of numbers");
+
             ObjVector* vec = vm->asVector(args[0]);
             auto valueOf = [](const Value& v) { return IS_INT(v) ? static_cast<double>(AS_INT(v)) : AS_DOUBLE(v); };
 

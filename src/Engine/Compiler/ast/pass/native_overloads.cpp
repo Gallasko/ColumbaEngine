@@ -109,27 +109,32 @@ namespace pg
             return false;
         }
 
+        // A global that is the native defined with these overloads, each overload's hidden name still
+        // holding its own: no script wrote any of them since (VM::holdsInstalledNative)
+        const NativeDeclaration* installedWithOverloads(const VM* vm, const std::string& name)
+        {
+            const NativeDeclaration* declaration = vm->nativeDeclarationOf(name);
+
+            if (not declaration or declaration->overloads.empty() or not vm->holdsInstalledNative(name))
+                return nullptr;
+
+            for (const auto& overload : declaration->overloads)
+            {
+                if (not vm->holdsInstalledNative(overload.hiddenName))
+                    return nullptr;
+            }
+
+            return declaration;
+        }
+
         // The declaration a call of the name reaches with its overloads, nullptr when the call may reach
-        // anything else: a global defined without them (or not as a native), or no global yet and no
-        // module imported here that exports it with them. The first module imported defines the name
+        // anything else: a global that is not the native defined with them (a script's value, one written
+        // over it), or no global yet and no module imported here that exports it with them. The first
+        // module imported defines the name
         const NativeDeclaration* overloadedDeclaration(const VM* vm, const std::string& name, const std::vector<std::string>& imports)
         {
             if (not IS_UNDEFINED(vm->findGlobal(name)))
-            {
-                const auto global = vm->globalDeclarations.find(name);
-
-                if (global == vm->globalDeclarations.end() or global->second.overloads.empty())
-                    return nullptr;
-
-                // Its overloads defined with it, as loadNativeModule defines them
-                for (const auto& overload : global->second.overloads)
-                {
-                    if (IS_UNDEFINED(vm->findGlobal(overload.hiddenName)))
-                        return nullptr;
-                }
-
-                return &global->second;
-            }
+                return installedWithOverloads(vm, name);
 
             for (const auto& module : imports)
             {
@@ -140,7 +145,17 @@ namespace pg
 
                 const auto declaration = data.declarations.find(name);
 
-                return declaration == data.declarations.end() or declaration->second.overloads.empty() ? nullptr : &declaration->second;
+                if (declaration == data.declarations.end() or declaration->second.overloads.empty())
+                    return nullptr;
+
+                // The import defines no name already defined: a hidden name a script wrote keeps its value
+                for (const auto& overload : declaration->second.overloads)
+                {
+                    if (not IS_UNDEFINED(vm->findGlobal(overload.hiddenName)) and not vm->holdsInstalledNative(overload.hiddenName))
+                        return nullptr;
+                }
+
+                return &declaration->second;
             }
 
             return nullptr;
@@ -379,7 +394,8 @@ namespace pg
 
         // What a rewrite in it rests on besides its sources: whether the program could be read, which
         // of its names the program defines (how often) or writes, which overloaded names are globals of
-        // something else (the host's own). Whether such a name is a global of the native is not told: the
+        // something else (the host's own, a value a script wrote over the native, an overload's hidden
+        // name written). Whether such a name is a global of the native is not told: the
         // module's own import makes it one while it compiles, after it was looked for. A module compiled
         // where another file's import made it one keeps the overload where it reaches no import of its
         // own, and fails on the overload's name rather than on the name
@@ -395,13 +411,8 @@ namespace pg
             if (program->poisoned.count(name))
                 facts += name + "~;";
 
-            if (overloaded.count(name) and not IS_UNDEFINED(lastVm->findGlobal(name)))
-            {
-                const auto global = lastVm->globalDeclarations.find(name);
-
-                if (global == lastVm->globalDeclarations.end() or global->second.overloads.empty())
-                    facts += name + "!;";
-            }
+            if (overloaded.count(name) and not IS_UNDEFINED(lastVm->findGlobal(name)) and not installedWithOverloads(lastVm, name))
+                facts += name + "!;";
         }
 
         return facts;

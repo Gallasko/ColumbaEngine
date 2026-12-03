@@ -1019,6 +1019,66 @@ namespace pg
             modulecache::clear();
         }
 
+        TEST(NativeOverloads, AGlobalReassignedByAnEarlierScriptIsNotTheNative)
+        {
+            // Two scripts on one VM, as the Columba runner runs them: the first writes the global the
+            // second calls, which no ProgramView of the second can see
+            const std::string second = "fun f() { var xs = [3, 1, 2]\nreturn sort(xs) }\n__dprint(f())\n";
+
+            const auto runBoth = [&second](const std::string& first, VmOptimizationLevel level) {
+                MockLogger<OverloadErrorCollector> logger;
+                overloadRunErrors.clear();
+
+                EntitySystem ecs;
+                ecs.setVMOptimizationLevel(level);
+                ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+                VM vm;
+                ecs.setupVm(vm);
+
+                EXPECT_EQ(vm.interpretFromText(first), InterpretResult::OK) << first;
+
+                // The declaration still says sort's, the global is not it any more
+                EXPECT_EQ(vm.nativeDeclarationOf("sort"), nullptr);
+
+                vm.testOutput.clear();
+                OverloadRun run;
+                run.result = vm.interpretFromText(second);
+                run.output = vm.testOutput;
+                run.errors = std::regex_replace(overloadRunErrors, std::regex("<script #[0-9]+>"), "<script>");
+                return run;
+            };
+
+            // A native of another function: len's answer, not the list sorted
+            for (auto level : {VmOptimizationLevel::O0, VmOptimizationLevel::O3})
+            {
+                const OverloadRun run = runBoth("import \"algorithm\"\nsort = len\n", level);
+                EXPECT_EQ(run.result, InterpretResult::OK) << run.errors;
+                EXPECT_EQ(run.output, "3\n");
+            }
+
+            // No function at all: the call raises at every level
+            const OverloadRun plain = runBoth("import \"algorithm\"\nsort = 42\n", VmOptimizationLevel::O0);
+            const OverloadRun optimized = runBoth("import \"algorithm\"\nsort = 42\n", VmOptimizationLevel::O3);
+            EXPECT_EQ(plain.result, InterpretResult::RUNTIME_ERROR);
+            EXPECT_EQ(optimized.result, InterpretResult::RUNTIME_ERROR);
+            EXPECT_NE(plain.errors.find("Can only call functions and classes"), std::string::npos) << plain.errors;
+            EXPECT_EQ(optimized.errors, plain.errors);
+        }
+
+        TEST(NativeOverloads, TheHiddenNameCalledByAScriptChecksItsArguments)
+        {
+            // The lexer takes `@`: a script can name the overload, and gets an error, not a crash
+            for (const std::string call : {"sort@0(\"x\")", "sort@0()", "sort@0([2, 1], 3)"})
+            {
+                for (auto level : {VmOptimizationLevel::O0, VmOptimizationLevel::O3})
+                {
+                    const OverloadRun run = runAt("import \"algorithm\"\n__dprint(" + call + ")\n", level);
+                    EXPECT_EQ(run.result, InterpretResult::RUNTIME_ERROR) << call;
+                    EXPECT_NE(run.errors.find("sort@0 expects exactly 1 list of numbers"), std::string::npos) << call << "\n" << run.errors;
+                }
+            }
+        }
+
         TEST(NativeOverloads, NoOverloadedCallTypesNothing)
         {
             const std::string source =

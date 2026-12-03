@@ -12,14 +12,18 @@
  *
  * An overload (NativeModule::addOverload) is a specific function for a name, defined as a global under
  * its hidden name (overloadName: "sort@0") wherever its general one's module is loaded, a .pgc's
- * replayed import too. It is never reached by the name, only through this rewrite.
+ * replayed import too. Calling the name never reaches it; this rewrite does. A script can still call
+ * the hidden name itself (the lexer takes `@`), so the overload checks the shape of what it is given,
+ * though not what a list holds.
  *
  * Safety rules: the call can run nothing but the general native, and its arguments are proved.
  * - The callee is a name that is no local where it is called, no `fun` of the program and never
  *   written anywhere in it (ProgramView's `defined` and `poisoned`, the program read whole: a module
  *   read as bytecode only could define it).
- * - The name is a global of the VM when the pass runs, defined with the declaration holding the
- *   overload; or no global yet, and exported by a native module the file imports at its top level
+ * - The name is a global of the VM when the pass runs that still holds the native defined with the
+ *   declaration holding the overload, and each hidden name its own (a script, this one or one run before
+ *   on the VM, may have written either: VM::holdsInstalledNative); or no global yet, and exported by a
+ *   native module the file imports at its top level
  *   (with no file of that name beside it, which the import would take first). A script calling `sort`
  *   with no import still fails on `sort`, not on its hidden name.
  * - Its arguments are typed by the function holding the call, typed alone (ProgramTypes::typeOf(f, {}),

@@ -293,6 +293,7 @@ namespace pg
             globalCells.clear();
             globalSlots.clear();
             globalDeclarations.clear();
+            installedNatives.clear();
             tableClassSlot = UINT32_MAX;
 
             // Clean up any remaining Values on the stack
@@ -1090,18 +1091,43 @@ namespace pg
             // Recorded even with no specs: a name defined with nothing hides a module's declaration of it
             globalDeclarations[name].specs = specs;
 
-            defineGlobal(name, createNativeFunction(function, std::move(specs)));
+            const Value native = createNativeFunction(function, std::move(specs));
+            installedNatives[name] = InstalledNative{native, pools.nativeFuncPool.getElement(AS_NATIVE_INDEX(native))->specIndex};
+
+            defineGlobal(name, native);
         }
 
-        // What a native name is declared by: its definition's when it was defined as a global through
-        // defineNative (nullptr if defined with none), else the first registered module that declares it
-        // (an import need not have run yet), else nullptr
+        // Whether the global still holds the native defineNative put there. A script may write it since
+        // (`sort = len`, in the program compiled or in one run before on this VM): its declaration is then
+        // no longer what a call of the name runs. The spec index tells a new native in the pool slot of
+        // the one let go (a native with no spec has none to tell it by)
+        bool holdsInstalledNative(const std::string& name) const
+        {
+            const auto installed = installedNatives.find(name);
+
+            if (installed == installedNatives.end())
+                return false;
+
+            const Value current = findGlobal(name);
+
+            return current == installed->second.value and IS_NAT_FUNC(current) and pools.nativeFuncPool.getElement(AS_NATIVE_INDEX(current))->specIndex == installed->second.specIndex;
+        }
+
+        // What a native name is declared by: its definition's when it is a global defineNative put there
+        // and still holds (nullptr if defined with none), nullptr for any other global (a script's value,
+        // a native written over it), else the first registered module that declares it (an import need
+        // not have run yet), else nullptr
         const NativeDeclaration* nativeDeclarationOf(const std::string& name) const
         {
-            const auto global = globalDeclarations.find(name);
+            if (not IS_UNDEFINED(findGlobal(name)))
+            {
+                const auto global = globalDeclarations.find(name);
 
-            if (global != globalDeclarations.end())
+                if (global == globalDeclarations.end() or not holdsInstalledNative(name))
+                    return nullptr;
+
                 return global->second.specs.empty() and global->second.overloads.empty() ? nullptr : &global->second;
+            }
 
             for (const auto& [module, data] : nativeModules)
             {
@@ -1116,6 +1142,15 @@ namespace pg
 
         // The declarations of the natives defined as globals, an empty one for those defined with none
         std::unordered_map<std::string, NativeDeclaration> globalDeclarations;
+
+        // The native object defineNative put in each global, and its spec index
+        struct InstalledNative
+        {
+            Value value;
+            uint32_t specIndex;
+        };
+
+        std::unordered_map<std::string, InstalledNative> installedNatives;
 
         // The declarations of the natives registered on this VM, defined again by reset()
         std::unordered_map<std::string, NativeDeclaration> registeredDeclarations;
