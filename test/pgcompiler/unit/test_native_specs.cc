@@ -646,6 +646,37 @@ namespace pg
             EXPECT_TRUE(indexed.f->typedWrites.empty());
         }
 
+        TEST(NativeShapesTyped, AFieldOfResultKeepsItsAlias)
+        {
+            // pick gives one of the outer list's entries: a push through it reaches the outer list's rows
+            TypedF picked("fun f() { var outer = [[3, 1]]\nvar inner = pick(outer, 0, none)\ninner.push(\"s\")\nfor (var row : outer) { sort(row) }\nreturn outer[0] }\n");
+            EXPECT_NE(picked.returns(), "[int]?");
+            EXPECT_EQ(picked.returns(), "[int|string]?");
+
+            // Or its fallback: a push through lookup's result reaches the default given
+            TypedF looked("fun f() { var d = [1]\nvar t = {}\nvar r = lookup(t, \"x\", d)\nr.push(\"s\")\nsort(d)\nreturn d }\n");
+            EXPECT_NE(looked.returns(), "[int]");
+            EXPECT_EQ(looked.returns(), "[int|string]");
+        }
+
+        TEST(NativeShapesTyped, ALambdasCapturedLocalsEscape)
+        {
+            // The lambda is not followed: what it names of the function's locals is not known after it
+            TypedF pushed("fun f() { var xs = [2, 1]\nvar g = fun() { xs.push(\"a\") }\ng()\nreturn sort(xs) }\n");
+            EXPECT_NE(pushed.returns(), "[int]");
+
+            TypedF assigned("fun f() { var n = 1\nvar g = fun() { n = \"s\" }\ng()\nreturn n }\n");
+            EXPECT_EQ(assigned.returns(), "unknown");
+        }
+
+        TEST(NativeShapesTyped, AVariableJoinsEveryArgumentItBinds)
+        {
+            const NativeSpec larger("<T> T", {Param("T"), Param("T")});
+            const auto shape = ast::analysis::parseSpec(larger);
+            ASSERT_TRUE(shape.has_value());
+            EXPECT_EQ(ProgramTypes::instantiate(*shape, {Type::of(Type::Int), Type::of(Type::Float)})->text(), "int|float");
+        }
+
         TEST(NativeShapesTyped, FitsIsStrictOnElements)
         {
             const Type numbers = Type::listOf(Type::of(Type::Int | Type::Float));

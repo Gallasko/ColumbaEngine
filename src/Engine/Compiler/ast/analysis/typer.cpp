@@ -144,8 +144,9 @@ namespace pg
                     return fewest;
                 }
 
-                // A variable seen: bound to the first argument part of known kinds, or only to parts that
-                // are nothing yet (a loop's first round), which bind it to nothing yet
+                // A variable seen: bound to the join of every argument part of known kinds (`max(1, 2.5)`
+                // is int|float), or only to parts that are nothing yet (a loop's first round), which bind it
+                // to nothing yet
                 struct Binding
                 {
                     std::optional<Type> type;
@@ -161,9 +162,9 @@ namespace pg
                         // `T?` given an int?: T is the int
                         const Type value = (parameter.kinds & Type::None) ? argument.withoutNone() : argument;
 
-                        if (not binding.type and value.kinds != 0)
-                            binding.type = value;
-                        else if (not binding.type)
+                        if (value.kinds != 0)
+                            binding.type = binding.type ? binding.type->join(value) : value;
+                        else
                             binding.nothingYet = true;
                     }
 
@@ -295,6 +296,9 @@ namespace pg
                     std::unordered_map<const void*, uint32_t> siteOf;  // A literal's (or a call's) site id, the same each round
                     std::set<uint32_t> escaped;
 
+                    std::set<std::string> captured;         // Locals (by key) a lambda or nested fun names: what they hold escapes
+                    std::set<std::string> capturedWritten;  // Those it assigns: unknown
+
                     std::unordered_map<const void*, std::string> keyOfDeclaration;  // A declaration's key in out.locals
                     std::map<std::string, int> declarationsOf;                     // How many declarations of a name
 
@@ -421,6 +425,58 @@ namespace pg
 
                     // ---- Locals
 
+                    // A body not followed (a lambda, a nested fun) may run at any later point: every local of
+                    // this function it names holds what escapes from then on, and one it assigns is unknown
+                    void captures(const StatementPtr& body)
+                    {
+                        if (not body)
+                            return;
+
+                        ast::eachExpr(body, [this](const ExprPtr& e) {
+                            std::string name;
+                            bool written = false;
+
+                            switch (e->kind())
+                            {
+                                case AstKind::Var:    name = std::static_pointer_cast<Var>(e)->name.text; break;
+                                case AstKind::Assign: name = std::static_pointer_cast<Assign>(e)->name.text; written = true; break;
+
+                                case AstKind::PreFixExpression:
+                                {
+                                    auto p = std::static_pointer_cast<PreFixExpression>(e);
+                                    name = p->expr ? "" : p->name.text;
+                                    written = true;
+                                    break;
+                                }
+
+                                case AstKind::PostFixExpression:
+                                {
+                                    auto p = std::static_pointer_cast<PostFixExpression>(e);
+                                    name = p->expr ? "" : p->name.text;
+                                    written = true;
+                                    break;
+                                }
+
+                                default: return;
+                            }
+
+                            Local* local = name.empty() ? nullptr : env.find(name);
+
+                            if (not local)
+                                return;
+
+                            captured.insert(local->key);
+                            escape(local->type);
+
+                            if (written)
+                            {
+                                capturedWritten.insert(local->key);
+                                local->type = Type::of(Type::Unknown);
+                                note(local->key, local->type);
+                            }
+                        }, true);
+                    }
+
                     // A local declared by `by` (its statement or its parameter), on `line`: keyed apart from
                     // any other declaration of the name, the same key every round
                     void declare(const std::string& name, const Type& t, bool specified, const void* by, int line)
@@ -435,13 +491,16 @@ namespace pg
                         }
 
                         Local local;
-                        local.type = t;
+                        local.type = capturedWritten.count(known->second) ? Type::of(Type::Unknown) : t;
                         local.specified = specified;
                         local.declared = specified ? t : Type();
                         local.key = known->second;
 
+                        if (captured.count(local.key))
+                            escape(t);
+
                         env.scopes.back()[name] = local;
-                        note(local.key, t);
+                        note(local.key, local.type);
                         out.localKeys[by] = local.key;
                     }
 
@@ -462,6 +521,13 @@ namespace pg
                             }
                             else
                                 local->type = value;
+
+                            // Held by a lambda too: what it holds is reached from there
+                            if (captured.count(local->key))
+                                escape(local->type);
+
+                            if (capturedWritten.count(local->key))
+                                local->type = Type::of(Type::Unknown);
 
                             note(local->key, local->type);
                             return local->type;
@@ -670,6 +736,7 @@ namespace pg
                                 return call(std::static_pointer_cast<CallExpression>(e));
 
                             case AstKind::AnonymousFunction:
+                                captures(std::static_pointer_cast<AnonymousFunction>(e)->body);
                                 return Type::of(Type::Function);
 
                             default:
@@ -857,6 +924,22 @@ namespace pg
                         {
                             if (const Type* of = argument(spec.from.arg))
                                 return entriesOf(*of).join(Type::of(Type::None));
+                        }
+
+                        // One of its entries, or the fallback given (none without one): the very values, so a
+                        // write through the result reaches where they are
+                        if (spec.from.kind == ResultFrom::FieldOf)
+                        {
+                            if (const Type* of = argument(spec.from.arg))
+                            {
+                                const Type* fallback = argument(spec.from.fallback);
+                                return entriesOf(*of).join(fallback ? *fallback : Type::of(Type::None));
+                            }
+
+                            for (const auto& g : given)
+                                escape(g);
+
+                            return Type::of(Type::Unknown);
                         }
 
                         // The argument itself, after the writes
@@ -1165,7 +1248,8 @@ namespace pg
                             }
 
                             default:
-                                return;  // a nested fun, a class, an import: not followed here
+                                captures(s);  // a nested fun, a class, an import: not followed here
+                                return;
                         }
                     }
 
@@ -1192,7 +1276,8 @@ namespace pg
 
                         Local* local = env.find(std::static_pointer_cast<Var>(named)->name.text);
 
-                        if (not local)
+                        // One a lambda assigns may change at any call
+                        if (not local or capturedWritten.count(local->key))
                             return;
 
                         // Not none where `!=` holds or `==` does not
@@ -1433,10 +1518,12 @@ namespace pg
                 return substitute(shape.result, bindings);
             }
 
+            // Only for an overload's spec with no variables: a variable reads as `any` here, two parameters
+            // binding it alike are not checked, and a function parameter's shape is not compared (a function
+            // fits one by its kinds alone)
             bool ProgramTypes::fits(const Type& parameter, const Type& argument)
             {
-                // Any value fits `any`, and a variable alone stands for any (whether two parameters bind it
-                // alike is not this one's to say)
+                // Any value fits `any`
                 if (parameter.kinds & (Type::Unknown | Type::Variable))
                     return true;
 
