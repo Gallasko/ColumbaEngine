@@ -121,9 +121,11 @@ checks that each argument was an element of the list at entry.
 - **The existing experiment pass stays as it is.**
   `/src/Engine/Compiler/ast/pass/experiment_method_inline.{h,cpp}` is uncommitted, behind
   `PG_EXPERIMENT_METHOD_INLINE`, with its own hard-coded lists. Do not convert it and do not commit it.
-- **Test baseline:** run `ctest -L compiler` serially in `/release` before Task 1. Record its failures
-  in the ledger (`/docs/superpowers/plans/2026-12-02-native-specs.ledger.md`). Afterwards, only those
-  may fail.
+- **Test baseline:** before Task 1, in `/release`, run `ctest -L compiler` serially and
+  `make -j4 test_aot && ./test_aot`. The typed natives' C++ goes through the typer and
+  `aot/typed_sz.cpp`, which Tasks 4 and 5 change. Record the failures of both in the ledger
+  (`/docs/superpowers/plans/2026-12-02-native-specs.ledger.md`). Afterwards, only those may fail, and
+  Tasks 4 to 6 run both.
 
 ## Review Focus
 
@@ -469,6 +471,13 @@ std::set<std::string> listWriters() const;          // every declared name with 
     `natives.arity("__" + m) - 1`, over the methods `natives.isListMethod` accepts.
   - `/src/Engine/Compiler/ast/pass/entity_loop_lowering.cpp:746`: reads `natives.isListMethod`.
   - `/src/Engine/Compiler/ast/pass/ast_survey.cpp:215-217`: reads `listWriter`.
+  - `/src/Engine/Compiler/aot/typed_sz.cpp` (landed with phase 3, 2026-12-02; its TODO points at
+    this spec). `isResizing` (`:73`) becomes `listWriter("__" + method)`. `leavesListsAlone` (`:85`)
+    becomes `readOnly`, which allows `Outside`, so `print` stays harmless. `typedNative` gets a
+    `NativeFacts` from `programTypes.vm()`.
+  - Out of scope: `/tools/gen_natives.pg`'s `isPureNative` (`:336`) and its C++ name mapping. That is
+    PgScript reading the typed `.sz`, and it would need the facts written into the `.sz`. It is a
+    follow-up, noted in the ledger.
   - The typer's unused local `isListMethod` (`typer.cpp:110`) is deleted.
 - Modify tests:
   - `/test/pgcompiler/unit/test_effects.cc`: the calls at `:121, 257, 295, 353, 478/485, 790, 902` pass
@@ -544,6 +553,10 @@ std::set<std::string> listWriters() const;          // every declared name with 
 - [ ] **Step 2: Run and see them fail.**
 - [ ] **Step 3: Implement.** The `native fun` refusals keep their exact `why` texts (`has no signature`,
   `does not take (int, string)`), since the existing `TypeInference.*` tests pin them.
+  `CallFact::What::ListNative` stays as a fact kind: `aot/typed_sz.cpp` (`:197`, `:306`, `:926`) and
+  `gen_natives.pg` (`to == "list"`) emit list calls from it. A call is `ListNative` when its native
+  `isListMethod` (by its plain name) and argument 0 is List|None only, as today. Only where its result
+  type and its write come from changes: the spec instead of `listNative`.
 - [ ] **Step 4: Run.** `NativeShapesTyped.*` and the whole `ctest -L compiler` pass, apart from the
   ledger's failures.
 - [ ] **Step 5: Commit.** `PgScript: the typer types native calls from their specs`
