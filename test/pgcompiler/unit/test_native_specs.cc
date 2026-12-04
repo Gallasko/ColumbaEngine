@@ -1311,6 +1311,118 @@ namespace pg
                                   "var a = [2, 1]\n__dprint(f(a, {l: a}))\n");
         }
 
+        TEST(NativeOverloads, AValueACalleeReadsFromAWordIsAWord)
+        {
+            // A callee reads a scalar out of a foreign list and gives it back: what the caller makes of it
+            // is a word too, through any number of callees. The second re-review's repros
+            // e_scalar_callee
+            expectSortRaisesAlike(
+                "import \"algorithm\"\n"
+                "fun poke(t) { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "t.l.push(\"a\") }\n"
+                "fun last(v) { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "var r = 0\n"
+                "for (var x : v) { r = x }\n"
+                "return r }\n"
+                "fun f(xs: [int], t) { poke(t)\n"
+                "var ys = [last(xs), 1]\n"
+                "return sort(ys) }\n"
+                "var a = [2, 1]\n"
+                "var r = f(a, {l: a})\n"
+                "__dprint(r[0])\n"
+            );
+
+            // e_scalar_callee_idx
+            expectSortRaisesAlike(
+                "import \"algorithm\"\n"
+                "fun poke(t) { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "t.l.push(\"a\") }\n"
+                "fun third(v) { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "var x = v[2]\n"
+                "if (x == none) { return 0 }\n"
+                "return x }\n"
+                "fun f(xs: [int], t) { poke(t)\n"
+                "var ys = [third(xs), 1]\n"
+                "return sort(ys) }\n"
+                "var a = [2, 1]\n"
+                "var r = f(a, {l: a})\n"
+                "__dprint(r[0])\n"
+            );
+
+            // e3_two_level
+            expectSortRaisesAlike(
+                "import \"algorithm\"\n"
+                "fun poke(t) { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "t.l.push(\"a\") }\n"
+                "fun last(v) { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "var r = 0\n"
+                "for (var x : v) { r = x }\n"
+                "return r }\n"
+                "fun mk(v) { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "return [last(v), 1] }\n"
+                "fun f(xs: [int], t) { poke(t)\n"
+                "var ys = mk(xs)\n"
+                "return sort(ys) }\n"
+                "var a = [2, 1]\n"
+                "var r = f(a, {l: a})\n"
+                "__dprint(r[0])\n"
+            );
+
+            // e6_local_annot_scalar
+            expectSortRaisesAlike(
+                "import \"algorithm\"\n"
+                "var G = [2, 1]\n"
+                "fun spoil() { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "G.push(\"a\") }\n"
+                "fun last(v) { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "var r = 0\n"
+                "for (var x : v) { r = x }\n"
+                "return r }\n"
+                "fun f() { var xs: [int] = G\n"
+                "spoil()\n"
+                "var ys = [last(xs), 1]\n"
+                "return sort(ys) }\n"
+                "var r = f()\n"
+                "__dprint(r[0])\n"
+            );
+        }
+
+        TEST(NativeOverloads, AnEscapedListReadLeavesTheRestProved)
+        {
+            // Reading an own list that escaped gives unknown already: the unrelated sort is still the overload
+            const std::string escapedRead =
+                "import \"algorithm\"\n"
+                "fun g(v) { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "v.push(9) }\n"
+                "fun f() { var a = [5]\n"
+                "g(a)\n"
+                "var x = a[0]\n"
+                "var xs = [2, 1]\n"
+                "return sort(xs) }\n"
+                "var r = f()\n"
+                "__dprint(r[0])\n"
+                ;
+
+            EXPECT_EQ(passOn(escapedRead).rewritten, 1u);
+
+            const OverloadRun plain = runAt(escapedRead, VmOptimizationLevel::O0);
+            const OverloadRun optimized = runAt(escapedRead, VmOptimizationLevel::O3);
+            EXPECT_EQ(plain.result, InterpretResult::OK) << plain.errors;
+            EXPECT_EQ(plain.output, "1\n");
+            EXPECT_EQ(optimized.output, plain.output) << optimized.errors;
+            EXPECT_TRUE(optimized.fHoldsOverload);
+        }
+
         TEST(NativeOverloads, AWriteTheSpecPlacesNowhereIsNotProved)
         {
             // pushString's spec says it writes the list's entries: the overload is not taken where the general sort raises

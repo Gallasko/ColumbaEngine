@@ -458,11 +458,34 @@ namespace pg
                         return own;
                     }
 
+                    // A list or table whose entries, read, are a word rather than what was followed: at some
+                    // level an element type no site holds (an annotation, a parameter's list) or a tainted
+                    // site. A site that escaped is not: its entries read as unknown already
+                    bool readsAWord(const Type& t, int depth = 0) const
+                    {
+                        if (not (t.kinds & (Type::List | Type::Table)))
+                            return false;
+
+                        if (depth > 3 or t.element or t.sites.empty())
+                            return true;
+
+                        for (uint32_t site : t.sites)
+                        {
+                            if (escaped.count(site))
+                                continue;
+
+                            if (tainted.count(site) or readsAWord(out.sites[site], depth + 1))
+                                return true;
+                        }
+
+                        return false;
+                    }
+
                     // Entries of a list or table not its own are read: a value read may be anything
                     // something else wrote there (an annotation says only what entered)
                     void readFrom(const Type& container)
                     {
-                        if (foreign(container))
+                        if (readsAWord(container))
                             out.readsForeign = true;
                     }
 
@@ -1125,9 +1148,12 @@ namespace pg
                             return t;
                         }
 
-                        // A value bound from such entries
-                        if (fromForeign)
-                            out.readsForeign = true;
+                        // A value bound from such entries (an escaped list's read as unknown already)
+                        if (not shape.variables.empty())
+                        {
+                            for (const auto& g : given)
+                                out.readsForeign = out.readsForeign or readsAWord(g);
+                        }
 
                         return instantiated;
                     }
@@ -1250,6 +1276,14 @@ namespace pg
 
                             const FunctionTypes& typed = program.typeOf(callee, parameters);
                             callFact(c.get(), CallFact::What::Script, name, "", &typed);
+
+                            // It read entries of a list not its own: a value it gives back, a scalar as much
+                            // as a list, may be anything, and so may what this function makes of it (a return
+                            // type converts what it gives, so its word holds). The types stay the callee's word
+                            // for the typed-natives compiler; this function is marked as reading one itself
+                            if (typed.readsForeign and not callee.returnType)
+                                out.readsForeign = true;
+
                             return returnedBy(typed.returns, c.get(), typed.ownReturnLevels);
                         }
 
