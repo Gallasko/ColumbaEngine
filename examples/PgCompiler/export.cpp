@@ -6,6 +6,7 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -154,8 +155,29 @@ namespace pg
 
             std::vector<std::filesystem::path> sources = {payload};
 
-            if (std::filesystem::exists(request.dir / "natives.cpp"))
-                sources.push_back(request.dir / "natives.cpp");
+            const bool hasCompiledNatives = std::any_of(request.outcomes.begin(), request.outcomes.end(),
+                [](const NativeOutcome& outcome) { return not outcome.hash.empty(); });
+
+            if (hasCompiledNatives)
+            {
+                // This executable runs the generator: it is a PgCompilerBootstrap
+                std::error_code self;
+                const auto exe = std::filesystem::read_symlink("/proc/self/exe", self);
+
+                if (self)
+                    return failed(request.dir, "could not find the running executable: " + self.message());
+
+                const auto natives = request.dir / "natives.cpp";
+                const auto generated = process::run({exe.string(), toolchain::genNatives, (request.dir / "natives.sz").string(), natives.string(), "export"}, {});
+
+                if (generated.code != 0 or not std::filesystem::exists(natives))
+                {
+                    std::cout << generated.out << generated.err;
+                    return failed(request.dir, "the natives generator exited with " + std::to_string(generated.code));
+                }
+
+                sources.push_back(natives);
+            }
 
             // Linked inside the directory, then copied: a failed link leaves an earlier <out> as it was
             const auto linked = request.dir / "program";
@@ -176,6 +198,11 @@ namespace pg
             std::filesystem::remove_all(request.dir, error);
 
             std::cout << "Exported " << request.output << std::endl;
+
+            // Last, where they are seen: each is a native running as bytecode
+            for (const auto& outcome : request.outcomes)
+                if (outcome.hash.empty())
+                    std::cout << "native fun '" << outcome.name << "' stays interpreted (" << request.script << ":" << outcome.line << ": " << outcome.reason << ")" << std::endl;
 
             return 0;
         }

@@ -228,5 +228,86 @@ namespace pg
             EXPECT_EQ(run.code, 0) << run.out << run.err;
             EXPECT_EQ(run.out.rfind("2\n", 0), 0u) << run.out;
         }
+
+        TEST(Export, NativesRunAsCxx)
+        {
+            Scratch scratch;
+            const auto src = scratch.dir / "src";
+
+            write(src / "main.pg",
+                "import \"string\"\n"
+                "const order = \"roygbv\"\n"
+                "native fun getDist(prev: string, current: string)\n"
+                "{\n"
+                "    var prevIndex = indexOf(order, prev)\n"
+                "    var currentIndex = indexOf(order, current)\n"
+                "    if (currentIndex < prevIndex)\n"
+                "        return currentIndex + 6 - prevIndex\n"
+                "    else if (currentIndex > prevIndex)\n"
+                "        return currentIndex - prevIndex\n"
+                "    else\n"
+                "        return 6\n"
+                "}\n"
+                "print(getDist(\"r\", \"y\"))\n"
+                "print(getDist(\"y\", \"r\"))\n");
+
+            const auto exported = exportScript(src / "main.pg", scratch.dir / "prog", {});
+            ASSERT_EQ(exported.code, 0) << exported.out << exported.err;
+            EXPECT_EQ(exported.out.find("stays interpreted"), std::string::npos) << exported.out;
+
+            const auto run = runExe(scratch.dir / "prog", {}, scratch.dir, {{"PG_EXPORT_INFO", "1"}});
+
+            EXPECT_EQ(run.code, 0) << run.out << run.err;
+            EXPECT_NE((run.out + run.err).find("native fun 'getDist': C++"), std::string::npos) << run.out << run.err;
+            EXPECT_NE(run.out.find("2\n4\n"), std::string::npos) << run.out;
+        }
+
+        TEST(Export, InterpretedNativeIsExportedWithAWarning)
+        {
+            Scratch scratch;
+
+            write(scratch.dir / "main.pg",
+                "native fun g(x: int): int\n{\n    import \"math\"\n    return x + 1\n}\nprint(g(1))\n");
+
+            const auto exported = exportScript(scratch.dir / "main.pg", scratch.dir / "prog", {});
+            ASSERT_EQ(exported.code, 0) << exported.out << exported.err;
+
+            const std::string out = exported.out + exported.err;
+            const auto warning = out.find("native fun 'g' stays interpreted");
+
+            ASSERT_NE(warning, std::string::npos) << out;
+            EXPECT_GT(warning, out.find("Exported")); // after the executable's path
+            EXPECT_NE(out.find("has no typed AST form"), std::string::npos) << out;
+
+            const auto run = runExe(scratch.dir / "prog", {}, scratch.dir, {});
+
+            EXPECT_EQ(run.code, 0) << run.out << run.err;
+            EXPECT_NE(run.out.find("2"), std::string::npos) << run.out;
+        }
+
+        TEST(Export, MissingNativeStopsTheExecutable)
+        {
+            Scratch scratch;
+
+            write(scratch.dir / "s.pg", "print(1)\n");
+
+            const auto compiled = process::run({bootstrap().string(), "-c", "-o", (scratch.dir / "s.pgc").string(), (scratch.dir / "s.pg").string()}, {});
+            ASSERT_EQ(compiled.code, 0) << compiled.out << compiled.err;
+
+            std::ifstream in(scratch.dir / "s.pgc", std::ios::binary);
+            const std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            ASSERT_FALSE(bytes.empty());
+
+            write(scratch.dir / "payload.cpp", exporter::payloadSource(bytes, "s.pg", VmOptimizationLevel::O3, {{"ghost", "0123456789abcdef", "", 1}}));
+
+            const auto built = process::run(exporter::compileCommand({scratch.dir / "payload.cpp"}, (scratch.dir / "prog").string()), {});
+            ASSERT_EQ(built.code, 0) << built.out << built.err;
+
+            const auto run = runExe(scratch.dir / "prog", {}, scratch.dir, {});
+
+            EXPECT_EQ(run.code, 1) << run.out << run.err;
+            EXPECT_NE((run.out + run.err).find("ghost"), std::string::npos) << run.out << run.err;
+            EXPECT_EQ(run.out.find("1"), std::string::npos) << run.out;
+        }
     }
 }
