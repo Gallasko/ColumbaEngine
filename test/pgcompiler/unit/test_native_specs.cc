@@ -96,6 +96,73 @@ namespace pg
             EXPECT_EQ(vm.nativeDeclarationOf("twice"), nullptr);
         }
 
+        namespace
+        {
+            // Exports `twice` with no spec
+            class PlainTwiceModule : public NativeModule
+            {
+            public:
+                PlainTwiceModule() { addNativeFunction("twice", returnsNine); }
+            };
+        }
+
+        TEST(NativeSpecRegistration, AModuleExportingTheNameWithNoSpecAnswersForIt)
+        {
+            // Several modules exporting the name with no spec and one with a spec: the first that
+            // exports it answers, as an import of it would define it, its spec or none
+            VM vm;
+            vm.addNativeModule("t", SpecModule());
+
+            for (const char* name : {"p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7"})
+                vm.addNativeModule(name, PlainTwiceModule());
+
+            const NativeDeclaration* expected = nullptr;
+
+            for (const auto& [module, data] : vm.nativeModules)
+            {
+                if (not data.functions.count("twice"))
+                    continue;
+
+                const auto declaration = data.declarations.find("twice");
+                expected = declaration == data.declarations.end() ? nullptr : &declaration->second;
+                break;
+            }
+
+            EXPECT_EQ(vm.nativeDeclarationOf("twice"), expected);
+
+            // One alone that exports it with no spec: none
+            VM plain;
+            plain.addNativeModule("p", PlainTwiceModule());
+            EXPECT_EQ(plain.nativeDeclarationOf("twice"), nullptr);
+        }
+
+        TEST(NativeSpecRegistration, AModuleLoadedOverAHostsNativeBringsNoOverload)
+        {
+            // The host defined sort first: the import leaves it, and brings neither sort's overloads
+            // nor their hidden names
+            const std::string second = "fun f() { var xs = [3, 1, 2]\nreturn sort(xs) }\n__dprint(f())\n";
+
+            for (auto level : {VmOptimizationLevel::O0, VmOptimizationLevel::O3})
+            {
+                MockLogger<MockSink> logger;
+                EntitySystem ecs;
+                ecs.setVMOptimizationLevel(level);
+                ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+                VM vm;
+                ecs.setupVm(vm);
+
+                vm.defineNative("sort", returnsSeven, {NativeSpec("int", {Param("[int]")})});
+
+                EXPECT_EQ(vm.interpretFromText("import \"algorithm\"\n"), InterpretResult::OK);
+                EXPECT_TRUE(vm.globalDeclarations.at("sort").overloads.empty());
+                EXPECT_TRUE(IS_UNDEFINED(vm.findGlobal(overloadName("sort", 0))));
+
+                vm.testOutput.clear();
+                EXPECT_EQ(vm.interpretFromText(second), InterpretResult::OK);
+                EXPECT_EQ(vm.testOutput, "7\n");
+            }
+        }
+
         TEST(NativeSpecRegistration, RegisteredDeclarationsSurviveReset)
         {
             VM vm;

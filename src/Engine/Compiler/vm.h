@@ -22,6 +22,7 @@
 #include <memory>
 #include <functional>
 #include <map>
+#include <set>
 #include <unordered_map>
 
 #include <cmath>
@@ -1090,12 +1091,13 @@ namespace pg
         // Whether it is the native `len` (AlgorithmModule::nativeLen)
         static bool isLenNative(const NativeFn& function);
 
-        void defineNative(const std::string& name, NativeFn function, std::vector<NativeSpec> specs = {})
+        // False when the name was already a global: it is left as it is
+        bool defineNative(const std::string& name, NativeFn function, std::vector<NativeSpec> specs = {})
         {
             // Skip if already defined in globals
             if (not IS_UNDEFINED(findGlobal(name)))
             {
-                return;
+                return false;
             }
 
             // Recorded even with no specs: a name defined with nothing hides a module's declaration of it
@@ -1105,6 +1107,7 @@ namespace pg
             installedNatives[name] = InstalledNative{native, pools.nativeFuncPool.getElement(AS_NATIVE_INDEX(native))->specIndex};
 
             defineGlobal(name, native);
+            return true;
         }
 
         // Whether the global still holds the native defineNative put there. A script may write it since
@@ -1139,12 +1142,16 @@ namespace pg
                 return global->second.specs.empty() and global->second.overloads.empty() ? nullptr : &global->second;
             }
 
+            // The first module that exports it answers, with its declaration or none: one exporting it
+            // with no spec is not passed over for another's (NativeOverloadsPass reads imports alike)
             for (const auto& [module, data] : nativeModules)
             {
+                if (not data.functions.count(name))
+                    continue;
+
                 const auto it = data.declarations.find(name);
 
-                if (it != data.declarations.end())
-                    return &it->second;
+                return it != data.declarations.end() ? &it->second : nullptr;
             }
 
             return nullptr;
@@ -1234,33 +1241,46 @@ namespace pg
             }
 
             // Define all native functions from the module into this VM's globals
-            std::unordered_map<std::string, const std::vector<NativeSpec>*> hiddenSpecs;
+            std::set<std::string> hiddenNames;
 
             for (const auto& [owner, owned] : it->second.declarations)
                 for (const auto& overload : owned.overloads)
-                    hiddenSpecs[overload.hiddenName] = &overload.specs;
+                    hiddenNames.insert(overload.hiddenName);
+
+            // The names this load defined: a name already a global (the host's own, a script's value,
+            // this module imported before) keeps its declaration
+            std::set<std::string> installed;
 
             for (const auto& [name, func] : it->second.functions)
             {
+                if (hiddenNames.count(name))
+                    continue;
+
                 // Its declaration goes with it: the global now answers for the name
                 const auto declaration = it->second.declarations.find(name);
 
-                if (declaration != it->second.declarations.end())
+                if (declaration == it->second.declarations.end())
                 {
-                    defineNative(name, func, declaration->second.specs);
-
-                    const auto defined = globalDeclarations.find(name);
-
-                    if (defined != globalDeclarations.end())
-                        defined->second.overloads = declaration->second.overloads;
+                    defineNative(name, func);
+                    continue;
                 }
-                else
+
+                if (defineNative(name, func, declaration->second.specs))
                 {
-                    // An overload's hidden name has the specs of that overload
-                    const auto hidden = hiddenSpecs.find(name);
-
-                    defineNative(name, func, hidden != hiddenSpecs.end() ? *hidden->second : std::vector<NativeSpec>());
+                    globalDeclarations[name].overloads = declaration->second.overloads;
+                    installed.insert(name);
                 }
+            }
+
+            // An overload's hidden name, with the specs of that overload, only beside the function this
+            // load defined: an overload of a name that is not the module's function would be called for it
+            for (const auto& [owner, owned] : it->second.declarations)
+            {
+                if (not installed.count(owner))
+                    continue;
+
+                for (const auto& overload : owned.overloads)
+                    defineNative(overload.hiddenName, overload.function, overload.specs);
             }
 
             // Define all native variables from the module into this VM's globals
