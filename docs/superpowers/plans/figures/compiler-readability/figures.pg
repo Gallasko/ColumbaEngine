@@ -1,0 +1,160 @@
+// The figures of /docs/superpowers/plans/2026-12-05-compiler-readability-cleanup.md, drawn with the
+// Writer's flow diagrams. Run from the repo root:
+//   release/PgCompilerBootstrap docs/superpowers/plans/figures/compiler-readability/figures.pg
+
+import "string"
+import "algorithm"
+import "file"
+import "../../../../../tools/writer/lib/util"
+import "../../../../../tools/writer/lib/svg"
+import "../../../../../tools/writer/lib/charts"
+import "../../../../../tools/writer/lib/flow"
+import "../../../../../tools/writer/lib/figurefix"
+
+var HERE = "docs/superpowers/plans/figures/compiler-readability/"
+
+// The SVG with the Writer's figure styles inside, so it reads the same outside the site
+fun standalone(svg)
+{
+    var cut = indexOf(svg, "\n")
+    return substring(svg, 0, cut) + "\n<style>" + FIGURE_CSS + "</style>" + substring(svg, cut, len(svg))
+}
+
+fun draw(name, d)
+{
+    var problem = checkFlow(d)
+    if (problem != none)
+    {
+        print(name + ": " + problem)
+        return none
+    }
+    writeFile(HERE + name + ".svg", standalone(drawFlow(d)))
+    print("wrote " + HERE + name + ".svg")
+}
+
+// Task 0: one script set, five things compared before and after each task
+draw("guards", {
+    direction: "right",
+    title: "Each task is checked against the baseline taken in Task 0",
+    nodes: [
+        {id: "set", label: "script set", note: "AoC 2025, semantics, benches, aot/scripts"},
+        {id: "g1", label: "G1 tests", note: "test_compiler, test_aot, test_chronicle, check_semantics"},
+        {id: "g2", label: "G2 --dump-decoded", note: "what decode fused and paired: byte-identical"},
+        {id: "g3", label: "G3 --dump-bytecode, --dump-ssa", note: "what the analysis and typer decided"},
+        {id: "g4", label: "G4 natives/*.sz, *.natives.cpp", note: "what the AOT path wrote"},
+        {id: "g5", label: "G5 perf instructions", note: "within +0.3%: nothing got slower"}
+    ],
+    edges: [
+        {"from": "set", to: "g1"},
+        {"from": "set", to: "g2"},
+        {"from": "set", to: "g3"},
+        {"from": "set", to: "g4"},
+        {"from": "set", to: "g5"}
+    ]
+})
+
+// Task 1: the order decode() runs its passes in, and why
+draw("decode-order", {
+    direction: "down",
+    title: "decode(): the passes in order, and what each needs",
+    nodes: [
+        {id: "dec", label: "decodeInstruction", note: "handler, raw operands, meta, jumpTargets"},
+        {id: "cache", label: "caches, then halt", note: "caches need propertyNamePtr; halt before any pointer"},
+        {id: "fuse", label: "fuseInstructions", note: "contiguous windows into one instruction"},
+        {id: "idx", label: "fuseIndexedAccess", note: "Get_Local ... Get/Set_Index, producer elided"},
+        {id: "left", label: "fuseDeferredOperands", note: "left operand read in place, push elided"},
+        {id: "compact", label: "compactElided", note: "elided removed; nothing moves after this"},
+        {id: "res", label: "resolve constants, jumps, globals", note: "untouched instructions only"},
+        {id: "late", label: "len calls, global index reads, for-in heads", note: "need global slots and jumpTargetPtr"},
+        {id: "pair", label: "pairInstructions", note: "last: keys on final handlers; off while profiling"}
+    ],
+    edges: [
+        {"from": "dec", to: "cache"},
+        {"from": "cache", to: "fuse"},
+        {"from": "fuse", to: "idx"},
+        {"from": "idx", to: "left"},
+        {"from": "left", to: "compact"},
+        {"from": "compact", to: "res"},
+        {"from": "res", to: "late"},
+        {"from": "late", to: "pair"}
+    ]
+})
+
+// Task 3: four tests of fusedLength and handlers, two recorded facts
+draw("untouched", {
+    direction: "right",
+    title: "Has this instruction been rewritten? Four tests today, two facts after",
+    nodes: [
+        {id: "t1", label: "fusedLength >= 2", note: "fuseIndexedAccess: a window"},
+        {id: "t2", label: "fusedLength < 2", note: "fuseDeferredOperands: plainAt"},
+        {id: "t3", label: "fusedLength != 0", note: "resolvers and late passes skip it"},
+        {id: "t4", label: "handler == &op_x_decoded", note: "still the opcode's own handler"},
+        {id: "count", label: "replacedCount", note: "isWindow(), isMerged()"},
+        {id: "rew", label: "rewritten", note: "set by every pass that changes the handler"}
+    ],
+    edges: [
+        {"from": "t1", to: "count"},
+        {"from": "t2", to: "count"},
+        {"from": "t3", to: "count"},
+        {"from": "t4", to: "rew"}
+    ]
+})
+
+// Task 9: four switches over NativeKind become readers of one table
+draw("native-kinds", {
+    direction: "right",
+    title: "What a native call means: one table, read by three files",
+    nodes: [
+        {id: "table", label: "factsOf(NativeKind)", note: "returns, writesFirst, stored, copiesFirst"},
+        {id: "ssa", label: "ssa.cpp Builder", note: "stored: writeField into the first"},
+        {id: "ret", label: "summaries.cpp returns", note: "returns: First, EntryOfFirst, NewHolding..."},
+        {id: "wr", label: "summaries.cpp writes", note: "writesFirst, copiesFirst: write and edge"},
+        {id: "inv", label: "summaries.cpp invariant", note: "returns == Fresh"}
+    ],
+    edges: [
+        {"from": "table", to: "ssa"},
+        {"from": "table", to: "ret"},
+        {"from": "table", to: "wr"},
+        {"from": "table", to: "inv"}
+    ]
+})
+
+// Task 11: analyze() as named phases
+draw("effects-phases", {
+    direction: "down",
+    title: "ProgramEffects::analyze as named phases",
+    nodes: [
+        {id: "def", label: "collectDefinitions, refusalBeforeBodies", note: "what is defined; metamethods, nested classes refused"},
+        {id: "order", label: "findRunOrder", note: "ranAt, runTwice"},
+        {id: "bodies", label: "buildBodies", note: "ssa.cpp: a BodyIR per function, method, statement"},
+        {id: "follow", label: "refuseReboundClasses, chooseFollowed", note: "which functions get a summary"},
+        {id: "sum", label: "summarize, evaluateStatements, evaluateFunctions", note: "summaries.cpp: writes, edges, returns"},
+        {id: "heap", label: "resolveEdges, findRegions, dropWritesInOwnTables", note: "the object heap and its regions"},
+        {id: "settle", label: "settleConsts, checkConstexprs", note: "inferred consts, file joins, constexpr problems"}
+    ],
+    edges: [
+        {"from": "def", to: "order"},
+        {"from": "order", to: "bodies"},
+        {"from": "bodies", to: "follow"},
+        {"from": "follow", to: "sum"},
+        {"from": "sum", to: "heap"},
+        {"from": "heap", to: "settle"}
+    ]
+})
+
+// Task 13: the contracts between the four parts of the AOT path, each given one source
+draw("aot-contracts", {
+    direction: "right",
+    title: "AOT contracts: each one written in one place",
+    nodes: [
+        {id: "typer", label: "typer.cpp, typed_sz.cpp", note: "listNativeName, listOperand, NativeFacts::readOnly"},
+        {id: "sz", label: "natives.sz", note: "Call: native '__push', pure: true; version 2"},
+        {id: "gen", label: "gen_natives.pg", note: "reads native and pure; AOT_VERSION; INLINE_MATH"},
+        {id: "rt", label: "aot_runtime.h", note: "arityError, cannotConvertNone: the VM's own messages"}
+    ],
+    edges: [
+        {"from": "typer", to: "sz"},
+        {"from": "sz", to: "gen"},
+        {"from": "gen", to: "rt"}
+    ]
+})

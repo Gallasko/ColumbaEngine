@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 618 314" role="img" class="fig" style="max-width: 618px">
+<style>:root{--bg-primary:#fff;--bg-card:#fff;--text-primary:#1a1a1a;--text-secondary:#6c757d;--text-muted:#adb5bd;--border:#e9ecef;--accent:#6366f1;--fig-1:#6366f1;--fig-2:#10b981;--fig-3:#f59e0b;--fig-4:#ef4444}body{font-family:sans-serif}svg.fig{display:block;width:100%;height:auto}.fig text{fill:var(--text-primary);font-size:13px}.fig .fig-label,.fig .fig-legend,.fig .fig-value,.fig .fig-note,.fig .fig-edge-label{fill:var(--text-secondary);font-size:11px}.fig .fig-heading{font-weight:600}.fig .fig-grid{stroke:var(--border)}.fig .fig-axis{stroke:var(--text-muted)}.fig .s1{fill:var(--fig-1)}.fig .s2{fill:var(--fig-2)}.fig .s3{fill:var(--fig-3)}.fig .s4{fill:var(--fig-4)}.fig .fig-line{fill:none;stroke-width:2}.fig .fig-line.s1{stroke:var(--fig-1)}.fig .fig-line.s2{stroke:var(--fig-2)}.fig .fig-line.s3{stroke:var(--fig-3)}.fig .fig-line.s4{stroke:var(--fig-4)}.fig .fig-node{fill:var(--bg-card);stroke:var(--accent);stroke-width:1.5}.fig .fig-edge{fill:none;stroke:var(--text-secondary);stroke-width:1.5}.fig .fig-arrowhead{fill:var(--text-secondary)}.fig .fig-edge-label-bg{fill:var(--bg-primary)}.fig .fig-ink{fill:var(--text-primary)}.fig .fig-ink-line{stroke:var(--text-primary)}.fig .fig-muted{fill:var(--text-secondary)}.fig .fig-accent{fill:var(--accent)}.fig .fig-paper{fill:var(--bg-primary)}.fig .fig-paper-line{stroke:var(--bg-primary)}</style>
+<title>What a native call means: one table, read by three files</title>
+<text x="8" y="18" class="fig-heading" text-anchor="start">What a native call means: one table, read by three files</text>
+<defs><marker id="fig-arrow-968887" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fig-arrowhead"/></marker></defs>
+<path d="M274.5 164 C318.7 164 318.7 62 362.9 62" class="fig-edge" marker-end="url(#fig-arrow-968887)"/>
+<path d="M274.5 164 C304.5 164 304.5 130 334.5 130" class="fig-edge" marker-end="url(#fig-arrow-968887)"/>
+<path d="M274.5 164 C308 164 308 198 341.4 198" class="fig-edge" marker-end="url(#fig-arrow-968887)"/>
+<path d="M274.5 164 C325.6 164 325.6 266 376.7 266" class="fig-edge" marker-end="url(#fig-arrow-968887)"/>
+<rect x="14" y="140" width="260.5" height="48" rx="6" class="fig-node"/>
+<text x="144.2" y="162" class="fig-node-text" text-anchor="middle">factsOf(NativeKind)</text>
+<text x="144.2" y="176" class="fig-note" text-anchor="middle">returns, writesFirst, stored, copiesFirst</text>
+<rect x="362.9" y="38" width="212.8" height="48" rx="6" class="fig-node"/>
+<text x="469.3" y="60" class="fig-node-text" text-anchor="middle">ssa.cpp Builder</text>
+<text x="469.3" y="74" class="fig-note" text-anchor="middle">stored: writeField into the first</text>
+<rect x="334.5" y="106" width="269.5" height="48" rx="6" class="fig-node"/>
+<text x="469.3" y="128" class="fig-node-text" text-anchor="middle">summaries.cpp returns</text>
+<text x="469.3" y="142" class="fig-note" text-anchor="middle">returns: First, EntryOfFirst, NewHolding...</text>
+<rect x="341.4" y="174" width="255.7" height="48" rx="6" class="fig-node"/>
+<text x="469.3" y="196" class="fig-node-text" text-anchor="middle">summaries.cpp writes</text>
+<text x="469.3" y="210" class="fig-note" text-anchor="middle">writesFirst, copiesFirst: write and edge</text>
+<rect x="376.7" y="242" width="185" height="48" rx="6" class="fig-node"/>
+<text x="469.3" y="264" class="fig-node-text" text-anchor="middle">summaries.cpp invariant</text>
+<text x="469.3" y="278" class="fig-note" text-anchor="middle">returns == Fresh</text>
+</svg>
