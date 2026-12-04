@@ -537,6 +537,18 @@ namespace pg
                 });
             }
 
+            bool NativeFacts::returnsFirst(const std::string& name) const
+            {
+                // Any spec, not every: an alias one shape makes is one the name may make
+                for (const NativeShape& shape : shapes(name))
+                {
+                    if (not shape.spec->params.empty() and (shape.spec->params[0].effects & Returned))
+                        return true;
+                }
+
+                return false;
+            }
+
             bool NativeFacts::noTable(const std::string& name) const
             {
                 // A variable may be bound to a table at a call, so it counts as one

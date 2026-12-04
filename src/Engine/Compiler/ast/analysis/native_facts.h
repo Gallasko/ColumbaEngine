@@ -82,6 +82,10 @@ namespace pg
                 // Its result one of its first argument's entries
                 bool returnsEntry(const std::string& name) const;
 
+                // Its result its first argument itself, by any of its specs: a result kept names that
+                // argument as well
+                bool returnsFirst(const std::string& name) const;
+
                 // Its result never a list or a table, no script run
                 bool noTable(const std::string& name) const;
 

@@ -134,6 +134,23 @@ protected:
 
         EXPECT_EQ(outputs[0], outputs[1]) << script;
     }
+
+    // What the source prints, the same at every level
+    void expectPrints(const std::string& source, const std::string& expected)
+    {
+        for (auto level : {VmOptimizationLevel::O0, VmOptimizationLevel::O2, VmOptimizationLevel::O3})
+        {
+            EntitySystem ecs;
+            ecs.setVMOptimizationLevel(level);
+            ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+            VM vm;
+            ecs.setupVm(vm);
+
+            EXPECT_EQ(vm.interpretFromText(withImports(source)), InterpretResult::OK) << source;
+            EXPECT_EQ(vm.testOutput, expected) << source;
+        }
+    }
 };
 
 class RowHoisting : public LengthHoisting
@@ -618,6 +635,69 @@ TEST_F(LengthHoisting, ALocalHoldingARowIsThatRow)
     }
 }
 
+// push and insert give back the list they write: a result kept is that list under another name
+TEST_F(LengthHoisting, AListANativeReturnsIsTheListItself)
+{
+    MockLogger<TerminalSink> logger;
+
+    // `before` runs ahead of a loop measuring `measured` that grows it three times by `grown`
+    auto loop = [](const std::string& globals, const std::string& before, const std::string& grown, const std::string& measured) {
+        return globals +
+            "fun f()\n"
+            "{\n" +
+            before +
+            "    var n = 0\n"
+            "    for (var i = 0; i < len(" + measured + "); i++)\n"
+            "    {\n"
+            "        if (n < 3)\n"
+            "        {\n"
+            "            " + grown + "\n"
+            "        }\n"
+            "        n++\n"
+            "    }\n"
+            "    return n\n"
+            "}\n"
+            "__dprint(f())\n";
+    };
+
+    const std::string global = "var g = 0\n";
+    const std::string keep = "var g = 0\nfun keep(v)\n{\n    g = v\n}\n";
+
+    const std::vector<std::string> sources = {
+        // Declared
+        loop("", "    var xs = [1]\n    var y = push(xs, 1)\n", "push(y, 5)", "xs"),
+        loop("", "    var xs = [1]\n    var y = insert(xs, 0, 1)\n", "push(y, 5)", "xs"),
+        loop("", "    var xs = [1]\n    var y = xs.push(1)\n", "y.push(5)", "xs"),
+
+        // Assigned, to a local or a global
+        loop("", "    var xs = [1]\n    var y = [0]\n    y = push(xs, 1)\n", "push(y, 5)", "xs"),
+        loop(global, "    var xs = [1]\n    g = push(xs, 1)\n", "push(g, 5)", "xs"),
+
+        // Given to a function that keeps it
+        loop(keep, "    var xs = [1]\n    keep(push(xs, 1))\n", "push(g, 5)", "xs"),
+
+        // Held by another list: an entry, a pushed value, a row written
+        loop("", "    var xs = [1]\n    var t = [push(xs, 1)]\n", "push(t[0], 5)", "xs"),
+        loop("", "    var xs = [1]\n    var t = []\n    push(t, push(xs, 1))\n", "push(t[0], 5)", "xs"),
+        loop("", "    var xs = [1]\n    var t = [0]\n    t[0] = push(xs, 1)\n", "push(t[0], 5)", "xs"),
+
+        // A row given back
+        loop("", "    var xs = [[1]]\n    var y = push(xs[0], 1)\n", "push(y, 5)", "xs[0]"),
+    };
+
+    for (const auto& source : sources)
+    {
+        EXPECT_EQ(hoisted(source), 0) << source;
+        expectPrints(source, "5\n");
+    }
+
+    // Dropped, the result names nothing: the list stays the function's
+    const std::string dropped = loop("", "    var xs = [1]\n    var ys = [1]\n    push(xs, 1)\n", "push(ys, 5)", "xs");
+
+    EXPECT_EQ(hoisted(dropped), 1);
+    expectPrints(dropped, "2\n");
+}
+
 TEST_F(RowHoisting, ReadsARowOnceForAllOfTheLoop)
 {
     MockLogger<TerminalSink> logger;
@@ -969,25 +1049,88 @@ TEST_F(RowHoisting, ReadingOnceLeavesWhatMayChange)
     }
 }
 
+TEST_F(RowHoisting, AListANativeReturnsIsTheListItself)
+{
+    MockLogger<TerminalSink> logger;
+
+    // Written through push's or insert's result while the loop reads the list
+    auto loop = [](const std::string& given) {
+        return
+            "fun f()\n"
+            "{\n"
+            "    var xs = [1, 2]\n"
+            "    var y = " + given + "\n"
+            "    var s = 0\n"
+            "    for (var k = 0; k < 3; k++)\n"
+            "    {\n"
+            "        s = s + xs[0]\n"
+            "        y[0] = y[0] + 10\n"
+            "    }\n"
+            "    return s\n"
+            "}\n"
+            "__dprint(f())\n";
+    };
+
+    const std::string pushed = loop("push(xs, 3)");
+    const std::string inserted = loop("insert(xs, 0, 3)");
+
+    // Written through push's result between two reads of a row of the list
+    const std::string readOnce =
+        "fun f()\n"
+        "{\n"
+        "    var xs = [[1]]\n"
+        "    var y = push(xs[0], 1)\n"
+        "    var s = 0\n"
+        "    if (xs[0][0] != none)\n"
+        "    {\n"
+        "        y[0] = 7\n"
+        "        s = s + xs[0][0]\n"
+        "    }\n"
+        "    return s\n"
+        "}\n"
+        "__dprint(f())\n";
+
+    for (const auto& [source, printed] : std::vector<std::pair<std::string, std::string>>{{pushed, "33\n"}, {inserted, "39\n"}, {readOnce, "7\n"}})
+    {
+        EXPECT_EQ(rows(source), 0) << source;
+        expectSameEnd(source);
+        expectPrints(source, printed);
+    }
+}
+
+// A path read twice is read once only when nothing else holds its row: here another list does
+TEST_F(RowHoisting, ReadingOnceLeavesARowKeptElsewhere)
+{
+    MockLogger<TerminalSink> logger;
+
+    auto readTwice = [](const std::string& kept) {
+        return
+            "fun f()\n"
+            "{\n"
+            "    var xs = [[1]]\n" +
+            kept +
+            "    var s = 0\n"
+            "    if (xs[0][0] != none)\n"
+            "    {\n"
+            "        t[0][0] = 7\n"
+            "        s = s + xs[0][0]\n"
+            "    }\n"
+            "    return s\n"
+            "}\n"
+            "__dprint(f())\n";
+    };
+
+    // Stored into a list, or one of its entries from the start
+    for (const auto& source : {readTwice("    var t = [0]\n    t[0] = xs[0]\n"), readTwice("    var t = [xs[0]]\n")})
+    {
+        EXPECT_EQ(rows(source), 0) << source;
+        expectSameEnd(source);
+        expectPrints(source, "7\n");
+    }
+}
+
 class CompoundAssignment : public RowHoisting
 {
-protected:
-    // What the source prints, the same at every level
-    void expectPrints(const std::string& source, const std::string& expected)
-    {
-        for (auto level : {VmOptimizationLevel::O0, VmOptimizationLevel::O2, VmOptimizationLevel::O3})
-        {
-            EntitySystem ecs;
-            ecs.setVMOptimizationLevel(level);
-            ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
-
-            VM vm;
-            ecs.setupVm(vm);
-
-            EXPECT_EQ(vm.interpretFromText(withImports(source)), InterpretResult::OK) << source;
-            EXPECT_EQ(vm.testOutput, expected) << source;
-        }
-    }
 };
 
 TEST_F(CompoundAssignment, LenCountsATable)

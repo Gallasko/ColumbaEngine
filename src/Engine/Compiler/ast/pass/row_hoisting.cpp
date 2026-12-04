@@ -256,7 +256,8 @@ namespace pg
 
             const std::string root = rootOf(read);
 
-            RegionCheck check{ctx, root, ctx.ownershipHolds() and ctx.ownership.owned(root)};
+            // A deep path: its rows must be the list's alone, not only the list
+            RegionCheck check{ctx, root, ctx.beyondWrites(read)};
             check.stmt(s);
 
             if (not check.ok or ctx.slotsUsed + 1 > kMaxLocalSlots)

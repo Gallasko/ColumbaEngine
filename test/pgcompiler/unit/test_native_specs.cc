@@ -448,6 +448,13 @@ namespace pg
             EXPECT_EQ(facts.storedFrom("__insert"), 2);
             EXPECT_EQ(facts.storedFrom("merge"), -1);
             EXPECT_EQ(differs({"pop", "__pop", "removeAt", "__removeAt", "findBy"}, [&](const std::string& n) { return facts.returnsEntry(n); }), "");
+
+            // What gives its first argument back, by one of its specs at least
+            for (const char* name : {"push", "__push", "insert", "__insert", "sort", "merge"})
+                EXPECT_TRUE(facts.returnsFirst(name)) << name;
+
+            for (const char* name : {"pop", "len", "copy"})
+                EXPECT_FALSE(facts.returnsFirst(name)) << name;
         }
 
         TEST(BaseSpecs, EveryBaseSpecParses)

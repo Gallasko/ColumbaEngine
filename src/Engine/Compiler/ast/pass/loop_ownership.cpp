@@ -478,17 +478,42 @@ namespace pg
                 ownExpr(x, o, nested);
         }
 
-        // The t of a local given `t[i]`: the row stays t's as long as the local keeps it; "" for anything
-        // else, and in a function defined here, which is called who knows when
-        std::string rowRoot(const ExprPtr& value, bool nested)
+        void ownCall(const std::shared_ptr<CallExpression>& c, Ownership& o, bool nested, bool kept);
+
+        // A call of a list native that gives back its first argument (push, insert), or null
+        std::shared_ptr<CallExpression> givesFirst(const ExprPtr& value, const Ownership& o)
         {
-            return not nested and value and value->kind() == AstKind::IndexGet ? rootOf(value) : "";
+            if (not value or value->kind() != AstKind::CallExpression)
+                return nullptr;
+
+            auto c = std::static_pointer_cast<CallExpression>(value);
+            const std::string callee = varName(c->caller);
+
+            if (c->args.empty() or not o.natives->listWriters().count(callee) or not o.natives->returnsFirst(callee))
+                return nullptr;
+
+            return c;
+        }
+
+        // The t of a local given `t[i]`, or `push(t[i], v)` which gives the row back: the row stays t's
+        // as long as the local keeps it; "" for anything else, and in a function defined here, which is
+        // called who knows when
+        std::string rowRoot(const ExprPtr& value, bool nested, const Ownership& o)
+        {
+            if (nested or not value)
+                return "";
+
+            if (value->kind() == AstKind::IndexGet)
+                return rootOf(value);
+
+            auto c = givesFirst(value, o);
+            return c and c->args.front()->kind() == AstKind::IndexGet ? rootOf(c->args.front()) : "";
         }
 
         // A local is given a value: it holds a row, or what `ownExpr` says of it
         void ownGiven(const std::string& name, const std::string& key, const ExprPtr& value, Ownership& o, bool nested)
         {
-            const std::string row = rowRoot(value, nested);
+            const std::string row = rowRoot(value, nested, o);
 
             if (row.empty())
             {
@@ -507,6 +532,8 @@ namespace pg
 
             if (row.empty())
                 ownExpr(value, o, nested);
+            else if (auto c = givesFirst(value, o))
+                ownCall(c, o, nested, false);   // The local holds the row it gave back, as `var row = t[i]`
             else
                 ownObject(value, o, nested);
         }
@@ -535,37 +562,7 @@ namespace pg
             };
 
             if (type == AstKind::CallExpression)
-            {
-                auto c = std::static_pointer_cast<CallExpression>(e);
-                const std::string callee = varName(c->caller);
-                auto args = listOf(c->args);
-
-                if (callee.empty())
-                    ownExpr(c->caller, o, nested);
-
-                const bool listNative = o.natives->listWriters().count(callee) > 0;
-
-                for (size_t i = 0; i < args.size(); ++i)
-                {
-                    if (i == 0 and listNative)
-                        ownObject(args[i], o, nested);
-                    else
-                        ownExpr(args[i], o, nested);
-                }
-
-                if (listNative and o.natives->listWriter(callee) and not args.empty())
-                {
-                    // What comes off a list is a row read, what goes in is given
-                    const int stored = o.natives->storedFrom(callee);
-
-                    if (o.natives->returnsEntry(callee))
-                        o.rowsRead.insert(rootOf(args[0]));
-                    else if (stored < 0 or static_cast<size_t>(stored) >= args.size())
-                        o.given.insert(rootOf(args[0]));
-                    else
-                        o.gave(rootOf(args[0]), args[stored]);
-                }
-            }
+                ownCall(std::static_pointer_cast<CallExpression>(e), o, nested, true);
             else if (type == AstKind::IndexGet)
             {
                 auto g = std::static_pointer_cast<IndexGet>(e);
@@ -665,6 +662,50 @@ namespace pg
             }
         }
 
+        // `kept`: the call's value is used. A list native that gives back its first argument (push,
+        // insert) then hands that list on, as naming it would
+        void ownCall(const std::shared_ptr<CallExpression>& c, Ownership& o, bool nested, bool kept)
+        {
+            const std::string callee = varName(c->caller);
+            auto args = listOf(c->args);
+
+            if (callee.empty())
+                ownExpr(c->caller, o, nested);
+
+            const bool listNative = o.natives->listWriters().count(callee) > 0;
+            const bool handsOn = kept and listNative and o.natives->returnsFirst(callee);
+
+            for (size_t i = 0; i < args.size(); ++i)
+            {
+                if (i == 0 and listNative and not handsOn)
+                    ownObject(args[i], o, nested);
+                else
+                    ownExpr(args[i], o, nested);
+            }
+
+            if (listNative and o.natives->listWriter(callee) and not args.empty())
+            {
+                // What comes off a list is a row read, what goes in is given
+                const int stored = o.natives->storedFrom(callee);
+
+                if (o.natives->returnsEntry(callee))
+                    o.rowsRead.insert(rootOf(args[0]));
+                else if (stored < 0 or static_cast<size_t>(stored) >= args.size())
+                    o.given.insert(rootOf(args[0]));
+                else
+                    o.gave(rootOf(args[0]), args[stored]);
+            }
+        }
+
+        // An expression whose value is dropped: `push(xs, v)` as a statement leaves xs where it is
+        void ownDropped(const ExprPtr& e, Ownership& o, bool nested)
+        {
+            if (e and e->kind() == AstKind::CallExpression)
+                ownCall(std::static_pointer_cast<CallExpression>(e), o, nested, false);
+            else
+                ownExpr(e, o, nested);
+        }
+
         // A function or a class named where it stands: no integer
         void ownDefined(const std::string& name, Ownership& o)
         {
@@ -693,7 +734,7 @@ namespace pg
             const AstKind type = s->kind();
 
             if (type == AstKind::ExpressionStatement)
-                ownExpr(std::static_pointer_cast<ExpressionStatement>(s)->expr, o, nested);
+                ownDropped(std::static_pointer_cast<ExpressionStatement>(s)->expr, o, nested);
             else if (type == AstKind::VariableStatement)
             {
                 auto v = std::static_pointer_cast<VariableStatement>(s);
@@ -750,7 +791,7 @@ namespace pg
                 o.scopes.emplace_back();
                 ownStmt(f->initializer, o, nested);
                 ownExpr(f->condition, o, nested);
-                ownExpr(f->increment, o, nested);
+                ownDropped(f->increment, o, nested);
                 ownStmt(f->body, o, nested);
                 o.scopes.pop_back();
             }
