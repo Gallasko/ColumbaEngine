@@ -294,7 +294,7 @@ namespace pg
         {
             for (const auto level : {VmOptimizationLevel::O0, VmOptimizationLevel::O3})
             {
-                // Written twice: not a const, which the script's end would forget (forgetKeptConsts)
+                // Written twice: plain globals, not consts
                 const std::string source = "var g = none\ng = fun(a) {\n    var t = a\n    return t + 1\n}\n"
                                            "var h = none\nfun mk() {\n    var c = 3\n    return fun(a) {\n        return a + c\n    }\n}\nh = mk()\n";
                 const std::vector<char> bytes = compiled(source, level);

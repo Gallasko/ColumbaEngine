@@ -14,6 +14,7 @@
 #include "compiler_debug.h"
 
 #include <chrono>
+#include <unordered_set>
 
 #include "pgconstant.h"
 
@@ -362,9 +363,9 @@ namespace pg
             struct EndOfScript
             {
                 VM* vm;
-                size_t keptBefore;
-                ~EndOfScript() { vm->forgetKeptConsts(keptBefore); }
-            } endOfScript{this, keptConstSlots.size()};
+                const ObjFunction* script;
+                ~EndOfScript() { vm->forgetKeptConsts(script); }
+            } endOfScript{this, asFunction(function)};
 
             // Compiled only, the script is not called: no frame is left behind
             callScript(asFunction(function), 0);
@@ -491,9 +492,35 @@ namespace pg
         }
 
         if (result == InterpretResult::RUNTIME_ERROR)
-            forgetFailedRun(framesBefore);
+            forgetFailedRun(framesBefore, funcObj);
 
         return result;
+    }
+
+    void VM::forgetKeptConsts(const ObjFunction* script)
+    {
+        if (keptConstSlots.empty())
+            return;
+
+        // The script and every function in its constants, at every depth: an imported module's marks
+        // are its own function's
+        std::unordered_set<const ObjFunction*> scripts;
+        std::vector<const ObjFunction*> next = {script};
+
+        while (not next.empty())
+        {
+            const ObjFunction* function = next.back();
+            next.pop_back();
+
+            if (not scripts.insert(function).second)
+                continue;
+
+            for (const Value& constant : function->chunk.constants)
+                if (IS_FUNC(constant))
+                    next.push_back(asFunction(constant));
+        }
+
+        forgetKeptConstsWhere([&scripts](const ObjFunction* owner) { return scripts.count(owner) != 0; });
     }
 
     void VM::callScript(ObjFunction* funcObj, int argCount)
@@ -515,7 +542,7 @@ namespace pg
         forgetFieldCaches();
 
         // What its `const`s kept: a script prepared anew on this VM makes them again
-        forgetKeptConsts();
+        forgetKeptConsts(funcObj);
 
         // Clean up: release the chunk constants before destroying the function
         // The constants array contains Values that point to heap objects (strings, etc.)
@@ -736,7 +763,7 @@ namespace pg
         }
 
         if (result == InterpretResult::RUNTIME_ERROR)
-            forgetFailedRun(framesBefore);
+            forgetFailedRun(framesBefore, funcObj);
 
         return result;
     }
@@ -1740,9 +1767,9 @@ namespace pg
     }
 
     // `const name = ...` or a kept `fun` at the top of a script: whether its value is still to be
-    // made (the first run of the script on this VM) or kept from an earlier run. What stood in the
-    // global before, a native of an import or the host's, does not count: the first run defines
-    // over it, as a plain definition does
+    // made (the first run of the script on this VM) or kept from an earlier run of it. What stood in
+    // the global before, a native of an import, the host's or another script's, does not count: the
+    // first run defines over it, as a plain definition does
     const DecodedInstruction* op_global_missing_decoded(VM* vm, const DecodedInstruction& instr)
     {
         auto nameValue = vm->pop();
@@ -1753,10 +1780,12 @@ namespace pg
             return vm->raiseError("Global variable name must be a litteral.");
 
         const uint32_t slot = vm->globalSlot(name.toString());
-        const bool missing = not vm->isKeptConst(slot);
+        // The script the guard runs in: its own top level, or an imported module's
+        const ObjFunction* script = vm->currentFrame->closure->function;
+        const bool missing = not vm->isKeptConst(slot, script);
 
         if (missing)
-            vm->keepConst(slot);
+            vm->keepConst(slot, script);
 
         vm->push(BOOL_VAL(missing));
         return &instr + 1;

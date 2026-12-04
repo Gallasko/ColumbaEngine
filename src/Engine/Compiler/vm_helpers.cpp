@@ -291,6 +291,7 @@ namespace pg
                 if (IS_FUNC(constant))
                     made.push_back(constant);
 
+            forgetKeptConstsOf(asFunction(value));
             pools.functionPool.release(asFunction(value));
 
             for (const Value& function : made)

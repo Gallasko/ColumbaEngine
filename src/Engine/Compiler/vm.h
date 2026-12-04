@@ -310,7 +310,7 @@ namespace pg
 
             // Their slots are gone with the globals: a script run again makes its consts anew
             keptConstSlots.clear();
-            keptConstSlot.clear();
+            keptConstOwner.clear();
 
             // Clean up any remaining Values on the stack
             while (not stack.empty())
@@ -734,46 +734,67 @@ namespace pg
         }
 
         // The globals made by a `const` or a kept `fun` at the top of a script (OP_Global_Missing):
-        // marked as kept, so that the script's later runs keep them. The marks belong to the script:
-        // they end with an interpreted script, which never runs again, and with a prepared one's
-        // failed run or cleanup (cleanupFunction), so that the next script, or the script reloaded,
-        // makes its own on its first run. `keptConstSlot` flags the same slots, indexed by slot: the
-        // guard asks it on every run
+        // marked as kept, so that the script's later runs keep them. A mark belongs to the script that
+        // set it (the function the guard runs in: the script's, or an imported module's): another
+        // script defines its own over it, as it would at O0. The marks end with an interpreted script,
+        // which never runs again, and with a prepared one's failed run or cleanup (cleanupFunction), so
+        // that the script reloaded makes them anew. `keptConstOwner` holds, by slot, the script whose
+        // mark it is (nullptr: none): the guard asks it on every run
         std::vector<uint32_t> keptConstSlots;
-        std::vector<uint8_t> keptConstSlot;
+        std::vector<const ObjFunction*> keptConstOwner;
 
-        inline bool isKeptConst(uint32_t slot) const
+        inline bool isKeptConst(uint32_t slot, const ObjFunction* script) const
         {
-            return slot < keptConstSlot.size() and keptConstSlot[slot] != 0;
+            return slot < keptConstOwner.size() and keptConstOwner[slot] == script;
         }
 
-        inline void keepConst(uint32_t slot)
+        inline void keepConst(uint32_t slot, const ObjFunction* script)
         {
-            if (slot >= keptConstSlot.size())
-                keptConstSlot.resize(globalCells.size(), 0);
+            if (slot >= keptConstOwner.size())
+                keptConstOwner.resize(globalCells.size(), nullptr);
 
-            keptConstSlot[slot] = 1;
-            keptConstSlots.push_back(slot);
+            // Taken over from another script, the slot is listed already
+            if (keptConstOwner[slot] == nullptr)
+                keptConstSlots.push_back(slot);
+
+            keptConstOwner[slot] = script;
         }
 
-        // The marks recorded from `from` on, and only the marks: the globals keep their values, as
-        // a plain definition's would at O0, and the next run defines over them
-        inline void forgetKeptConsts(size_t from = 0)
+        // The marks whose script `owns` says, and only the marks: the globals keep their values, as a
+        // plain definition's would at O0, and the next run defines over them
+        template <typename Owns>
+        inline void forgetKeptConstsWhere(const Owns& owns)
         {
-            for (size_t i = from; i < keptConstSlots.size(); ++i)
-                keptConstSlot[keptConstSlots[i]] = 0;
+            size_t kept = 0;
 
-            if (from < keptConstSlots.size())
-                keptConstSlots.resize(from);
+            for (uint32_t slot : keptConstSlots)
+            {
+                if (owns(keptConstOwner[slot]))
+                    keptConstOwner[slot] = nullptr;
+                else
+                    keptConstSlots[kept++] = slot;
+            }
+
+            keptConstSlots.resize(kept);
+        }
+
+        // The marks a script set: its own and those of the modules it imports (functions in its constants)
+        void forgetKeptConsts(const ObjFunction* script);
+
+        // A function freed: no mark is left to it, whose address another function may take
+        inline void forgetKeptConstsOf(const ObjFunction* function)
+        {
+            if (not keptConstSlots.empty())
+                forgetKeptConstsWhere([function](const ObjFunction* owner) { return owner == function; });
         }
 
         // A run that failed stopped where it stood: what its `const`s made may be half made (what
         // is joined to them did not all run), so nothing is kept and the next run makes them anew;
         // its frames are dropped. `framesBefore`: those that stood before the run
-        inline void forgetFailedRun(int framesBefore)
+        inline void forgetFailedRun(int framesBefore, const ObjFunction* script)
         {
             frameCount = framesBefore;
-            forgetKeptConsts();
+            forgetKeptConsts(script);
         }
 
         // Value of a global, UndefinedValue if it was never declared or not assigned yet.

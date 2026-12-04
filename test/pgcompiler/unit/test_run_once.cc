@@ -1267,6 +1267,95 @@ namespace pg
             }
         }
 
+        namespace
+        {
+            std::vector<char> bytecodeOf(EntitySystem& ecs, const std::string& source)
+            {
+                VM compiler;
+                ecs.setupVm(compiler);
+
+                Lexer lexer;
+                lexer.readFromText(source);
+
+                std::vector<char> bytes;
+                EXPECT_TRUE(compiler.compileToBytecode(lexer.getTokens(), bytes));
+
+                return bytes;
+            }
+        }
+
+        // A mark is the script's that set it: prepared scripts on one VM, and one interpreted between
+        // them, each define their own `fun mk` on their runs, as at O0
+        TEST(RunOncePass, AKeptDefinitionIsKeptForTheScriptThatMadeIt)
+        {
+            const auto mk = [](int n) { return "fun mk() {\n    var t = " + std::to_string(n) + "\n    return t\n}\n__dprint(mk())\n"; };
+
+            for (const auto level : everyLevel)
+            {
+                EntitySystem ecs;
+                ecs.setVMOptimizationLevel(level);
+                ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+                const std::vector<char> a = bytecodeOf(ecs, mk(1));
+                const std::vector<char> b = bytecodeOf(ecs, mk(2));
+
+                VM vm;
+                ecs.setupVm(vm);
+
+                ObjFunction* fa = vm.prepareCachedFunction(a, "a");
+                ASSERT_EQ(vm.runPreparedFunction(fa, 0, "a"), InterpretResult::OK);
+
+                ObjFunction* fb = vm.prepareCachedFunction(b, "b");
+                ASSERT_EQ(vm.runPreparedFunction(fb, 0, "b"), InterpretResult::OK);
+
+                ASSERT_EQ(vm.interpretFromText(mk(3)), InterpretResult::OK);
+                ASSERT_EQ(vm.runPreparedFunction(fa, 0, "a"), InterpretResult::OK);
+                ASSERT_EQ(vm.runPreparedFunction(fb, 0, "b"), InterpretResult::OK);
+
+                EXPECT_EQ(vm.testOutput, "1\n2\n3\n1\n2\n") << "at O" << static_cast<int>(level);
+            }
+        }
+
+        // Another script on the VM, run or cleaned up, leaves a prepared script's const kept: made once
+        TEST(RunOncePass, AnotherScriptLeavesAConstKept)
+        {
+            for (const auto level : everyLevel)
+            {
+                EntitySystem ecs;
+                ecs.setVMOptimizationLevel(level);
+                ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+                const std::vector<char> a = bytecodeOf(ecs, "fun make() {\n    made = made + 1\n    return 4\n}\nconst c = make()\nvar out = c\n");
+                const std::vector<char> b = bytecodeOf(ecs, "const other = 1\nvar seen = other\n");
+
+                VM vm;
+                ecs.setupVm(vm);
+                vm.defineGlobal("made", makeIntValue(0));
+
+                ObjFunction* fa = vm.prepareCachedFunction(a, "a");
+                ObjFunction* fb = vm.prepareCachedFunction(b, "b");
+
+                for (int run = 0; run < 3; ++run)
+                {
+                    ASSERT_EQ(vm.runPreparedFunction(fa, 0, "a"), InterpretResult::OK);
+                    ASSERT_EQ(vm.runPreparedFunction(fb, 0, "b"), InterpretResult::OK);
+                    ASSERT_EQ(vm.interpretFromText("const other = 2\n"), InterpretResult::OK);
+                }
+
+                vm.cleanupFunction(fb);
+                ASSERT_EQ(vm.runPreparedFunction(fa, 0, "a"), InterpretResult::OK);
+
+                EXPECT_EQ(vm.findGlobal("made"), makeIntValue(1)) << "at O" << static_cast<int>(level);
+                EXPECT_EQ(vm.findGlobal("out"), makeIntValue(4)) << "at O" << static_cast<int>(level);
+
+                // Its own cleanup forgets it: prepared again, it is made again
+                vm.cleanupFunction(fa);
+                fa = vm.prepareCachedFunction(a, "a");
+                ASSERT_EQ(vm.runPreparedFunction(fa, 0, "a"), InterpretResult::OK);
+                EXPECT_EQ(vm.findGlobal("made"), makeIntValue(2)) << "at O" << static_cast<int>(level);
+            }
+        }
+
         // A failed run forgets that its const was made, not the value: the global keeps what the run
         // made, and the next run makes it again over it, as a plain definition would at O0
         TEST(RunOncePass, AFailedFirstRunLeavesItsConstToTheNextRun)
