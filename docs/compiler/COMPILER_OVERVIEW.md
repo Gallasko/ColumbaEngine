@@ -448,6 +448,8 @@ import algorithm
 // Sorting and searching
 var arr = [3, 1, 4, 1, 5]
 algorithm.sort(arr)        // [1, 1, 3, 4, 5]
+sort(arr, fun(a, b) { return a > b })   // [5, 4, 3, 1, 1]: true when a goes first, stable
+var keys = sort(counts, fun(a, b) { return counts[a] > counts[b] })  // a table: a new list of its keys
 var idx = algorithm.find(arr, 4)  // 2 (if implemented)
 ```
 

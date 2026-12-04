@@ -782,33 +782,156 @@ namespace pg
          * Usage: insert(array, index, value)
          * Returns: the array (for chaining)
          */
-        // The list sorted in place, ascending: all numbers or all strings; returns it
+        // Values ascending, in place: numbers before strings, a number by its value, a string by its text
+        static void sortAscending(VM* vm, std::vector<Value>& values)
+        {
+            auto valueOf = [](const Value& v) { return IS_INT(v) ? static_cast<double>(AS_INT(v)) : AS_DOUBLE(v); };
+
+            std::stable_sort(values.begin(), values.end(), [&](const Value& a, const Value& b) {
+                if (IS_STRING(a) != IS_STRING(b))
+                    return IS_STRING(b);
+
+                if (IS_STRING(a))
+                    return std::string(vm->asString(a)) < std::string(vm->asString(b));
+
+                return valueOf(a) < valueOf(b);
+            });
+        }
+
+        // Values in the order `before` gives (before(a, b) true when a goes first), stable: a merge
+        // sort of our own, as the function may answer anything (std::stable_sort trusts its compare)
+        static void sortBy(VM* vm, std::vector<Value>& values, const Value& before)
+        {
+            std::vector<Value> merged(values.size());
+
+            for (size_t width = 1; width < values.size(); width *= 2)
+            {
+                for (size_t lo = 0; lo < values.size(); lo += 2 * width)
+                {
+                    const size_t mid = std::min(lo + width, values.size());
+                    const size_t hi = std::min(lo + 2 * width, values.size());
+                    size_t i = lo, j = mid, k = lo;
+
+                    while (i < mid and j < hi)
+                    {
+                        const Value pair[2] = {values[j], values[i]};
+                        const Value answer = vm->callFromNative(before, 2, pair);
+                        const bool first = isValueTrue(answer);
+
+                        vm->releaseAndDelete(answer);
+
+                        merged[k++] = first ? values[j++] : values[i++];
+                    }
+
+                    while (i < mid)
+                        merged[k++] = values[i++];
+
+                    while (j < hi)
+                        merged[k++] = values[j++];
+                }
+
+                // Each pass a whole permutation: what an error leaves in `values` is all there
+                values.swap(merged);
+            }
+        }
+
+        /**
+         * Sort a list, or the keys of a table
+         * Usage: sort(list), sort(list, before), sort(table), sort(table, before)
+         * Returns: the list, sorted in place; for a table, a new list of its keys (the table is not changed)
+         *
+         * Without `before`, ascending: numbers before strings. With it, before(a, b) is true when a
+         * goes before b; equal values keep their order:
+         *   sort(words, fun(a, b) { return strlen(a) < strlen(b) })
+         *   var names = sort(counts, fun(a, b) { return counts[a] > counts[b] })
+         */
         static Value nativeSort(VM* vm, int argCount, Value* args)
         {
-            if (argCount != 1 or not IS_VECTOR(args[0]))
+            if ((argCount != 1 and argCount != 2) or not (IS_VECTOR(args[0]) or IS_INSTANCE(args[0])))
+                throw std::runtime_error("sort expects a list or a table, and a function to order them by if any");
+
+            if (argCount == 2 and not (IS_CLOSURE(args[1]) or IS_NAT_FUNC(args[1]) or IS_BOUND_METHOD(args[1])))
+                throw std::runtime_error("sort expects a function as its second argument");
+
+            // What is sorted, each a reference of its own: the function may change the list meanwhile
+            std::vector<Value> values;
+
+            if (IS_VECTOR(args[0]))
             {
-                throw std::runtime_error("sort expects exactly 1 array");
-            }
-            ObjVector* vec = vm->asVector(args[0]);
-            bool numbers = true, strings = true;
-            for (const Value& v : vec->fields)
-            {
-                numbers = numbers and (IS_INT(v) or IS_DOUBLE(v));
-                strings = strings and IS_STRING(v);
-            }
-            if (not numbers and not strings)
-            {
-                throw std::runtime_error("sort expects all numbers or all strings");
-            }
-            if (numbers)
-            {
-                auto valueOf = [](const Value& v) { return IS_INT(v) ? static_cast<double>(AS_INT(v)) : AS_DOUBLE(v); };
-                std::stable_sort(vec->fields.begin(), vec->fields.end(), [&](const Value& a, const Value& b) { return valueOf(a) < valueOf(b); });
+                const ObjVector* vec = vm->asVector(args[0]);
+
+                if (argCount == 1)
+                {
+                    bool numbers = true, strings = true;
+
+                    for (const Value& v : vec->fields)
+                    {
+                        numbers = numbers and (IS_INT(v) or IS_DOUBLE(v));
+                        strings = strings and IS_STRING(v);
+                    }
+
+                    if (not numbers and not strings)
+                        throw std::runtime_error("sort expects all numbers or all strings, or a function to order them by");
+                }
+
+                values.reserve(vec->fields.size());
+
+                for (const Value& v : vec->fields)
+                    values.push_back(vm->retainValue(v));
             }
             else
             {
-                std::stable_sort(vec->fields.begin(), vec->fields.end(), [&](const Value& a, const Value& b) { return std::string(vm->asString(a)) < std::string(vm->asString(b)); });
+                ObjInstance* table = vm->asInstance(args[0]);
+
+                values.reserve(table->entryCount());
+
+                table->forEachInt([&values](int64_t key, Value&) { values.push_back(makeIntValue(key)); });
+
+                for (size_t slot = 0; slot < table->fieldCount(); ++slot)
+                    values.push_back(vm->createString(table->fieldName(slot)));
             }
+
+            if (argCount == 1)
+                sortAscending(vm, values);
+            else
+            {
+                try
+                {
+                    sortBy(vm, values, args[1]);
+                }
+                catch (...)
+                {
+                    // The stack may be gone (ScriptError): only what is ours is let go
+                    for (const Value& v : values)
+                        vm->releaseAndDelete(v);
+
+                    throw;
+                }
+            }
+
+            if (IS_INSTANCE(args[0]))
+            {
+                Value keys = vm->createVector();
+                vm->asVector(keys)->fields = std::move(values);
+
+                return keys;
+            }
+
+            ObjVector* vec = vm->asVector(args[0]);
+
+            if (vec->fields.size() != values.size())
+            {
+                for (const Value& v : values)
+                    vm->releaseAndDelete(v);
+
+                throw std::runtime_error("sort: the list was changed by the function ordering it");
+            }
+
+            for (const Value& v : vec->fields)
+                vm->releaseAndDelete(v);
+
+            vec->fields = std::move(values);
+
             return vm->retainValue(args[0]);
         }
 

@@ -875,6 +875,16 @@ namespace pg
                     // and the call itself overwrites instr. Cold metadata comes
                     // from the owning chunk's parallel array.
                     const DecodedChunk* ownerDecoded = currentFrame->closure->function->decodedChunk;
+
+                    // Where a function called from a native returns to (callFromNative) is in no chunk
+                    if (instr < ownerDecoded->instructions.data()
+                        or instr >= ownerDecoded->instructions.data() + ownerDecoded->instructions.size())
+                    {
+                        ran = instr;
+                        instr = instr->decodedHandler(this, *instr);
+                        continue;
+                    }
+
                     const DecodedInstructionMeta& meta =
                         ownerDecoded->meta[instr - ownerDecoded->instructions.data()];
 

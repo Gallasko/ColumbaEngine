@@ -469,6 +469,11 @@ namespace pg
 
         bool callValue(const Value& callee, int argCount);
 
+        // A function called from a native, its result returned (the caller's to release): its frame
+        // runs in a dispatch loop of its own, which stops as it returns. A runtime error in it throws
+        // ScriptError, the stack reset: what the native read off the stack is gone
+        Value callFromNative(const Value& callee, int argCount, const Value* args);
+
         // If a new frame was pushed since frameCountBefore (closure /
         // bound-method / class-init invocation), return the callee's first
         // decoded instruction; native calls (no frame change) return the

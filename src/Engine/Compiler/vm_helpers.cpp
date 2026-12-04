@@ -127,6 +127,48 @@ namespace pg
         return false;
     }
 
+    namespace
+    {
+        // Where a frame called from a native resumes: the loop running it stops, the result on the stack
+        const DecodedInstruction* op_native_call_done(VM* vm, const DecodedInstruction&)
+        {
+            vm->vm_return(InterpretResult::OK);
+            return nullptr;
+        }
+
+        const DecodedInstruction nativeCallDone = [] { DecodedInstruction instr{}; instr.decodedHandler = op_native_call_done; return instr; }();
+    }
+
+    Value VM::callFromNative(const Value& callee, int argCount, const Value* args)
+    {
+        const size_t base = stack.size();
+        const int framesBefore = frameCount;
+        const DecodedInstruction* const resumeBefore = pendingCallResume;
+
+        push(retainValue(callee));
+
+        for (int i = 0; i < argCount; ++i)
+            push(retainValue(args[i]));
+
+        pendingCallResume = &nativeCallDone;
+        const bool called = callValue(callee, argCount);
+        pendingCallResume = resumeBefore;
+
+        if (not called)
+        {
+            while (stack.size() > base)
+                releaseAndDelete(pop());
+
+            throw std::runtime_error("the function given cannot be called with " + std::to_string(argCount) + " arguments");
+        }
+
+        // A native or a class without init gave its result at once
+        if (frameCount != framesBefore and run() != InterpretResult::OK)
+            throw ScriptError("the function given stopped on an error");
+
+        return pop();
+    }
+
     const DecodedInstruction* VM::completeDecodedFrameSwitch(int frameCountBefore, const DecodedInstruction* fallThrough)
     {
         // Native calls (and class constructors with no init) push no frame —
