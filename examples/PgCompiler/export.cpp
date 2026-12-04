@@ -124,7 +124,8 @@ namespace pg
             return out.str();
         }
 
-        std::vector<std::string> compileCommand(const std::vector<std::filesystem::path>& sources, const std::string& output)
+        std::vector<std::string> compileCommand(const std::filesystem::path& source, const std::filesystem::path& object,
+                                                const std::filesystem::path& depfile)
         {
             const char* cxx = std::getenv("PG_EXPORT_CXX");
 
@@ -132,8 +133,19 @@ namespace pg
 
             appendAll(command, toolchain::compileFlags);
 
-            for (const auto& source : sources)
-                command.push_back(source.string());
+            command.insert(command.end(), {"-c", source.string(), "-MMD", "-MF", depfile.string(), "-o", object.string()});
+
+            return command;
+        }
+
+        std::vector<std::string> linkCommand(const std::vector<std::filesystem::path>& objects, const std::string& output)
+        {
+            const char* cxx = std::getenv("PG_EXPORT_CXX");
+
+            std::vector<std::string> command = {cxx and *cxx ? cxx : toolchain::compiler};
+
+            for (const auto& object : objects)
+                command.push_back(object.string());
 
             appendAll(command, toolchain::linkInputs);
             appendAll(command, toolchain::linkFlags);
@@ -144,8 +156,62 @@ namespace pg
             return command;
         }
 
+        std::vector<std::filesystem::path> depfileHeaders(const std::string& text)
+        {
+            // The first rule's words: a backslash before a space escapes it, before a newline continues the line
+            std::vector<std::string> words;
+            std::string word;
+
+            auto endWord = [&]() {
+                if (not word.empty())
+                    words.push_back(word);
+
+                word.clear();
+            };
+
+            for (size_t i = 0; i < text.size(); ++i)
+            {
+                const char c = text[i];
+
+                if (c == '\\' and i + 1 < text.size() and (text[i + 1] == ' ' or text[i + 1] == '\n'))
+                {
+                    if (text[i + 1] == ' ')
+                        word += ' ';
+                    else
+                        endWord();
+
+                    ++i;
+                }
+                else if (c == '$' and i + 1 < text.size() and text[i + 1] == '$')
+                {
+                    word += '$';
+                    ++i;
+                }
+                else if (c == '\n')
+                    break;
+                else if (c == ' ' or c == '\t')
+                    endWord();
+                else
+                    word += c;
+            }
+
+            endWord();
+
+            // Up to the word ending with ':' is the target; the source comes first after it
+            std::vector<std::filesystem::path> headers;
+            size_t i = 0;
+
+            while (i < words.size() and words[i].back() != ':')
+                ++i;
+
+            for (i += 2; i < words.size(); ++i)
+                headers.push_back(words[i]);
+
+            return headers;
+        }
+
         std::string staleReason(const std::filesystem::path& exe, const std::vector<std::filesystem::path>& libs,
-                                const std::filesystem::path& headerDir)
+                                const std::vector<std::filesystem::path>& headers)
         {
             const std::string stale = "the engine changed since PgCompilerBootstrap was built: run make PgCompilerBootstrap";
 
@@ -167,34 +233,27 @@ namespace pg
                 newestLib = std::max(newestLib, time);
             }
 
-            // One walk: a header edited since the libraries were built would compile the payload against
-            // another layout than the one it links with
-            std::filesystem::recursive_directory_iterator it(headerDir, std::filesystem::directory_options::skip_permission_denied, error);
-
-            for (; not error and it != std::filesystem::recursive_directory_iterator(); it.increment(error))
+            // A header edited since the libraries were built: the payload would see another layout than the
+            // one it links with
+            for (const auto& header : headers)
             {
-                const auto extension = it->path().extension();
+                const auto time = std::filesystem::last_write_time(header, error);
 
-                if (extension != ".h" and extension != ".hpp" and extension != ".inc")
-                    continue;
-
-                std::error_code ignored;
-
-                if (it->is_regular_file(ignored) and it->last_write_time(ignored) > newestLib)
+                if (not error and time > newestLib)
                     return stale;
             }
 
             return "";
         }
 
-        std::string staleReason()
+        std::string staleReason(const std::vector<std::filesystem::path>& headers)
         {
             std::vector<std::filesystem::path> libs;
 
             for (const char* const* lib = toolchain::linkInputs; *lib; ++lib)
                 libs.push_back(*lib);
 
-            return staleReason("/proc/self/exe", libs, toolchain::engineHeaders);
+            return staleReason("/proc/self/exe", libs, headers);
         }
 
         int exportProgram(const Request& request)
@@ -249,15 +308,53 @@ namespace pg
                 sources.push_back(natives);
             }
 
+            std::vector<std::filesystem::path> objects;
+            std::vector<std::filesystem::path> headers;
+
+            for (const auto& source : sources)
+            {
+                auto object = source;
+                auto depfile = source;
+                object.replace_extension(".o");
+                depfile.replace_extension(".d");
+
+                const auto compiled = process::run(compileCommand(source, object, depfile), {});
+
+                if (compiled.code != 0)
+                {
+                    printOutput(compiled.out);
+                    printOutput(compiled.err);
+                    return failed(request.dir, "the compiler exited with " + std::to_string(compiled.code));
+                }
+
+                objects.push_back(object);
+
+                std::ifstream in(depfile);
+                const std::string rule((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+
+                for (auto& header : depfileHeaders(rule))
+                    headers.push_back(std::move(header));
+            }
+
+            // What the compile read must be what the libraries were built from: a refusal, nothing to look into
+            if (const auto stale = staleReason(headers); not stale.empty())
+            {
+                std::error_code ignored;
+                std::filesystem::remove_all(request.dir, ignored);
+
+                std::cout << stale << std::endl;
+                return 1;
+            }
+
             // Linked inside the directory, then copied: a failed link leaves an earlier <out> as it was
             const auto linked = request.dir / "program";
-            const auto build = process::run(compileCommand(sources, linked.string()), {});
+            const auto build = process::run(linkCommand(objects, linked.string()), {});
 
             if (build.code != 0)
             {
                 printOutput(build.out);
                 printOutput(build.err);
-                return failed(request.dir, "the compiler exited with " + std::to_string(build.code));
+                return failed(request.dir, "the linker exited with " + std::to_string(build.code));
             }
 
             // Next to <out>, then renamed over it: <out> is the old program or the new one, never half of one,

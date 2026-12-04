@@ -57,7 +57,7 @@ It writes nothing and exits 1 when:
 - the engine changed since `PgCompilerBootstrap` was built (see below);
 - `PgCompiler` is used: it has the full engine's modules, so only `PgCompilerBootstrap` exports.
 
-If the C++ compiler fails, the export prints its output and the name of a `pg_export_*` directory in the temporary directory. The files stay there to look into (`payload.cpp`, `natives.cpp`). On success the directory is deleted.
+If the C++ compiler or the linker fails, the export prints its output and the name of a `pg_export_*` directory in the temporary directory. The files stay there to look into (`payload.cpp`, `natives.cpp`, their `.o` and `.d`). On success the directory is deleted.
 
 Replacing an existing `<out>` is safe: the new executable is copied next to it and renamed over it, so a failure leaves the old one as it was, and an old one that is running can be replaced.
 
@@ -70,7 +70,7 @@ Replacing an existing `<out>` is safe: the new executable is copied next to it a
 
 The export uses the toolchain, flags and libraries CMake recorded in the build tree (`export/pg_export_toolchain.h`) and links against its `PgScriptHost` and `ColumbaEngineMinimal` libraries. It works from that tree: move or delete it and exports fail.
 
-After editing the engine, rebuild `PgCompilerBootstrap` (`make PgCompilerBootstrap` in the build tree) before exporting. An export checks first that the libraries are not newer than `PgCompilerBootstrap` and that no header under `src/Engine` (`.h`, `.hpp`, `.inc`) is newer than the libraries; otherwise it writes nothing and says:
+After editing the engine, rebuild `PgCompilerBootstrap` (`make PgCompilerBootstrap` in the build tree) before exporting. An export checks first that the libraries are not newer than `PgCompilerBootstrap`, and, once the payload and the natives are compiled (before the link), that none of the headers that compile read (listed by `-MMD`) is newer than the libraries. A header the export does not read, a UI or renderer one say, does not count. Otherwise it writes nothing and says:
 
 ```
 the engine changed since PgCompilerBootstrap was built: run make PgCompilerBootstrap

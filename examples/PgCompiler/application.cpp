@@ -364,7 +364,8 @@ bool CompilerApp::exportRefused([[maybe_unused]] bool fromSource)
         std::cout << "--export " << exportFile << ": the directory " << parent.string() << " does not exist" << std::endl;
     else
     {
-        // Last: what the payload compiles against must be what this executable and its libraries were built from
+        // Last: the libraries must be the ones this executable was linked with (the headers the payload
+        // reads are checked once it is compiled)
         const auto stale = exporter::staleReason();
 
         if (stale.empty())

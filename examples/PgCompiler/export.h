@@ -36,16 +36,22 @@ namespace pg
         std::string payloadSource(const std::vector<char>& bytecode, const std::string& script,
                                   VmOptimizationLevel level, const std::vector<NativeOutcome>& outcomes);
 
-        // The recorded toolchain's command line compiling and linking sources into output (PG_EXPORT_CXX applied)
-        std::vector<std::string> compileCommand(const std::vector<std::filesystem::path>& sources, const std::string& output);
+        // The recorded toolchain's command lines (PG_EXPORT_CXX applied): source compiled into object, the
+        // headers it read written to depfile (-MMD); then the objects linked with the libraries into output
+        std::vector<std::string> compileCommand(const std::filesystem::path& source, const std::filesystem::path& object,
+                                                const std::filesystem::path& depfile);
+        std::vector<std::string> linkCommand(const std::vector<std::filesystem::path>& objects, const std::string& output);
 
-        // "" when exe was linked after every lib and every header (.h, .hpp, .inc) under headerDir is older
-        // than the newest lib; otherwise the line telling to rebuild PgCompilerBootstrap. A lib missing is stale
+        // The headers a depfile (a make rule, as -MMD writes it) lists: its prerequisites after the first, the source
+        std::vector<std::filesystem::path> depfileHeaders(const std::string& text);
+
+        // "" when exe was linked after every lib and every one of headers is older than the newest lib;
+        // otherwise the line telling to rebuild PgCompilerBootstrap. A lib missing is stale
         std::string staleReason(const std::filesystem::path& exe, const std::vector<std::filesystem::path>& libs,
-                                const std::filesystem::path& headerDir);
+                                const std::vector<std::filesystem::path>& headers);
 
-        // This executable, its recorded libraries and the engine's headers (pg_export_toolchain.h)
-        std::string staleReason();
+        // The same for this executable and its recorded libraries (pg_export_toolchain.h)
+        std::string staleReason(const std::vector<std::filesystem::path>& headers = {});
 
         // Writes request.output from request.dir. 0: written, the temp dir removed, "Exported <output>" printed.
         // 1: what failed printed (the compiler's own output included), the temp dir kept and its path printed

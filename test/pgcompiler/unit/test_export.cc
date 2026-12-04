@@ -307,7 +307,10 @@ namespace pg
 
             write(scratch.dir / "payload.cpp", exporter::payloadSource(bytes, "s.pg", VmOptimizationLevel::O3, {{"ghost", "0123456789abcdef", "", 1, "s.pg"}}));
 
-            const auto built = process::run(exporter::compileCommand({scratch.dir / "payload.cpp"}, (scratch.dir / "prog").string()), {});
+            const auto object = process::run(exporter::compileCommand(scratch.dir / "payload.cpp", scratch.dir / "payload.o", scratch.dir / "payload.d"), {});
+            ASSERT_EQ(object.code, 0) << object.out << object.err;
+
+            const auto built = process::run(exporter::linkCommand({scratch.dir / "payload.o"}, (scratch.dir / "prog").string()), {});
             ASSERT_EQ(built.code, 0) << built.out << built.err;
 
             const auto run = runExe(scratch.dir / "prog", {}, scratch.dir, {});
@@ -647,13 +650,12 @@ namespace pg
             const auto exe = scratch.dir / "PgCompilerBootstrap";
             const auto libA = scratch.dir / "libA.a";
             const auto libB = scratch.dir / "libB.a";
-            const auto headers = scratch.dir / "Engine";
-            const auto header = headers / "Compiler" / "vm.h";
-            const auto inc = headers / "Compiler" / "generated" / "ops.inc";
-            const auto hpp = headers / "Helpers" / "x.hpp";
-            const auto source = headers / "Compiler" / "vm.cpp";
+            const auto header = scratch.dir / "Engine" / "Compiler" / "vm.h";
+            const auto inc = scratch.dir / "Engine" / "Compiler" / "generated" / "ops.inc";
+            const auto hpp = scratch.dir / "Engine" / "Helpers" / "x.hpp";
+            const std::vector<std::filesystem::path> headers = {header, inc, hpp};
 
-            for (const auto& path : {exe, libA, libB, header, inc, hpp, source})
+            for (const auto& path : {exe, libA, libB, header, inc, hpp})
                 write(path, "x");
 
             const auto base = std::filesystem::file_time_type::clock::now() - std::chrono::hours(10);
@@ -661,7 +663,7 @@ namespace pg
 
             // Headers, then libraries, then the executable: current
             auto reset = [&]() {
-                for (const auto& path : {header, inc, hpp, source})
+                for (const auto& path : headers)
                     std::filesystem::last_write_time(path, at(0));
 
                 std::filesystem::last_write_time(libA, at(1));
@@ -673,13 +675,14 @@ namespace pg
 
             reset();
             EXPECT_EQ(exporter::staleReason(exe, {libA, libB}, headers), "");
+            EXPECT_EQ(exporter::staleReason(exe, {libA, libB}, {}), "");
 
             // A library rebuilt, the executable not relinked
             std::filesystem::last_write_time(libA, at(4));
-            EXPECT_EQ(exporter::staleReason(exe, {libA, libB}, headers), stale);
+            EXPECT_EQ(exporter::staleReason(exe, {libA, libB}, {}), stale);
 
-            // A header newer than the newest library, each kind and depth
-            for (const auto& path : {header, inc, hpp})
+            // A header newer than the newest library, each one listed
+            for (const auto& path : headers)
             {
                 reset();
                 std::filesystem::last_write_time(path, at(2) + std::chrono::minutes(1));
@@ -691,14 +694,80 @@ namespace pg
             std::filesystem::last_write_time(header, at(1) + std::chrono::minutes(1));
             EXPECT_EQ(exporter::staleReason(exe, {libA, libB}, headers), "");
 
-            // A source file is not a header: the libraries' own build answers for it
-            reset();
-            std::filesystem::last_write_time(source, at(5));
-            EXPECT_EQ(exporter::staleReason(exe, {libA, libB}, headers), "");
-
             // A library missing: nothing to link against
             reset();
             EXPECT_EQ(exporter::staleReason(exe, {libA, scratch.dir / "gone.a"}, headers), stale);
+        }
+
+        // Only the headers the export's compile read count: an unrelated one, newer, does not
+        TEST(ExportStale, OnlyTheListedHeaders)
+        {
+            Scratch scratch;
+            const auto exe = scratch.dir / "PgCompilerBootstrap";
+            const auto lib = scratch.dir / "lib.a";
+            const auto read = scratch.dir / "Engine" / "ECS" / "entitysystem.h";
+            const auto unrelated = scratch.dir / "Engine" / "UI" / "button.h";
+
+            for (const auto& path : {exe, lib, read, unrelated})
+                write(path, "x");
+
+            const auto base = std::filesystem::file_time_type::clock::now() - std::chrono::hours(10);
+
+            std::filesystem::last_write_time(read, base);
+            std::filesystem::last_write_time(lib, base + std::chrono::hours(1));
+            std::filesystem::last_write_time(exe, base + std::chrono::hours(2));
+            std::filesystem::last_write_time(unrelated, base + std::chrono::hours(3));
+
+            EXPECT_EQ(exporter::staleReason(exe, {lib}, {read}), "");
+
+            std::filesystem::last_write_time(read, base + std::chrono::hours(3));
+
+            EXPECT_EQ(exporter::staleReason(exe, {lib}, {read}), "the engine changed since PgCompilerBootstrap was built: run make PgCompilerBootstrap");
+        }
+
+        // A make rule as gcc -MMD writes it: the object, the source, then the headers; continued lines,
+        // escaped spaces
+        TEST(ExportStale, ReadsADepfile)
+        {
+            const auto headers = exporter::depfileHeaders(
+                "/tmp/pg_export_1_0/payload.o: /tmp/pg_export_1_0/payload.cpp \\\n"
+                " /src/Engine/Helpers/scripthost.h /src/Engine/Compiler/vm.h \\\n"
+                " /src/Engine/with\\ space.h\n"
+                "\n"
+                "/src/Engine/Helpers/scripthost.h:\n");
+
+            const std::vector<std::filesystem::path> expected = {"/src/Engine/Helpers/scripthost.h", "/src/Engine/Compiler/vm.h", "/src/Engine/with space.h"};
+
+            EXPECT_EQ(headers, expected);
+        }
+
+        // A header the compile read, newer than the libraries: refused before the link, nothing written
+        TEST(Export, StaleHeaderInTheCompileRefuses)
+        {
+            Scratch scratch;
+            const auto fresh = scratch.dir / "fresh.h";
+            const auto compiler = scratch.dir / "fakecxx";
+
+            write(scratch.dir / "s.pg", "print(1)\n");
+            write(fresh, "// newer than every library\n");
+
+            // Compiles nothing: writes the object and a depfile naming fresh.h
+            write(compiler,
+                "#!/bin/sh\n"
+                "dep=\"\"; obj=\"\"\n"
+                "while [ $# -gt 0 ]; do case \"$1\" in -MF) dep=\"$2\"; shift;; -o) obj=\"$2\"; shift;; esac; shift; done\n"
+                "if [ -n \"$dep\" ]; then printf '%s: x.cpp %s\\n' \"$obj\" \"" + fresh.string() + "\" > \"$dep\"; fi\n"
+                ": > \"$obj\"\n");
+            std::filesystem::permissions(compiler, std::filesystem::perms::owner_exec, std::filesystem::perm_options::add);
+
+            const auto before = exportDirs();
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {}, {{"PG_EXPORT_CXX", compiler.string()}});
+            const auto text = exported.out + exported.err;
+
+            EXPECT_EQ(exported.code, 1) << text;
+            EXPECT_NE(text.find("the engine changed since PgCompilerBootstrap was built: run make PgCompilerBootstrap"), std::string::npos) << text;
+            EXPECT_FALSE(std::filesystem::exists(scratch.dir / "prog"));
+            EXPECT_EQ(exportDirs(), before);
         }
     }
 }

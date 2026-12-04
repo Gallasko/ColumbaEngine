@@ -646,9 +646,6 @@ ${PG_EXPORT_FLAG_LINES}                \"-I$<JOIN:$<TARGET_PROPERTY:ColumbaEngin
             const char* const linkFlags[] = {\"-pthread\", \"-static-libstdc++\", \"-static-libgcc\", nullptr};
 
             const char* const genNatives = \"${CMAKE_SOURCE_DIR}/tools/gen_natives.pg\";
-
-            // The headers the payload compiles with: one newer than the libraries refuses the export
-            const char* const engineHeaders = \"${CMAKE_SOURCE_DIR}/src/Engine\";
         }
     }
 }
