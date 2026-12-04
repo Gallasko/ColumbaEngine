@@ -30,7 +30,7 @@ The behaviour stays the same and every optimization stays.
   - **Fallback to instruction 0:** `findInstructionIndex`, `resolveJumpTargets` and the fused-branch fixup fall back to instruction 0.
   - **`gen_vm_ops.pg` exit status and `ERROR_QUIET`:** the generator exits 0 on a bad spec, and `regen_vm_ops_stage0.cmake` runs it with `ERROR_QUIET`.
 
-  A helper that unifies code around one of these keeps the buggy behaviour, and a `// Case study:` comment is not added (the later plan writes those).
+  These are left alone by default. When a task's cleanup leads to a better fix for one of them (user 2026-12-05: "if there is a better fix don't hesitate"), take it, in its own commit with a test that fails before and passes after. Record it in `/docs/superpowers/specs/2026-12-05-readability-case-studies.md` (create on first use). The record has: the bug, the symptom a user would see, how it was found, the fix, and the files changed. That record is the case study the later plan turns into docs.
 - **Idempotence** (`/src/Engine/Compiler/ast/analysis/summaries.cpp:763-931`, `ProgramEffects::idempotent`) is not touched: the user has not decided.
 - **Comments are plain ASCII:** `-`, `->`, `x`, `...`, `=>`. They state the present rule: no "legacy", "now", "old", "phase N", "Task N", "(much faster!)", dates or user quotes.
 - **Split a function only when the result reads better.** A complicated function may stay long. Each split names the steps it creates, and the commit says why it reads better.
@@ -48,10 +48,7 @@ The behaviour stays the same and every optimization stays.
   - outputs by reference
   - indented `case`
   - project includes first
-- **Builds** go in `/release`.
-  - **If the user builds:** hand them the `!` command.
-  - **If the user allows it:** run `make -j4 <targets>` from `/release`.
-  - Never use a bare `-j`.
+- **Builds:** run them yourself in `/release`, with `make -j4 <targets>` from `/release` (the user allowed this for this plan). Never use a bare `-j` or more than 4 jobs.
 
 ## Review Focus
 
