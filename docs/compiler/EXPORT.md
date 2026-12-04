@@ -59,6 +59,37 @@ It writes nothing and exits 1 when:
 
 If the C++ compiler or the linker fails, the export prints its output and the name of a `pg_export_*` directory in the temporary directory. The files stay there to look into (`payload.cpp`, `natives.cpp`, their `.o` and `.d`). On success the directory is deleted.
 
+## Seeing the steps
+
+`--temp <dir>` writes the intermediate files in `<dir>` instead of a `pg_export_*` directory, and keeps them whether the export worked or not:
+
+- `program.pgc`: the compiled program, the bytes the executable embeds. `PgCompilerBootstrap <dir>/program.pgc` runs it (its natives as bytecode);
+- `natives.sz`: the typed AST of each `native fun`, what `tools/gen_natives.pg` reads;
+- `natives.cpp`: the C++ written for the natives (only when there are some);
+- `payload.cpp`: the program as a byte array and the `main` of the executable;
+- the `.o` and `.d` of each, and `program`, the linked executable before it is copied to `<out>`.
+
+`<dir>` is created if missing. It must be new, empty, or one an export used before (it holds a `.pg_export` file); each export first removes the files the one before left. A directory with other files in it is refused, as the export would overwrite them.
+
+`--verbose` prints each step once it ended, with its time, and under it the command it ran, so a step can be run again by hand:
+
+```
+./PgCompilerBootstrap --export /tmp/day2 --temp /tmp/day2-build --verbose part2.pg
+export: read part2.pg, 384 tokens (0 ms)
+export: compiled at O3 into /tmp/day2-build/program.pgc, 2904 bytes (1 ms)
+export: wrote the typed natives into /tmp/day2-build/natives.sz: C++ for getDist (0 ms)
+export: wrote /tmp/day2-build/payload.cpp, embedding the 2904 bytes of program.pgc (0 ms)
+export: generated the natives' C++ into /tmp/day2-build/natives.cpp (268 ms)
+    /…/release/PgCompilerBootstrap /…/tools/gen_natives.pg /tmp/day2-build/natives.sz /tmp/day2-build/natives.cpp export
+export: compiled payload.cpp into /tmp/day2-build/payload.o (1598 ms)
+    /usr/bin/c++ -std=c++17 …
+…
+Exported /tmp/day2
+The intermediate files are in /tmp/day2-build
+```
+
+Both go with `--export` only: alone they are refused.
+
 Replacing an existing `<out>` is safe: the new executable is copied next to it and renamed over it, so a failure leaves the old one as it was, and an old one that is running can be replaced.
 
 ## Settings

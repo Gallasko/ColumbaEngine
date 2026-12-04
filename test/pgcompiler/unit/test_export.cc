@@ -643,6 +643,163 @@ namespace pg
             EXPECT_EQ(kept, source);
         }
 
+        TEST(Export, TempKeepsTheIntermediates)
+        {
+            Scratch scratch;
+            const auto temp = scratch.dir / "build" / "steps";
+
+            write(scratch.dir / "s.pg", "native fun twice(x: int): int\n{\n    return x * 2\n}\nprint(twice(21))\n");
+
+            const auto before = exportDirs();
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {"--temp", temp.string()});
+            const auto text = exported.out + exported.err;
+
+            ASSERT_EQ(exported.code, 0) << text;
+            EXPECT_EQ(exportDirs(), before);
+            EXPECT_NE(text.find("The intermediate files are in " + temp.string()), std::string::npos) << text;
+
+            for (const char* name : {"program.pgc", "natives.sz", "natives.cpp", "payload.cpp", "payload.o", "natives.o", "program"})
+                EXPECT_TRUE(std::filesystem::exists(temp / name)) << name;
+
+            std::ifstream in(temp / "natives.cpp");
+            const std::string natives((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+
+            EXPECT_NE(natives.find("twice"), std::string::npos) << natives;
+
+            // The kept .pgc is the program: the CLI runs it
+            const auto run = runCli(temp / "program.pgc", {});
+
+            EXPECT_NE(withoutLogs(run.out).find("42\n"), std::string::npos) << run.out << run.err;
+        }
+
+        TEST(Export, TempIsReusedWithoutItsOldFiles)
+        {
+            Scratch scratch;
+            const auto temp = scratch.dir / "steps";
+
+            write(scratch.dir / "a.pg", "native fun twice(x: int): int\n{\n    return x * 2\n}\nprint(twice(21))\n");
+            write(scratch.dir / "b.pg", "print(7)\n");
+
+            const auto first = exportScript(scratch.dir / "a.pg", scratch.dir / "prog", {"--temp", temp.string()});
+            ASSERT_EQ(first.code, 0) << first.out << first.err;
+            ASSERT_TRUE(std::filesystem::exists(temp / "natives.cpp"));
+
+            const auto second = exportScript(scratch.dir / "b.pg", scratch.dir / "prog", {"--temp", temp.string()});
+            ASSERT_EQ(second.code, 0) << second.out << second.err;
+
+            // b has no native: the natives a left are gone, not built into b
+            EXPECT_FALSE(std::filesystem::exists(temp / "natives.cpp"));
+            EXPECT_FALSE(std::filesystem::exists(temp / "natives.o"));
+
+            const auto run = runExe(scratch.dir / "prog", {}, scratch.dir, {});
+
+            EXPECT_EQ(run.out.rfind("7\n", 0), 0u) << run.out << run.err;
+            EXPECT_EQ(run.out.find("42"), std::string::npos) << run.out << run.err;
+        }
+
+        TEST(Export, TempRefusesADirectoryWithOtherFiles)
+        {
+            Scratch scratch;
+            const auto temp = scratch.dir / "mine";
+
+            write(scratch.dir / "s.pg", "print(1)\n");
+            write(temp / "program", "not an export's\n");
+
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {"--temp", temp.string()});
+            const auto text = withoutBanner(exported.out + exported.err);
+
+            EXPECT_EQ(exported.code, 1) << text;
+            EXPECT_NE(text.find("has other files in it"), std::string::npos) << text;
+            EXPECT_EQ(std::count(text.begin(), text.end(), '\n'), 1) << text;
+            EXPECT_FALSE(std::filesystem::exists(scratch.dir / "prog"));
+
+            std::ifstream in(temp / "program");
+            const std::string kept((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+
+            EXPECT_EQ(kept, "not an export's\n");
+        }
+
+        TEST(Export, TempKeptOnAFailedCompile)
+        {
+            Scratch scratch;
+            const auto temp = scratch.dir / "steps";
+
+            write(scratch.dir / "s.pg", "print(1)\n");
+
+            const auto before = exportDirs();
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {"--temp", temp.string()}, {{"PG_EXPORT_CXX", "/bin/false"}});
+
+            EXPECT_EQ(exported.code, 1) << exported.out << exported.err;
+            EXPECT_NE((exported.out + exported.err).find(temp.string()), std::string::npos) << exported.out << exported.err;
+            EXPECT_TRUE(std::filesystem::exists(temp / "payload.cpp"));
+            EXPECT_EQ(exportDirs(), before);
+        }
+
+        TEST(Export, TempAndVerboseNeedAnExport)
+        {
+            Scratch scratch;
+
+            write(scratch.dir / "s.pg", "print(12345)\n");
+
+            const std::vector<std::vector<std::string>> argvs = {
+                {bootstrap().string(), "--temp", (scratch.dir / "t").string(), (scratch.dir / "s.pg").string()},
+                {bootstrap().string(), "--verbose", (scratch.dir / "s.pg").string()},
+                {bootstrap().string(), "--verbose"},
+                {bootstrap().string(), "--export", (scratch.dir / "prog").string(), (scratch.dir / "s.pg").string(), "--temp"}};
+
+            for (const auto& argv : argvs)
+            {
+                const auto run = process::run(argv, {});
+                const auto text = withoutBanner(run.out + run.err);
+
+                EXPECT_EQ(run.code, 1) << text;
+                EXPECT_NE(text.find("--temp"), std::string::npos) << text;
+                EXPECT_EQ(std::count(text.begin(), text.end(), '\n'), 1) << text;
+                EXPECT_EQ(text.find("12345"), std::string::npos) << text;
+                EXPECT_FALSE(std::filesystem::exists(scratch.dir / "t"));
+                EXPECT_FALSE(std::filesystem::exists(scratch.dir / "prog"));
+            }
+        }
+
+        TEST(Export, VerboseListsTheSteps)
+        {
+            Scratch scratch;
+
+            write(scratch.dir / "s.pg", "native fun twice(x: int): int\n{\n    return x * 2\n}\nprint(twice(21))\n");
+
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {"--verbose"});
+            const auto text = exported.out + exported.err;
+
+            ASSERT_EQ(exported.code, 0) << text;
+
+            // In the order they ran, each before the next
+            const std::vector<std::string> steps = {
+                "export: read ", "export: compiled at O3 into ", "program.pgc, ", "export: wrote the typed natives into ", "C++ for twice",
+                "export: wrote ", "payload.cpp, embedding the ", "export: generated the natives' C++ into ", "gen_natives.pg",
+                "export: compiled payload.cpp into ", "export: compiled natives.cpp into ", "export: the engine libraries are newer than the ",
+                "export: linked ", "export: copied it to " + (scratch.dir / "prog").string(), "Exported "};
+
+            size_t at = 0;
+
+            for (const auto& step : steps)
+            {
+                const auto found = text.find(step, at);
+
+                ASSERT_NE(found, std::string::npos) << "'" << step << "' after " << at << " in:\n" << text;
+                at = found + step.size();
+            }
+
+            // Without --verbose, none of it
+            const auto quiet = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {});
+
+            EXPECT_EQ((quiet.out + quiet.err).find("export: "), std::string::npos) << quiet.out;
+        }
+
+        TEST(ExportCommandText, QuotesWhatAShellWouldSplit)
+        {
+            EXPECT_EQ(exporter::commandText({"c++", "-O3", "a b.cpp", "it's", ""}), "c++ -O3 'a b.cpp' 'it'\\''s' ''");
+        }
+
         // The stale check on a tree of its own: exe, libs and headers with the times set
         TEST(ExportStale, ComparesTheTimes)
         {

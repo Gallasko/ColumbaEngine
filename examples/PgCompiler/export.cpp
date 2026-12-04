@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -21,6 +22,17 @@ namespace pg
     {
         namespace
         {
+            // Every file an export writes in its directory, and the one that marks a --temp directory as an export's
+            const char* const exportFiles[] = {"program.pgc", "natives.sz", "natives.cpp", "natives.o", "natives.d",
+                                               "payload.cpp", "payload.o", "payload.d", "program", nullptr};
+            const char* const marker = ".pg_export";
+
+            void step(const Request& request, const std::string& what, const std::vector<std::string>& command = {})
+            {
+                if (request.steps)
+                    request.steps->done(what, command);
+            }
+
             // A C++ string literal of text: quotes and backslashes escaped, any other byte outside
             // printable ASCII as three octal digits (a fourth digit can't extend it)
             std::string cppLiteral(const std::string& text)
@@ -71,6 +83,90 @@ namespace pg
 
                 return 1;
             }
+        }
+
+        void Steps::done(const std::string& what, const std::vector<std::string>& command)
+        {
+            const auto now = std::chrono::steady_clock::now();
+            const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - last).count();
+            last = now;
+
+            if (not on)
+                return;
+
+            std::cout << "export: " << what << " (" << ms << " ms)" << std::endl;
+
+            if (not command.empty())
+                std::cout << "    " << commandText(command) << std::endl;
+        }
+
+        std::string commandText(const std::vector<std::string>& command)
+        {
+            std::string text;
+
+            for (const auto& arg : command)
+            {
+                const bool plain = not arg.empty() and std::all_of(arg.begin(), arg.end(), [](char c) {
+                    return std::isalnum(static_cast<unsigned char>(c)) or std::string("_./=+:,@%-").find(c) != std::string::npos;
+                });
+
+                if (not text.empty())
+                    text += ' ';
+
+                if (plain)
+                    text += arg;
+                else
+                {
+                    // A quote inside closes the quoting, adds an escaped one and opens it again
+                    text += '\'';
+
+                    for (const char c : arg)
+                        text += c == '\'' ? std::string("'\\''") : std::string(1, c);
+
+                    text += '\'';
+                }
+            }
+
+            return text;
+        }
+
+        std::string tempDirRefusal(const std::filesystem::path& dir)
+        {
+            std::error_code error;
+
+            if (not std::filesystem::exists(dir, error))
+                return "";
+
+            if (not std::filesystem::is_directory(dir, error))
+                return "--temp " + dir.string() + " is not a directory";
+
+            if (std::filesystem::exists(dir / marker, error))
+                return "";
+
+            const bool empty = std::filesystem::is_empty(dir, error);
+
+            if (error)
+                return "--temp " + dir.string() + ": " + error.message();
+
+            if (not empty)
+                return "--temp " + dir.string() + " has other files in it: give a new or empty directory (an export would overwrite them)";
+
+            return "";
+        }
+
+        void prepareTempDir(const std::filesystem::path& dir)
+        {
+            std::filesystem::create_directories(dir);
+
+            // An earlier export's files would pass for this one's: a program.pgc read as this program, a natives.cpp built
+            for (const char* const* name = exportFiles; *name; ++name)
+                std::filesystem::remove(dir / *name);
+
+            std::ofstream out(dir / marker, std::ios::trunc);
+            out << "PgCompilerBootstrap --export --temp: its files are rewritten by each export\n";
+
+            if (not out)
+                throw std::filesystem::filesystem_error("could not write", dir / marker, std::make_error_code(std::errc::io_error));
         }
 
         std::filesystem::path makeTempDir()
@@ -281,6 +377,8 @@ namespace pg
                     return failed(request.dir, "could not write " + payload.string());
             }
 
+            step(request, "wrote " + payload.string() + ", embedding the " + std::to_string(bytecode.size()) + " bytes of program.pgc");
+
             std::vector<std::filesystem::path> sources = {payload};
 
             const bool hasCompiledNatives = std::any_of(request.outcomes.begin(), request.outcomes.end(),
@@ -296,7 +394,8 @@ namespace pg
                     return failed(request.dir, "could not find the running executable: " + self.message());
 
                 const auto natives = request.dir / "natives.cpp";
-                const auto generated = process::run({exe.string(), toolchain::genNatives, (request.dir / "natives.sz").string(), natives.string(), "export"}, {});
+                const std::vector<std::string> generator = {exe.string(), toolchain::genNatives, (request.dir / "natives.sz").string(), natives.string(), "export"};
+                const auto generated = process::run(generator, {});
 
                 if (generated.code != 0 or not std::filesystem::exists(natives))
                 {
@@ -304,6 +403,8 @@ namespace pg
                     printOutput(generated.err);
                     return failed(request.dir, "the natives generator exited with " + std::to_string(generated.code));
                 }
+
+                step(request, "generated the natives' C++ into " + natives.string(), generator);
 
                 sources.push_back(natives);
             }
@@ -318,7 +419,8 @@ namespace pg
                 object.replace_extension(".o");
                 depfile.replace_extension(".d");
 
-                const auto compiled = process::run(compileCommand(source, object, depfile), {});
+                const auto command = compileCommand(source, object, depfile);
+                const auto compiled = process::run(command, {});
 
                 if (compiled.code != 0)
                 {
@@ -326,6 +428,8 @@ namespace pg
                     printOutput(compiled.err);
                     return failed(request.dir, "the compiler exited with " + std::to_string(compiled.code));
                 }
+
+                step(request, "compiled " + source.filename().string() + " into " + object.string(), command);
 
                 objects.push_back(object);
 
@@ -340,15 +444,20 @@ namespace pg
             if (const auto stale = staleReason(headers); not stale.empty())
             {
                 std::error_code ignored;
-                std::filesystem::remove_all(request.dir, ignored);
+
+                if (not request.keepDir)
+                    std::filesystem::remove_all(request.dir, ignored);
 
                 std::cout << stale << std::endl;
                 return 1;
             }
 
+            step(request, "the engine libraries are newer than the " + std::to_string(headers.size()) + " headers the compile read");
+
             // Linked inside the directory, then copied: a failed link leaves an earlier <out> as it was
             const auto linked = request.dir / "program";
-            const auto build = process::run(linkCommand(objects, linked.string()), {});
+            const auto link = linkCommand(objects, linked.string());
+            const auto build = process::run(link, {});
 
             if (build.code != 0)
             {
@@ -356,6 +465,8 @@ namespace pg
                 printOutput(build.err);
                 return failed(request.dir, "the linker exited with " + std::to_string(build.code));
             }
+
+            step(request, "linked " + linked.string(), link);
 
             // Next to <out>, then renamed over it: <out> is the old program or the new one, never half of one,
             // and a running old program is replaced, not written into
@@ -375,9 +486,15 @@ namespace pg
                 return failed(request.dir, "could not write " + request.output + ": " + error.message());
             }
 
-            std::filesystem::remove_all(request.dir, error);
+            step(request, "copied it to " + request.output);
+
+            if (not request.keepDir)
+                std::filesystem::remove_all(request.dir, error);
 
             std::cout << "Exported " << request.output << std::endl;
+
+            if (request.keepDir)
+                std::cout << "The intermediate files are in " << request.dir.string() << std::endl;
 
             // Last, where they are seen: each is a native running as bytecode
             for (const auto& outcome : request.outcomes)

@@ -33,6 +33,9 @@ private:
     std::string typedNativesFile;  // --typed-natives: where each native fun's typed AST is written (.sz), the compile only
     std::string exportFile;  // --export: where the standalone executable is written (PgCompilerBootstrap only)
     bool exportWithoutFile = false;  // --export last on the line: refused, not taken as absent
+    std::string tempDir;  // --temp: the export's intermediate files go there and are kept
+    bool tempWithoutDir = false;  // --temp last on the line: refused
+    bool needVerbose = false;  // --verbose: each step of the export, its time and its command
     pg::VmOptimizationLevel optimizationLevel = pg::VmOptimizationLevel::O3;
     int m_exitCode = 0;  // 1 only for an --export that wrote nothing: a plain run exits 0
     int m_argc;
