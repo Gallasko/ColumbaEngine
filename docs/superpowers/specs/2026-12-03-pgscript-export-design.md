@@ -25,7 +25,7 @@ doesn't need any other external tool (standalone)". Command-line scripts come fi
    own banner line ("8 bytes per Value…") and log lines. That covers runtime errors, the order of
    output, and `getArg`.
 4. **As fast as it can be.** The program is compiled at O3 once, when it is exported. Every
-   `native fun` runs as its compiled C++. Nothing is lexed, parsed or optimized when `<out>` starts.
+   `native fun` the C++ writer can handle runs as its compiled C++. Nothing is lexed, parsed or optimized when `<out>` starts.
 5. **Quick export.** Exporting a script like the AoC 2026 day 2 takes seconds, not a full engine
    build.
 
@@ -45,9 +45,9 @@ doesn't need any other external tool (standalone)". Command-line scripts come fi
 - **An exported program that behaves differently from the CLI run.** A difference in output or in an
   error message is a bug, as it is for typed natives.
 - **A native that quietly falls back to the interpreter.** Two cases, two rules:
-  - A `native fun` the compiler leaves interpreted (a body the C++ writer can't handle, which today
-    only logs "native fun 'f' stays interpreted", or any export below O3) is **exported anyway, with a
-    warning** (user, 2026-12-04). The export ends by listing every `native fun` that stays
+  - A `native fun` the compiler leaves interpreted (a body the C++ writer can't handle, such as an
+    `import` inside it, which today only logs "native fun 'f' stays interpreted") is **exported
+    anyway, with a warning** (user, 2026-12-04). The export ends by listing every `native fun` that stays
     interpreted and why, one line each, after the executable's path, so it is the last thing read.
   - A native whose C++ was generated but that the executable doesn't register is a bug in the
     pipeline, never expected: the executable refuses to start and names it.
@@ -78,7 +78,7 @@ Picked by the user, 2026-12-03: **A**.
   natives, then either compiles a `.pg` or loads a `.pgc` with `VM::interpretFromBytecodeFile`.
 - `--typed-natives <file>` writes the typed AST of each `native fun` (`.sz`). `tools/gen_natives.pg
   <typed.sz> <out.cpp> <stem>` turns it into C++ that registers each native in `AotRegistry` by
-  `(name, hash)` when the program starts. A define of a native fun compiled at O3 carries its hash,
+  `(name, hash)` when the program starts. A define of a native fun that typed carries its hash,
   and `OP_Native_Or_Closure` swaps in the registered C++ when the define runs. A `.pgc` keeps those
   opcodes, so a loaded `.pgc` gets its natives too.
 - A `.pgc` is self-contained except for native modules. Imported `.pg` files are compiled into the
@@ -95,19 +95,19 @@ Picked by the user, 2026-12-03: **A**.
 PgCompilerBootstrap [-O0|-O1|-O2|-O3] --export <out> script.pg
 ```
 
-- The level defaults to O3 for an export. A `native fun` needs O3 to carry its hash, so at a lower
-  level its natives are not compiled; the export still succeeds and lists them as interpreted (see
-  the anti-goals).
-- Both CLI binaries share `application.cpp`, so `PgCompiler` gets the flag too. An export always links
-  the minimal engine, whichever binary ran it. So the export compiles the script in a VM set up
-  exactly as the exported host sets one up, never in the running binary's own VM. A module the
-  executable won't have (`random`, `ui`… from the full engine) is then a compile error at export
-  time, not a warning in the executable (my call).
+- The level defaults to O3, as for a run. A `native fun` types and gets its hash at every level
+  (checked 2026-12-04: the day 2 script's native is written at O0 and O2 too), but an O3-only fact
+  can be what lets one type, so O3 compiles the most natives.
+- Only `PgCompilerBootstrap` exports. `PgCompiler` shares `application.cpp` but links the full engine,
+  whose VM has modules the exported program won't (`random`, `ui`…), so a script could compile there
+  and fail in the executable. It refuses `--export` and names `PgCompilerBootstrap` (my call, which
+  replaces "compile in a VM set up like the host": the bootstrap's VM is that VM).
 - Steps:
   1. Compile `script.pg` at the chosen level. This gives the `.pgc` bytes and, if the program has
      natives, the typed natives `.sz`. Both are written to a temporary directory.
-  2. If there are natives, run `gen_natives.pg` in a fresh VM in the same process, with the same
-     arguments the CMake step gives it, to write `natives.cpp`.
+  2. If there are natives, run `gen_natives.pg` with the same arguments the CMake step gives it, to
+     write `natives.cpp`. The exporter runs it as a child process of itself (`/proc/self/exe`), so the
+     generator's VM shares nothing with the compile's (my call).
   3. Write `payload.cpp`: the `.pgc` bytes as an array, the script's file name, and a list of the
      `(name, hash)` of every native whose C++ was generated (the ones left interpreted carry no hash
      and are not in it).
@@ -129,10 +129,9 @@ the CLI binaries and every exported executable link. It holds:
 `osmodule.cpp` and `process.cpp` move into it. They stay out of the engine libraries, as now: a game
 cannot run a command.
 
-The VM gets `interpretFromBytecode(const char* data, size_t size, const std::string& name)`, the
-in-memory twin of `interpretFromBytecodeFile` (same import replay, same execution). Deserializing
-from a buffer probably reuses what `deserializeCachedBytecode` already does. That is left to the
-builder.
+Running `.pgc` bytes from memory already exists: `VM::interpretFromCachedBytecode(bytes, argCount,
+scriptName)` deserializes, replays the native imports and runs, as `interpretFromBytecodeFile` does
+for a file. The host uses it.
 
 ### The exported executable
 
@@ -178,9 +177,9 @@ The exporter needs those libraries built. The CMake target for `PgCompilerBootst
   to the builder, but the test must fail when a native falls back.
 - **Failures.** A compile error in the script, a typed-natives refusal, and a failing C++ compiler each
   leave no `<out>`, exit non-zero and say why.
-- **Interpreted natives.** A `native fun` the C++ writer can't handle, and an export at O2 of a script
-  with natives, each produce an `<out>` that gives the same output, and the export's last lines name
-  each function left interpreted.
+- **Interpreted natives.** A `native fun` the C++ writer can't handle (an `import` in its body)
+  produces an `<out>` that gives the same output, and the export's last lines name the function and
+  the reason.
 - **Speed.** The AoC 2026 day 2 part 2 and the three AOT benchmark loops, exported vs run by the CLI,
   reported once (not a test).
 
@@ -196,6 +195,5 @@ The exporter needs those libraries built. The CMake target for `PgCompilerBootst
 
 - How the `.pgc` bytes are embedded (a C array, or `.incbin`, if large programs make the array slow to
   compile).
-- Reading a `.pgc` from memory, and whether it shares code with `deserializeCachedBytecode`.
 - How a test observes that the natives ran.
 - Names of files, functions and the temporary directory.
