@@ -275,6 +275,16 @@ namespace pg
     const DecodedInstruction* op_debug_print_decoded(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_import_decoded(VM* vm, const DecodedInstruction& instr);
 
+    // What became of a native fun that typed clean (TypeInferencePass): compiled (hash set) or left
+    // interpreted (hash empty, the reason and its line)
+    struct NativeOutcome
+    {
+        std::string name;
+        std::string hash;
+        std::string reason;
+        int line = 0;
+    };
+
     struct VM
     {
         VM();
@@ -1393,6 +1403,9 @@ namespace pg
         // Each native fun that checked clean, its typed AST as a Native object in .sz text, hash written in
         // (TypeInferencePass): the CLI writes them with --typed-natives (aot/typed_sz.h)
         std::vector<std::string> typedNatives;
+
+        // What became of each of them, in the same order: compiled (hash set) or left interpreted
+        std::vector<NativeOutcome> nativeOutcomes;
 
         // The module file being compiled from source while the script imports it; empty for the script itself
         std::string compilingModule;

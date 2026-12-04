@@ -30,6 +30,7 @@ namespace pg
             {
                 InterpretResult result;
                 std::vector<std::string> natives;  // vm.typedNatives
+                std::vector<NativeOutcome> outcomes;  // vm.nativeOutcomes
                 std::string output;
                 std::string error;
             };
@@ -46,6 +47,7 @@ namespace pg
                 Compiled out;
                 out.result = vm.interpretFromText(source);
                 out.natives = vm.typedNatives;
+                out.outcomes = vm.nativeOutcomes;
                 out.output = vm.testOutput;
                 return out;
             }
@@ -141,6 +143,24 @@ namespace pg
 
                 return find((*functions[0])["body"]);
             }
+        }
+
+        TEST(TypedSz, OutcomesNameCompiledAndInterpreted)
+        {
+            // An import in a native fun's body has no typed AST form: it stays interpreted
+            const Compiled c = compile(std::string(SumSquares) +
+                                       "native fun g(x: int): int\n{\n    import \"math\"\n    return x + 1\n}\nprint(g(1))\n");
+            ASSERT_EQ(c.result, InterpretResult::OK);
+            ASSERT_EQ(c.outcomes.size(), 2u);
+
+            EXPECT_EQ(c.outcomes[0].name, "sumSquares");
+            EXPECT_EQ(c.outcomes[0].hash, hashIn(c.natives[0]));
+            EXPECT_TRUE(c.outcomes[0].reason.empty());
+
+            EXPECT_EQ(c.outcomes[1].name, "g");
+            EXPECT_TRUE(c.outcomes[1].hash.empty());
+            EXPECT_NE(c.outcomes[1].reason.find("has no typed AST form"), std::string::npos);
+            EXPECT_EQ(c.outcomes[1].line, 16);  // the import's line
         }
 
         TEST(TypedSz, SumSquaresIsWritten)

@@ -522,11 +522,18 @@ namespace pg
                 f->nativeHash = aot::hashOf(aot::typedNative(*programTypes, *f));
 
                 if (vm)
+                {
                     vm->typedNatives.push_back(aot::typedNative(*programTypes, *f, f->nativeHash));
+                    vm->nativeOutcomes.push_back({f->name.text, f->nativeHash, "", static_cast<int>(f->name.line)});
+                }
             }
             catch (const aot::Unwritable& e)
             {
                 f->nativeHash.clear();
+
+                if (vm)
+                    vm->nativeOutcomes.push_back({f->name.text, "", e.what(), e.line});
+
                 LOG_WARNING("TypeInferencePass", file << ":" << e.line << ": native fun '" << f->name.text << "' stays interpreted: " << e.what());
             }
         }
