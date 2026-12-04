@@ -570,6 +570,20 @@ if(NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
     # For minimal builds, we don't need SDL2 at all - just GLM for math types
     target_link_libraries(ColumbaEngineMinimal PUBLIC glm)
 
+    # The script run path shared by the command-line tools and the exported programs. It links no
+    # engine library: each consumer links its own after it, so the full and minimal engines never
+    # meet in one link. The os module is built into the command-line tools only, never into an engine
+    # library a game links: a game cannot run a command by construction
+    add_library(PgScriptHost STATIC
+        src/Engine/Helpers/scripthost.cpp
+        src/Engine/Helpers/osmodule.cpp
+        src/Engine/Helpers/process.cpp
+    )
+
+    target_include_directories(PgScriptHost PUBLIC
+        $<TARGET_PROPERTY:ColumbaEngineMinimal,INTERFACE_INCLUDE_DIRECTORIES>
+    )
+
     # ===============================================
     # BOOTSTRAP COMPILER EXECUTABLE
     # ===============================================
@@ -578,10 +592,6 @@ if(NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
     add_executable(PgCompilerBootstrap
         examples/PgCompiler/main.cpp
         examples/PgCompiler/application.cpp
-        # The os module is built into the command-line tools only, never into an engine library a
-        # game links: a game cannot run a command by construction
-        src/Engine/Helpers/osmodule.cpp
-        src/Engine/Helpers/process.cpp
         examples/PgCompiler/constant_uniformity_pass.cpp
     )
 
@@ -590,7 +600,7 @@ if(NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
     target_include_directories(PgCompilerBootstrap PUBLIC examples/PgCompiler)
 
     # Link against minimal engine (no rendering, no generated components)
-    target_link_libraries(PgCompilerBootstrap PRIVATE ColumbaEngineMinimal)
+    target_link_libraries(PgCompilerBootstrap PRIVATE PgScriptHost ColumbaEngineMinimal)
 
     message(STATUS "Bootstrap compiler 'PgCompilerBootstrap' created (links to minimal engine)")
 
@@ -1745,12 +1755,10 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
 
         target_sources(PgCompiler PRIVATE
             examples/PgCompiler/application.cpp
-            src/Engine/Helpers/osmodule.cpp
-            src/Engine/Helpers/process.cpp
             examples/PgCompiler/constant_uniformity_pass.cpp
         )
 
-        target_link_libraries(PgCompiler PRIVATE ColumbaEngine)
+        target_link_libraries(PgCompiler PRIVATE PgScriptHost ColumbaEngine)
 
         ###
 
@@ -2118,6 +2126,8 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/pgcompiler/unit/test_aot.cc
             test/pgcompiler/unit/test_os_module.cc
             test/pgcompiler/unit/test_process.cc
+            test/pgcompiler/unit/test_script_host.cc
+            src/Engine/Helpers/scripthost.cpp
             test/pgcompiler/unit/test_number_natives.cc
             test/pgcompiler/unit/test_native_specs.cc
             test/pgcompiler/fixtures/native_spec_check.cpp

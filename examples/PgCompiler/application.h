@@ -2,6 +2,7 @@
 #define APPLICATION_H
 
 #include "ECS/entitysystem.h"
+#include "Helpers/scripthost.h"
 
 class CompilerApp
 {
@@ -17,6 +18,8 @@ public:
     void runFile(bool needCompile = true);
 
 private:
+    pg::host::Options hostOptions() const;
+
     std::string fileName;
     bool profilingEnabled;
     bool needCompileOnly = false;

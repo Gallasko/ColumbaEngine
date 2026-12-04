@@ -13,7 +13,7 @@
 
 #include "Compiler/vm.h"
 #include "Compiler/compiler.h"
-#include "Helpers/osmodule.h"
+#include "Helpers/scripthost.h"
 #include "Compiler/aot/typed_sz.h"
 
 #include <fstream>
@@ -131,58 +131,28 @@ namespace {
     }
 }
 
-Value nativeLogInfo(VM* vm, int argCount, Value* args)
-{
-    if (argCount != 1) {
-        throw std::runtime_error("logInfo expects exactly one argument");
-    }
-
-    if (IS_STRING(args[0]))
-    {
-        LOG_INFO("DOM", vm->asString(args[0]));
-    }
-    else if (IS_INT(args[0]))
-    {
-        LOG_INFO("DOM", AS_INT(args[0]));
-    }
-    else if (IS_BOOL(args[0]))
-    {
-        LOG_INFO("DOM", AS_BOOL(args[0]));
-    }
-    else if (IS_DOUBLE(args[0]))
-    {
-        LOG_INFO("DOM", AS_DOUBLE(args[0]));
-    }
-    else
-    {
-        LOG_INFO("DOM", "Unsupported type for logInfo");
-    }
-
-    return makeBoolValue(true);
-}
-
 CompilerApp::CompilerApp(const std::string &fileName, bool enableProfiling, int argc, char** argv)
     : fileName(fileName), profilingEnabled(enableProfiling), m_argc(argc), m_argv(argv)
 {
     LOG_THIS_MEMBER(DOM);
 }
 
+host::Options CompilerApp::hostOptions() const
+{
+    host::Options options;
+    options.level = optimizationLevel;
+    options.profiling = profilingEnabled;
+
+    // getArg reads the raw argv, flags included
+    for (int i = 0; i < m_argc; i++)
+        options.args.push_back(m_argv[i]);
+
+    return options;
+}
+
 void CompilerApp::setLoggerSink()
 {
     LOG_THIS_MEMBER(DOM);
-
-    auto terminalSink = std::shared_ptr<pg::Logger::LogSink>(pg::Logger::registerSink<pg::TerminalSink>());
-
-    auto* sink = dynamic_cast<pg::TerminalSink*>(terminalSink.get());
-    if (sink)
-    {
-        sink->setVerboseInfo(false);  // Disable verbose info (domain, file, function)
-    }
-
-    terminalSink->addFilter("log", new pg::Logger::LogSink::FilterLogLevel(pg::Logger::InfoLevel::log));
-    terminalSink->addFilter("mile", new pg::Logger::LogSink::FilterLogLevel(pg::Logger::InfoLevel::mile));
-    terminalSink->addFilter("test", new pg::Logger::LogSink::FilterLogLevel(pg::Logger::InfoLevel::test));
-    terminalSink->addFilter("warn", new pg::Logger::LogSink::FilterLogLevel(pg::Logger::InfoLevel::warning));
 
     bool needInfo = false;
     for (int i = 1; i < m_argc; i++)
@@ -236,8 +206,7 @@ void CompilerApp::setLoggerSink()
         }
     }
 
-    if (not needInfo)
-        terminalSink->addFilter("info", new pg::Logger::LogSink::FilterLogLevel(pg::Logger::InfoLevel::info));
+    host::setLogSink(needInfo);
 }
 
 CompilerApp::~CompilerApp()
@@ -271,59 +240,12 @@ void CompilerApp::runREPL()
     int braceDepth = 0;
 
     EntitySystem ecs;
-    // ecs.setVMOptimizationLevel(VmOptimizationLevel::O0);
 
     setLoggerSink();
 
     std::unique_ptr<VM> vm(new VM());
 
-    if (profilingEnabled)
-    {
-        vm->enableProfiling();
-    }
-
-    ecs.setupVm(*vm);
-    // Commands, the environment and folders: for tools run from the command line, never for games
-    vm->addNativeModule("os", OsModule{});
-    // vm->addOptimizationPass(std::make_unique<ConstantUniformityPass>());
-    // vm->addOptimizationPass(std::make_unique<LongJumpOptimizationPass>());
-    // vm->addOptimizationPass(std::make_unique<RemoveDefGetGlobalRedunduncy>());
-
-    // vm->enableBytecodeOptimization();
-    // vm->enableOptimizationDebugging();
-
-    // vm->addNativeModule("math", MathModule());
-
-    // Register command-line argument access functions
-    vm->defineNative("getArg", [this](VM* vm, int argCount, Value* args) -> Value {
-        if (argCount != 1)
-        {
-            throw std::runtime_error("getArg expects exactly 1 argument (index)");
-        }
-
-        if (not IS_INT(args[0]))
-        {
-            throw std::runtime_error("getArg expects an integer argument");
-        }
-
-        int64_t index = AS_INT(args[0]);
-
-        if (index < 0 or index >= m_argc)
-        {
-            return vm->createString("");
-        }
-
-        return vm->createString(m_argv[index]);
-    });
-
-    vm->defineNative("getArgCount", [this](VM*, int argCount, Value*) -> Value {
-        if (argCount != 0)
-        {
-            throw std::runtime_error("getArgCount expects no arguments");
-        }
-
-        return makeIntValue(m_argc);
-    });
+    host::setupVm(ecs, *vm, hostOptions());
 
     std::cout << "PgCompiler REPL - Enter 'exit' to quit\n";
     std::cout << "> ";
@@ -391,51 +313,9 @@ void CompilerApp::runFile(bool needCompile)
 
     EntitySystem ecs;
 
-    ecs.setVMOptimizationLevel(optimizationLevel);
-
     std::unique_ptr<VM> vm(new VM());
 
-    if (profilingEnabled)
-    {
-        vm->enableProfiling();
-    }
-
-    ecs.setupVm(*vm);
-    // Commands, the environment and folders: for tools run from the command line, never for games
-    vm->addNativeModule("os", OsModule{});
-
-    vm->defineNative("log", nativeLogInfo);
-
-    // Register command-line argument access functions
-    vm->defineNative("getArg", [this](VM* vmArg, int argCount, Value* args) -> Value {
-        if (argCount != 1)
-        {
-            throw std::runtime_error("getArg expects exactly 1 argument (index)");
-        }
-
-        if (not IS_INT(args[0]))
-        {
-            throw std::runtime_error("getArg expects an integer argument");
-        }
-
-        int64_t index = AS_INT(args[0]);
-
-        if (index < 0 or index >= m_argc)
-        {
-            return vmArg->createString("");
-        }
-
-        return vmArg->createString(m_argv[index]);
-    });
-
-    vm->defineNative("getArgCount", [this](VM*, int argCount, Value*) -> Value {
-        if (argCount != 0)
-        {
-            throw std::runtime_error("getArgCount expects no arguments");
-        }
-
-        return makeIntValue(m_argc);
-    });
+    host::setupVm(ecs, *vm, hostOptions());
 
     InterpretResult result;
 
@@ -515,22 +395,5 @@ void CompilerApp::runFile(bool needCompile)
         vm->printAllFunctionsBytecodeWithPerformance();
     }
 
-    switch (result)
-    {
-        case InterpretResult::OK:
-            LOG_INFO(DOM, "File executed successfully");
-
-            // LOG_INFO(DOM, "Results: " << vm->testOutput);
-            std::cout << vm->testOutput << std::endl;
-
-            break;
-        case InterpretResult::COMPILE_ERROR:
-            LOG_ERROR(DOM, "Compile error occurred");
-            break;
-        case InterpretResult::RUNTIME_ERROR:
-            // What ran before the error still printed
-            std::cout << vm->testOutput << std::endl;
-            LOG_ERROR(DOM, "Runtime error occurred");
-            break;
-    }
+    host::report(*vm, result);
 }
