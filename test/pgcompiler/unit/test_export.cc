@@ -6,8 +6,10 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <set>
 #include <sstream>
 #include <string>
@@ -136,7 +138,7 @@ namespace pg
         TEST(ExportPayload, ListsOnlyTheCompiledNatives)
         {
             const std::string text = exporter::payloadSource({'P'}, "s.pg", VmOptimizationLevel::O3,
-                {{"fast", "0123456789abcdef", "", 1}, {"slow", "", "has no typed AST form", 2}});
+                {{"fast", "0123456789abcdef", "", 1, "s.pg"}, {"slow", "", "has no typed AST form", 2, "s.pg"}});
 
             EXPECT_NE(text.find("\"fast\", \"0123456789abcdef\""), std::string::npos) << text;
             EXPECT_EQ(text.find("\"slow\""), std::string::npos) << text;
@@ -303,7 +305,7 @@ namespace pg
             const std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
             ASSERT_FALSE(bytes.empty());
 
-            write(scratch.dir / "payload.cpp", exporter::payloadSource(bytes, "s.pg", VmOptimizationLevel::O3, {{"ghost", "0123456789abcdef", "", 1}}));
+            write(scratch.dir / "payload.cpp", exporter::payloadSource(bytes, "s.pg", VmOptimizationLevel::O3, {{"ghost", "0123456789abcdef", "", 1, "s.pg"}}));
 
             const auto built = process::run(exporter::compileCommand({scratch.dir / "payload.cpp"}, (scratch.dir / "prog").string()), {});
             ASSERT_EQ(built.code, 0) << built.out << built.err;
@@ -512,6 +514,191 @@ namespace pg
             for (const auto& dir : exportDirs())
                 if (not before.count(dir))
                     std::filesystem::remove_all(dir);
+        }
+
+        TEST(Export, MissingScriptIsRefused)
+        {
+            Scratch scratch;
+
+            const auto before = exportDirs();
+            const auto exported = exportScript(scratch.dir / "missing.pg", scratch.dir / "prog", {});
+            const auto text = withoutBanner(exported.out + exported.err);
+
+            EXPECT_EQ(exported.code, 1) << text;
+            EXPECT_NE(text.find("cannot read " + (scratch.dir / "missing.pg").string()), std::string::npos) << text;
+            EXPECT_EQ(std::count(text.begin(), text.end(), '\n'), 1) << text;
+            EXPECT_FALSE(std::filesystem::exists(scratch.dir / "prog"));
+            EXPECT_EQ(exportDirs(), before);
+        }
+
+        TEST(Export, EmptyScriptExports)
+        {
+            Scratch scratch;
+
+            write(scratch.dir / "s.pg", "");
+
+            const auto before = exportDirs();
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {});
+            ASSERT_EQ(exported.code, 0) << exported.out << exported.err;
+            EXPECT_EQ(exportDirs(), before);
+
+            const auto run = runExe(scratch.dir / "prog", {}, scratch.dir, {});
+
+            EXPECT_EQ(run.code, 0) << run.out << run.err;
+            EXPECT_EQ(withoutLogs(run.out).find_first_not_of("\n"), std::string::npos) << run.out;
+        }
+
+        TEST(Export, ModuleFromBytecodeIsNamed)
+        {
+            Scratch scratch;
+            const auto sub = scratch.dir / "sub";
+
+            write(sub / "lib.pg", "native fun inc(x: int): int\n{\n    return x + 1\n}\n");
+            write(sub / "main.pg", "import \"lib\"\nprint(inc(41))\n");
+
+            const auto compiled = process::run({bootstrap().string(), "-c", "-o", (sub / "lib.pgc").string(), (sub / "lib.pg").string()}, {});
+            ASSERT_EQ(compiled.code, 0) << compiled.out << compiled.err;
+            ASSERT_TRUE(std::filesystem::exists(sub / "lib.pgc"));
+
+            const auto exported = exportScript(sub / "main.pg", scratch.dir / "prog", {});
+            ASSERT_EQ(exported.code, 0) << exported.out << exported.err;
+
+            const std::string out = exported.out + exported.err;
+            const auto warning = out.find("module 'lib' was loaded from " + (sub / "lib.pgc").string() + ": its native funs stay interpreted (delete the .pgc to compile them)");
+
+            ASSERT_NE(warning, std::string::npos) << out;
+            EXPECT_GT(warning, out.find("Exported"));
+
+            const auto run = runExe(scratch.dir / "prog", {}, scratch.dir, {});
+
+            EXPECT_EQ(run.code, 0) << run.out << run.err;
+            EXPECT_EQ(withoutLogs(run.out).rfind("42\n", 0), 0u) << run.out;
+        }
+
+        TEST(Export, InterpretedNativeInAModuleNamesItsFile)
+        {
+            Scratch scratch;
+
+            write(scratch.dir / "lib.pg", "native fun g(x: int): int\n{\n    import \"math\"\n    return x + 1\n}\n");
+            write(scratch.dir / "main.pg", "import \"lib\"\nprint(g(1))\n");
+
+            const auto exported = exportScript(scratch.dir / "main.pg", scratch.dir / "prog", {});
+            ASSERT_EQ(exported.code, 0) << exported.out << exported.err;
+
+            const std::string out = exported.out + exported.err;
+            const auto warning = out.find("native fun 'g' stays interpreted (");
+            ASSERT_NE(warning, std::string::npos) << out;
+
+            const std::string line = out.substr(warning, out.find('\n', warning) - warning);
+
+            EXPECT_NE(line.find((scratch.dir / "lib.pg").string() + ":"), std::string::npos) << line;
+            EXPECT_EQ(line.find("main.pg"), std::string::npos) << line;
+        }
+
+        TEST(Export, NeedsAnOutputFile)
+        {
+            Scratch scratch;
+
+            write(scratch.dir / "s.pg", "print(12345)\n");
+
+            const std::vector<std::vector<std::string>> argvs = {
+                {bootstrap().string(), (scratch.dir / "s.pg").string(), "--export"},
+                {bootstrap().string(), "--export"}};
+
+            for (const auto& argv : argvs)
+            {
+                // An empty stdin: a REPL would end with "Goodbye!"
+                const auto run = process::run(argv, {});
+                const auto text = withoutBanner(run.out + run.err);
+
+                EXPECT_EQ(run.code, 1) << text;
+                EXPECT_NE(text.find("--export needs an output file"), std::string::npos) << text;
+                EXPECT_EQ(std::count(text.begin(), text.end(), '\n'), 1) << text;
+                EXPECT_EQ(text.find("12345"), std::string::npos) << text;
+                EXPECT_EQ(text.find("REPL"), std::string::npos) << text;
+            }
+        }
+
+        TEST(Export, OutputIsTheScript)
+        {
+            Scratch scratch;
+            const std::string source = "print(1)\n";
+
+            write(scratch.dir / "s.pg", source);
+
+            const auto before = exportDirs();
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "." / "s.pg", {});
+            const auto text = withoutBanner(exported.out + exported.err);
+
+            EXPECT_EQ(exported.code, 1) << text;
+            EXPECT_EQ(std::count(text.begin(), text.end(), '\n'), 1) << text;
+            EXPECT_EQ(exportDirs(), before);
+
+            std::ifstream in(scratch.dir / "s.pg");
+            const std::string kept((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+
+            EXPECT_EQ(kept, source);
+        }
+
+        // The stale check on a tree of its own: exe, libs and headers with the times set
+        TEST(ExportStale, ComparesTheTimes)
+        {
+            Scratch scratch;
+            const auto exe = scratch.dir / "PgCompilerBootstrap";
+            const auto libA = scratch.dir / "libA.a";
+            const auto libB = scratch.dir / "libB.a";
+            const auto headers = scratch.dir / "Engine";
+            const auto header = headers / "Compiler" / "vm.h";
+            const auto inc = headers / "Compiler" / "generated" / "ops.inc";
+            const auto hpp = headers / "Helpers" / "x.hpp";
+            const auto source = headers / "Compiler" / "vm.cpp";
+
+            for (const auto& path : {exe, libA, libB, header, inc, hpp, source})
+                write(path, "x");
+
+            const auto base = std::filesystem::file_time_type::clock::now() - std::chrono::hours(10);
+            const auto at = [&base](int hours) { return base + std::chrono::hours(hours); };
+
+            // Headers, then libraries, then the executable: current
+            auto reset = [&]() {
+                for (const auto& path : {header, inc, hpp, source})
+                    std::filesystem::last_write_time(path, at(0));
+
+                std::filesystem::last_write_time(libA, at(1));
+                std::filesystem::last_write_time(libB, at(2));
+                std::filesystem::last_write_time(exe, at(3));
+            };
+
+            const std::string stale = "the engine changed since PgCompilerBootstrap was built: run make PgCompilerBootstrap";
+
+            reset();
+            EXPECT_EQ(exporter::staleReason(exe, {libA, libB}, headers), "");
+
+            // A library rebuilt, the executable not relinked
+            std::filesystem::last_write_time(libA, at(4));
+            EXPECT_EQ(exporter::staleReason(exe, {libA, libB}, headers), stale);
+
+            // A header newer than the newest library, each kind and depth
+            for (const auto& path : {header, inc, hpp})
+            {
+                reset();
+                std::filesystem::last_write_time(path, at(2) + std::chrono::minutes(1));
+                EXPECT_EQ(exporter::staleReason(exe, {libA, libB}, headers), stale) << path;
+            }
+
+            // Between the two libraries: older than the newest, current
+            reset();
+            std::filesystem::last_write_time(header, at(1) + std::chrono::minutes(1));
+            EXPECT_EQ(exporter::staleReason(exe, {libA, libB}, headers), "");
+
+            // A source file is not a header: the libraries' own build answers for it
+            reset();
+            std::filesystem::last_write_time(source, at(5));
+            EXPECT_EQ(exporter::staleReason(exe, {libA, libB}, headers), "");
+
+            // A library missing: nothing to link against
+            reset();
+            EXPECT_EQ(exporter::staleReason(exe, {libA, scratch.dir / "gone.a"}, headers), stale);
         }
     }
 }

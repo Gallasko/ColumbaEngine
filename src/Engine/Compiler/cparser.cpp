@@ -1557,6 +1557,8 @@ namespace pg
 
                 std::cout << "Loaded compiled module '" + moduleName + "' from " << compiledFileName << std::endl;
 
+                vm->modulesFromBytecode.emplace_back(moduleName, compiledFileName);
+
                 // Wrap the deserialized chunk in a script function
                 Value funcValue = vm->createFunction();
                 ObjFunction* funcObj = vm->asFunction(funcValue);

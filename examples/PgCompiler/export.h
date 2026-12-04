@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace pg
@@ -24,6 +25,7 @@ namespace pg
             VmOptimizationLevel level;
             std::filesystem::path dir;           // the temporary directory: program.pgc and natives.sz are in it
             std::vector<NativeOutcome> outcomes; // vm.nativeOutcomes
+            std::vector<std::pair<std::string, std::string>> modulesFromBytecode; // vm.modulesFromBytecode
         };
 
         // A fresh temporary directory, temp_directory_path()/"pg_export_<pid>_<n>"
@@ -36,6 +38,14 @@ namespace pg
 
         // The recorded toolchain's command line compiling and linking sources into output (PG_EXPORT_CXX applied)
         std::vector<std::string> compileCommand(const std::vector<std::filesystem::path>& sources, const std::string& output);
+
+        // "" when exe was linked after every lib and every header (.h, .hpp, .inc) under headerDir is older
+        // than the newest lib; otherwise the line telling to rebuild PgCompilerBootstrap. A lib missing is stale
+        std::string staleReason(const std::filesystem::path& exe, const std::vector<std::filesystem::path>& libs,
+                                const std::filesystem::path& headerDir);
+
+        // This executable, its recorded libraries and the engine's headers (pg_export_toolchain.h)
+        std::string staleReason();
 
         // Writes request.output from request.dir. 0: written, the temp dir removed, "Exported <output>" printed.
         // 1: what failed printed (the compiler's own output included), the temp dir kept and its path printed

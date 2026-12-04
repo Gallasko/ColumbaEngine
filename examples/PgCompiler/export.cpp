@@ -11,6 +11,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <set>
 #include <sstream>
 #include <system_error>
 
@@ -51,6 +52,15 @@ namespace pg
             {
                 for (; *list; ++list)
                     to.push_back(*list);
+            }
+
+            // A child's output as it came, ended by a newline: the lines after it start on their own
+            void printOutput(const std::string& text)
+            {
+                std::cout << text;
+
+                if (not text.empty() and text.back() != '\n')
+                    std::cout << '\n';
             }
 
             // Kept for the user to look into: the reason, then where everything is
@@ -134,14 +144,73 @@ namespace pg
             return command;
         }
 
+        std::string staleReason(const std::filesystem::path& exe, const std::vector<std::filesystem::path>& libs,
+                                const std::filesystem::path& headerDir)
+        {
+            const std::string stale = "the engine changed since PgCompilerBootstrap was built: run make PgCompilerBootstrap";
+
+            std::error_code error;
+            const auto built = std::filesystem::last_write_time(exe, error);
+
+            if (error)
+                return stale;
+
+            auto newestLib = std::filesystem::file_time_type::min();
+
+            for (const auto& lib : libs)
+            {
+                const auto time = std::filesystem::last_write_time(lib, error);
+
+                if (error or time > built)
+                    return stale;
+
+                newestLib = std::max(newestLib, time);
+            }
+
+            // One walk: a header edited since the libraries were built would compile the payload against
+            // another layout than the one it links with
+            std::filesystem::recursive_directory_iterator it(headerDir, std::filesystem::directory_options::skip_permission_denied, error);
+
+            for (; not error and it != std::filesystem::recursive_directory_iterator(); it.increment(error))
+            {
+                const auto extension = it->path().extension();
+
+                if (extension != ".h" and extension != ".hpp" and extension != ".inc")
+                    continue;
+
+                std::error_code ignored;
+
+                if (it->is_regular_file(ignored) and it->last_write_time(ignored) > newestLib)
+                    return stale;
+            }
+
+            return "";
+        }
+
+        std::string staleReason()
+        {
+            std::vector<std::filesystem::path> libs;
+
+            for (const char* const* lib = toolchain::linkInputs; *lib; ++lib)
+                libs.push_back(*lib);
+
+            return staleReason("/proc/self/exe", libs, toolchain::engineHeaders);
+        }
+
         int exportProgram(const Request& request)
         {
-            std::ifstream in(request.dir / "program.pgc", std::ios::binary);
+            // A compile that wrote nothing compiled no statement: the program is empty, and runs as such
+            std::vector<char> bytecode;
 
-            if (not in)
-                return failed(request.dir, "no compiled program in " + (request.dir / "program.pgc").string());
+            if (std::filesystem::exists(request.dir / "program.pgc"))
+            {
+                std::ifstream in(request.dir / "program.pgc", std::ios::binary);
 
-            const std::vector<char> bytecode((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                if (not in)
+                    return failed(request.dir, "could not read " + (request.dir / "program.pgc").string());
+
+                bytecode.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            }
 
             const auto payload = request.dir / "payload.cpp";
 
@@ -172,7 +241,8 @@ namespace pg
 
                 if (generated.code != 0 or not std::filesystem::exists(natives))
                 {
-                    std::cout << generated.out << generated.err;
+                    printOutput(generated.out);
+                    printOutput(generated.err);
                     return failed(request.dir, "the natives generator exited with " + std::to_string(generated.code));
                 }
 
@@ -185,7 +255,8 @@ namespace pg
 
             if (build.code != 0)
             {
-                std::cout << build.out << build.err;
+                printOutput(build.out);
+                printOutput(build.err);
                 return failed(request.dir, "the compiler exited with " + std::to_string(build.code));
             }
 
@@ -214,7 +285,15 @@ namespace pg
             // Last, where they are seen: each is a native running as bytecode
             for (const auto& outcome : request.outcomes)
                 if (outcome.hash.empty())
-                    std::cout << "native fun '" << outcome.name << "' stays interpreted (" << request.script << ":" << outcome.line << ": " << outcome.reason << ")" << std::endl;
+                    std::cout << "native fun '" << outcome.name << "' stays interpreted (" << (outcome.file.empty() ? request.script : outcome.file)
+                              << ":" << outcome.line << ": " << outcome.reason << ")" << std::endl;
+
+            // A module read from its .pgc brought no typed AST: none of its natives is in the list above
+            std::set<std::string> named;
+
+            for (const auto& [name, file] : request.modulesFromBytecode)
+                if (named.insert(file).second)
+                    std::cout << "module '" << name << "' was loaded from " << file << ": its native funs stay interpreted (delete the .pgc to compile them)" << std::endl;
 
             return 0;
         }

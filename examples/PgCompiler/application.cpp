@@ -203,9 +203,12 @@ void CompilerApp::setLoggerSink()
             typedNativesFile = m_argv[++i];
             needCompileOnly = true;
         }
-        else if (arg == "--export" and i + 1 < m_argc)
+        else if (arg == "--export")
         {
-            exportFile = m_argv[++i];
+            if (i + 1 < m_argc)
+                exportFile = m_argv[++i];
+            else
+                exportWithoutFile = true;
         }
         else if (arg == "-O0")
         {
@@ -329,7 +332,7 @@ void CompilerApp::runREPL()
 
 bool CompilerApp::exportRefused([[maybe_unused]] bool fromSource)
 {
-    if (exportFile.empty())
+    if (exportFile.empty() and not exportWithoutFile)
         return false;
 
     m_exitCode = 1;
@@ -339,7 +342,11 @@ bool CompilerApp::exportRefused([[maybe_unused]] bool fromSource)
     std::cout << "--export is PgCompilerBootstrap's: its VM is the one an exported program has" << std::endl;
     return true;
 #else
-    if (fileName.empty())
+    std::error_code ignored;
+
+    if (exportWithoutFile)
+        std::cout << "--export needs an output file: PgCompilerBootstrap --export <file> script.pg" << std::endl;
+    else if (fileName.empty())
         std::cout << "--export needs a script: PgCompilerBootstrap --export <file> script.pg" << std::endl;
     else if (not fromSource)
         std::cout << "--export takes a .pg script, not the compiled " << fileName << std::endl;
@@ -349,14 +356,21 @@ bool CompilerApp::exportRefused([[maybe_unused]] bool fromSource)
         std::cout << "--export writes an executable: it can't be combined with --output (-o)" << std::endl;
     else if (not typedNativesFile.empty())
         std::cout << "--export writes an executable: it can't be combined with --typed-natives" << std::endl;
+    else if (not std::filesystem::is_regular_file(fileName, ignored) or not std::ifstream(fileName))
+        std::cout << "cannot read " << fileName << std::endl;
+    else if (std::filesystem::exists(exportFile, ignored) and std::filesystem::equivalent(exportFile, fileName, ignored))
+        std::cout << "--export " << exportFile << " is the script: it would be overwritten" << std::endl;
+    else if (auto parent = std::filesystem::path(exportFile).parent_path(); not parent.empty() and not std::filesystem::is_directory(parent, ignored))
+        std::cout << "--export " << exportFile << ": the directory " << parent.string() << " does not exist" << std::endl;
     else
     {
-        auto parent = std::filesystem::path(exportFile).parent_path();
+        // Last: what the payload compiles against must be what this executable and its libraries were built from
+        const auto stale = exporter::staleReason();
 
-        if (parent.empty() or std::filesystem::is_directory(parent))
+        if (stale.empty())
             return false;
 
-        std::cout << "--export " << exportFile << ": the directory " << parent.string() << " does not exist" << std::endl;
+        std::cout << stale << std::endl;
     }
 
     return true;
@@ -454,7 +468,7 @@ void CompilerApp::runFile(bool needCompile)
 
                 writeTypedNatives(*vm, (dir / "natives.sz").string());
 
-                m_exitCode = exporter::exportProgram({fileName, exportFile, optimizationLevel, dir, vm->nativeOutcomes});
+                m_exitCode = exporter::exportProgram({fileName, exportFile, optimizationLevel, dir, vm->nativeOutcomes, vm->modulesFromBytecode});
             }
             catch (const std::exception& e)
             {

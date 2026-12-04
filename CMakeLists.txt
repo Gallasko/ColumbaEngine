@@ -609,7 +609,8 @@ if(NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
     # What --export compiles a payload and links it with (examples/PgCompiler/export.cpp). The tree's
     # own flags as they are: -DPROFILE or -DPG_AUTO_CONVERT_EVENTS_TO_STANDARD change EntitySystem's
     # layout, so the payload must see the headers as the libraries it links were built
-    separate_arguments(PG_EXPORT_COMPILE_FLAGS UNIX_COMMAND "${CMAKE_CXX_FLAGS}")
+    string(TOUPPER "${CMAKE_BUILD_TYPE}" PG_EXPORT_CONFIG)
+    separate_arguments(PG_EXPORT_COMPILE_FLAGS UNIX_COMMAND "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${PG_EXPORT_CONFIG}}")
     list(APPEND PG_EXPORT_COMPILE_FLAGS ${CMAKE_CXX17_EXTENSION_COMPILE_OPTION} -DPG_MINIMAL_BUILD)
 
     set(PG_EXPORT_FLAG_LINES "")
@@ -645,6 +646,9 @@ ${PG_EXPORT_FLAG_LINES}                \"-I$<JOIN:$<TARGET_PROPERTY:ColumbaEngin
             const char* const linkFlags[] = {\"-pthread\", \"-static-libstdc++\", \"-static-libgcc\", nullptr};
 
             const char* const genNatives = \"${CMAKE_SOURCE_DIR}/tools/gen_natives.pg\";
+
+            // The headers the payload compiles with: one newer than the libraries refuses the export
+            const char* const engineHeaders = \"${CMAKE_SOURCE_DIR}/src/Engine\";
         }
     }
 }
@@ -2202,6 +2206,9 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         # target_compile_definitions(test_compiler PRIVATE DEBUG_CHECK_STACK)
         target_compile_definitions(test_compiler PRIVATE IN_PGCOMPILER_TESTS_BUILD)
         target_compile_definitions(test_compiler PRIVATE PG_SOURCE_DIR="${CMAKE_SOURCE_DIR}")   # tests reading the repo's samples
+
+        # The export tests run the CLI: never a stale one
+        add_dependencies(test_compiler PgCompilerBootstrap)
 
         # Copy test script files to build directory, emptied first: a script removed from the source
         # must not stay there (the differential test runs every .pg it finds, with its old .pgc)

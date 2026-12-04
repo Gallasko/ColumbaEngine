@@ -487,7 +487,9 @@ namespace pg
         typedStatements = statements;
         programTypes = std::make_unique<ProgramTypes>(vm, ast::readProgram(vm, statements), &typedStatements);
 
-        const std::string file = vm and not vm->currentFileName.empty() ? vm->currentFileName : "<script>";
+        // An imported module's natives are typed while the script compiles: the module is their file
+        const std::string file = not vm ? "<script>" : not vm->compilingModule.empty() ? vm->compilingModule
+                               : not vm->currentFileName.empty() ? vm->currentFileName : "<script>";
 
         // Each native fun with what it reaches: the specializations typed while typing it (one reached
         // by an earlier native fun was checked under that one)
@@ -524,7 +526,7 @@ namespace pg
                 if (vm)
                 {
                     vm->typedNatives.push_back(aot::typedNative(*programTypes, *f, f->nativeHash));
-                    vm->nativeOutcomes.push_back({f->name.text, f->nativeHash, "", static_cast<int>(f->name.line)});
+                    vm->nativeOutcomes.push_back({f->name.text, f->nativeHash, "", static_cast<int>(f->name.line), file});
                 }
             }
             catch (const aot::Unwritable& e)
@@ -532,7 +534,7 @@ namespace pg
                 f->nativeHash.clear();
 
                 if (vm)
-                    vm->nativeOutcomes.push_back({f->name.text, "", e.what(), e.line});
+                    vm->nativeOutcomes.push_back({f->name.text, "", e.what(), e.line, file});
 
                 LOG_WARNING("TypeInferencePass", file << ":" << e.line << ": native fun '" << f->name.text << "' stays interpreted: " << e.what());
             }

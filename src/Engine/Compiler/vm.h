@@ -277,13 +277,14 @@ namespace pg
     const DecodedInstruction* op_import_decoded(VM* vm, const DecodedInstruction& instr);
 
     // What became of a native fun that typed clean (TypeInferencePass): compiled (hash set) or left
-    // interpreted (hash empty, the reason and its line)
+    // interpreted (hash empty, the reason and its line in file, the script or the module it is in)
     struct NativeOutcome
     {
         std::string name;
         std::string hash;
         std::string reason;
         int line = 0;
+        std::string file;
     };
 
     struct VM
@@ -1426,6 +1427,10 @@ namespace pg
 
         // What became of each of them, in the same order: compiled (hash set) or left interpreted
         std::vector<NativeOutcome> nativeOutcomes;
+
+        // Each module an import read from its .pgc, not compiled: its name and the file. Its native funs
+        // have no typed AST, they run as bytecode (an export says so)
+        std::vector<std::pair<std::string, std::string>> modulesFromBytecode;
 
         // The module file being compiled from source while the script imports it; empty for the script itself
         std::string compilingModule;
