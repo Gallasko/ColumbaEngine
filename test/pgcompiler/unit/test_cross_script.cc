@@ -1,6 +1,7 @@
 #include "gtest/gtest.h"
 
 #include "Compiler/vm.h"
+#include "Compiler/chunk_serializer.h"
 #include "ECS/entitysystem.h"
 
 #include "Interpreter/lexer.h"
@@ -8,6 +9,7 @@
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -352,6 +354,28 @@ namespace pg
                 ASSERT_EQ(vm.interpretFromText(callsOfTheMakers), InterpretResult::OK);
                 EXPECT_EQ(vm.testOutput, makersPrinted) << "at O" << static_cast<int>(level);
             }
+        }
+
+        // Bytecode holding the import opcode no compiler emits any more is refused, not run: it made
+        // closures over the functions of a VM of its own
+        TEST(CrossScriptBytecode, TheLegacyImportOpcodeIsRefused)
+        {
+            VM vm;
+
+            Chunk chunk;
+            chunk.addConstant(vm.createString("a_module"), 1);
+            chunk.addCode(OpCode::OP_Import, 1);
+            chunk.addCode(OpCode::OP_None, 1);
+            chunk.addCode(OpCode::OP_Return, 1);
+
+            std::ostringstream out(std::ios::binary);
+            ASSERT_TRUE(ChunkSerializer::serialize(chunk, out, &vm));
+
+            const std::string text = out.str();
+            const std::vector<char> bytes(text.begin(), text.end());
+
+            EXPECT_EQ(vm.interpretFromCachedBytecode(bytes, 0, "legacy"), InterpretResult::RUNTIME_ERROR);
+            EXPECT_EQ(vm.frameCount, 0);
         }
 
         // A prepared script run many times, or prepared, run and cleaned up again and again: the functions

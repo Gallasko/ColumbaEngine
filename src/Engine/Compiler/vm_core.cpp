@@ -1497,104 +1497,12 @@ namespace pg
     // Module Operations
     // ========================================================================
 
-    // op_import builds an external VM and replays interpret — no per-
-    // instruction operands to extract.
-    const DecodedInstruction* op_import_decoded(VM* vm, const DecodedInstruction& instr)
+    // An import made by this opcode once, from bytecode only (the compilers have long emitted the
+    // module's own function instead): it ran the module in a VM of its own and copied its globals
+    // over, closures naming that VM's functions. Bytecode that still holds it is refused
+    const DecodedInstruction* op_import_decoded(VM* vm, const DecodedInstruction&)
     {
-#ifdef DEBUG_CHECK_STACK
-        if (vm->stack.empty())
-        {
-            vm->runtimeError("Stack underflow on import.");
-            vm->vm_return(InterpretResult::RUNTIME_ERROR);
-            return nullptr;
-        }
-#endif
-        // Pop the module name from the stack
-        auto moduleNameValue = vm->pop();
-
-        // Convert to string
-        if (not IS_STRING(moduleNameValue))
-        {
-            vm->releaseAndDelete(moduleNameValue);
-            vm->runtimeError("Import module name must be a string.");
-            vm->vm_return(InterpretResult::RUNTIME_ERROR);
-            return nullptr;
-        }
-
-        std::string moduleName = vm->asString(moduleNameValue);
-        vm->releaseAndDelete(moduleNameValue);
-
-        // TODO: Implement the full import logic:
-        // 1. Check for moduleName.pgc in cache
-        // 2. If not found, check for moduleName.pg in folder paths
-        // 3. If found, compile and cache
-        // 4. If not found, check for native module
-        // 5. Load module exports into global scope
-
-        // For now, just log that we're importing
-        LOG_INFO("VM", "Import requested for module: " << moduleName);
-
-        VM importerVm;
-        importerVm.interpretFromFile(moduleName + ".pg", false, moduleName + ".pgc");
-
-        for (const auto& [globalName, slot] : importerVm.globalSlots)
-        {
-            const Value srcValue = importerVm.globalCells[slot];
-            if (IS_UNDEFINED(srcValue))
-                continue;
-
-            // Skip special globals
-            if (globalName == "__Table")
-            {
-                continue;
-            }
-            else if (IS_INT(srcValue) or IS_BOOL(srcValue) or IS_DOUBLE(srcValue) or IS_NONE(srcValue))
-            {
-                LOG_INFO("VM", "Importing primitive global: " << globalName);
-                // Primitives can be copied directly
-                vm->defineGlobal(globalName, srcValue);
-            }
-            else if (IS_FUNC(srcValue))
-            {
-                LOG_INFO("VM", "Importing function global: " << globalName);
-                // Functions need to be converted to closures in the current VM
-                ObjFunction* func = importerVm.asFunction(srcValue);
-                Value closureVal = vm->createClosure(func);
-                vm->defineGlobal(globalName, closureVal);
-            }
-            else if (IS_CLOSURE(srcValue))
-            {
-                LOG_INFO("VM", "Importing closure global: " << globalName);
-                // Closures need to be recreated in the current VM
-                Closure* closure = importerVm.asClosure(srcValue);
-                for (size_t i = 0; i < closure->upvalues.size(); i++)
-                {
-                    vm->createUpvalue(closure->upvalues[i]->location);
-                }
-                Value newClosureVal = vm->createClosure(closure->function);
-                vm->defineGlobal(globalName, newClosureVal);
-            }
-            else if (IS_STRING(srcValue))
-            {
-                LOG_INFO("VM", "Importing string global: " << globalName);
-                // Strings need to be recreated in the current VM
-                std::string str = importerVm.asString(srcValue);
-                Value newStrVal = vm->createString(str);
-                vm->defineGlobal(globalName, newStrVal);
-            }
-            else
-            {
-                LOG_INFO("VM", "Importing global '" << globalName << "' of unsupported type: " << valueTypeName(srcValue));
-            }
-
-            LOG_INFO("VM", "Importing global: " << globalName);
-        }
-
-        for (const auto& [globalName, slot] : vm->globalSlots)
-        {
-            LOG_INFO("VM", "Post-import global: " << globalName);
-        }
-        return &instr + 1;
+        return vm->raiseError("This bytecode imports with an opcode no longer run (OP_Import): compile the script again");
     }
 
     void VM::printAllFunctionsBytecodeWithPerformance()
