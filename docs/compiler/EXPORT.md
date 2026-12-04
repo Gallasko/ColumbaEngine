@@ -74,4 +74,6 @@ After editing the engine, rebuild `PgCompilerBootstrap` (`make PgCompilerBootstr
 
 ```
 the engine changed since PgCompilerBootstrap was built: run make PgCompilerBootstrap
-``` The executable itself has no such need; it links the C++ runtime statically (`-static-libstdc++ -static-libgcc`) and can be copied to another Linux machine with a compatible libc.
+```
+
+The executable itself has no such need; it links the C++ runtime statically (`-static-libstdc++ -static-libgcc`) and can be copied to another Linux machine with a compatible libc.
