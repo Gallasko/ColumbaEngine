@@ -921,6 +921,49 @@ namespace pg
                         return std::nullopt;
                     }
 
+                    // An argument whose entries (WritesElements) or fields (WritesFields, AddsFields) the
+                    // native writes, with no placement saying what into it: what its parameter's elements
+                    // may be, its variables bound as the call binds them. pop's `[T]` is the list's own
+                    // elements, nothing new; `[any]` is anything
+                    void writtenWithNoPlacement(const NativeShape& shape, const std::vector<Type>& given, const CallExpression* at)
+                    {
+                        const NativeSpec& spec = *shape.spec;
+                        const size_t count = shape.parameters.size();
+
+                        std::set<size_t> placed;
+
+                        for (const Param& param : spec.params)
+                        {
+                            if (param.placement.kind != Placement::Nowhere and param.placement.into >= 0)
+                                placed.insert(static_cast<size_t>(param.placement.into));
+                        }
+
+                        std::map<std::string, Binding> bindings;
+
+                        // Bound to what the sites hold now, as native() binds them. A named value: given a
+                        // temporary, the call would be std::bind's (found through std::map), a better match
+                        for (size_t i = 0; i < given.size(); ++i)
+                        {
+                            const Type seen = opened(given[i]);
+                            bind(shape.parameters[std::min(i, count - 1)], seen, bindings);
+                        }
+
+                        for (size_t i = 0; i < given.size(); ++i)
+                        {
+                            const size_t p = std::min(i, count - 1);
+                            const Type& parameter = shape.parameters[p];
+                            const uint32_t effects = spec.params[p].effects;
+
+                            const bool entries = (effects & WritesElements) and (parameter.kinds & (Type::List | Type::Unknown | Type::Variable));
+                            const bool fields = (effects & (WritesFields | AddsFields)) and (parameter.kinds & (Type::Table | Type::Unknown | Type::Variable));
+
+                            if (placed.count(i) or not (entries or fields))
+                                continue;
+
+                            writeInto(given[i], parameter.element ? substitute(*parameter.element, bindings) : Type::of(Type::Unknown), at);
+                        }
+                    }
+
                     // A call by its shape: each argument put somewhere is written there, and only what the
                     // spec says may be kept or handed to a function escapes; then its result
                     Type applied(const NativeShape& shape, const Type& instantiated, const std::vector<Type>& given, const CallExpression* at)
@@ -970,6 +1013,8 @@ namespace pg
                                     escape(entriesOf(*of));
                             }
                         }
+
+                        writtenWithNoPlacement(shape, given, at);
 
                         if (spec.from.kind == ResultFrom::EntryOf)
                         {

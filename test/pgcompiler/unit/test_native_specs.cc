@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -644,9 +645,13 @@ namespace pg
                 std::unique_ptr<ProgramTypes> types;
                 const FunctionTypes* f = nullptr;
 
-                explicit TypedF(const std::string& source)
+                // `setup`: what the host defines on the VM before the source is read
+                explicit TypedF(const std::string& source, const std::function<void(VM&)>& setup = {})
                 {
                     ecs.setupVm(vm);
+
+                    if (setup)
+                        setup(vm);
 
                     Lexer lexer;
                     lexer.readFromText(source);
@@ -735,6 +740,44 @@ namespace pg
             TypedF nested("fun mk() { return {a: [1]} }\nfun f() { var t = mk()\nt.a.push(\"a\")\nreturn t }\n");
             EXPECT_EQ(nested.returns(), "{[int|string]}");
             EXPECT_TRUE(nested.f->typedWrites.empty());
+        }
+
+        namespace
+        {
+            // Pushes a string into the list it is given
+            Value pushesAString(VM* vm, int, Value* args)
+            {
+                vm->asVector(args[0])->fields.push_back(vm->createString("s"));
+                return makeNoneValue();
+            }
+
+            // Adds a field holding a string to the table it is given
+            Value addsAString(VM* vm, int, Value* args)
+            {
+                vm->asInstance(args[0])->setField("s", vm->createString("s"), vm);
+                return makeNoneValue();
+            }
+
+            // Truthful specs that say the entries are written, not what with
+            void defineWriters(VM& vm)
+            {
+                vm.defineNative("pushString", pushesAString, {NativeSpec("none", {Param("[any]", Reads | WritesElements)})});
+                vm.defineNative("addString", addsAString, {NativeSpec("none", {Param("{any}", Reads | AddsFields)})});
+            }
+        }
+
+        TEST(NativeShapesTyped, AWriteWithNoPlacementWritesTheParametersElements)
+        {
+            // What pushString writes is what its parameter holds: anything
+            TypedF filled("fun f() { var xs = [2, 1]\npushString(xs)\nreturn xs }\n", defineWriters);
+            EXPECT_EQ(filled.returns(), "[unknown]");
+
+            TypedF stamped("fun f() { var t = {a: 1}\naddString(t)\nreturn t }\n", defineWriters);
+            EXPECT_EQ(stamped.returns(), "{unknown}");
+
+            // pop's `[T]` is the list's own elements: nothing new
+            TypedF popped("fun f() { var xs = [2, 1]\nxs.pop()\nreturn xs }\n");
+            EXPECT_EQ(popped.returns(), "[int]");
         }
 
         TEST(NativeShapesTyped, AFieldOfResultKeepsItsAlias)
@@ -1030,6 +1073,33 @@ namespace pg
             expectSortRaisesAlike("import \"algorithm\"\nfun f(xs: [int]) { xs.push(\"a\")\nreturn sort(xs) }\n__dprint(f([2, 1]))\n");
             expectSortRaisesAlike("import \"algorithm\"\nfun g(v) { " + Busy + "v.push(\"a\") }\n"
                                   "fun f(xs: [int]) { g(xs)\nreturn sort(xs) }\n__dprint(f([2, 1]))\n");
+        }
+
+        TEST(NativeOverloads, AWriteTheSpecPlacesNowhereIsNotProved)
+        {
+            // pushString's spec says it writes the list's entries: the overload is not taken where the general sort raises
+            const std::string source = "import \"algorithm\"\nfun f() { var xs = [2, 1]\npushString(xs)\nreturn sort(xs) }\n__dprint(f())\n";
+            std::string errors[2];
+            size_t i = 0;
+
+            for (auto level : {VmOptimizationLevel::O0, VmOptimizationLevel::O3})
+            {
+                MockLogger<OverloadErrorCollector> logger;
+                overloadRunErrors.clear();
+
+                EntitySystem ecs;
+                ecs.setVMOptimizationLevel(level);
+                ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+                VM vm;
+                ecs.setupVm(vm);
+                defineWriters(vm);
+
+                EXPECT_EQ(vm.interpretFromText(source), InterpretResult::RUNTIME_ERROR) << vm.testOutput;
+                errors[i++] = std::regex_replace(overloadRunErrors, std::regex("<script #[0-9]+>"), "<script>");
+            }
+
+            EXPECT_NE(errors[0].find("sort expects all numbers or all strings"), std::string::npos) << errors[0];
+            EXPECT_EQ(errors[1], errors[0]);
         }
 
         TEST(NativeOverloads, TheProgramsSortIsLeftAlone)
