@@ -146,6 +146,18 @@ namespace pg
 
                 std::vector<std::string> lines;
 
+                // "<name> spec <i>: ran R of S sets, T threw, U counts unread" in the notes, one a spec
+                // run, `by` saying how its sets were made
+                void noteCoverage(const std::string& by)
+                {
+                    if (not notes)
+                        return;
+
+                    for (const auto& [key, c] : coverage)
+                        notes->push_back(key.first + " spec " + std::to_string(key.second) + ": ran " + std::to_string(c.ran) + " of " + std::to_string(c.sets) +
+                                         " sets " + by + ", " + std::to_string(c.threw) + " threw, " + std::to_string(c.unread) + " counts unread");
+                }
+
                 void checkGenerated(const std::string& name, NativeFn fn, const NativeDeclaration& d, uint32_t seed)
                 {
                     checkSpecs(name, fn, d.specs, seed);
@@ -217,6 +229,15 @@ namespace pg
 
                 // The size every container of a set is made with, -1 for any
                 int forcedSize = -1;
+
+                // What each spec was run on: sets made, sets that ran (did not throw), sets that threw,
+                // and the values reached whose counts could not be read (a constant's, immortal)
+                struct Coverage
+                {
+                    size_t sets = 0, ran = 0, threw = 0, unread = 0;
+                };
+
+                std::map<std::pair<std::string, size_t>, Coverage> coverage;
 
                 // A broken claim, said once for its native, spec, claim and argument
                 void report(const std::string& who, size_t spec, const std::string& claim, int arg, const std::string& what)
@@ -463,11 +484,16 @@ namespace pg
                 }
 
                 // `body` run on a set `make` makes, each function in it to make (UndefinedValue) made: a
-                // function that records each call's arguments into __specCalls and answers true one call
-                // in three. A set with one runs inside a script, from a native the script calls: a script
-                // function is called only while a script runs. The set is made there too, as the script
-                // starts by making every heap value then alive a constant, whose count is never read
-                void withSet(const NativeShape& shape, const std::function<std::vector<Value>()>& make, const std::function<void(const std::vector<Value>&)>& body)
+                // function that records each call's arguments into __specCalls, after a tag (1 for this
+                // set's functions), and answers true one call in three. `again` gives body a second set
+                // made the same way, whose functions are tagged 2 (none when the shape takes no function):
+                // a later call, which may call a function the first was given. A set with one runs inside
+                // a script, from a native the script calls: a script function is called only while a
+                // script runs. The sets are made there too, as the script starts by making every heap
+                // value then alive a constant, whose count is never read
+                using Again = std::function<std::vector<Value>()>;
+
+                void withSet(const NativeShape& shape, const std::function<std::vector<Value>()>& make, const std::function<void(const std::vector<Value>&, const Again&)>& body)
                 {
                     std::vector<size_t> functionParams;
 
@@ -478,14 +504,14 @@ namespace pg
                     if (functionParams.empty())
                     {
                         const std::vector<Value> args = make();
-                        body(args);
+                        body(args, [] { return std::vector<Value>(); });
                         release(args);
                         return;
                     }
 
                     // Each made by a call, at run time: a function the script declares is a constant
                     std::string script = "var __specCalls = []\n";
-                    std::string given;
+                    std::string given, later;
 
                     for (size_t i : functionParams)
                     {
@@ -497,44 +523,51 @@ namespace pg
                         for (size_t k = 0; k < arity; ++k)
                             params += (k ? ", a" : "a") + std::to_string(k);
 
-                        script += "fun " + maker + "() {\n"
+                        script += "fun " + maker + "(tag) {\n"
                                   "    var made = 0\n"
                                   "    return fun(" + params + ") {\n"
-                                  "        __specCalls.push([" + params + "])\n"
+                                  "        __specCalls.push([tag" + (params.empty() ? "" : ", ") + params + "])\n"
                                   "        made = made + 1\n"
                                   "        return made % 3 == 0\n"
                                   "    }\n"
                                   "}\n";
 
-                        given += (given.empty() ? "" : ", ") + maker + "()";
+                        given += (given.empty() ? "" : ", ") + maker + "(1)";
+                        later += ", " + maker + "(2)";
                     }
 
-                    script += "__specRun(" + given + ")\n";
+                    script += "__specRun(" + given + later + ")\n";
 
                     bool ran = false;
 
                     const NativeFn run = [&](VM*, int count, Value* functions) -> Value {
-                        std::vector<Value> args = make();
-                        std::vector<Value> filled = args;
-                        std::vector<Value> recorders;
+                        // What each set made holds, released once body is done
+                        std::vector<Value> held;
 
-                        for (size_t i = 0; i < filled.size(); ++i)
-                        {
-                            if (not IS_UNDEFINED(filled[i]))
-                                continue;
+                        // A set made, its functions to make taken from the run of `first`
+                        const auto fill = [&](size_t first) {
+                            std::vector<Value> args = make();
+                            held.insert(held.end(), args.begin(), args.end());
 
-                            const auto at = std::find(functionParams.begin(), functionParams.end(), std::min(i, shape.parameters.size() - 1));
-                            const auto k = static_cast<int>(at - functionParams.begin());
+                            for (size_t i = 0; i < args.size(); ++i)
+                            {
+                                if (not IS_UNDEFINED(args[i]))
+                                    continue;
 
-                            filled[i] = k < count ? vm.retainValue(functions[k]) : makeNoneValue();
-                            recorders.push_back(filled[i]);
-                        }
+                                const auto at = std::find(functionParams.begin(), functionParams.end(), std::min(i, shape.parameters.size() - 1));
+                                const auto k = static_cast<int>(first + (at - functionParams.begin()));
+
+                                args[i] = k < count ? vm.retainValue(functions[k]) : makeNoneValue();
+                                held.push_back(args[i]);
+                            }
+
+                            return args;
+                        };
 
                         ran = true;
-                        body(filled);
+                        body(fill(0), [&] { return fill(functionParams.size()); });
 
-                        release(recorders);
-                        release(args);
+                        release(held);
 
                         return makeNoneValue();
                     };
@@ -552,11 +585,17 @@ namespace pg
                     return IS_VECTOR(calls) ? calls : makeNoneValue();
                 }
 
-                size_t recordingCount() const
+                // The calls recorded of the functions tagged `tag`
+                size_t recordedOf(int64_t tag) const
                 {
                     const Value calls = recordings();
+                    size_t count = 0;
 
-                    return IS_VECTOR(calls) ? vm.asVector(calls)->fields.size() : 0;
+                    if (IS_VECTOR(calls))
+                        for (const Value& call : vm.asVector(calls)->fields)
+                            count += IS_VECTOR(call) and not vm.asVector(call)->fields.empty() and vm.asVector(call)->fields[0] == makeIntValue(tag);
+
+                    return count;
                 }
 
                 void clearRecordings()
@@ -588,9 +627,10 @@ namespace pg
                     }
                     else
                     {
+                        // A `?` param may be left out; an `any` one takes none, it is not optional
                         size_t firstOptional = count;
 
-                        while (firstOptional > 0 and (shape.parameters[firstOptional - 1].kinds & (Type::None | Type::Unknown)))
+                        while (firstOptional > 0 and (shape.parameters[firstOptional - 1].kinds & Type::None))
                             --firstOptional;
 
                         if (firstOptional < count and chance(3))
@@ -689,7 +729,7 @@ namespace pg
                             if (not fits(args[i], parameterType(shape, i), b))
                                 return false;
                         }
-                        else if (not (shape.variadic and i + 1 == shape.parameters.size()) and not (shape.parameters[i].kinds & (Type::None | Type::Unknown)))
+                        else if (not (shape.variadic and i + 1 == shape.parameters.size()) and not (shape.parameters[i].kinds & Type::None))
                         {
                             return false;
                         }
@@ -1134,7 +1174,10 @@ namespace pg
                         const uint32_t before = s.counts.at(v);
 
                         if (before >= VMPools::immortalFloor)
+                        {
+                            ++coverage[{who, index}].unread;
                             continue;
+                        }
 
                         int arg = -1;
 
@@ -1185,7 +1228,13 @@ namespace pg
 
                         for (const Value& call : vm.asVector(calls)->fields)
                         {
-                            const std::vector<Value>& given = vm.asVector(call)->fields;
+                            const std::vector<Value>& recorded = vm.asVector(call)->fields;
+
+                            // The tag first: only the calls of this set's own functions
+                            if (recorded.empty() or recorded[0] != makeIntValue(1))
+                                continue;
+
+                            const std::vector<Value> given(recorded.begin() + 1, recorded.end());
 
                             for (size_t k = 0; k < given.size(); ++k)
                             {
@@ -1253,25 +1302,53 @@ namespace pg
                             *error = e.what();
                     }
 
+                    Coverage& counted = coverage[{who, index}];
+                    ++counted.sets;
+                    ++(threw ? counted.threw : counted.ran);
+
                     if (not threw)
                     {
-                        const size_t callsAtReturn = recordingCount();
-
                         checkEffects(who, index, spec, args, s);
                         checkResult(who, index, shape, b, args, s, result);
                         checkCalls(who, index, shape, b, args, s);
                         checkCounts(who, index, spec, args, s, result);
 
                         vm.releaseAndDelete(result);
-
-                        if (recordingCount() != callsAtReturn)
-                            report(who, index, "DuringCall", -1, "a function given was called once the call returned");
                     }
 
-                    clearRecordings();
+                    // The recordings stay till the next set: a later call (checkSpecs) is told from them
                     release(s.reached);
 
                     return not threw;
+                }
+
+                // DuringCall: the native called once more on a set of its own, which may call a function
+                // the first call was given and kept (its count may not show it: kept without a retain)
+                void calledLater(const std::string& who, size_t index, const NativeSpec& spec, NativeFn fn, const std::vector<Value>& args, const Again& again)
+                {
+                    int during = -1;
+
+                    for (size_t i = 0; i < spec.params.size() and i < args.size() and during < 0; ++i)
+                        if (spec.params[i].calls.when == DuringCall and isCallable(args[i]))
+                            during = static_cast<int>(i);
+
+                    if (during < 0)
+                        return;
+
+                    const size_t before = recordedOf(1);
+                    std::vector<Value> later = again();
+
+                    try
+                    {
+                        vm.releaseAndDelete(fn(&vm, static_cast<int>(later.size()), later.data()));
+                    }
+                    catch (const std::exception&)
+                    {
+                    }
+
+                    if (recordedOf(1) != before)
+                        report(who, index, "DuringCall", during, "the function given as argument " + std::to_string(during) +
+                               " was called by a later call of the native, once its own call had returned");
                 }
 
                 // checkSet on a copy of the arguments, which stay as they are
@@ -1303,11 +1380,18 @@ namespace pg
 
                             Bindings b;
 
-                            withSet(*shapes[index], [&] { return makeArguments(*shapes[index], b); }, [&](const std::vector<Value>& args) {
+                            withSet(*shapes[index], [&] { return makeArguments(*shapes[index], b); }, [&](const std::vector<Value>& args, const Again& again) {
                                 std::string error;
 
-                                if (not checkSet(who, index, *shapes[index], b, fn, args, &error) and thrown++ == 0)
-                                    firstError = error + " on " + describe(args);
+                                if (not checkSet(who, index, *shapes[index], b, fn, args, &error))
+                                {
+                                    if (thrown++ == 0)
+                                        firstError = error + " on " + describe(args);
+
+                                    return;
+                                }
+
+                                calledLater(who, index, specs[index], fn, args, again);
                             });
                         }
 
@@ -1389,7 +1473,7 @@ namespace pg
                             Bindings b;
 
                             withSet(*shapes[index], [&] { return makeArguments(*shapes[index], b); },
-                                    [&](const std::vector<Value>& args) { compareOnce(name, general, overload, index, args); });
+                                    [&](const std::vector<Value>& args, const Again&) { compareOnce(name, general, overload, index, args); });
                         }
 
                         forcedSize = -1;
@@ -1402,6 +1486,7 @@ namespace pg
         {
             Checker checker(vm, notes);
             checker.checkGenerated(name, fn, d, seed);
+            checker.noteCoverage("made from its types");
             return checker.lines;
         }
 
@@ -1409,6 +1494,7 @@ namespace pg
         {
             Checker checker(vm, notes);
             checker.checkHand(name, fn, d, argumentSets);
+            checker.noteCoverage("by hand");
             return checker.lines;
         }
 

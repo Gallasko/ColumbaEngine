@@ -23,7 +23,12 @@ namespace pg
         // One line per broken claim, "<name> spec <i>: <what>", none when the native holds its specs.
         // Each spec is called on 20 argument sets made from `seed`; each overload beside the general
         // function on the same arguments. What cannot be tested (Pure, Outside, RunsScripts) goes to
-        // `notes`, "<name> spec <i>: Pure trusted, not tested", when given
+        // `notes`, "<name> spec <i>: Pure trusted, not tested", when given, and so does what each spec
+        // was run on: "<name> spec <i>: ran R of S sets made from its types, T threw, U counts unread".
+        //
+        // DuringCall is held two ways: the function's count is back where it was once the call returns
+        // (kept with a retain), and a second call of the native, on a set of its own, does not call the
+        // function the first was given (kept without one)
         std::vector<std::string> checkNative(VM& vm, const std::string& name, NativeFn fn, const NativeDeclaration& d, uint32_t seed, std::vector<std::string>* notes = nullptr);
 
         // The same on arguments written by hand (a native that must not be given any string, such as a

@@ -32,6 +32,7 @@
 #include <regex>
 #include <set>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 
 namespace pg
@@ -1151,6 +1152,25 @@ namespace pg
                 return vm->callFromNative(keptFunction, 1, &one);
             }
 
+            // Keeps the function it is given without a retain, and calls it on its next call
+            Value storedUnretained = makeNoneValue();
+
+            Value callsTheOneBefore(VM* vm, int, Value* args)
+            {
+                if (IS_NONE(storedUnretained))
+                {
+                    storedUnretained = args[0];
+                    return makeNoneValue();
+                }
+
+                const Value one = makeIntValue(1);
+                const Value before = storedUnretained;
+                storedUnretained = makeNoneValue();
+
+                vm->releaseAndDelete(vm->callFromNative(before, 1, &one));
+                return makeNoneValue();
+            }
+
             // Calls its function with a value none of its list holds
             Value callsWithAStranger(VM* vm, int, Value* args)
             {
@@ -1218,9 +1238,56 @@ namespace pg
             const auto read = checkNativeOn(vm, "readFile", file.functions.at("readFile"), file.declarations.at("readFile"), {{vm.createString(path.string())}}, &notes);
             lines.insert(lines.end(), read.begin(), read.end());
 
+            // substring(s, start, end) fits only where 0 <= start <= end <= the length: few of the sets
+            // made from its types do, so it has sets of its own
+            const auto& string = vm.nativeModules.at("string");
+            std::vector<std::vector<Value>> between;
+
+            for (const auto& [text, start, end] : std::vector<std::tuple<const char*, int, int>>{
+                     {"Hello World", 0, 5}, {"Hello World", 6, 11}, {"ab", 1, 1}, {"", 0, 0}, {"a string long enough to live on the heap", 2, 10}})
+                between.push_back({vm.createString(text), makeIntValue(start), makeIntValue(end)});
+
+            const auto cut = checkNativeOn(vm, "substring", string.functions.at("substring"), string.declarations.at("substring"), std::move(between), &notes);
+            lines.insert(lines.end(), cut.begin(), cut.end());
+
             std::filesystem::remove(path);
 
             EXPECT_TRUE(lines.empty()) << joined(lines);
+
+            // Every spec checked ran on at least 5 sets that fit it and did not throw, its counts read.
+            // The exceptions are checked on sets by hand instead, as many as said here: readFile, of the
+            // skipped file module, and substring's (string, int, int)
+            const std::regex ran(R"(^(\S+ spec \d+): ran (\d+) of (\d+) sets (made from its types|by hand), (\d+) threw, (\d+) counts unread$)");
+            const std::map<std::string, int> byHand = {{"readFile spec 0", 1}, {"substring spec 1", 5}};
+            std::set<std::string> generated;
+
+            for (const auto& note : notes)
+            {
+                std::smatch m;
+
+                if (not std::regex_match(note, m, ran))
+                    continue;
+
+                const std::string spec = m[1].str();
+                const int clean = std::stoi(m[2].str());
+
+                EXPECT_EQ(m[6].str(), "0") << note;
+
+                if (m[4].str() == "by hand")
+                {
+                    ASSERT_TRUE(byHand.count(spec)) << note;
+                    EXPECT_GE(clean, byHand.at(spec)) << note;
+                }
+                else
+                {
+                    generated.insert(spec);
+
+                    if (not byHand.count(spec))
+                        EXPECT_GE(clean, 5) << note;
+                }
+            }
+
+            EXPECT_GE(generated.size(), 50u) << joined(notes);
 
             // What cannot be tested is said, not passed over
             EXPECT_NE(std::find(notes.begin(), notes.end(), "sqrt spec 0: Pure trusted, not tested"), notes.end()) << joined(notes);
@@ -1264,11 +1331,13 @@ namespace pg
             MockLogger<MockSink> logger;
             VM vm;
 
+            // Kept with a retain, it is caught by its count; it is never called by the check
             const NativeDeclaration keep = declared(NativeSpec("none", {Param("(int)->any", Reads, CalledWith(declaredTypes(), DuringCall))}));
             const auto lines = checkNative(vm, "keep", keepsFunction, keep, 1);
 
             ASSERT_EQ(lines.size(), 1u) << joined(lines);
             EXPECT_NE(lines[0].find("DuringCall"), std::string::npos) << lines[0];
+            EXPECT_NE(lines[0].find("is kept once the call returned"), std::string::npos) << lines[0];
 
             // What the spec denies, in a script: the function is called by a later native, once the
             // native that was given it returned
@@ -1279,6 +1348,22 @@ namespace pg
 
             vm.releaseAndDelete(keptFunction);
             keptFunction = makeNoneValue();
+        }
+
+        TEST(NativeSpecCheck, AFunctionCalledByALaterCallIsCaught)
+        {
+            // Kept without a retain, its count shows nothing: the second call of the native, which
+            // calls it, does
+            MockLogger<MockSink> logger;
+            VM vm;
+
+            const NativeDeclaration relay = declared(NativeSpec("none", {Param("(int)->any", Reads, CalledWith(declaredTypes(), DuringCall))}));
+            const auto lines = checkNative(vm, "relay", callsTheOneBefore, relay, 1);
+
+            ASSERT_EQ(lines.size(), 1u) << joined(lines);
+            EXPECT_NE(lines[0].find("DuringCall"), std::string::npos) << lines[0];
+            EXPECT_NE(lines[0].find("by a later call of the native"), std::string::npos) << lines[0];
+            EXPECT_TRUE(IS_NONE(storedUnretained));
         }
 
         TEST(NativeSpecCheck, AFunctionArgumentRunsInAScript)
