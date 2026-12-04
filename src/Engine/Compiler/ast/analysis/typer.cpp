@@ -293,7 +293,7 @@ namespace pg
                     Type returns;
                     std::vector<Loop> loops;
 
-                    std::unordered_map<const void*, uint32_t> siteOf;  // A literal's (or a call's) site id, the same each round
+                    std::map<std::pair<const void*, int>, uint32_t> siteOf;  // A literal's (or a call's, by level) site id, the same each round
                     std::set<uint32_t> escaped;
 
                     std::set<std::string> captured;         // Locals (by key) a lambda or nested fun names: what they hold escapes
@@ -406,8 +406,34 @@ namespace pg
                         return out_;
                     }
 
+                    // A list or table that is, at some level, not only sites of this function that never
+                    // escaped: an element type no site holds (a specifier's, a parameter's, a native's
+                    // word), so what is written into it elsewhere is not followed
+                    bool foreign(const Type& t, int depth = 0) const
+                    {
+                        if (not (t.kinds & (Type::List | Type::Table)))
+                            return false;
+
+                        if (depth > 3 or t.element or t.sites.empty())
+                            return true;
+
+                        for (uint32_t site : t.sites)
+                        {
+                            if (escaped.count(site) or foreign(out.sites[site], depth + 1))
+                                return true;
+                        }
+
+                        return false;
+                    }
+
                     void resolveAll()
                     {
+                        for (const auto& [e, t] : out.expressions)
+                        {
+                            if (foreign(t))
+                                out.foreign.insert(e);
+                        }
+
                         for (auto& [e, t] : out.expressions)
                             t = resolved(t);
 
@@ -766,18 +792,43 @@ namespace pg
                         return out_;
                     }
 
-                    // The site of a literal, or of a call making a list or table, the same each round
-                    uint32_t siteFor(const void* by)
+                    // The site of a literal, or of a call making a list or table (`level`: of one held in
+                    // it, for a script function's result), the same each round
+                    uint32_t siteFor(const void* by, int level = 0)
                     {
-                        auto it = siteOf.find(by);
+                        auto it = siteOf.find({by, level});
 
                         if (it == siteOf.end())
                         {
-                            it = siteOf.emplace(by, static_cast<uint32_t>(out.sites.size())).first;
+                            it = siteOf.emplace(std::make_pair(by, level), static_cast<uint32_t>(out.sites.size())).first;
                             out.sites.emplace_back();
                         }
 
                         return it->second;
+                    }
+
+                    // What a script function returns, as this function holds it: each list or table in it
+                    // a site of the call, seeded with what the callee says it holds. What is written into
+                    // it later, and where it escapes to, is then followed here; taken as it is, it would
+                    // read as a specifier's type, whose writes are not
+                    Type returnedBy(const Type& t, const CallExpression* at, int level = 0)
+                    {
+                        if (level > 3 or not (t.kinds & (Type::List | Type::Table)) or (t.kinds & Type::Unknown))
+                            return t;
+
+                        const uint32_t site = siteFor(at, level);
+
+                        // The level below first: its site may grow out.sites
+                        if (t.element)
+                        {
+                            const Type element = returnedBy(*t.element, at, level + 1);
+                            out.sites[site] = out.sites[site].join(element);
+                        }
+
+                        Type held = t;
+                        held.element = nullptr;
+                        held.sites = {site};
+                        return held;
                     }
 
                     Type literal(const std::shared_ptr<List>& list)
@@ -1079,7 +1130,7 @@ namespace pg
                                 callFact(c.get(), CallFact::What::Script, name, "", running);
 
                                 if (callee.returnType)
-                                    return Type::fromSpec(*callee.returnType);
+                                    return returnedBy(Type::fromSpec(*callee.returnType), c.get());
 
                                 running->recursive = true;
                                 return Type::of(Type::Unknown);
@@ -1087,7 +1138,7 @@ namespace pg
 
                             const FunctionTypes& typed = program.typeOf(callee, parameters);
                             callFact(c.get(), CallFact::What::Script, name, "", &typed);
-                            return typed.returns;
+                            return returnedBy(typed.returns, c.get());
                         }
 
                         // A native's name given something else somewhere: what it calls is not known

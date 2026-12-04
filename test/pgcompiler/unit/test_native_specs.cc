@@ -658,6 +658,18 @@ namespace pg
             EXPECT_TRUE(indexed.f->typedWrites.empty());
         }
 
+        TEST(NativeShapesTyped, AScriptFunctionsListIsASiteOfItsCall)
+        {
+            // What mk returns is followed where it is called: a push widens it, at every level
+            TypedF pushed("fun mk() { return [1] }\nfun f() { var ys = mk()\nys.push(\"a\")\nreturn ys }\n");
+            EXPECT_EQ(pushed.returns(), "[int|string]");
+            EXPECT_TRUE(pushed.f->typedWrites.empty());
+
+            TypedF nested("fun mk() { return {a: [1]} }\nfun f() { var t = mk()\nt.a.push(\"a\")\nreturn t }\n");
+            EXPECT_EQ(nested.returns(), "{[int|string]}");
+            EXPECT_TRUE(nested.f->typedWrites.empty());
+        }
+
         TEST(NativeShapesTyped, AFieldOfResultKeepsItsAlias)
         {
             // pick gives one of the outer list's entries: a push through it reaches the outer list's rows
@@ -895,6 +907,62 @@ namespace pg
             EXPECT_NE(plain.errors.find("sort expects all numbers or all strings"), std::string::npos) << plain.errors;
             EXPECT_EQ(optimized.errors, plain.errors);
             EXPECT_FALSE(optimized.fHoldsOverload);
+        }
+
+        namespace
+        {
+            // A loop, so that no pass takes the function's body for a value
+            const std::string Busy = "var n = 0\nfor (var i = 0; i < 3; i++) { n = n + i }\n";
+
+            // The source raises sort's error at O0 and the same at O3, with no rewrite
+            void expectSortRaisesAlike(const std::string& source)
+            {
+                EXPECT_EQ(passOn(source).rewritten, 0u) << source;
+
+                const OverloadRun plain = runAt(source, VmOptimizationLevel::O0);
+                const OverloadRun optimized = runAt(source, VmOptimizationLevel::O3);
+
+                EXPECT_EQ(plain.result, InterpretResult::RUNTIME_ERROR) << source;
+                EXPECT_EQ(optimized.result, InterpretResult::RUNTIME_ERROR) << source << "\n" << optimized.output;
+                EXPECT_NE(plain.errors.find("sort expects all numbers or all strings"), std::string::npos) << plain.errors;
+                EXPECT_EQ(optimized.errors, plain.errors) << source;
+                EXPECT_FALSE(optimized.fHoldsOverload) << source;
+            }
+        }
+
+        TEST(NativeOverloads, AListAScriptFunctionReturnsIsFollowed)
+        {
+            const std::string mk = "fun mk() { " + Busy + "return [2, 1] }\n";
+
+            // A string pushed into it after the call
+            expectSortRaisesAlike("import \"algorithm\"\n" + mk + "fun f() { var ys = mk()\nys.push(\"a\")\nreturn sort(ys) }\n__dprint(f())\n");
+
+            // Pushed by a script function it is given to
+            expectSortRaisesAlike("import \"algorithm\"\n" + mk + "fun g(v) { " + Busy + "v.push(\"a\") }\n"
+                                  "fun f() { var ys = mk()\ng(ys)\nreturn sort(ys) }\n__dprint(f())\n");
+
+            // A list held in the table returned, pushed through it
+            expectSortRaisesAlike("import \"algorithm\"\nfun mk() { " + Busy + "return {a: [2, 1]} }\n"
+                                  "fun f() { var t = mk()\nt.a.push(\"s\")\nvar xs = lookup(t, \"a\", [0])\nreturn sort(xs) }\n__dprint(f())\n");
+
+            // Nothing written into it: still proved
+            const std::string kept = "import \"algorithm\"\n" + ShowList + mk + "fun f() { var ys = mk()\nreturn sort(ys) }\n__dprint(show(f()))\n";
+            EXPECT_EQ(passOn(kept).rewritten, 1u);
+
+            const OverloadRun plain = runAt(kept, VmOptimizationLevel::O0);
+            const OverloadRun optimized = runAt(kept, VmOptimizationLevel::O3);
+            EXPECT_EQ(plain.output, "[1, 2]\n");
+            EXPECT_EQ(optimized.output, plain.output);
+        }
+
+        TEST(NativeOverloads, ASpecifiersListIsNotProved)
+        {
+            // A specifier converts what it is given, it does not keep later writes out: a list without a
+            // site of the function is not followed, whatever its type says
+            expectSortRaisesAlike("import \"algorithm\"\nfun f() { var xs: [int] = [2, 1]\nxs.push(\"a\")\nreturn sort(xs) }\n__dprint(f())\n");
+            expectSortRaisesAlike("import \"algorithm\"\nfun f(xs: [int]) { xs.push(\"a\")\nreturn sort(xs) }\n__dprint(f([2, 1]))\n");
+            expectSortRaisesAlike("import \"algorithm\"\nfun g(v) { " + Busy + "v.push(\"a\") }\n"
+                                  "fun f(xs: [int]) { g(xs)\nreturn sort(xs) }\n__dprint(f([2, 1]))\n");
         }
 
         TEST(NativeOverloads, TheProgramsSortIsLeftAlone)

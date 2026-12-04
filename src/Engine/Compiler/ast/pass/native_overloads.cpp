@@ -357,7 +357,9 @@ namespace pg
                 {
                     const auto type = facts.expressions.find(a.get());
 
-                    if (type == facts.expressions.end())
+                    // A list or table this function does not hold by its own sites at every level (a
+                    // specifier's, a parameter's) may be written where it does not follow
+                    if (type == facts.expressions.end() or facts.foreign.count(a.get()))
                         return;
 
                     given.push_back(type->second);
