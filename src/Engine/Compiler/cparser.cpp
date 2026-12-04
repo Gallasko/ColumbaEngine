@@ -917,9 +917,9 @@ namespace pg
         writeByte(OpCode::OP_Define_Global);
     }
 
-    // `const name = value`: in a scope, a `var`. At the top of a script, the value is made only
-    // while no global of that name is defined: on the script's first run on this VM, later runs
-    // keep it (see VariableStatement::isConst)
+    // `const name = value`: in a scope, a `var`. At the top of a script, the value is made on the
+    // script's first run on this VM, over whatever stood in the global (a native, the host's);
+    // later runs keep it (see VariableStatement::isConst)
     void CParser::constDeclaration()
     {
         if (Compiler::current->scopeDepth > 0)

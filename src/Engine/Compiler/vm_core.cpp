@@ -1723,8 +1723,10 @@ namespace pg
         return &instr + 1;
     }
 
-    // `const name = ...` at the top of a script: whether its value is still to be made (the first
-    // run of the script on this VM) or kept from an earlier run
+    // `const name = ...` or a kept `fun` at the top of a script: whether its value is still to be
+    // made (the first run of the script on this VM) or kept from an earlier run. What stood in the
+    // global before, a native of an import or the host's, does not count: the first run defines
+    // over it, as a plain definition does
     const DecodedInstruction* op_global_missing_decoded(VM* vm, const DecodedInstruction& instr)
     {
         auto nameValue = vm->pop();
@@ -1735,10 +1737,10 @@ namespace pg
             return vm->raiseError("Global variable name must be a litteral.");
 
         const uint32_t slot = vm->globalSlot(name.toString());
-        const bool missing = IS_UNDEFINED(vm->globalCells[slot]);
+        const bool missing = not vm->isKeptConst(slot);
 
-        if (missing and std::find(vm->keptConstSlots.begin(), vm->keptConstSlots.end(), slot) == vm->keptConstSlots.end())
-            vm->keptConstSlots.push_back(slot);
+        if (missing)
+            vm->keepConst(slot);
 
         vm->push(BOOL_VAL(missing));
         return &instr + 1;

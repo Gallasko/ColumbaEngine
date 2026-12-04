@@ -13,6 +13,7 @@
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -1047,6 +1048,181 @@ namespace pg
 
             std::error_code ec;
             fs::remove_all(dir, ec);
+        }
+
+        namespace
+        {
+            // An int as its number, anything else as its kind ("native" for a native left in place)
+            std::string shown(const Value& value)
+            {
+                return IS_INT(value) ? std::to_string(AS_INT(value)) : valueTypeName(value);
+            }
+
+            // A source compiled at a level, then run three times on one VM as the game runs a rule: a
+            // global after each run. `host` sets up each VM (its natives, its globals) before the
+            // script compiles or runs
+            std::vector<std::string> runsAt(const std::string& source, VmOptimizationLevel level, const std::string& global,
+                                            const std::function<void(VM&)>& host = nullptr)
+            {
+                EntitySystem ecs;
+                ecs.setVMOptimizationLevel(level);
+                ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+                namespace fs = std::filesystem;
+                const fs::path tmp = fs::temp_directory_path() / ("pg_run_once_level_" + std::to_string(counter.fetch_add(1)) + ".pgc");
+
+                {
+                    VM compiler;
+                    ecs.setupVm(compiler);
+
+                    if (host)
+                        host(compiler);
+
+                    EXPECT_EQ(compiler.interpretFromText(source, true, tmp.string()), InterpretResult::OK);
+                }
+
+                std::ifstream in(tmp.string(), std::ios::binary);
+                const std::vector<char> bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+                in.close();
+
+                std::error_code ec;
+                fs::remove(tmp, ec);
+
+                VM vm;
+                ecs.setupVm(vm);
+
+                if (host)
+                    host(vm);
+
+                ObjFunction* fn = vm.prepareCachedFunction(bytes, "levels");
+                EXPECT_NE(fn, nullptr);
+
+                std::vector<std::string> out;
+
+                for (int run = 0; run < 3; ++run)
+                {
+                    if (vm.runPreparedFunction(fn, 0, "levels") != InterpretResult::OK)
+                        out.push_back("failed");
+                    else
+                        out.push_back(shown(vm.findGlobal(global)));
+                }
+
+                return out;
+            }
+
+            const std::vector<VmOptimizationLevel> everyLevel = {VmOptimizationLevel::O0, VmOptimizationLevel::O1, VmOptimizationLevel::O2, VmOptimizationLevel::O3};
+
+            // The three runs at every level, each the expected ones
+            void sameAtEveryLevel(const std::string& source, const std::string& global, const std::vector<std::string>& expected,
+                                  const std::function<void(VM&)>& host = nullptr)
+            {
+                for (const auto level : everyLevel)
+                    EXPECT_EQ(runsAt(source, level, global, host), expected) << "at O" << static_cast<int>(level) << ":\n" << source;
+            }
+
+            const std::vector<std::string> zeroThrice = {"0", "0", "0"};
+        }
+
+        TEST(RunOncePass, AProgramsFunctionOverANativeIsTheProgramsAtEveryLevel)
+        {
+            // A body of more than a return is not inlined: the call goes to the global
+            const std::string sort = "fun sort(x) {\n    var t = x\n    return 0\n}\n";
+            const std::string f = "fun f() {\n    return sort([2, 1])\n}\n";
+
+            sameAtEveryLevel("import \"algorithm\"\n" + sort + f + "var out = f()\n", "out", zeroThrice);
+            sameAtEveryLevel(sort + "import \"algorithm\"\n" + f + "var out = f()\n", "out", zeroThrice);
+            sameAtEveryLevel("import \"algorithm\"\n" + sort + "var out = sort([2, 1])\n", "out", zeroThrice);
+        }
+
+        TEST(RunOncePass, AProgramsFunctionOverAnotherModulesNativeIsTheProgramsAtEveryLevel)
+        {
+            sameAtEveryLevel("import \"string\"\nfun split(x, y) {\n    var t = x\n    return 0\n}\nfun f() {\n    return split(\"a,b\", \",\")\n}\nvar out = f()\n", "out", zeroThrice);
+            sameAtEveryLevel("import \"math\"\nfun sqrt(x) {\n    var t = x\n    return 0\n}\nfun f() {\n    return sqrt(4)\n}\nvar out = f()\n", "out", zeroThrice);
+            sameAtEveryLevel("import \"algorithm\"\nfun len(x) {\n    var t = x\n    return 0\n}\nfun f() {\n    return len([2, 1])\n}\nvar out = f()\n", "out", zeroThrice);
+        }
+
+        TEST(RunOncePass, AProgramsFunctionOverAHostNativeIsTheProgramsAtEveryLevel)
+        {
+            int called = 0;
+
+            auto host = [&called](VM& vm)
+            {
+                vm.registerNative("bump", [&called](VM*, int, Value*) -> Value
+                {
+                    ++called;
+                    return makeIntValue(-1);
+                });
+            };
+
+            sameAtEveryLevel("fun bump() {\n    var t = 1\n    return 7\n}\nvar out = bump()\n", "out", {"7", "7", "7"}, host);
+            EXPECT_EQ(called, 0);
+        }
+
+        TEST(RunOncePass, AConstOverANativeIsTheConstAtEveryLevel)
+        {
+            sameAtEveryLevel("import \"algorithm\"\nconst sort = 3\nvar out = sort\n", "out", {"3", "3", "3"});
+            sameAtEveryLevel("import \"algorithm\"\nconst sort = 3\n", "sort", {"3", "3", "3"});
+        }
+
+        TEST(RunOncePass, AConstIsMadeOnceAtEveryLevel)
+        {
+            // `made` is the host's: it counts how often the const's value is made
+            auto host = [](VM& vm) { vm.defineGlobal("made", makeIntValue(0)); };
+
+            const std::string source =
+                "import \"algorithm\"\n"
+                "fun make() {\n    made = made + 1\n    return 3\n}\n"
+                "const sort = make()\n"
+                "var out = sort\n";
+
+            sameAtEveryLevel(source, "made", {"1", "1", "1"}, host);
+            sameAtEveryLevel(source, "out", {"3", "3", "3"}, host);
+        }
+
+        TEST(RunOncePass, AFunctionKeptOverANativeIsMadeAgainAfterAFailedRunOrAReload)
+        {
+            // `index` and `made` are the host's: made counts how often the const is made
+            Prepared script(
+                "import \"algorithm\"\n"
+                "fun sort(x) {\n    var t = x\n    return 0\n}\n"
+                "fun make() {\n    made = made + 1\n    return 10\n}\n"
+                "const c = make()\n"
+                "var rows = [{x: 1}]\n"
+                "var out = sort([2, 1]) + c + rows[index].x\n");
+
+            script.vm.defineGlobal("made", makeIntValue(0));
+            script.vm.defineGlobal("index", makeIntValue(0));
+
+            EXPECT_EQ(script.run("out"), 11);
+            const Value kept = script.vm.findGlobal("sort");
+            EXPECT_TRUE(IS_CLOSURE(kept));
+
+            // Kept: the same closure on the later runs, the const not made again
+            for (int i = 0; i < 2; ++i)
+            {
+                EXPECT_EQ(script.run("out"), 11) << "run " << i;
+                EXPECT_EQ(script.vm.findGlobal("sort"), kept) << "run " << i;
+            }
+
+            EXPECT_EQ(AS_INT(script.vm.findGlobal("made")), 1);
+
+            // A failed run keeps nothing: the next run makes them anew, the program's sort again
+            script.vm.defineGlobal("index", makeIntValue(5));
+            EXPECT_EQ(script.vm.runPreparedFunction(script.fn, 0, "runonce"), InterpretResult::RUNTIME_ERROR);
+
+            script.vm.defineGlobal("index", makeIntValue(0));
+            EXPECT_EQ(script.run("out"), 11);
+            EXPECT_EQ(AS_INT(script.vm.findGlobal("made")), 2);
+            EXPECT_TRUE(IS_CLOSURE(script.vm.findGlobal("sort")));
+
+            // A script prepared again on the VM makes them anew
+            script.vm.cleanupFunction(script.fn);
+            script.fn = script.vm.prepareCachedFunction(script.bytes, "runonce");
+
+            EXPECT_EQ(script.run("out"), 11);
+            EXPECT_EQ(script.run("out"), 11);
+            EXPECT_EQ(AS_INT(script.vm.findGlobal("made")), 3);
+            EXPECT_TRUE(IS_CLOSURE(script.vm.findGlobal("sort")));
         }
     }
 }

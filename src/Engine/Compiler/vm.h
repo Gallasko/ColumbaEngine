@@ -308,6 +308,10 @@ namespace pg
             installedNatives.clear();
             tableClassSlot = UINT32_MAX;
 
+            // Their slots are gone with the globals: a script run again makes its consts anew
+            keptConstSlots.clear();
+            keptConstSlot.clear();
+
             // Clean up any remaining Values on the stack
             while (not stack.empty())
             {
@@ -729,10 +733,26 @@ namespace pg
             cell = v;
         }
 
-        // The globals made by a `const` at the top of a script (OP_Global_Missing): kept from run to
-        // run, forgotten with the function (cleanupFunction), so that a script reloaded on this VM
-        // makes them anew
+        // The globals made by a `const` or a kept `fun` at the top of a script (OP_Global_Missing):
+        // kept from run to run, forgotten with the function (cleanupFunction), so that a script
+        // reloaded on this VM makes them anew. `keptConstSlot` flags the same slots, indexed by slot:
+        // the guard asks it on every run
         std::vector<uint32_t> keptConstSlots;
+        std::vector<uint8_t> keptConstSlot;
+
+        inline bool isKeptConst(uint32_t slot) const
+        {
+            return slot < keptConstSlot.size() and keptConstSlot[slot] != 0;
+        }
+
+        inline void keepConst(uint32_t slot)
+        {
+            if (slot >= keptConstSlot.size())
+                keptConstSlot.resize(globalCells.size(), 0);
+
+            keptConstSlot[slot] = 1;
+            keptConstSlots.push_back(slot);
+        }
 
         inline void forgetKeptConsts()
         {
@@ -740,6 +760,7 @@ namespace pg
             {
                 releaseAndDelete(globalCells[slot]);
                 globalCells[slot] = UndefinedValue;
+                keptConstSlot[slot] = 0;
             }
 
             keptConstSlots.clear();

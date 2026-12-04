@@ -1081,8 +1081,8 @@ namespace pg
             return;
         }
 
-        // `const name = value` at the top of a script: the value is made only while no global of
-        // that name is defined (the script's first run on this VM); later runs keep it
+        // `const name = value` at the top of a script: the value is made on the script's first run on
+        // this VM, over whatever stood in the global (a native, the host's); later runs keep it
         if (stmt->isConst and stmt->expr and Compiler::current->scopeDepth == 0)
         {
             root.parser.writeConstant(stmt->name.text);
@@ -1175,9 +1175,9 @@ namespace pg
 
         Compiler::current->markInitialized();
 
-        // A function of the program defined once and never written: made while no global of its
-        // name is defined (the script's first run on this VM), kept by the later runs as a `const`
-        // is (RunOncePass)
+        // A function of the program defined once and never written: made on the script's first run
+        // on this VM, over whatever stood in the global (a native, the host's), kept by the later
+        // runs as a `const` is (RunOncePass)
         if (stmt->keptOnce and Compiler::current->scopeDepth == 0)
         {
             root.parser.writeConstant(stmt->name.text);

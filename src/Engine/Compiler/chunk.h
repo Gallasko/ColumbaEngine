@@ -139,7 +139,7 @@ namespace pg
         // Appended after the existing opcodes so that already compiled .pgc files keep their numbering
         OP_None,             // Push the none value
         OP_Get_Long_Constant_Global, // Get a global whose name is a long constant: <3-byte constant index> (ConstantVarAccess)
-        OP_Global_Missing,   // Pop a global's name, push true when no global of that name is defined yet (`const`)
+        OP_Global_Missing,   // Pop a global's name, push true on the script's first run on this VM, false once kept (`const`, a kept `fun`)
         OP_Has_Iter,         // Pop a value, push true when it is an instance whose class has a __iter method (for-in)
         OP_Has_Next,         // Pop a value, push true when it is an instance whose class has a __next method (for-in)
         OP_Peek,             // Push a copy of what stands <distance> below the top of the stack (`f()[0] += 1`)
