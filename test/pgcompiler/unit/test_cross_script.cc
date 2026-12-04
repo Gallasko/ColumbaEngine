@@ -1,0 +1,290 @@
+#include "gtest/gtest.h"
+
+#include "Compiler/vm.h"
+#include "ECS/entitysystem.h"
+
+#include "Interpreter/lexer.h"
+
+#include <atomic>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+namespace pg
+{
+    namespace test
+    {
+        namespace
+        {
+            std::atomic<int> counter{0};
+
+            enum class From { Text, File };
+
+            struct Way
+            {
+                VmOptimizationLevel level;
+                ScriptFrontEnd frontEnd;
+                From from;
+            };
+
+            std::string nameOf(const ::testing::TestParamInfo<Way>& info)
+            {
+                return std::string(info.param.level == VmOptimizationLevel::O0 ? "O0" : "O3")
+                     + (info.param.frontEnd == ScriptFrontEnd::Ast ? "Ast" : "Pratt")
+                     + (info.param.from == From::Text ? "Text" : "File");
+            }
+
+            // A function stored by a script stays callable from the scripts run after it on the VM
+            class CrossScript : public ::testing::TestWithParam<Way>
+            {
+            protected:
+                EntitySystem ecs;
+                VM vm;
+
+                void SetUp() override
+                {
+                    ecs.setVMOptimizationLevel(GetParam().level);
+                    ecs.setVMFrontEnd(GetParam().frontEnd);
+                    ecs.setupVm(vm);
+                }
+
+                // One script run on the VM, read from text or from a file
+                InterpretResult run(const std::string& source)
+                {
+                    if (GetParam().from == From::Text)
+                        return vm.interpretFromText(source);
+
+                    namespace fs = std::filesystem;
+                    const fs::path path = fs::temp_directory_path() / ("pg_cross_script_" + std::to_string(counter.fetch_add(1)) + ".pg");
+
+                    {
+                        std::ofstream out(path.string());
+                        out << source;
+                    }
+
+                    const InterpretResult result = vm.interpretFromFile(path.string());
+
+                    std::error_code ec;
+                    fs::remove(path, ec);
+
+                    return result;
+                }
+
+                // What the scripts printed since the last call
+                std::string printed()
+                {
+                    std::string out = vm.testOutput;
+                    vm.testOutput.clear();
+                    return out;
+                }
+            };
+
+            // A body of more than a return, so that nothing is inlined
+            const std::string addSource = "fun add(a) {\n    var t = a\n    return t + 1\n}\n";
+        }
+
+        TEST_P(CrossScript, ATopLevelFunctionOfAnEndedScript)
+        {
+            ASSERT_EQ(run(addSource), InterpretResult::OK);
+            ASSERT_EQ(run("__dprint(add(1))\n"), InterpretResult::OK);
+            EXPECT_EQ(printed(), "2\n");
+
+            // Called in the script that made it, then again later
+            ASSERT_EQ(run("__dprint(add(add(1)))\n"), InterpretResult::OK);
+            EXPECT_EQ(printed(), "3\n");
+        }
+
+        // The later script's own functions are made where the ended script's were: none of them is
+        // called in their place
+        TEST_P(CrossScript, TheLaterScriptsOwnFunctionsAreNotCalledInstead)
+        {
+            ASSERT_EQ(run(addSource), InterpretResult::OK);
+            ASSERT_EQ(run("fun t() {\n    var x = 1\n    return x\n}\n"
+                          "fun other(q) {\n    __dprint(\"other ran\")\n    return q * 100\n}\n"
+                          "var o = other\n"
+                          "__dprint(t())\n"
+                          "__dprint(add(1))\n"), InterpretResult::OK);
+            EXPECT_EQ(printed(), "1\n2\n");
+
+            // A third script, which calls both the first's and the second's
+            ASSERT_EQ(run("fun z(a, b, c) {\n    var x = a\n    return x\n}\n__dprint(add(t()))\n__dprint(o(2))\n"), InterpretResult::OK);
+            EXPECT_EQ(printed(), "2\nother ran\n200\n");
+        }
+
+        TEST_P(CrossScript, ALambdaInAGlobal)
+        {
+            ASSERT_EQ(run("var g = fun(a) {\n    var t = a\n    return t\n}\n"), InterpretResult::OK);
+            ASSERT_EQ(run("fun other(q) {\n    __dprint(\"other ran\")\n    return q * 100\n}\nvar o = other\n__dprint(g(5))\n"), InterpretResult::OK);
+            EXPECT_EQ(printed(), "5\n");
+        }
+
+        // A closure of its own, counted, not the function's one shared closure
+        TEST_P(CrossScript, ACapturingLambdaInAGlobal)
+        {
+            ASSERT_EQ(run("fun mk() {\n    var c = 3\n    return fun(a) {\n        return a + c\n    }\n}\nvar h = mk()\n"), InterpretResult::OK);
+            ASSERT_EQ(run("fun other(q) {\n    __dprint(\"other ran\")\n    return q * 100\n}\nvar o = other\n__dprint(h(5))\n"), InterpretResult::OK);
+            EXPECT_EQ(printed(), "8\n");
+
+            // Dropped, the closure takes its function with it: nothing else names it
+            ASSERT_EQ(run("h = none\n"), InterpretResult::OK);
+            ASSERT_EQ(run("__dprint(mk()(1))\n"), InterpretResult::OK);
+            EXPECT_EQ(printed(), "4\n");
+        }
+
+        TEST_P(CrossScript, AClassItsInitAndAMethod)
+        {
+            ASSERT_EQ(run("class P {\n    init(x) {\n        this.x = x\n    }\n    get() {\n        var t = this.x\n        return t * 2\n    }\n}\n"
+                          "var q = P(4)\n"), InterpretResult::OK);
+            ASSERT_EQ(run("fun other(q) {\n    __dprint(\"other ran\")\n    return q * 100\n}\nvar o = other\n"
+                          "var p = P(3)\n__dprint(p.x)\n__dprint(p.get())\n__dprint(q.get())\n"), InterpretResult::OK);
+            EXPECT_EQ(printed(), "3\n6\n8\n");
+        }
+
+        // A script's `fun sort` over the native, the script failed: the global stays the script's, as at
+        // O0 a plain definition does, and a later script calls it
+        TEST_P(CrossScript, AFailedScriptsFunctionOverANative)
+        {
+            ASSERT_EQ(run("import \"algorithm\"\nfun sort(x) {\n    var t = x\n    return 0\n}\n"
+                          "var rows = [1]\nvar out = sort([2, 1]) + rows[5]\n"), InterpretResult::RUNTIME_ERROR);
+            ASSERT_EQ(run("__dprint(sort([2, 1]))\n"), InterpretResult::OK);
+            EXPECT_EQ(printed(), "0\n");
+        }
+
+        // A function of an ended script called from a native: it runs, and leaves no frame on the VM
+        // nor a count on what it was given
+        TEST_P(CrossScript, CalledFromANativeAfterItsScriptEnded)
+        {
+            Value result = makeNoneValue();
+            std::vector<uint32_t> countsBefore, countsAfter;
+
+            // Counts read in the call: the next script's freeze makes what stands in a global a constant
+            vm.registerNative("callRec", [&](VM* v, int, Value*) -> Value {
+                const Value args[2] = {v->findGlobal("a1"), v->findGlobal("a2")};
+                countsBefore = {VMPools::countOf(args[0]), VMPools::countOf(args[1])};
+
+                const Value answer = v->callFromNative(v->findGlobal("rec"), 2, args);
+                result = answer;
+                v->releaseAndDelete(answer);
+
+                countsAfter = {VMPools::countOf(args[0]), VMPools::countOf(args[1])};
+                return makeNoneValue();
+            });
+
+            ASSERT_EQ(run("var seen = 0\n"
+                          "fun rec(x, y) {\n    seen = seen + 1\n    return x[0] + y[0]\n}\n"), InterpretResult::OK);
+
+            // The arguments made by the calling script, at run time: counted
+            ASSERT_EQ(run("fun zz(q) {\n    var t = q\n    return t\n}\nvar z = zz\n"
+                          "fun mk(n) {\n    return [n, 2]\n}\n"
+                          "var a1 = mk(1)\nvar a2 = mk(3)\n"
+                          "callRec()\n__dprint(seen)\n"), InterpretResult::OK);
+            EXPECT_EQ(printed(), "1\n");
+            EXPECT_TRUE(IS_INT(result) and AS_INT(result) == 4);
+
+            EXPECT_EQ(vm.frameCount, 0);
+            EXPECT_EQ(vm.stack.size(), 0u);
+            ASSERT_EQ(countsBefore.size(), 2u);
+            EXPECT_LT(countsBefore[0], VMPools::immortalFloor);
+            EXPECT_EQ(countsAfter, countsBefore);
+        }
+
+        // What no global names goes with its script: the functions do not pile up run after run
+        TEST_P(CrossScript, NoFunctionKeptThatNothingNames)
+        {
+            const std::vector<std::string> sources = {
+                // Top-level code only
+                "var x = 1\nx = x + 1\n",
+                // A counted closure, dropped at the end of its block
+                "{\n    var c = 1\n    var h = fun() {\n        return c + 1\n    }\n    __dprint(h())\n}\n",
+            };
+
+            for (const auto& source : sources)
+            {
+                ASSERT_EQ(run(source), InterpretResult::OK) << source;
+                const size_t after = vm.pools.functionPool.getNbElements();
+
+                for (int i = 0; i < 50; ++i)
+                    ASSERT_EQ(run(source), InterpretResult::OK) << source;
+
+                EXPECT_EQ(vm.pools.functionPool.getNbElements(), after) << source;
+                printed();
+            }
+
+            // Neither a compile error nor a script compiled only keeps what it compiled
+            const size_t before = vm.pools.functionPool.getNbElements();
+
+            EXPECT_EQ(run("fun f(a) {\n    return a +\n}\n"), InterpretResult::COMPILE_ERROR);
+            EXPECT_EQ(vm.pools.functionPool.getNbElements(), before);
+
+            EXPECT_EQ(vm.interpretFromText(addSource + "var g = fun(a) {\n    return a\n}\n", true), InterpretResult::OK);
+            EXPECT_EQ(vm.pools.functionPool.getNbElements(), before);
+            EXPECT_EQ(vm.frameCount, 0);
+            EXPECT_EQ(vm.stack.size(), 0u);
+        }
+
+        INSTANTIATE_TEST_SUITE_P(Ways, CrossScript, ::testing::Values(
+            Way{VmOptimizationLevel::O0, ScriptFrontEnd::Ast, From::Text},
+            Way{VmOptimizationLevel::O0, ScriptFrontEnd::Ast, From::File},
+            Way{VmOptimizationLevel::O3, ScriptFrontEnd::Ast, From::Text},
+            Way{VmOptimizationLevel::O3, ScriptFrontEnd::Ast, From::File},
+            Way{VmOptimizationLevel::O0, ScriptFrontEnd::Pratt, From::Text}), nameOf);
+
+        namespace
+        {
+            std::vector<char> compiled(const std::string& source, VmOptimizationLevel level)
+            {
+                EntitySystem ecs;
+                ecs.setVMOptimizationLevel(level);
+                ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+                VM compiler;
+                ecs.setupVm(compiler);
+
+                Lexer lexer;
+                lexer.readFromText(source);
+
+                std::vector<char> bytes;
+                EXPECT_TRUE(compiler.compileToBytecode(lexer.getTokens(), bytes));
+
+                return bytes;
+            }
+        }
+
+        // Run from bytecode, the script's function goes as it ends (cleanupFunction), its nested ones stay
+        // while a global names them
+        TEST(CrossScriptBytecode, AFunctionOfAScriptRunFromBytecode)
+        {
+            for (const auto level : {VmOptimizationLevel::O0, VmOptimizationLevel::O3})
+            {
+                // Written twice: not a const, which the script's end would forget (forgetKeptConsts)
+                const std::string source = "var g = none\ng = fun(a) {\n    var t = a\n    return t + 1\n}\n"
+                                           "var h = none\nfun mk() {\n    var c = 3\n    return fun(a) {\n        return a + c\n    }\n}\nh = mk()\n";
+                const std::vector<char> bytes = compiled(source, level);
+
+                EntitySystem ecs;
+                ecs.setVMOptimizationLevel(level);
+                ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+                VM vm;
+                ecs.setupVm(vm);
+
+                ASSERT_EQ(vm.interpretFromCachedBytecode(bytes, 0, "first"), InterpretResult::OK);
+                ASSERT_EQ(vm.interpretFromText("fun other(q) {\n    __dprint(\"other ran\")\n    return q * 100\n}\nvar o = other\n"
+                                               "__dprint(g(1))\n__dprint(h(1))\n"), InterpretResult::OK);
+                EXPECT_EQ(vm.testOutput, "2\n4\n") << "at O" << static_cast<int>(level);
+
+                // Prepared, run, and cleaned up as a reloaded rule is
+                vm.testOutput.clear();
+                ObjFunction* fn = vm.prepareCachedFunction(bytes, "prepared");
+                ASSERT_NE(fn, nullptr);
+                ASSERT_EQ(vm.runPreparedFunction(fn, 0, "prepared"), InterpretResult::OK);
+                vm.cleanupFunction(fn);
+
+                ASSERT_EQ(vm.interpretFromText("fun other2(q) {\n    __dprint(\"other ran\")\n    return q * 100\n}\nvar o2 = other2\n"
+                                               "__dprint(g(1))\n__dprint(h(1))\n"), InterpretResult::OK);
+                EXPECT_EQ(vm.testOutput, "2\n4\n") << "at O" << static_cast<int>(level);
+            }
+        }
+    }
+}

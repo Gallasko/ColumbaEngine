@@ -287,7 +287,13 @@ namespace pg
         }
         else if (IS_CLOSURE(value))
         {
+            // The reference to its function it took when it was made (createClosure)
+            const Value function = makeFunctionValue(asClosure(value)->function);
+
             pools.closurePool.release(asClosure(value));
+
+            if (pools.releaseConstant(function))
+                deleteValue(function);
         }
         else if (IS_UPVALUE(value))
         {
@@ -567,6 +573,10 @@ namespace pg
 
     Value VM::createClosure(ObjFunction* function)
     {
+        // A closure holds its function: a global may name it after the script that compiled it ended
+        // (~CParser) or was cleaned up (cleanupFunction)
+        pools.retainConstant(makeFunctionValue(function));
+
         auto* ptr = pools.closurePool.allocate(function);
         Value val = makeClosureValue(ptr);
         return trackNewValue(val);

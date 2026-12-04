@@ -812,9 +812,12 @@ namespace pg
 
     CParser::~CParser()
     {
+        // The compile's reference to each: a function a closure still holds (a global names it) outlives
+        // the script, the others go now
         for (auto func : allocatedFunction)
         {
-            vm->pools.functionPool.release(vm->asFunction(func));
+            if (vm->pools.releaseConstant(func))
+                vm->deleteValue(func);
         }
     }
 

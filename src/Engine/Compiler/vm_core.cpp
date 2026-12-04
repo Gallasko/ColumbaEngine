@@ -211,8 +211,9 @@ namespace pg
 
         // Todo change this
         // Reset the compiler state before compiling a new chunk
-        // Both front-ends must outlive run(): their parsers own the compiled
-        // function values (allocatedFunction) until the end of this call
+        // Both front-ends must outlive run(): their parsers hold a reference to
+        // each compiled function value (allocatedFunction) until the end of this
+        // call; a function a closure still holds (a global) lives on
         Compiler compiler(this);
         AstCompiler astCompiler(this);
 
@@ -224,14 +225,6 @@ namespace pg
 
         if (function == 0x0)
             return InterpretResult::COMPILE_ERROR;
-
-        // push(function);  // function is already tracked from compiler
-
-        auto closureValue = createClosure(asFunction(function));
-        Closure *closure = asClosure(closureValue);
-        // pop();
-        push(closureValue);  // closureValue is already tracked in createClosure
-        call(closure, 0);
 
         std::chrono::steady_clock::time_point end = std::chrono::steady_clock::now();
 
@@ -373,6 +366,9 @@ namespace pg
                 ~EndOfScript() { vm->forgetKeptConsts(keptBefore); }
             } endOfScript{this, keptConstSlots.size()};
 
+            // Compiled only, the script is not called: no frame is left behind
+            callScript(asFunction(function), 0);
+
             // Freeze constant indices - all pool allocations up to this point are constants
             // Runtime allocations will have indices above these max values
             pools.freezeConstantIndices();
@@ -470,13 +466,8 @@ namespace pg
         PROFILE_END(label + " [decode]", "Script");
 #endif
 
-        // Create closure and set up call
-        auto closureValue = createClosure(funcObj);
-        Closure* closure = asClosure(closureValue);
-        push(closureValue);
-
         const int framesBefore = frameCount;
-        call(closure, argCount);
+        callScript(funcObj, argCount);
 
         // Execute with error handling
         InterpretResult result;
@@ -505,6 +496,19 @@ namespace pg
         return result;
     }
 
+    void VM::callScript(ObjFunction* funcObj, int argCount)
+    {
+        // The script's closure, made before the freeze: a constant, it is never deleted, not even by
+        // a stack reset while its frame runs (a function called from a native that stopped on an
+        // error). So it holds no reference to its function: the one taken is given back, the
+        // compile's (~CParser) or cleanupFunction's is the last
+        auto closureValue = createClosure(funcObj);
+        pools.releaseConstant(makeFunctionValue(funcObj));
+
+        push(closureValue);
+        call(asClosure(closureValue), argCount);
+    }
+
     void VM::cleanupFunction(ObjFunction* funcObj)
     {
         // Its names and constants go: what the field caches learned by their addresses goes too
@@ -523,8 +527,10 @@ namespace pg
                 deleteValue(constant);
         }
 
-        // Clean up: release the function to free the chunk's vectors
-        pools.functionPool.release(funcObj);
+        // Clean up: release the function to free the chunk's vectors, as the closures made of it
+        // count: one still held by something keeps it until that goes
+        if (pools.releaseConstant(makeFunctionValue(funcObj)))
+            deleteValue(makeFunctionValue(funcObj));
     }
 
     // ============================================================================

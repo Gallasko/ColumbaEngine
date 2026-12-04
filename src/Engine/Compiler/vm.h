@@ -1407,8 +1407,9 @@ namespace pg
         // Test helper: Set up VM with a specific chunk for testing
         void setupTestChunk(const Chunk& chunk)
         {
-            // Create a temporary function object for testing
-            auto* testFunction = new ObjFunction();
+            // Create a temporary function object for testing: in the pool, as its closure counts a
+            // reference to it in its slot (createClosure)
+            auto* testFunction = asFunction(createFunction());
             testFunction->chunk = chunk;
             testFunction->name = "test";
             testFunction->arity = 0;
@@ -1433,6 +1434,9 @@ namespace pg
         // Helper methods for interpreting bytecode
         InterpretResult executeChunk(ObjFunction* funcObj, int argCount, const std::string& scriptName = "");
         void cleanupFunction(ObjFunction* funcObj);
+
+        // A script's function called as the run's first frame (interpret, executeChunk), before the freeze
+        void callScript(ObjFunction* funcObj, int argCount);
 
         // Function pointer dispatch methods
         void vm_return(InterpretResult result);

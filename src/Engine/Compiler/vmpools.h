@@ -236,6 +236,22 @@ namespace pg
         }
 
         /**
+         * @brief Take a reference to a value that may be a constant, as releaseConstant gives one back
+         *
+         * A frozen constant counts it in what it holds, so that releaseConstant frees it with its last
+         * holder; one that holds nothing is kept for good, and stays so. A counted value takes a count.
+         */
+        void retainConstant(Value v)
+        {
+            SlotHeader& header = slotHeader(v);
+
+            if (header.count < immortalFloor)
+                ++header.count;
+            else if (header.count != freeSlotCount and header.held != 0)
+                ++header.held;
+        }
+
+        /**
          * @brief Check if a value index is a constant (not runtime-allocated)
          *
          * @param v The value to check
