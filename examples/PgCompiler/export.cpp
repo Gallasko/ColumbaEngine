@@ -189,11 +189,23 @@ namespace pg
                 return failed(request.dir, "the compiler exited with " + std::to_string(build.code));
             }
 
+            // Next to <out>, then renamed over it: <out> is the old program or the new one, never half of one,
+            // and a running old program is replaced, not written into
+            const std::string beside = request.output + ".pg_export_tmp";
+
             std::error_code error;
-            std::filesystem::copy_file(linked, request.output, std::filesystem::copy_options::overwrite_existing, error);
+            std::filesystem::copy_file(linked, beside, std::filesystem::copy_options::overwrite_existing, error);
+
+            if (not error)
+                std::filesystem::rename(beside, request.output, error);
 
             if (error)
+            {
+                std::error_code ignored;
+                std::filesystem::remove(beside, ignored);
+
                 return failed(request.dir, "could not write " + request.output + ": " + error.message());
+            }
 
             std::filesystem::remove_all(request.dir, error);
 

@@ -247,7 +247,7 @@ int CompilerApp::exec()
     else
         runREPL();
 
-    return 0;
+    return m_exitCode;
 }
 
 void CompilerApp::runREPL()
@@ -261,6 +261,9 @@ void CompilerApp::runREPL()
     EntitySystem ecs;
 
     setLoggerSink();
+
+    if (exportRefused(false))
+        return;
 
     std::unique_ptr<VM> vm(new VM());
 
@@ -324,20 +327,50 @@ void CompilerApp::runREPL()
     std::cout << "Goodbye!\n";
 }
 
+bool CompilerApp::exportRefused([[maybe_unused]] bool fromSource)
+{
+    if (exportFile.empty())
+        return false;
+
+    m_exitCode = 1;
+
+#ifndef PG_MINIMAL_BUILD
+    // This VM has the full engine's modules (random, ui...): a script could compile here and fail in the executable
+    std::cout << "--export is PgCompilerBootstrap's: its VM is the one an exported program has" << std::endl;
+    return true;
+#else
+    if (fileName.empty())
+        std::cout << "--export needs a script: PgCompilerBootstrap --export <file> script.pg" << std::endl;
+    else if (not fromSource)
+        std::cout << "--export takes a .pg script, not the compiled " << fileName << std::endl;
+    else if (needCompileOnly and typedNativesFile.empty())
+        std::cout << "--export writes an executable: it can't be combined with --compile-only (-c)" << std::endl;
+    else if (not outputFile.empty())
+        std::cout << "--export writes an executable: it can't be combined with --output (-o)" << std::endl;
+    else if (not typedNativesFile.empty())
+        std::cout << "--export writes an executable: it can't be combined with --typed-natives" << std::endl;
+    else
+    {
+        auto parent = std::filesystem::path(exportFile).parent_path();
+
+        if (parent.empty() or std::filesystem::is_directory(parent))
+            return false;
+
+        std::cout << "--export " << exportFile << ": the directory " << parent.string() << " does not exist" << std::endl;
+    }
+
+    return true;
+#endif
+}
+
 void CompilerApp::runFile(bool needCompile)
 {
     LOG_THIS_MEMBER(DOM);
 
     setLoggerSink();
 
-#ifndef PG_MINIMAL_BUILD
-    // This VM has the full engine's modules (random, ui…): a script could compile here and fail in the executable
-    if (not exportFile.empty())
-    {
-        LOG_ERROR(DOM, "--export is PgCompilerBootstrap's: its VM is the one an exported program has");
+    if (exportRefused(needCompile))
         return;
-    }
-#endif
 
     EntitySystem ecs;
 
@@ -394,20 +427,45 @@ void CompilerApp::runFile(bool needCompile)
 #ifdef PG_MINIMAL_BUILD
         if (not exportFile.empty())
         {
-            const auto dir = exporter::makeTempDir();
+            m_exitCode = 1;
 
-            result = vm->interpret(tokens, true, (dir / "program.pgc").string());
+            std::filesystem::path dir;
 
-            if (result == InterpretResult::COMPILE_ERROR)
+            try
             {
-                std::filesystem::remove_all(dir);
-                host::report(*vm, result);
+                dir = exporter::makeTempDir();
+            }
+            catch (const std::exception& e)
+            {
+                std::cout << "Export failed: no temporary directory (" << e.what() << ")" << std::endl;
                 return;
             }
 
-            writeTypedNatives(*vm, (dir / "natives.sz").string());
+            try
+            {
+                result = vm->interpret(tokens, true, (dir / "program.pgc").string());
 
-            exporter::exportProgram({fileName, exportFile, optimizationLevel, dir, vm->nativeOutcomes});
+                if (result == InterpretResult::COMPILE_ERROR)
+                {
+                    std::filesystem::remove_all(dir);
+                    host::report(*vm, result);
+                    return;
+                }
+
+                writeTypedNatives(*vm, (dir / "natives.sz").string());
+
+                m_exitCode = exporter::exportProgram({fileName, exportFile, optimizationLevel, dir, vm->nativeOutcomes});
+            }
+            catch (const std::exception& e)
+            {
+                // Nothing leaves the temporary directory unnamed: a throw before the exporter took it over removes it
+                std::error_code ignored;
+
+                std::filesystem::remove_all(dir, ignored);
+                std::cout << "Export failed: " << e.what() << std::endl;
+                m_exitCode = 1;
+            }
+
             return;
         }
 #endif

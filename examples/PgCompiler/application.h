@@ -18,6 +18,9 @@ public:
     void runFile(bool needCompile = true);
 
 private:
+    // True, after printing why, when the --export arguments can't be an export
+    bool exportRefused(bool fromSource);
+
     pg::host::Options hostOptions() const;
 
     std::string fileName;
@@ -30,6 +33,7 @@ private:
     std::string typedNativesFile;  // --typed-natives: where each native fun's typed AST is written (.sz), the compile only
     std::string exportFile;  // --export: where the standalone executable is written (PgCompilerBootstrap only)
     pg::VmOptimizationLevel optimizationLevel = pg::VmOptimizationLevel::O3;
+    int m_exitCode = 0;  // 1 only for an --export that wrote nothing: a plain run exits 0
     int m_argc;
     char** m_argv;
 };
