@@ -341,6 +341,11 @@ namespace pg
                 throw std::runtime_error("substring expects first argument to be a string");
             }
 
+            if (not IS_INT(args[1]) or (argCount == 3 and not IS_INT(args[2])))
+            {
+                throw std::runtime_error("substring expects its start and end to be ints");
+            }
+
             std::string buffer;
             const std::string& str = vm->stringRef(args[0], buffer);
             int64_t start = AS_INT(args[1]);

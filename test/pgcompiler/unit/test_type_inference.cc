@@ -12,10 +12,13 @@
 #include "Compiler/vm.h"
 #include "ECS/entitysystem.h"
 #include "Interpreter/typespec.h"
+#include "Helpers/algorithmmodule.h"
 
 #include "../../mocklogger.h"
 
+#include <algorithm>
 #include <functional>
+#include <optional>
 #include <string>
 
 namespace pg
@@ -137,6 +140,237 @@ namespace pg
                 const NativeFacts facts(&vm);
                 EXPECT_EQ(facts.shapes(name).size(), declaration->specs.size()) << name;
             }
+        }
+
+        namespace
+        {
+            // A value of each kind a probe gives, made new for each call: what a native writes into one
+            // is never seen by the next
+            const std::vector<std::string> probeKinds = {"int", "float", "bool", "string", "none", "list", "table", "function"};
+
+            Value probeValue(VM& vm, const std::string& kind)
+            {
+                if (kind == "int")
+                    return makeIntValue(3);
+
+                if (kind == "float")
+                    return makeDoubleValue(2.5);
+
+                if (kind == "bool")
+                    return makeBoolValue(true);
+
+                if (kind == "string")
+                    return vm.createString("ab");
+
+                if (kind == "list")
+                {
+                    Value list = vm.createVector();
+                    vm.asVector(list)->fields.push_back(makeIntValue(1));
+                    vm.asVector(list)->fields.push_back(makeIntValue(2));
+                    return list;
+                }
+
+                if (kind == "table")
+                {
+                    Value table = vm.createTable();
+                    vm.asInstance(table)->setField("a", makeIntValue(1), &vm);
+                    return table;
+                }
+
+                if (kind == "function")
+                    return vm.createNativeFunction([](VM*, int, Value*) -> Value { return makeNoneValue(); });
+
+                return makeNoneValue();
+            }
+
+            Type probeType(const std::string& kind)
+            {
+                if (kind == "int")
+                    return Type::of(Type::Int);
+
+                if (kind == "float")
+                    return Type::of(Type::Float);
+
+                if (kind == "bool")
+                    return Type::of(Type::Bool);
+
+                if (kind == "string")
+                    return Type::of(Type::String);
+
+                if (kind == "list")
+                    return Type::listOf(Type::of(Type::Int));
+
+                if (kind == "table")
+                    return Type::tableOf(Type::of(Type::Int));
+
+                if (kind == "function")
+                    return Type::of(Type::Function);
+
+                return Type::of(Type::None);
+            }
+
+            // The kind of a value, as a type's kinds read it
+            uint16_t kindOfValue(VM& vm, Value v)
+            {
+                (void)vm;
+
+                if (IS_INT(v))
+                    return Type::Int;
+
+                if (IS_DOUBLE(v))
+                    return Type::Float;
+
+                if (IS_BOOL(v))
+                    return Type::Bool;
+
+                if (IS_STRING(v))
+                    return Type::String;
+
+                if (IS_NONE(v))
+                    return Type::None;
+
+                if (IS_VECTOR(v))
+                    return Type::List;
+
+                if (IS_INSTANCE(v))
+                    return Type::Table;
+
+                if (IS_NAT_FUNC(v) or IS_CLOSURE(v) or IS_BOUND_METHOD(v))
+                    return Type::Function;
+
+                return 0;
+            }
+
+            // Every way of giving `fn` arguments of the probe kinds, `count` of them: each call either
+            // raises, or gives what one of the shapes taking those arguments gives. What breaks it is told
+            void probeNative(VM& vm, const std::string& name, const NativeFn& fn, const std::vector<NativeShape>& shapes, std::vector<std::string>& broken)
+            {
+                size_t most = 0;
+
+                for (const NativeShape& shape : shapes)
+                    most = std::max(most, shape.parameters.size() + (shape.variadic ? 1 : 0));
+
+                // One past the most a shape takes, a few at most: 8^4 calls
+                most = std::min<size_t>(most + 1, 4);
+
+                for (size_t count = 0; count <= most; ++count)
+                {
+                    size_t combinations = 1;
+
+                    for (size_t i = 0; i < count; ++i)
+                        combinations *= probeKinds.size();
+
+                    for (size_t combination = 0; combination < combinations; ++combination)
+                    {
+                        std::vector<std::string> kinds;
+                        std::vector<Type> types;
+
+                        for (size_t i = 0, rest = combination; i < count; ++i, rest /= probeKinds.size())
+                        {
+                            kinds.push_back(probeKinds[rest % probeKinds.size()]);
+                            types.push_back(probeType(kinds.back()));
+                        }
+
+                        std::optional<Type> expected;
+
+                        for (const NativeShape& shape : shapes)
+                        {
+                            if (auto result = ProgramTypes::instantiate(shape, types))
+                                expected = expected ? expected->join(*result) : *result;
+                        }
+
+                        std::vector<Value> args;
+
+                        for (const auto& kind : kinds)
+                            args.push_back(probeValue(vm, kind));
+
+                        std::optional<Value> result;
+
+                        try
+                        {
+                            result = fn(&vm, static_cast<int>(args.size()), args.data());
+                        }
+                        catch (...)
+                        {
+                        }
+
+                        if (result)
+                        {
+                            const uint16_t kind = kindOfValue(vm, *result);
+                            const bool fits = expected and ((expected->kinds & (Type::Unknown | Type::Variable)) or (expected->kinds & kind));
+
+                            if (not fits)
+                            {
+                                std::string given;
+
+                                for (const auto& k : kinds)
+                                    given += (given.empty() ? "" : ", ") + k;
+
+                                broken.push_back(name + "(" + given + ") gave " + Type::of(kind).text() + ", " + (expected ? "its shapes give " + expected->text() : "no shape takes it"));
+                            }
+
+                            vm.releaseAndDelete(*result);
+                        }
+
+                        for (const Value& arg : args)
+                            vm.releaseAndDelete(arg);
+                    }
+                }
+            }
+        }
+
+        // The typer types a call whose arguments are unknown, or a union, by the shapes they may fit
+        // (resultWhenReturning): it reads a call that returned as one through a shape that takes what it
+        // was given. So every native with specs raises on arguments no shape takes, and gives what its
+        // shapes say on those they take
+        TEST(NativeSignatures, ANativeRaisesOutsideItsShapes)
+        {
+            MockLogger<MockSink> logger;
+            EntitySystem ecs;
+            VM vm;
+            ecs.setupVm(vm);
+
+            std::vector<std::string> broken;
+            size_t probed = 0;
+
+            auto probe = [&](const std::string& name, const NativeFn& fn, const std::vector<NativeSpec>& specs) {
+                std::vector<NativeShape> shapes;
+
+                for (const NativeSpec& spec : specs)
+                {
+                    if (auto shape = parseSpec(spec))
+                        shapes.push_back(*shape);
+                }
+
+                if (shapes.empty())
+                    return;
+
+                ++probed;
+                probeNative(vm, name, fn, shapes, broken);
+            };
+
+            for (const auto& [module, data] : vm.nativeModules)
+            {
+                for (const auto& [name, declaration] : data.declarations)
+                {
+                    const auto fn = data.functions.find(name);
+
+                    if (fn != data.functions.end())
+                        probe(module + "." + name, fn->second, declaration.specs);
+                }
+            }
+
+            for (const auto& builtin : AlgorithmModule::listMethodBuiltins())
+                probe(builtin.name, builtin.function, builtin.specs);
+
+            EXPECT_GT(probed, 40u);
+
+            std::string told;
+
+            for (const auto& b : broken)
+                told += b + "\n";
+
+            EXPECT_TRUE(broken.empty()) << broken.size() << " calls break their specs:\n" << told;
         }
 
         // ---------------------------------------------------------------------------------------
@@ -340,6 +574,37 @@ namespace pg
             EXPECT_EQ(t.local("b"), "int");
             EXPECT_EQ(t.local("c"), "float");
             EXPECT_EQ(t.local("d"), "int");
+        }
+
+        TEST(TypeInference, ANativeGivenUnknownsGivesWhatItsShapesGive)
+        {
+            // It raises on what no shape takes, so a call that returned went through one that does
+            Typed unknowns("import \"string\"\nfun f(a, b) { var i = indexOf(a, b)\nreturn i + 6 }\n", "f");
+            EXPECT_EQ(unknowns.local("i"), "int");
+            EXPECT_EQ(unknowns.returns(), "int");
+
+            // A union: the shapes one of its kinds fits (a string fits neither of abs's)
+            Typed unions("fun f(c: bool) { var x = 1\nif (c) { x = \"s\" }\nreturn abs(x) }\n", "f");
+            EXPECT_EQ(unions.returns(), "int|float");
+
+            // The call still does not compile to a typed one
+            const CallFact* fact = callNamed(*unknowns.f, "indexOf");
+            ASSERT_NE(fact, nullptr);
+            EXPECT_EQ(fact->why, "does not take (unknown, unknown)");
+        }
+
+        TEST(TypeInference, ANativeGivenUnknownsKeepsWhatIsNotPlain)
+        {
+            // A new list would be a site of the call; a result taken from an argument is as unknown as it
+            Typed list("import \"string\"\nfun f(a, b) { return split(a, b) }\n", "f");
+            EXPECT_EQ(list.returns(), "unknown");
+
+            Typed entry("fun f(xs) { return pop(xs) }\n", "f");
+            EXPECT_EQ(entry.returns(), "unknown");
+
+            // No shape takes this many
+            Typed count("fun f(a) { return sqrt(a, a) }\n", "f");
+            EXPECT_EQ(count.returns(), "unknown");
         }
 
         TEST(TypeInference, ScriptCalleesAreSpecialized)

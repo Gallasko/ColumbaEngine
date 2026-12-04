@@ -220,6 +220,72 @@ namespace pg
                     return out;
                 }
 
+                // A parameter of a shape may take the argument at run time: one of the kinds it may hold
+                // fits (none aside, as accepts reads it), or what it holds is not known
+                bool mayAccept(const Type& parameter, const Type& argument)
+                {
+                    if ((parameter.kinds & (Type::Unknown | Type::Variable)) or (argument.kinds & Type::Unknown))
+                        return true;
+
+                    const uint16_t given = argument.withoutNone().kinds;
+
+                    if (given == 0)
+                        return true;
+
+                    const uint16_t allowed = parameter.kinds | ((parameter.kinds & Type::Float) ? Type::Int : 0);
+
+                    return (given & allowed) != 0;
+                }
+
+                // What a native gives, when it returns, given arguments no shape takes as typed (an unknown,
+                // a union): the join of the results of the shapes they may fit at run time. A native raises
+                // on arguments no shape takes (NativeSignatures.ANativeRaisesOutsideItsShapes), so a call
+                // that returned went through one of these. Only a plain result: a list, a table or a function
+                // is a site or an alias the call would make, and a result taken from an argument is as
+                // unknown as it
+                std::optional<Type> resultWhenReturning(const std::vector<NativeShape>& shapes, const std::vector<Type>& given)
+                {
+                    std::optional<Type> out;
+
+                    for (const NativeShape& shape : shapes)
+                    {
+                        const size_t count = shape.parameters.size();
+
+                        if (given.size() < fewestArguments(shape) or (not shape.variadic and given.size() > count))
+                            continue;
+
+                        bool fits = true;
+                        std::map<std::string, Binding> bindings;
+
+                        for (size_t i = 0; i < given.size() and fits; ++i)
+                        {
+                            const Type& parameter = shape.parameters[std::min(i, count - 1)];
+
+                            fits = mayAccept(parameter, given[i]);
+                            bind(parameter, given[i], bindings);
+
+                            if (shape.spec->params[std::min(i, count - 1)].effects & Returned)
+                                return std::nullopt;
+                        }
+
+                        if (not fits)
+                            continue;
+
+                        if (shape.spec->from.kind != ResultFrom::Fresh)
+                            return std::nullopt;
+
+                        const Type result = substitute(shape.result, bindings);
+                        out = out ? out->join(result) : result;
+                    }
+
+                    const uint16_t plain = Type::Int | Type::Float | Type::Bool | Type::String | Type::None;
+
+                    if (not out or out->kinds == 0 or (out->kinds & ~plain))
+                        return std::nullopt;
+
+                    return out;
+                }
+
                 class FunctionTyper
                 {
                 public:
@@ -1329,6 +1395,11 @@ namespace pg
                             types += (types.empty() ? "" : ", ") + g.text();
 
                         callFact(c.get(), CallFact::What::Native, name, "does not take (" + types + ")");
+
+                        // Still a call to compile through the VM, but what it gives when it returns is known
+                        if (auto returning = resultWhenReturning(shapes, given))
+                            return *returning;
+
                         return Type::of(Type::Unknown);
                     }
 
