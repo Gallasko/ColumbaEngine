@@ -735,11 +735,12 @@ namespace pg
 
         // The globals made by a `const` or a kept `fun` at the top of a script (OP_Global_Missing):
         // marked as kept, so that the script's later runs keep them. A mark belongs to the script that
-        // set it (the function the guard runs in: the script's, or an imported module's): another
-        // script defines its own over it, as it would at O0. The marks end with an interpreted script,
-        // which never runs again, and with a prepared one's failed run or cleanup (cleanupFunction), so
-        // that the script reloaded makes them anew. `keptConstOwner` holds, by slot, the script whose
-        // mark it is (nullptr: none): the guard asks it on every run
+        // set it (runningScript: the script's own and those of the modules it imports, a module
+        // imported twice keeping its const as one script): another script defines its own over it, as
+        // it would at O0. The marks end with an interpreted script, which never runs again, and with a
+        // prepared one's failed run or cleanup (cleanupFunction), so that the script reloaded makes
+        // them anew. `keptConstOwner` holds, by slot, the script whose mark it is (nullptr: none): the
+        // guard asks it on every run
         std::vector<uint32_t> keptConstSlots;
         std::vector<const ObjFunction*> keptConstOwner;
 
@@ -778,15 +779,17 @@ namespace pg
             keptConstSlots.resize(kept);
         }
 
-        // The marks a script set: its own and those of the modules it imports (functions in its constants)
-        void forgetKeptConsts(const ObjFunction* script);
-
-        // A function freed: no mark is left to it, whose address another function may take
-        inline void forgetKeptConstsOf(const ObjFunction* function)
+        // The marks a script set, or a function freed left: none is left to an address another
+        // function may take
+        inline void forgetKeptConsts(const ObjFunction* script)
         {
             if (not keptConstSlots.empty())
-                forgetKeptConstsWhere([function](const ObjFunction* owner) { return owner == function; });
+                forgetKeptConstsWhere([script](const ObjFunction* owner) { return owner == script; });
         }
+
+        // The script the run going on runs (interpret, executeChunk, runPreparedFunction): the marks
+        // set in it, in the modules it imports too, are its own
+        const ObjFunction* runningScript = nullptr;
 
         // A run that failed stopped where it stood: what its `const`s made may be half made (what
         // is joined to them did not all run), so nothing is kept and the next run makes them anew;

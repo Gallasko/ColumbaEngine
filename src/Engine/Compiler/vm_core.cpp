@@ -14,7 +14,6 @@
 #include "compiler_debug.h"
 
 #include <chrono>
-#include <unordered_set>
 
 #include "pgconstant.h"
 
@@ -67,6 +66,20 @@ namespace pg
 
 namespace pg
 {
+    namespace
+    {
+        // The script a run runs, for its length (VM::runningScript): a run inside another, from a
+        // native, gives the outer one back as it ends
+        struct RunningScript
+        {
+            VM* vm;
+            const ObjFunction* before;
+
+            RunningScript(VM* vm, const ObjFunction* script) : vm(vm), before(vm->runningScript) { vm->runningScript = script; }
+            ~RunningScript() { vm->runningScript = before; }
+        };
+    }
+
     VM::VM() : astPassManager(std::make_unique<AstPassManager>())
     {
         // Initialize function pointer dispatch table
@@ -360,6 +373,8 @@ namespace pg
         {
             // An interpreted script never runs again: the definitions it keeps stop being kept as it
             // ends, whatever the end, so that a later script makes its own on its first run
+            RunningScript running(this, asFunction(function));
+
             struct EndOfScript
             {
                 VM* vm;
@@ -467,6 +482,8 @@ namespace pg
         PROFILE_END(label + " [decode]", "Script");
 #endif
 
+        RunningScript running(this, funcObj);
+
         const int framesBefore = frameCount;
         callScript(funcObj, argCount);
 
@@ -495,32 +512,6 @@ namespace pg
             forgetFailedRun(framesBefore, funcObj);
 
         return result;
-    }
-
-    void VM::forgetKeptConsts(const ObjFunction* script)
-    {
-        if (keptConstSlots.empty())
-            return;
-
-        // The script and every function in its constants, at every depth: an imported module's marks
-        // are its own function's
-        std::unordered_set<const ObjFunction*> scripts;
-        std::vector<const ObjFunction*> next = {script};
-
-        while (not next.empty())
-        {
-            const ObjFunction* function = next.back();
-            next.pop_back();
-
-            if (not scripts.insert(function).second)
-                continue;
-
-            for (const Value& constant : function->chunk.constants)
-                if (IS_FUNC(constant))
-                    next.push_back(asFunction(constant));
-        }
-
-        forgetKeptConstsWhere([&scripts](const ObjFunction* owner) { return scripts.count(owner) != 0; });
     }
 
     void VM::callScript(ObjFunction* funcObj, int argCount)
@@ -733,6 +724,8 @@ namespace pg
 
         if (not scriptName.empty())
             currentFileName = scriptName;
+
+        RunningScript running(this, funcObj);
 
         // Like executeChunk, but WITHOUT predecode (done in prepare) and
         // WITHOUT freezeConstantIndices (done once in prepare).
@@ -1780,8 +1773,9 @@ namespace pg
             return vm->raiseError("Global variable name must be a litteral.");
 
         const uint32_t slot = vm->globalSlot(name.toString());
-        // The script the guard runs in: its own top level, or an imported module's
-        const ObjFunction* script = vm->currentFrame->closure->function;
+        // The script running, whose top level or imported module the guard is in (a frame set up by
+        // hand has none: its own function then)
+        const ObjFunction* script = vm->runningScript ? vm->runningScript : vm->currentFrame->closure->function;
         const bool missing = not vm->isKeptConst(slot, script);
 
         if (missing)
