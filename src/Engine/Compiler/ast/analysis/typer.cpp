@@ -282,6 +282,7 @@ namespace pg
                         }
 
                         out.returns = returnSpec ? Type::fromSpec(*returnSpec) : returns;
+                        out.ownReturnLevels = returnSpec or out.readsForeign ? 0 : ownLevels(returns);
                         resolveAll();
                     }
 
@@ -295,6 +296,7 @@ namespace pg
 
                     std::map<std::pair<const void*, int>, uint32_t> siteOf;  // A literal's (or a call's, by level) site id, the same each round
                     std::set<uint32_t> escaped;
+                    std::set<uint32_t> tainted;  // Sites made from a list this function does not hold as its own (a return type's word, a callee's parameter, a copy of a specifier's list): foreign whatever is written into them
 
                     std::set<std::string> captured;         // Locals (by key) a lambda or nested fun names: what they hold escapes
                     std::set<std::string> capturedWritten;  // Those it assigns: unknown
@@ -419,11 +421,49 @@ namespace pg
 
                         for (uint32_t site : t.sites)
                         {
-                            if (escaped.count(site) or foreign(out.sites[site], depth + 1))
+                            if (escaped.count(site) or tainted.count(site) or foreign(out.sites[site], depth + 1))
                                 return true;
                         }
 
                         return false;
+                    }
+
+                    // How many levels of a value, outermost first, are lists or tables of this function's
+                    // own sites only, none escaped or tainted: what a caller may follow as its own
+                    int ownLevels(const Type& t) const
+                    {
+                        Type level = t;
+                        int own = 0;
+
+                        for (; own <= 3 and (level.kinds & (Type::List | Type::Table)); ++own)
+                        {
+                            if (level.element or level.sites.empty())
+                                break;
+
+                            Type next;
+                            bool clean = true;
+
+                            for (uint32_t site : level.sites)
+                            {
+                                clean = clean and not escaped.count(site) and not tainted.count(site);
+                                next = next.join(out.sites[site]);
+                            }
+
+                            if (not clean)
+                                break;
+
+                            level = next;
+                        }
+
+                        return own;
+                    }
+
+                    // Entries of a list or table not its own are read: a value read may be anything
+                    // something else wrote there (an annotation says only what entered)
+                    void readFrom(const Type& container)
+                    {
+                        if (foreign(container))
+                            out.readsForeign = true;
                     }
 
                     void resolveAll()
@@ -727,6 +767,7 @@ namespace pg
                                 auto g = std::static_pointer_cast<IndexGet>(e);
                                 const Type object = expression(g->object);
                                 expression(g->index);
+                                readFrom(object);
                                 return readOf(object);
                             }
 
@@ -744,6 +785,8 @@ namespace pg
                             {
                                 auto g = std::static_pointer_cast<Get>(e);
                                 const Type object = expression(g->object);
+
+                                readFrom(object);
 
                                 // A field of a table: one of its values
                                 return (object.kinds & Type::Table) and not (object.kinds & ~(Type::Table | Type::None)) ? elementOf(object).join(Type::of(Type::None)) : Type::of(Type::Unknown);
@@ -810,18 +853,23 @@ namespace pg
                     // What a script function returns, as this function holds it: each list or table in it
                     // a site of the call, seeded with what the callee says it holds. What is written into
                     // it later, and where it escapes to, is then followed here; taken as it is, it would
-                    // read as a specifier's type, whose writes are not
-                    Type returnedBy(const Type& t, const CallExpression* at, int level = 0)
+                    // read as a specifier's type, whose writes are not. A level that is not the callee's
+                    // own (`own`: its first levels that are, ownReturnLevels) is a word, not a list followed
+                    // where it was made (a return type, a parameter, a global): its site stays foreign
+                    Type returnedBy(const Type& t, const CallExpression* at, int own, int level = 0)
                     {
                         if (level > 3 or not (t.kinds & (Type::List | Type::Table)) or (t.kinds & Type::Unknown))
                             return t;
 
                         const uint32_t site = siteFor(at, level);
 
+                        if (level >= own)
+                            tainted.insert(site);
+
                         // The level below first: its site may grow out.sites
                         if (t.element)
                         {
-                            const Type element = returnedBy(*t.element, at, level + 1);
+                            const Type element = returnedBy(*t.element, at, own, level + 1);
                             out.sites[site] = out.sites[site].join(element);
                         }
 
@@ -884,6 +932,8 @@ namespace pg
                     // What a list or table holds; unknown for a value that is not one known
                     Type entriesOf(const Type& t)
                     {
+                        readFrom(t);
+
                         if ((t.kinds & Type::Unknown) or (not t.element and t.sites.empty()))
                             return Type::of(Type::Unknown);
 
@@ -1049,9 +1099,22 @@ namespace pg
                         // written into it later is seen, not taken as a specifier's type
                         const bool fresh = spec.from.kind == ResultFrom::Fresh or spec.from.kind == ResultFrom::Holding;
 
+                        // Made from a list or table not this function's own (a copy of a specifier's list):
+                        // its entries are what something else may have written there, not the type's word
+                        bool fromForeign = false;
+
+                        if (not shape.variables.empty() or spec.from.kind == ResultFrom::Holding)
+                        {
+                            for (const auto& g : given)
+                                fromForeign = fromForeign or foreign(g);
+                        }
+
                         if (fresh and (instantiated.kinds & (Type::List | Type::Table)) and not (instantiated.kinds & Type::Unknown))
                         {
                             const uint32_t site = siteFor(at);
+
+                            if (fromForeign)
+                                tainted.insert(site);
 
                             if (instantiated.element)
                                 out.sites[site] = out.sites[site].join(*instantiated.element);
@@ -1061,6 +1124,10 @@ namespace pg
                             t.sites = {site};
                             return t;
                         }
+
+                        // A value bound from such entries
+                        if (fromForeign)
+                            out.readsForeign = true;
 
                         return instantiated;
                     }
@@ -1175,7 +1242,7 @@ namespace pg
                                 callFact(c.get(), CallFact::What::Script, name, "", running);
 
                                 if (callee.returnType)
-                                    return returnedBy(Type::fromSpec(*callee.returnType), c.get());
+                                    return returnedBy(Type::fromSpec(*callee.returnType), c.get(), 0);
 
                                 running->recursive = true;
                                 return Type::of(Type::Unknown);
@@ -1183,7 +1250,7 @@ namespace pg
 
                             const FunctionTypes& typed = program.typeOf(callee, parameters);
                             callFact(c.get(), CallFact::What::Script, name, "", &typed);
-                            return returnedBy(typed.returns, c.get());
+                            return returnedBy(typed.returns, c.get(), typed.ownReturnLevels);
                         }
 
                         // A native's name given something else somewhere: what it calls is not known
@@ -1405,7 +1472,10 @@ namespace pg
                                 // A list gives its elements as they are (none among them), a table its keys,
                                 // a string its characters
                                 if (iterable.kinds & Type::List)
+                                {
+                                    readFrom(iterable);
                                     element = element.join(elementOf(iterable));
+                                }
 
                                 if (iterable.kinds & Type::Table)
                                     element = element.join(Type::of(Type::Int | Type::String));

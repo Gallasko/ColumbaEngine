@@ -1095,6 +1095,222 @@ namespace pg
                                   "fun f(xs: [int]) { g(xs)\nreturn sort(xs) }\n__dprint(f([2, 1]))\n");
         }
 
+        TEST(NativeOverloads, ASiteSeededFromAWordStaysForeign)
+        {
+            // A list typed only by an annotation is shared: something else may write to it, the
+            // annotation says only what entered. What a return type, a parameter's list or a copy of one
+            // gives is followed as foreign, and so is a value read out of it. The re-review's repros
+            // a_glob_twice
+            expectSortRaisesAlike(
+                "import \"algorithm\"\n"
+                "const G = [2, 1]\n"
+                "fun mk() { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "return G }\n"
+                "fun f() { var a = mk()\n"
+                "var b = mk()\n"
+                "b.push(\"a\")\n"
+                "return sort(a) }\n"
+                "var r = f()\n"
+            );
+
+            // a_glob_var
+            expectSortRaisesAlike(
+                "import \"algorithm\"\n"
+                "var G = [2, 1]\n"
+                "fun mk() { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "return G }\n"
+                "fun f() { var a = mk()\n"
+                "var b = mk()\n"
+                "b.push(\"a\")\n"
+                "return sort(a) }\n"
+                "var r = f()\n"
+            );
+
+            // a_id_after
+            expectSortRaisesAlike(
+                "import \"algorithm\"\n"
+                "fun id(v) { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "return v }\n"
+                "fun f() { var xs = [2, 1]\n"
+                "var ys = id(xs)\n"
+                "xs.push(\"a\")\n"
+                "return sort(ys) }\n"
+                "var r = f()\n"
+            );
+
+            // a_store_param
+            expectSortRaisesAlike(
+                "import \"algorithm\"\n"
+                "fun mk(t) { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "var l = [2, 1]\n"
+                "t.k = l\n"
+                "return l }\n"
+                "fun f() { var t = {}\n"
+                "var ys = mk(t)\n"
+                "t.k.push(\"a\")\n"
+                "return sort(ys) }\n"
+                "var r = f()\n"
+            );
+
+            // c_lookup
+            expectSortRaisesAlike(
+                "import \"algorithm\"\n"
+                "fun mk(t) { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "return lookup(t, \"a\", [0]) }\n"
+                "fun f() { var t = {a: [2, 1]}\n"
+                "var ys = mk(t)\n"
+                "t.a.push(\"x\")\n"
+                "return sort(ys) }\n"
+                "var r = f()\n"
+                "__dprint(r[0])\n"
+            );
+
+            // b_spec_global
+            expectSortRaisesAlike(
+                "import \"algorithm\"\n"
+                "var G = [2, 1]\n"
+                "fun mk(): [int] { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "return G }\n"
+                "fun poke() { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "G.push(\"a\") }\n"
+                "fun f() { var a = mk()\n"
+                "poke()\n"
+                "return sort(a) }\n"
+                "var r = f()\n"
+                "__dprint(r[0])\n"
+            );
+
+            // b_spec_twice
+            expectSortRaisesAlike(
+                "import \"algorithm\"\n"
+                "var G = [2, 1]\n"
+                "fun mk(): [int] { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "return G }\n"
+                "fun f() { var a = mk()\n"
+                "var b = mk()\n"
+                "b.push(\"a\")\n"
+                "return sort(a) }\n"
+                "var r = f()\n"
+                "__dprint(r[0])\n"
+            );
+
+            // b_spec_param
+            expectSortRaisesAlike(
+                "import \"algorithm\"\n"
+                "fun mk(v): [int] { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "return v }\n"
+                "fun f() { var xs = [2, 1]\n"
+                "var ys = mk(xs)\n"
+                "xs.push(\"a\")\n"
+                "return sort(ys) }\n"
+                "var r = f()\n"
+                "__dprint(r[0])\n"
+            );
+
+            // b_spec_rec
+            expectSortRaisesAlike(
+                "import \"algorithm\"\n"
+                "var G = [2, 1]\n"
+                "fun mk(k): [int] { if (k > 0) { return mk(k - 1) }\n"
+                "return G }\n"
+                "fun f() { var a = mk(2)\n"
+                "G.push(\"a\")\n"
+                "return sort(a) }\n"
+                "var r = f()\n"
+                "__dprint(r[0])\n"
+            );
+
+            // c_param_spec
+            expectSortRaisesAlike(
+                "import \"algorithm\"\n"
+                "fun mk(v: [int]) { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "return v }\n"
+                "fun f() { var xs = [2, 1]\n"
+                "var ys = mk(xs)\n"
+                "xs.push(\"a\")\n"
+                "return sort(ys) }\n"
+                "var r = f()\n"
+                "__dprint(r[0])\n"
+            );
+
+            // c_local_spec
+            expectSortRaisesAlike(
+                "import \"algorithm\"\n"
+                "var G = [2, 1]\n"
+                "fun mk() { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "var l: [int] = G\n"
+                "return l }\n"
+                "fun f() { var a = mk()\n"
+                "G.push(\"a\")\n"
+                "return sort(a) }\n"
+                "var r = f()\n"
+                "__dprint(r[0])\n"
+            );
+
+            // c_nested_spec
+            expectSortRaisesAlike(
+                "import \"algorithm\"\n"
+                "var G = [2, 1]\n"
+                "fun mk(): {[int]} { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "return {a: G} }\n"
+                "fun f() { var t = mk()\n"
+                "G.push(\"x\")\n"
+                "var ys = lookup(t, \"a\", [0])\n"
+                "return sort(ys) }\n"
+                "var r = f()\n"
+                "__dprint(r[0])\n"
+            );
+
+            // d_copy_param
+            expectSortRaisesAlike(
+                "import \"algorithm\"\n"
+                "fun poke(t) { var n = 0\n"
+                "for (var i = 0; i < 3; i++) { n = n + i }\n"
+                "t.l.push(\"a\") }\n"
+                "fun f(xs: [int], t) { poke(t)\n"
+                "var ys = copy(xs)\n"
+                "return sort(ys) }\n"
+                "var a = [2, 1]\n"
+                "var r = f(a, {l: a})\n"
+                "__dprint(r[0])\n"
+            );
+
+            // d_copy_local_spec
+            expectSortRaisesAlike(
+                "import \"algorithm\"\n"
+                "var G = [2, 1]\n"
+                "fun f() { var xs: [int] = G\n"
+                "G.push(\"a\")\n"
+                "var ys = copy(xs)\n"
+                "return sort(ys) }\n"
+                "var r = f()\n"
+                "__dprint(r[0])\n"
+            );
+
+            // A value read out of a specifier's list, pushed into a list of the function's own
+            expectSortRaisesAlike("import \"algorithm\"\nfun poke(t) { " + Busy + "t.l.push(\"a\") }\n"
+                                  "fun f(xs: [int], t) { poke(t)\nvar ys = []\nfor (var v : xs) { ys.push(v) }\nreturn sort(ys) }\n"
+                                  "var a = [2, 1]\n__dprint(f(a, {l: a}))\n");
+
+            // Or by a callee given it, into the list the callee returns
+            expectSortRaisesAlike("import \"algorithm\"\nfun poke(t) { " + Busy + "t.l.push(\"a\") }\n"
+                                  "fun mk(v) { " + Busy + "var out = []\nfor (var x : v) { out.push(x) }\nreturn out }\n"
+                                  "fun f(xs: [int], t) { poke(t)\nvar ys = mk(xs)\nreturn sort(ys) }\n"
+                                  "var a = [2, 1]\n__dprint(f(a, {l: a}))\n");
+        }
+
         TEST(NativeOverloads, AWriteTheSpecPlacesNowhereIsNotProved)
         {
             // pushString's spec says it writes the list's entries: the overload is not taken where the general sort raises

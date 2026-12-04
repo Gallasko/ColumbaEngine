@@ -32,7 +32,9 @@
  *   no unknown, nothing not yet known, every element of every list proved at every level. A list that
  *   left the function (given to a call, stored, captured by a lambda) is not proved, nor one that is not,
  *   at every level, a site of the function (a literal, a call making one): a specifier's or a
- *   parameter's list is a type given, not writes followed (FunctionTypes::foreign).
+ *   parameter's list is a type given, not writes followed (FunctionTypes::foreign). A site made from such
+ *   a list (a script function's return type or parameter, a copy) stays foreign, and a function that
+ *   reads entries of one is left alone (FunctionTypes::readsForeign): what is read may be anything.
  *
  * A module compiled below the script is typed with its own files' functions, every other name the
  * program defines or writes taken as unknown: what it proves rests on its sources and on which names the

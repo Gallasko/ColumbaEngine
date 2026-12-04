@@ -343,6 +343,11 @@ namespace pg
             // Typed alone: what it proves of its own values holds whoever calls it
             const auto& facts = types.typeOf(*f, {});
 
+            // It reads entries of a list it does not hold as its own: a value read may be anything, and
+            // may be in any list of its own by now
+            if (facts.readsForeign)
+                continue;
+
             std::map<const CallExpression*, const ast::analysis::CallFact*> callFacts;
 
             for (const auto& c : facts.calls)

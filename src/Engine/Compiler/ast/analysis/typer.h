@@ -76,6 +76,8 @@ namespace pg
                 std::vector<CallFact> calls;                              // each call once, in the order first met
                 std::vector<TypedWrite> typedWrites;                      // each write once, `written` joined over rounds
                 std::set<const Expression*> foreign;                      // those that may hold a list or table not only of this function's own sites, at some level (a specifier's, a parameter's): its type is a word given, its writes not all followed
+                bool readsForeign = false;                                // it reads entries of such a list or table: a value read may be anything something else wrote there, wherever it is put
+                int ownReturnLevels = 0;                                  // how many levels of what it returns, outermost first, are its own sites that never escaped (none with a return type, or when it reads foreign entries)
                 std::map<std::string, int> localLines;                    // each local's line ("name#2": a second declaration of name)
                 std::set<const Expression*> globalReads;                  // the names read that are not locals
                 std::unordered_map<const void*, std::string> localKeys;   // each declaration (its statement, a parameter's Var) and each use of a local (Var, Assign) by its key in `locals`
