@@ -82,6 +82,30 @@ namespace pg
 
             // A body of more than a return, so that nothing is inlined
             const std::string addSource = "fun add(a) {\n    var t = a\n    return t + 1\n}\n";
+
+            // Functions that make functions, none of them called by their script: a lambda, a capturing
+            // one, one in a lambda in a global, one in a method, a named one, one two levels down
+            const std::string makersSource =
+                "fun mk1() {\n    return fun(a) {\n        return a + 1\n    }\n}\n"
+                "fun mk2() {\n    var c = 3\n    return fun(a) {\n        return a + c\n    }\n}\n"
+                "var mk3 = fun() {\n    return fun(a) {\n        return a + 1\n    }\n}\n"
+                "class A {\n    m() {\n        return fun(x) {\n            return x * 2\n        }\n    }\n}\nvar a = A()\n"
+                "fun outer(x) {\n    fun inner(y) {\n        return y + 7\n    }\n    return inner(x)\n}\n"
+                "fun deep() {\n    return fun() {\n        return fun(a) {\n            return a + 2\n        }\n    }\n}\n";
+
+            // A later script's own functions first, where the freed ones would be made again
+            const std::string callsOfTheMakers =
+                "fun other(q) {\n    __dprint(\"other ran\")\n    return q * 100\n}\n"
+                "fun other2(q) {\n    __dprint(\"other2 ran\")\n    return q * 1000\n}\n"
+                "var o1 = other\nvar o2 = other2\n"
+                "var f1 = mk1()\n__dprint(f1(5))\n"
+                "var f2 = mk2()\n__dprint(f2(5))\n"
+                "var f3 = mk3()\n__dprint(f3(5))\n"
+                "var g = a.m()\n__dprint(g(4))\n"
+                "__dprint(outer(1))\n"
+                "var d = deep()\nvar dd = d()\n__dprint(dd(1))\n";
+
+            const std::string makersPrinted = "6\n8\n6\n8\n8\n3\n";
         }
 
         TEST_P(CrossScript, ATopLevelFunctionOfAnEndedScript)
@@ -189,6 +213,19 @@ namespace pg
             EXPECT_EQ(countsAfter, countsBefore);
         }
 
+        // A function made by another, which its script never called: the maker holds it, and it outlives
+        // the script with its maker
+        TEST_P(CrossScript, AFunctionMadeByOneTheScriptNeverCalled)
+        {
+            ASSERT_EQ(run(makersSource), InterpretResult::OK);
+            ASSERT_EQ(run(callsOfTheMakers), InterpretResult::OK);
+            EXPECT_EQ(printed(), makersPrinted);
+
+            // Again, from a third script
+            ASSERT_EQ(run(callsOfTheMakers), InterpretResult::OK);
+            EXPECT_EQ(printed(), makersPrinted);
+        }
+
         // What no global names goes with its script: the functions do not pile up run after run
         TEST_P(CrossScript, NoFunctionKeptThatNothingNames)
         {
@@ -284,6 +321,88 @@ namespace pg
                 ASSERT_EQ(vm.interpretFromText("fun other2(q) {\n    __dprint(\"other ran\")\n    return q * 100\n}\nvar o2 = other2\n"
                                                "__dprint(g(1))\n__dprint(h(1))\n"), InterpretResult::OK);
                 EXPECT_EQ(vm.testOutput, "2\n4\n") << "at O" << static_cast<int>(level);
+            }
+        }
+
+        // The makers' script run from bytecode, once (cleaned up as it ends) and prepared then cleaned up:
+        // the functions they make were in no compiler's list, their maker holds them
+        TEST(CrossScriptBytecode, AFunctionMadeByOneTheScriptNeverCalled)
+        {
+            for (const auto level : {VmOptimizationLevel::O0, VmOptimizationLevel::O3})
+            {
+                const std::vector<char> bytes = compiled(makersSource, level);
+
+                EntitySystem ecs;
+                ecs.setVMOptimizationLevel(level);
+                ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+                VM vm;
+                ecs.setupVm(vm);
+
+                ASSERT_EQ(vm.interpretFromCachedBytecode(bytes, 0, "makers"), InterpretResult::OK);
+                ASSERT_EQ(vm.interpretFromText(callsOfTheMakers), InterpretResult::OK);
+                EXPECT_EQ(vm.testOutput, makersPrinted) << "at O" << static_cast<int>(level);
+
+                vm.testOutput.clear();
+                ObjFunction* fn = vm.prepareCachedFunction(bytes, "makers");
+                ASSERT_NE(fn, nullptr);
+                ASSERT_EQ(vm.runPreparedFunction(fn, 0, "makers"), InterpretResult::OK);
+                vm.cleanupFunction(fn);
+
+                ASSERT_EQ(vm.interpretFromText(callsOfTheMakers), InterpretResult::OK);
+                EXPECT_EQ(vm.testOutput, makersPrinted) << "at O" << static_cast<int>(level);
+            }
+        }
+
+        // A prepared script run many times, or prepared, run and cleaned up again and again: the functions
+        // nested in it, at every depth, do not pile up
+        TEST(CrossScriptBytecode, NestedFunctionsDoNotPileUp)
+        {
+            // Every function captures: no shared closure keeps one
+            const std::string source =
+                "{\n    var c = 1\n    var h = fun() {\n        var d = c\n        return fun() {\n            return d + 1\n        }\n    }\n"
+                "    __dprint(h()())\n}\n";
+
+            for (const auto level : {VmOptimizationLevel::O0, VmOptimizationLevel::O3})
+            {
+                const std::vector<char> bytes = compiled(source, level);
+
+                EntitySystem ecs;
+                ecs.setVMOptimizationLevel(level);
+                ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+                VM vm;
+                ecs.setupVm(vm);
+
+                ObjFunction* fn = vm.prepareCachedFunction(bytes, "nested");
+                ASSERT_NE(fn, nullptr);
+                ASSERT_EQ(vm.runPreparedFunction(fn, 0, "nested"), InterpretResult::OK);
+                const size_t afterOne = vm.pools.functionPool.getNbElements();
+
+                for (int i = 0; i < 50; ++i)
+                    ASSERT_EQ(vm.runPreparedFunction(fn, 0, "nested"), InterpretResult::OK);
+
+                EXPECT_EQ(vm.pools.functionPool.getNbElements(), afterOne) << "at O" << static_cast<int>(level);
+
+                vm.cleanupFunction(fn);
+                const size_t afterCleanup = vm.pools.functionPool.getNbElements();
+
+                for (int i = 0; i < 50; ++i)
+                {
+                    fn = vm.prepareCachedFunction(bytes, "nested");
+                    ASSERT_EQ(vm.runPreparedFunction(fn, 0, "nested"), InterpretResult::OK);
+                    vm.cleanupFunction(fn);
+
+                    ASSERT_EQ(vm.interpretFromCachedBytecode(bytes, 0, "nested"), InterpretResult::OK);
+                }
+
+                EXPECT_EQ(vm.pools.functionPool.getNbElements(), afterCleanup) << "at O" << static_cast<int>(level);
+                std::string expected;
+
+                for (int i = 0; i < 1 + 50 + 2 * 50; ++i)
+                    expected += "2\n";
+
+                EXPECT_EQ(vm.testOutput, expected) << "at O" << static_cast<int>(level);
             }
         }
     }

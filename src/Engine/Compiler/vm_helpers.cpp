@@ -283,7 +283,19 @@ namespace pg
         }
         else if (IS_FUNC(value))
         {
+            // The functions it makes, one reference a constant naming them (~CParser, the bytecode
+            // reader): they go with it, unless a closure still holds one
+            std::vector<Value> made;
+
+            for (const Value& constant : asFunction(value)->chunk.constants)
+                if (IS_FUNC(constant))
+                    made.push_back(constant);
+
             pools.functionPool.release(asFunction(value));
+
+            for (const Value& function : made)
+                if (pools.releaseConstant(function))
+                    deleteValue(function);
         }
         else if (IS_CLOSURE(value))
         {

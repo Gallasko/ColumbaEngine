@@ -521,9 +521,10 @@ namespace pg
         // The constants array contains Values that point to heap objects (strings, etc.)
         // A frozen constant's count is immortal: releaseConstant gives back what it held when it was
         // frozen, which releaseValue never touches
+        // A function in them is the function's to release, as it goes (deleteValue)
         for (const auto& constant : funcObj->chunk.constants)
         {
-            if (requiresRefCount(constant) and pools.releaseConstant(constant))
+            if (requiresRefCount(constant) and not IS_FUNC(constant) and pools.releaseConstant(constant))
                 deleteValue(constant);
         }
 

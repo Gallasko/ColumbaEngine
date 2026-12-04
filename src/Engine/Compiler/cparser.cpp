@@ -812,12 +812,31 @@ namespace pg
 
     CParser::~CParser()
     {
-        // The compile's reference to each: a function a closure still holds (a global names it) outlives
-        // the script, the others go now
+        // A function another compiled function makes is held by that one's constant (deleteValue): the
+        // compile's reference to it becomes the constant's, and one is taken for each further constant
+        // naming it. The others (the script, a function no compiled one names) are let go now: one a
+        // closure still holds (a global names it) outlives the script, the functions it makes with it
+        std::unordered_map<Value, int> named;
+
+        for (auto func : allocatedFunction)
+            for (const Value& constant : vm->asFunction(func)->chunk.constants)
+                if (IS_FUNC(constant))
+                    ++named[constant];
+
         for (auto func : allocatedFunction)
         {
-            if (vm->pools.releaseConstant(func))
-                vm->deleteValue(func);
+            const auto it = named.find(func);
+
+            if (it == named.end())
+            {
+                if (vm->pools.releaseConstant(func))
+                    vm->deleteValue(func);
+            }
+            else
+            {
+                for (int i = 1; i < it->second; ++i)
+                    vm->pools.retainConstant(func);
+            }
         }
     }
 
