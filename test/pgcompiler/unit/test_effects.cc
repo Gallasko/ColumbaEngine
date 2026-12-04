@@ -1000,7 +1000,7 @@ namespace pg
 
                 explicit Analyzed(const std::string& source) : statements(parsed(source))
                 {
-                    usable = effects.analyze({statements});
+                    usable = effects.analyze({statements}, {}, {}, NativeFacts(nullptr));
                 }
 
                 std::set<std::string> consts() const { return effects.inferredConsts(); }
@@ -1082,7 +1082,7 @@ namespace pg
             auto second = parsed("fun g(t)\n{\n    t.x = 1\n}\n");
 
             ast::ProgramEffects effects;
-            ASSERT_TRUE(effects.analyze({first, second}));
+            ASSERT_TRUE(effects.analyze({first, second}, {}, {}, NativeFacts(nullptr)));
             EXPECT_EQ(effects.summaryOf("g"), nullptr);
             EXPECT_EQ(effects.definitions("g"), 2);
             EXPECT_FALSE(effects.invariant("g"));
@@ -1220,7 +1220,7 @@ namespace pg
             auto analyzed = parsed(module);
 
             ast::ProgramEffects effects;
-            ASSERT_TRUE(effects.analyze({script, analyzed}));
+            ASSERT_TRUE(effects.analyze({script, analyzed}, {}, {}, NativeFacts(nullptr)));
 
             EXPECT_EQ(effects.fileOf(parsed(module)), 1);
             EXPECT_TRUE(effects.joinsInFile(1)[2].joined);
@@ -1253,7 +1253,7 @@ namespace pg
             const std::string same = "for (var i = 0; i < 2; i++)\n{\n    i\n}\n";
 
             ast::ProgramEffects effects;
-            ASSERT_TRUE(effects.analyze({parsed(twin), parsed(twin), parsed(other)}));
+            ASSERT_TRUE(effects.analyze({parsed(twin), parsed(twin), parsed(other)}, {}, {}, NativeFacts(nullptr)));
             EXPECT_EQ(effects.fileOf(parsed(twin)), ast::ProgramEffects::TwinFiles);
             EXPECT_FALSE(effects.joinsInFile(0)[1].joined);
             EXPECT_FALSE(effects.joinsInFile(1)[1].joined);
@@ -1264,7 +1264,7 @@ namespace pg
             EXPECT_FALSE(effects.invariant("t"));
 
             ast::ProgramEffects two;
-            ASSERT_TRUE(two.analyze({parsed("var out = 1\n"), parsed(same), parsed(same)}));
+            ASSERT_TRUE(two.analyze({parsed("var out = 1\n"), parsed(same), parsed(same)}, {}, {}, NativeFacts(nullptr)));
             EXPECT_EQ(two.fileOf(parsed(same)), ast::ProgramEffects::TwinFiles);
         }
 
@@ -1703,12 +1703,12 @@ namespace pg
 
             // Run before the const, in another file
             ast::ProgramEffects before;
-            ASSERT_TRUE(before.analyze({first, helper, module}, Imports{{{0, 1}, {1, 2}}, {}, {}}));
+            ASSERT_TRUE(before.analyze({first, helper, module}, Imports{{{0, 1}, {1, 2}}, {}, {}}, {}, NativeFacts(nullptr)));
             EXPECT_TRUE(before.joinsInFile(2)[1].joined);
 
             // After it
             ast::ProgramEffects after;
-            ASSERT_TRUE(after.analyze({last, module, helper}, Imports{{{0, 1}, {1, 2}}, {}, {}}));
+            ASSERT_TRUE(after.analyze({last, module, helper}, Imports{{{0, 1}, {1, 2}}, {}, {}}, {}, NativeFacts(nullptr)));
             EXPECT_FALSE(after.joinsInFile(1)[1].joined);
 
             // A module imports what it uses, above its const or below it
@@ -1717,8 +1717,8 @@ namespace pg
             auto script = parsed("import \"m\"\n");
 
             ast::ProgramEffects inAbove, inBelow;
-            ASSERT_TRUE(inAbove.analyze({script, above, helper}, Imports{{{0, 1}}, {{0, 2}}, {}}));
-            ASSERT_TRUE(inBelow.analyze({script, below, helper}, Imports{{{0, 1}}, {{1, 2}}, {}}));
+            ASSERT_TRUE(inAbove.analyze({script, above, helper}, Imports{{{0, 1}}, {{0, 2}}, {}}, {}, NativeFacts(nullptr)));
+            ASSERT_TRUE(inBelow.analyze({script, below, helper}, Imports{{{0, 1}}, {{1, 2}}, {}}, {}, NativeFacts(nullptr)));
             EXPECT_TRUE(inAbove.joinsInFile(1)[2].joined);
             EXPECT_FALSE(inBelow.joinsInFile(1)[2].joined);
         }
@@ -1733,7 +1733,7 @@ namespace pg
             auto h = parsed("const c0 = {n: 1}\nc0.k = 5\nc0.n = c0.n + 1\n");
 
             ast::ProgramEffects twice;
-            ASSERT_TRUE(twice.analyze({script, m, h}, Imports{{{0, 1}, {1, 2}}, {{0, 2}}, {}}));
+            ASSERT_TRUE(twice.analyze({script, m, h}, Imports{{{0, 1}, {1, 2}}, {{0, 2}}, {}}, {}, NativeFacts(nullptr)));
             EXPECT_TRUE(twice.joinsInFile(2)[1].joined);
             EXPECT_FALSE(twice.joinsInFile(2)[2].joined);
             EXPECT_FALSE(twice.invariant("c0"));
@@ -1742,7 +1742,7 @@ namespace pg
             auto once = parsed("import \"h\"\nvar out = c0.n\n");
 
             ast::ProgramEffects single;
-            ASSERT_TRUE(single.analyze({once, h}, Imports{{{0, 1}}, {}}));
+            ASSERT_TRUE(single.analyze({once, h}, Imports{{{0, 1}}, {}}, {}, NativeFacts(nullptr)));
             EXPECT_TRUE(single.joinsInFile(1)[2].joined);
             EXPECT_TRUE(single.invariant("c0"));
         }
@@ -1801,7 +1801,7 @@ namespace pg
             }
 
             ast::ProgramEffects effects;
-            EXPECT_FALSE(effects.analyze({parsed("var x = 1\n"), parsed("if (x == 1)\n{\n    return 2\n}\n")}));
+            EXPECT_FALSE(effects.analyze({parsed("var x = 1\n"), parsed("if (x == 1)\n{\n    return 2\n}\n")}, {}, {}, NativeFacts(nullptr)));
 
             // A function's own return is its own
             Analyzed function("var x = 1\nfun f()\n{\n    return 2\n}\n");
@@ -1820,8 +1820,8 @@ namespace pg
             // A join that rests on a function of another file: the facts move with it
             ast::ProgramEffects on, off;
             auto module = parsed("const t = {a: 1}\nt.b = read()\n");
-            ASSERT_TRUE(on.analyze({parsed("const k = 1\nfun read()\n{\n    return k\n}\n"), module}));
-            ASSERT_TRUE(off.analyze({parsed("var k = 1\nk = 2\nfun read()\n{\n    return k\n}\n"), module}));
+            ASSERT_TRUE(on.analyze({parsed("const k = 1\nfun read()\n{\n    return k\n}\n"), module}, {}, {}, NativeFacts(nullptr)));
+            ASSERT_TRUE(off.analyze({parsed("var k = 1\nk = 2\nfun read()\n{\n    return k\n}\n"), module}, {}, {}, NativeFacts(nullptr)));
             EXPECT_TRUE(on.joinsInFile(1)[1].joined);
             EXPECT_FALSE(off.joinsInFile(1)[1].joined);
             EXPECT_NE(on.factsOf({"t"}), off.factsOf({"t"}));
@@ -1944,34 +1944,34 @@ namespace pg
             // What the file is made of differs, what was decided for it does not: it is the same module
             auto module = parsed("const t = {a: 1}\nt.b = read()\n");
             ast::ProgramEffects one, other;
-            ASSERT_TRUE(one.analyze({parsed("fun read()\n{\n    return 1\n}\n"), module}));
-            ASSERT_TRUE(other.analyze({parsed("const k = {a: 1}\nvar seen = k\nfun read()\n{\n    return seen.a\n}\n"), module}));
+            ASSERT_TRUE(one.analyze({parsed("fun read()\n{\n    return 1\n}\n"), module}, {}, {}, NativeFacts(nullptr)));
+            ASSERT_TRUE(other.analyze({parsed("const k = {a: 1}\nvar seen = k\nfun read()\n{\n    return seen.a\n}\n"), module}, {}, {}, NativeFacts(nullptr)));
             EXPECT_TRUE(one.joinsInFile(1)[1].joined);
             EXPECT_TRUE(other.joinsInFile(1)[1].joined);
             EXPECT_EQ(one.factsOf({"t"}), other.factsOf({"t"}));
 
             // A file not all of whose names are held is not what the module is made of
             ast::ProgramEffects held;
-            ASSERT_TRUE(held.analyze({parsed("const t = {a: 1}\nt.b = 2\nvar other = 1\n")}));
+            ASSERT_TRUE(held.analyze({parsed("const t = {a: 1}\nt.b = 2\nvar other = 1\n")}, {}, {}, NativeFacts(nullptr)));
             EXPECT_TRUE(held.factsOf({"t"}).empty());
             EXPECT_FALSE(held.factsOf({"t", "other"}).empty());
 
             // A file taken for another gets the plain fills: no file decided like it may stand in for it
             ast::ProgramEffects twins;
-            ASSERT_TRUE(twins.analyze({parsed("const t = {a: 1}\nt.b = 2\n"), parsed("const t = {a: 2}\nt.b = 3\n")}));
+            ASSERT_TRUE(twins.analyze({parsed("const t = {a: 1}\nt.b = 2\n"), parsed("const t = {a: 2}\nt.b = 3\n")}, {}, {}, NativeFacts(nullptr)));
             EXPECT_NE(twins.factsOf({"t"}).find("plain;"), std::string::npos);
 
             // A file's line is by its origin: another file of the same names is not it
             const auto line = parsed("const t = {a: 1}\nt.b = 2\n");
             ast::ProgramEffects here, there;
-            ASSERT_TRUE(here.analyze({line}, {}, {"f.pg#1"}));
-            ASSERT_TRUE(there.analyze({line}, {}, {"s.pg#1"}));
+            ASSERT_TRUE(here.analyze({line}, {}, {"f.pg#1"}, NativeFacts(nullptr)));
+            ASSERT_TRUE(there.analyze({line}, {}, {"s.pg#1"}, NativeFacts(nullptr)));
             EXPECT_NE(here.factsOf({"t"}).find("f.pg#1:"), std::string::npos);
             EXPECT_NE(here.factsOf({"t"}), there.factsOf({"t"}));
 
             // A file that declares nothing has nothing to tell
             ast::ProgramEffects nameless;
-            ASSERT_TRUE(nameless.analyze({parsed("import \"m\"\n")}, {}, {"n.pg#1"}));
+            ASSERT_TRUE(nameless.analyze({parsed("import \"m\"\n")}, {}, {"n.pg#1"}, NativeFacts(nullptr)));
             EXPECT_TRUE(nameless.factsOf({"t"}).empty());
         }
 

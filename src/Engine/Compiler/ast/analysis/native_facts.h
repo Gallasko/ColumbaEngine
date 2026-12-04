@@ -59,7 +59,7 @@ namespace pg
 
                 const NativeDeclaration* declaration(const std::string& name) const;
 
-                // Parsed once and cached; a spec that fails to parse is dropped, silently
+                // Parsed once and cached; a name one of whose specs fails to parse has none, silently
                 const std::vector<NativeShape>& shapes(const std::string& name) const;
 
                 // What each analysis reads of a native, from its specs. A name with none answers as an

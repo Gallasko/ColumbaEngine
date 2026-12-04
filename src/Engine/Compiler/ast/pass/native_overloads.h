@@ -20,6 +20,7 @@
  * - The callee is a name that is no local where it is called, no `fun` of the program and never
  *   written anywhere in it (ProgramView's `defined` and `poisoned`, the program read whole: a module
  *   read as bytecode only could define it).
+ * - No hidden name of its overloads is defined or written by the program (ProgramView again).
  * - The name is a global of the VM when the pass runs that still holds the native defined with the
  *   declaration holding the overload, and each hidden name its own (a script, this one or one run before
  *   on the VM, may have written either: VM::holdsInstalledNative); or no global yet, and exported by a

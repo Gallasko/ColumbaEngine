@@ -103,8 +103,8 @@ namespace pg
             // hold where a method is called) or a `return` in a top-level statement decides whether
             // what follows runs at all: then nothing it says may be used. `natives`: what a name the
             // program does not define does, kept for the questions after
-            bool analyze(const std::vector<std::vector<StatementPtr>>& files, const FileImports& imports = {}, const std::vector<std::string>& origins = {},
-                         const analysis::NativeFacts& natives = analysis::NativeFacts(nullptr));
+            bool analyze(const std::vector<std::vector<StatementPtr>>& files, const FileImports& imports, const std::vector<std::string>& origins,
+                         const analysis::NativeFacts& natives);
 
             // A top-level statement of the program; any other is unknown: it may do anything, and
             // onlyMakes refuses it

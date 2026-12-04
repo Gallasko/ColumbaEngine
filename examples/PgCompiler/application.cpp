@@ -16,6 +16,11 @@
 #include "Helpers/scripthost.h"
 #include "Compiler/aot/typed_sz.h"
 
+#ifdef PG_MINIMAL_BUILD
+#include "export.h"
+#endif
+
+#include <filesystem>
 #include <fstream>
 
 #include "constant_uniformity_pass.h"
@@ -48,6 +53,16 @@ using namespace pg;
 
 namespace {
     static const char *const DOM = "App";
+
+    // What --typed-natives writes, and what an export hands gen_natives.pg
+    void writeTypedNatives(const VM& vm, const std::string& path)
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << pg::aot::typedNativesFile(vm.typedNatives);
+
+        if (not out)
+            LOG_ERROR(DOM, "Failed to write the typed natives to '" << path << "'");
+    }
 
     // --dump-ssa: the SSA the effects analysis builds for each function and method of the file, as
     // parsed (/src/Engine/Compiler/ast/analysis/ssa.h), each value with the type the inference pass
@@ -188,6 +203,10 @@ void CompilerApp::setLoggerSink()
             typedNativesFile = m_argv[++i];
             needCompileOnly = true;
         }
+        else if (arg == "--export" and i + 1 < m_argc)
+        {
+            exportFile = m_argv[++i];
+        }
         else if (arg == "-O0")
         {
             optimizationLevel = VmOptimizationLevel::O0;
@@ -311,6 +330,15 @@ void CompilerApp::runFile(bool needCompile)
 
     setLoggerSink();
 
+#ifndef PG_MINIMAL_BUILD
+    // This VM has the full engine's modules (random, ui…): a script could compile here and fail in the executable
+    if (not exportFile.empty())
+    {
+        LOG_ERROR(DOM, "--export is PgCompilerBootstrap's: its VM is the one an exported program has");
+        return;
+    }
+#endif
+
     EntitySystem ecs;
 
     std::unique_ptr<VM> vm(new VM());
@@ -363,6 +391,27 @@ void CompilerApp::runFile(bool needCompile)
         if (needSsaDump)
             dumpSsa(vm.get(), fileName);
 
+#ifdef PG_MINIMAL_BUILD
+        if (not exportFile.empty())
+        {
+            const auto dir = exporter::makeTempDir();
+
+            result = vm->interpret(tokens, true, (dir / "program.pgc").string());
+
+            if (result == InterpretResult::COMPILE_ERROR)
+            {
+                std::filesystem::remove_all(dir);
+                host::report(*vm, result);
+                return;
+            }
+
+            writeTypedNatives(*vm, (dir / "natives.sz").string());
+
+            exporter::exportProgram({fileName, exportFile, optimizationLevel, dir, vm->nativeOutcomes});
+            return;
+        }
+#endif
+
         // Written only when asked: a plain run leaves no file behind
         // --typed-natives alone writes no program: only its natives' typed AST
         const std::string compiledFile = not outputFile.empty() ? outputFile : needCompileOnly and typedNativesFile.empty() ? "temp.pgc" : "";
@@ -374,13 +423,7 @@ void CompilerApp::runFile(bool needCompile)
             std::remove(typedNativesFile.c_str());
 
         if (not typedNativesFile.empty() and result != InterpretResult::COMPILE_ERROR)
-        {
-            std::ofstream out(typedNativesFile, std::ios::binary | std::ios::trunc);
-            out << pg::aot::typedNativesFile(vm->typedNatives);
-
-            if (not out)
-                LOG_ERROR(DOM, "Failed to write the typed natives to '" << typedNativesFile << "'");
-        }
+            writeTypedNatives(*vm, typedNativesFile);
     }
     else
     {

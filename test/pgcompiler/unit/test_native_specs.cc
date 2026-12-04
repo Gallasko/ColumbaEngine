@@ -8,6 +8,7 @@
 #include "Compiler/ast/analysis/typer.h"
 #include "Compiler/ast/pass/program_view.h"
 #include "Compiler/ast/pass/effects.h"
+#include "Compiler/ast/pass/list_methods.h"
 #include "Compiler/ast/pass/native_overloads.h"
 #include "ECS/entitysystem.h"
 #include "Interpreter/lexer.h"
@@ -270,7 +271,8 @@ namespace pg
             const size_t count = facts.shapes("half").size();
             const std::string err = testing::internal::GetCapturedStderr();
 
-            EXPECT_EQ(count, 1u);
+            // The spec that parses could claim more than the native does: the name has none
+            EXPECT_EQ(count, 0u);
             EXPECT_TRUE(err.empty());
         }
 
@@ -625,6 +627,24 @@ namespace pg
             EXPECT_EQ(facts.arity("__removeAt"), 2);
             EXPECT_EQ(facts.arity("__len"), 1);
             EXPECT_EQ(facts.arity("noSuchNative"), -1);
+        }
+
+        TEST(NativeFactsUse, AListsMethodsNeedNoModule)
+        {
+            // Every VM defines the `__` names: a VM with no module registered still knows a list's methods
+            MockLogger<MockSink> logger;
+            VM vm;
+            ASSERT_FALSE(vm.hasNativeModule("algorithm"));
+
+            Lexer lexer;
+            lexer.readFromText("var v = [1]\nv.push(2)\n__dprint(v.len())\n");
+            Parser parser(lexer.getTokens());
+            auto statements = parser.parse();
+            ASSERT_FALSE(parser.hasError());
+
+            ListMethodsPass pass;
+            pass.runPass(&vm, statements);
+            EXPECT_EQ(pass.rewrittenCalls(), 2);
         }
 
         namespace
@@ -1287,6 +1307,26 @@ namespace pg
                     EXPECT_EQ(run.result, InterpretResult::RUNTIME_ERROR) << call;
                     EXPECT_NE(run.errors.find("sort@0 expects exactly 1 list of numbers"), std::string::npos) << call << "\n" << run.errors;
                 }
+            }
+        }
+
+        TEST(NativeOverloads, AProgramOwningAHiddenNameIsLeftAlone)
+        {
+            // The program writes or defines sort@0: a call rewritten to it would run the program's value
+            for (const std::string owner : {"sort@0 = len\n", "fun sort@0(x) { return [0] }\n"})
+            {
+                const std::string source =
+                    "import \"algorithm\"\n" + ShowList + owner +
+                    "fun f() { var xs = [3, 1, 2]\nreturn sort(xs) }\n"
+                    "__dprint(show(f()))\n";
+
+                EXPECT_EQ(passOn(source).rewritten, 0u) << owner;
+
+                const OverloadRun plain = runAt(source, VmOptimizationLevel::O0);
+                const OverloadRun optimized = runAt(source, VmOptimizationLevel::O3);
+
+                EXPECT_EQ(plain.output, "[1, 2, 3]\n") << owner << plain.errors;
+                EXPECT_EQ(optimized.output, plain.output) << owner << optimized.errors;
             }
         }
 

@@ -6,7 +6,9 @@
 #include "ECS/entitysystem.h"
 #include "ECS/loggersystem.h"
 #include "Helpers/osmodule.h"
+#include "Compiler/aot/registry.h"
 
+#include <cstdlib>
 #include <iostream>
 #include <memory>
 
@@ -119,6 +121,42 @@ namespace pg
             }
 
             return 1;
+        }
+
+        int runExported(int argc, char** argv, const ExportedProgram& program)
+        {
+            // As the CLI's main: its print speed and its output order
+            std::ios_base::sync_with_stdio(false);
+
+            const char* info = std::getenv("PG_EXPORT_INFO");
+            setLogSink(info and std::string(info) == "1");
+
+            // A native the payload names but this executable lacks would run as bytecode unnoticed: refused
+            for (const char* const* native = program.natives; native and *native; native += 2)
+            {
+                if (not aot::AotRegistry::instance().find(native[0], native[1]))
+                {
+                    std::cerr << "native fun '" << native[0] << "' (" << native[1] << ") is not in this executable" << std::endl;
+                    return 1;
+                }
+            }
+
+            Options options;
+            options.level = static_cast<VmOptimizationLevel>(program.level);
+            options.args = {argc > 0 ? argv[0] : "", program.script};
+
+            for (int i = 1; i < argc; i++)
+                options.args.push_back(argv[i]);
+
+            EntitySystem ecs;
+
+            std::unique_ptr<VM> vm(new VM());
+
+            setupVm(ecs, *vm, options);
+
+            const std::vector<char> bytecode(program.bytecode, program.bytecode + program.size);
+
+            return report(*vm, runBytecode(*vm, bytecode, program.script));
         }
     }
 }

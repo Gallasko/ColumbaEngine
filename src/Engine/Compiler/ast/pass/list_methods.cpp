@@ -20,15 +20,22 @@ namespace pg
 
         const char* DOM = "ListMethods";
 
-        // The arguments each method of a list takes, besides the list: those of its `__` global
+        // The arguments each method of a list takes, besides the list: those of its `__` global. Read
+        // from the `__` names' declarations, which every VM defines, not from the plain names a module
+        // brings
         std::map<std::string, size_t> aritiesOf(const analysis::NativeFacts& natives)
         {
             std::map<std::string, size_t> out;
 
-            for (const auto& name : natives.listWriters())
+            for (const auto& global : natives.listWriters())
             {
-                if (natives.isListMethod(name) and natives.arity(listMethodGlobal(name)) >= 1)
-                    out[name] = static_cast<size_t>(natives.arity(listMethodGlobal(name)) - 1);
+                if (global.rfind("__", 0) != 0)
+                    continue;
+
+                const std::string name = global.substr(2);
+
+                if (listMethodGlobal(name) == global and natives.isListMethod(name) and natives.arity(global) >= 1)
+                    out[name] = static_cast<size_t>(natives.arity(global) - 1);
             }
 
             return out;

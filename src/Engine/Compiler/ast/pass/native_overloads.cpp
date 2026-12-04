@@ -303,7 +303,22 @@ namespace pg
                 auto known = reachable.find(name);
 
                 if (known == reachable.end())
-                    known = reachable.emplace(name, overloadedDeclaration(vm, name, imports)).first;
+                {
+                    const NativeDeclaration* declaration = overloadedDeclaration(vm, name, imports);
+
+                    // A hidden name the program defines or writes: a call rewritten to it would run the
+                    // program's value, whatever the global holds while this compiles
+                    if (declaration)
+                    {
+                        for (const auto& overload : declaration->overloads)
+                        {
+                            if (program->defined.count(overload.hiddenName) or program->poisoned.count(overload.hiddenName))
+                                declaration = nullptr;
+                        }
+                    }
+
+                    known = reachable.emplace(name, declaration).first;
+                }
 
                 holds = holds or known->second != nullptr;
             }, true);
@@ -415,6 +430,18 @@ namespace pg
 
             if (overloaded.count(name) and not IS_UNDEFINED(lastVm->findGlobal(name)) and not installedWithOverloads(lastVm, name))
                 facts += name + "!;";
+
+            // A hidden name of its overloads the program owns (a module names the plain name only)
+            if (overloaded.count(name))
+            {
+                const std::string hidden = name + "@";
+
+                for (auto it = program->defined.lower_bound(hidden); it != program->defined.end() and it->first.rfind(hidden, 0) == 0; ++it)
+                    facts += it->first + "=;";
+
+                for (auto it = program->poisoned.lower_bound(hidden); it != program->poisoned.end() and it->rfind(hidden, 0) == 0; ++it)
+                    facts += *it + "~;";
+            }
         }
 
         return facts;

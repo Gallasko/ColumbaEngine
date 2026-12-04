@@ -28,6 +28,7 @@ private:
     bool needBytecodeDump = false;  // --dump-bytecode: every function's final bytecode, once its passes ran
     std::string outputFile;  // -o: where the compiled program is written (-c alone: temp.pgc)
     std::string typedNativesFile;  // --typed-natives: where each native fun's typed AST is written (.sz), the compile only
+    std::string exportFile;  // --export: where the standalone executable is written (PgCompilerBootstrap only)
     pg::VmOptimizationLevel optimizationLevel = pg::VmOptimizationLevel::O3;
     int m_argc;
     char** m_argv;

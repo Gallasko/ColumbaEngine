@@ -356,8 +356,17 @@ namespace pg
                 {
                     for (const NativeSpec& spec : found->specs)
                     {
-                        if (auto shape = parseSpec(spec))
-                            parsed.push_back(std::move(*shape));
+                        auto shape = parseSpec(spec);
+
+                        // All or none: the shapes left could claim more than the native does (one of
+                        // them read as the native's every call, a result where it raises)
+                        if (not shape)
+                        {
+                            parsed.clear();
+                            break;
+                        }
+
+                        parsed.push_back(std::move(*shape));
                     }
                 }
 

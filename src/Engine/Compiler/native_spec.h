@@ -28,7 +28,8 @@ namespace pg
         Pure = 1,
         Outside = 2,
         RunsScripts = 4,
-        // The result is argument 0's length
+        // The result is argument 0's length, and argument 0 a list, a string or a plain table: row
+        // hoisting reads a native that measures so
         Measures = 8
     };
 

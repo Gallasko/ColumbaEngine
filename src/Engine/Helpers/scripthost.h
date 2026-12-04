@@ -34,5 +34,20 @@ namespace pg
 
         // vm.testOutput and the result's log line, as the CLI prints them; 0 when the program ran, 1 otherwise
         int report(VM& vm, InterpretResult result);
+
+        // What PgCompilerBootstrap --export embeds in the executable it writes (examples/PgCompiler/export.cpp)
+        struct ExportedProgram
+        {
+            const unsigned char* bytecode;
+            size_t size;
+            const char* script;            // the path given to --export: getArg(1)
+            int level;                     // a VmOptimizationLevel
+            const char* const* natives;    // name, hash, name, hash…, then nullptr
+        };
+
+        // An exported executable's whole main: info logs when PG_EXPORT_INFO=1, every listed native checked
+        // in AotRegistry (one missing: "native fun '<name>' (<hash>) is not in this executable" on stderr, exit 1),
+        // getArg as {argv[0], script, argv[1..]}, the program run and reported
+        int runExported(int argc, char** argv, const ExportedProgram& program);
     }
 }
