@@ -425,9 +425,10 @@ void checkConstRuns(ScriptFrontEnd frontEnd, bool optimized)
         EXPECT_EQ(calls, 2 + 2 * run) << "run " << run;
     }
 
-    // Prepared anew on the same VM (a reload): its consts are made again
+    // Prepared anew on the same VM (a reload): its consts are made again. Cleaned up, the value
+    // stays in the global: only the mark that it was made goes
     vm.cleanupFunction(fn);
-    EXPECT_TRUE(IS_UNDEFINED(vm.findGlobal("kept")));
+    EXPECT_EQ(readIntGlobal(vm, "kept"), 1);
 
     fn = vm.prepareCachedFunction(bytes, "const");
     ASSERT_NE(fn, nullptr);

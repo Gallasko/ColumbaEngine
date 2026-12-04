@@ -96,7 +96,10 @@ top of a script, a `const` is made on the script's first run and kept by the lat
 initializer skipped. The script promises the initializer would make the same value again and that
 nothing changes it: a value made from the run's inputs, or written into later, must stay a `var`.
 Inside a function or a block, `const` is a `var`. Nothing enforces the promise; a function
-prepared anew on the VM (`cleanupFunction`, a reload) makes its consts again.
+prepared anew on the VM (`cleanupFunction`, a reload) makes its consts again, and so does the run
+after a failed one. A script interpreted from source runs once: what it kept stops being kept as it
+ends (the global keeps its value), so a later script's `const` of that name is made on its own first
+run, as a `var` would be.
 
 ### Data Types
 

@@ -967,8 +967,9 @@ namespace pg
             EXPECT_EQ(runWith(0), InterpretResult::OK);
             EXPECT_EQ(made(), 1);
 
+            // Not kept: the value stays in the global, the next run makes it again over it
             EXPECT_EQ(runWith(5), InterpretResult::RUNTIME_ERROR);
-            EXPECT_TRUE(IS_UNDEFINED(script.vm.findGlobal("t")));
+            EXPECT_TRUE(IS_INSTANCE(script.vm.findGlobal("t")));
 
             EXPECT_EQ(runWith(0), InterpretResult::OK);
             EXPECT_EQ(made(), 2);
@@ -1223,6 +1224,150 @@ namespace pg
             EXPECT_EQ(script.run("out"), 11);
             EXPECT_EQ(AS_INT(script.vm.findGlobal("made")), 3);
             EXPECT_TRUE(IS_CLOSURE(script.vm.findGlobal("sort")));
+        }
+
+        namespace
+        {
+            // Scripts interpreted one after the other on one VM at a level, what they printed
+            std::string interpretedAt(const std::vector<std::string>& sources, VmOptimizationLevel level)
+            {
+                EntitySystem ecs;
+                ecs.setVMOptimizationLevel(level);
+                ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+                VM vm;
+                ecs.setupVm(vm);
+
+                for (const auto& source : sources)
+                    vm.interpretFromText(source);
+
+                return vm.testOutput;
+            }
+        }
+
+        // An interpreted script runs once: what it kept ends with it, a later script's definition of the
+        // name is its own, made on its first run, as at O0
+        TEST(RunOncePass, ALaterScriptsKeptFunctionOrConstIsItsOwn)
+        {
+            const std::vector<std::string> funs = {
+                "fun mk() {\n    var t = 1\n    return t\n}\n__dprint(mk())\n",
+                "fun mk() {\n    var t = 2\n    return t\n}\n__dprint(mk())\n"};
+
+            const std::vector<std::string> consts = {"const k = 5\n__dprint(k)\n", "const k = 6\n__dprint(k)\n", "__dprint(k)\n"};
+            const std::string twice = "import \"algorithm\"\nconst k = [1]\nk.push(2)\n__dprint(len(k))\n";
+
+            for (const auto level : everyLevel)
+            {
+                EXPECT_EQ(interpretedAt(funs, level), "1\n2\n") << "at O" << static_cast<int>(level);
+                EXPECT_EQ(interpretedAt(consts, level), "5\n6\n6\n") << "at O" << static_cast<int>(level);
+
+                // The same source interpreted twice is two scripts: the const is made by each
+                EXPECT_EQ(interpretedAt({twice, twice}, level),
+                          "2\n2\n") << "at O" << static_cast<int>(level);
+            }
+        }
+
+        // A failed run forgets that its const was made, not the value: the global keeps what the run
+        // made, and the next run makes it again over it, as a plain definition would at O0
+        TEST(RunOncePass, AFailedFirstRunLeavesItsConstToTheNextRun)
+        {
+            for (const auto level : everyLevel)
+            {
+                EntitySystem ecs;
+                ecs.setVMOptimizationLevel(level);
+                ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+                namespace fs = std::filesystem;
+                const fs::path tmp = fs::temp_directory_path() / ("pg_run_once_failed_" + std::to_string(counter.fetch_add(1)) + ".pgc");
+
+                {
+                    VM compiler;
+                    ecs.setupVm(compiler);
+                    ASSERT_EQ(compiler.interpretFromText("fun make() {\n    made = made + 1\n    return 10 + made\n}\n"
+                                                         "const c = make()\nvar rows = [{x: 1}]\nvar out = c + rows[index].x\n", true, tmp.string()), InterpretResult::OK);
+                }
+
+                std::ifstream in(tmp.string(), std::ios::binary);
+                const std::vector<char> bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+                in.close();
+
+                std::error_code ec;
+                fs::remove(tmp, ec);
+
+                VM vm;
+                ecs.setupVm(vm);
+                vm.defineGlobal("made", makeIntValue(0));
+                vm.defineGlobal("index", makeIntValue(5));
+
+                ObjFunction* fn = vm.prepareCachedFunction(bytes, "failed");
+                ASSERT_NE(fn, nullptr);
+
+                const std::string at = "at O" + std::to_string(static_cast<int>(level));
+
+                EXPECT_EQ(vm.runPreparedFunction(fn, 0, "failed"), InterpretResult::RUNTIME_ERROR) << at;
+                EXPECT_EQ(vm.findGlobal("c"), makeIntValue(11)) << at;
+
+                vm.defineGlobal("index", makeIntValue(0));
+
+                for (int run = 0; run < 2; ++run)
+                {
+                    EXPECT_EQ(vm.runPreparedFunction(fn, 0, "failed"), InterpretResult::OK) << at;
+                    EXPECT_EQ(vm.findGlobal("out"), makeIntValue(13)) << at << ", run " << run;
+                }
+
+                // Made by the failed run and the next, then kept
+                EXPECT_EQ(vm.findGlobal("made"), makeIntValue(2)) << at;
+
+                // Cleaned up, the value stays in the global; the script prepared again makes it anew
+                vm.cleanupFunction(fn);
+                EXPECT_EQ(vm.findGlobal("c"), makeIntValue(12)) << at;
+
+                fn = vm.prepareCachedFunction(bytes, "failed");
+                EXPECT_EQ(vm.runPreparedFunction(fn, 0, "failed"), InterpretResult::OK) << at;
+                EXPECT_EQ(vm.findGlobal("made"), makeIntValue(3)) << at;
+            }
+        }
+
+        // A failed script's `fun sort` over the native stays where it was defined, as at O0: a later
+        // script calls it, not the native
+        TEST(RunOncePass, AFailedScriptsFunctionOverANativeStays)
+        {
+            const std::string a = "import \"algorithm\"\nfun sort(x) {\n    var t = x\n    return 0\n}\nvar rows = [1]\nvar out = sort([2, 1]) + rows[index]\n";
+
+            for (const auto level : everyLevel)
+            {
+                // The failed prepared run, then a script interpreted after it
+                EntitySystem ecs;
+                ecs.setVMOptimizationLevel(level);
+                ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+                namespace fs = std::filesystem;
+                const fs::path tmp = fs::temp_directory_path() / ("pg_run_once_sort_" + std::to_string(counter.fetch_add(1)) + ".pgc");
+
+                {
+                    VM compiler;
+                    ecs.setupVm(compiler);
+                    ASSERT_EQ(compiler.interpretFromText(a, true, tmp.string()), InterpretResult::OK);
+                }
+
+                std::ifstream in(tmp.string(), std::ios::binary);
+                const std::vector<char> bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+                in.close();
+
+                std::error_code ec;
+                fs::remove(tmp, ec);
+
+                VM vm;
+                ecs.setupVm(vm);
+                vm.defineGlobal("index", makeIntValue(5));
+
+                ObjFunction* fn = vm.prepareCachedFunction(bytes, "a");
+                ASSERT_NE(fn, nullptr);
+                EXPECT_EQ(vm.runPreparedFunction(fn, 0, "a"), InterpretResult::RUNTIME_ERROR);
+
+                EXPECT_EQ(vm.interpretFromText("var b = sort([2, 1])\n__dprint(b)\n"), InterpretResult::OK);
+                EXPECT_EQ(vm.testOutput, "0\n") << "at O" << static_cast<int>(level);
+            }
         }
     }
 }

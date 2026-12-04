@@ -49,6 +49,7 @@ namespace pg
                 std::string error;              // the first error's text
                 std::vector<std::string> infos;
                 size_t tracked = 0;             // vm.getTotalTrackedObjects() after the run
+                size_t nativeFunctions = 0;     // of them, the native functions
             };
 
             std::string script(const std::string& stem)
@@ -88,6 +89,7 @@ namespace pg
                         r.result = vm.interpretFromFile(script(stem));
                         r.output = vm.testOutput;
                         r.tracked = vm.getTotalTrackedObjects();
+                        r.nativeFunctions = vm.pools.nativeFuncPool.getNbElements();
 
                         std::lock_guard<std::mutex> guard(capture->lock);
                         r.error = capture->errors.empty() ? "" : capture->errors.front();
@@ -165,7 +167,10 @@ namespace pg
 
         // Review Focus 1: a native failing mid-loop, run three times on one VM, keeps nothing the
         // interpreter would not. (The interpreter itself keeps a few objects per failed run, 2026-12-03:
-        // the C++ must add none to that)
+        // the C++ must add none to that.) Apart from the C++ native itself: each run is a script of its
+        // own, which defines `fails` again (a kept definition ends with its interpreted script, as at
+        // O0, 2026-12-04), and the native the run before made stands in the global as the next run
+        // starts, which makes it a constant: replaced, it is not freed. One a definition, not a failure
         TEST(AotNativeErrors, FailingLoopLeavesNothing)
         {
             std::vector<ScriptRun> both[2];
@@ -183,8 +188,11 @@ namespace pg
             }
 
             const auto grown = [](const std::vector<ScriptRun>& runs) { return static_cast<long>(runs[2].tracked) - static_cast<long>(runs[1].tracked); };
+            const auto grownNatives = [](const std::vector<ScriptRun>& runs) { return static_cast<long>(runs[2].nativeFunctions) - static_cast<long>(runs[1].nativeFunctions); };
 
-            EXPECT_EQ(grown(both[true]), grown(both[false]));
+            EXPECT_EQ(grownNatives(both[true]), 1);
+            EXPECT_EQ(grownNatives(both[false]), 0);
+            EXPECT_EQ(grown(both[true]) - grownNatives(both[true]), grown(both[false]));
         }
 
         // Final review, Important 5: a list entering both as [int] and nested in a {[float]} is converted

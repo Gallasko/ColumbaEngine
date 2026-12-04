@@ -734,9 +734,11 @@ namespace pg
         }
 
         // The globals made by a `const` or a kept `fun` at the top of a script (OP_Global_Missing):
-        // kept from run to run, forgotten with the function (cleanupFunction), so that a script
-        // reloaded on this VM makes them anew. `keptConstSlot` flags the same slots, indexed by slot:
-        // the guard asks it on every run
+        // marked as kept, so that the script's later runs keep them. The marks belong to the script:
+        // they end with an interpreted script, which never runs again, and with a prepared one's
+        // failed run or cleanup (cleanupFunction), so that the next script, or the script reloaded,
+        // makes its own on its first run. `keptConstSlot` flags the same slots, indexed by slot: the
+        // guard asks it on every run
         std::vector<uint32_t> keptConstSlots;
         std::vector<uint8_t> keptConstSlot;
 
@@ -754,22 +756,20 @@ namespace pg
             keptConstSlots.push_back(slot);
         }
 
-        inline void forgetKeptConsts()
+        // The marks recorded from `from` on, and only the marks: the globals keep their values, as
+        // a plain definition's would at O0, and the next run defines over them
+        inline void forgetKeptConsts(size_t from = 0)
         {
-            for (uint32_t slot : keptConstSlots)
-            {
-                releaseAndDelete(globalCells[slot]);
-                globalCells[slot] = UndefinedValue;
-                keptConstSlot[slot] = 0;
-            }
+            for (size_t i = from; i < keptConstSlots.size(); ++i)
+                keptConstSlot[keptConstSlots[i]] = 0;
 
-            keptConstSlots.clear();
+            if (from < keptConstSlots.size())
+                keptConstSlots.resize(from);
         }
 
         // A run that failed stopped where it stood: what its `const`s made may be half made (what
         // is joined to them did not all run), so nothing is kept and the next run makes them anew;
-        // its frames are dropped, their closures may go with those consts. `framesBefore`: those
-        // that stood before the run
+        // its frames are dropped. `framesBefore`: those that stood before the run
         inline void forgetFailedRun(int framesBefore)
         {
             frameCount = framesBefore;

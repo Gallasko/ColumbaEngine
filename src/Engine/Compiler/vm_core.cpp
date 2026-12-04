@@ -364,6 +364,15 @@ namespace pg
 
         try
         {
+            // An interpreted script never runs again: the definitions it keeps stop being kept as it
+            // ends, whatever the end, so that a later script makes its own on its first run
+            struct EndOfScript
+            {
+                VM* vm;
+                size_t keptBefore;
+                ~EndOfScript() { vm->forgetKeptConsts(keptBefore); }
+            } endOfScript{this, keptConstSlots.size()};
+
             // Freeze constant indices - all pool allocations up to this point are constants
             // Runtime allocations will have indices above these max values
             pools.freezeConstantIndices();
