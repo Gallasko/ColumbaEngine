@@ -915,6 +915,7 @@ namespace pg
             if (op == UnOp::None or not in.windowSafe(i, 2))
                 return false;
 
+            out.instruction = DecodedInstruction{};
             out.instruction.decodedHandler = selectFusedUnary(op);
             LocalOperands::setSlot(out.instruction, in.instructions[i].operands.byte);
             out.length = 2;
@@ -983,6 +984,7 @@ namespace pg
             if (not store.found or not in.windowSafe(i, store.len))
                 return false;
 
+            out.instruction = DecodedInstruction{};
             out.instruction.decodedHandler = op_set_local_pop_decoded;
             out.instruction.operands.byte = in.instructions[i].operands.byte;
             out.length = store.len;
@@ -1007,6 +1009,7 @@ namespace pg
             if (not increment and not decrement)
                 return false;
 
+            out.instruction = DecodedInstruction{};
             out.instruction.decodedHandler = increment ? &fusedIncrDecrLocal<true> : &fusedIncrDecrLocal<false>;
             LocalOperands::setSlot(out.instruction, in.instructions[i].operands.byte);
             out.length = 2;
@@ -1040,6 +1043,7 @@ namespace pg
             if (not increment and not decrement)
                 return false;
 
+            out.instruction = DecodedInstruction{};
             out.instruction.decodedHandler = increment ? &fusedPopIncrDecrLocal<true> : &fusedPopIncrDecrLocal<false>;
             PopIncrDecrOperands::setSlot(out.instruction, in.instructions[i + 1].operands.byte);
             PopIncrDecrOperands::setPopCount(out.instruction, popN ? in.instructions[i].operands.byte : 1);
@@ -1060,6 +1064,7 @@ namespace pg
                 or not in.windowSafe(i, 2))
                 return false;
 
+            out.instruction = DecodedInstruction{};
             out.instruction.decodedHandler = &fusedGetPropertyLocal;
             out.instruction.propertyCache = in.instructions[i + 1].propertyCache;
             GetPropertyLocalOperands::setTarget(out.instruction, in.instructions[i].operands.byte);
@@ -1068,35 +1073,22 @@ namespace pg
             return true;
         }
 
-        // A window shape: true when it matches at i, `out` then holding the fused instruction.
-        // `out` starts empty
-        using WindowMatcher = bool (*)(const FusionInput& in, size_t i, FusedWindow& out);
-
-        // The window shapes, longest head first: the first that matches at an index wins
-        constexpr WindowMatcher kWindowMatchers[] = {
-            matchProducerProducerBinary,  // A
-            matchProducerBinary,          // B
-            matchLocalUnary,              // C
-            matchPrefusedBinary,          // D
-            matchStackBinary,             // E
-            matchSetLocalPop,             // F
-            matchLocalStep,               // G
-            matchPopThenStep,             // H
-            matchLocalPropertyRead        // I
-        };
-
-        // The first window shape that matches at i. What a shape that did not match wrote is not kept
+        // The first window shape that matches at i, `out` then holding the instruction the window
+        // becomes. The shapes are tried longest head first. One that does not match may leave
+        // out.instruction written; the one that matches writes it whole. They are called one after
+        // the other, not from a table of pointers, so the compiler inlines them: decoding is part of
+        // every script's run
         bool matchWindow(const FusionInput& in, size_t i, FusedWindow& out)
         {
-            for (WindowMatcher match : kWindowMatchers)
-            {
-                out = FusedWindow{};
-
-                if (match(in, i, out))
-                    return true;
-            }
-
-            return false;
+            return matchProducerProducerBinary(in, i, out)  // A
+                or matchProducerBinary(in, i, out)          // B
+                or matchLocalUnary(in, i, out)              // C
+                or matchPrefusedBinary(in, i, out)          // D
+                or matchStackBinary(in, i, out)             // E
+                or matchSetLocalPop(in, i, out)             // F
+                or matchLocalStep(in, i, out)               // G
+                or matchPopThenStep(in, i, out)             // H
+                or matchLocalPropertyRead(in, i, out);      // I
         }
 
         // A fused branch at newIndex in the compacted array, and its target
@@ -1161,7 +1153,7 @@ namespace pg
         }
     }
 
-    // The first fusion sweep: at each index, the first window shape that matches (kWindowMatchers)
+    // The first fusion sweep: at each index, the first window shape that matches (matchWindow)
     // becomes one instruction. Then the array is compacted, the offset -> index table remapped and
     // the fused branches pointed at their targets
     static void fuseInstructions(DecodedChunk* decoded, const Chunk& chunk)
