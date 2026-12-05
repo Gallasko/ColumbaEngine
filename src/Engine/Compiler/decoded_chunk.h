@@ -101,7 +101,7 @@ namespace pg
 
             // Constant pointer (OP_Constant/OP_LongConstant) - eliminates
             // the chunk.constants[index] lookup during execution.
-            Value* constantPtr;
+            const Value* constantPtr;
 
             // Property name (OP_Get_Property, OP_Set_Property, OP_Invoke)
             // - eliminates the chunk.constantStrings[index] lookup.

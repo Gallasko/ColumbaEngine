@@ -68,7 +68,38 @@ namespace fusion
     constexpr uint32_t kNoneConstIndex = UINT32_MAX;
 
     // What a fused Const source that is none points at: never written (sources are only read)
-    inline Value noneConstant = makeNoneValue();
+    inline const Value noneConstant = makeNoneValue();
+
+    // DecodedInstructionMeta::stackPops / stackPushes of an instruction whose effect is not recorded
+    constexpr uint8_t kUnknownStackEffect = 0xFF;
+
+    // Instructions a fused handler passes over: from a for-in list's step (the test) to its body
+    // (the test, the element read of three, `__i++`: see fusedForInList), and the three of `len(x)`
+    // (Get_Constant_Global, the argument, the Call: see fusedLen)
+    constexpr size_t kForInListStepLength = 5;
+    constexpr size_t kLenCallLength = 3;
+
+    // How far past its producer a sweep looks for the op that takes it. The indexed-access sweep
+    // reads an index expression, so it stays short; the deferred-operand sweep follows a whole
+    // right-hand side (calls, property reads), which runs longer
+    constexpr size_t kIndexedAccessScanLimit = 24;
+    constexpr size_t kDeferredOperandScanLimit = 32;
+
+    // A fused compare's relative branch target: a signed 16-bit instruction offset in the operand
+    // bytes 3 (low) and 4 (high), for a fusion whose union pointer holds a constant
+    inline void setRelativeTarget(DecodedInstruction& instr, int16_t relative)
+    {
+        const uint16_t bits = static_cast<uint16_t>(relative);
+        instr.operands.indexed.byte3 = static_cast<uint8_t>(bits & 0xFF);
+        instr.operands.indexed.byte4 = static_cast<uint8_t>(bits >> 8);
+    }
+
+    inline int16_t relativeTarget(const DecodedInstruction& instr)
+    {
+        return static_cast<int16_t>(
+            static_cast<uint16_t>(instr.operands.indexed.byte3)
+            | (static_cast<uint16_t>(instr.operands.indexed.byte4) << 8));
+    }
 
     // BinOp + its classification/trait tables are GENERATED from the kernel
     // spec in /tools/vm_ops_def.pg (see ops_functors.inc note below).
@@ -248,15 +279,45 @@ namespace fusion
         return &instr + 1;
     }
 
-    // v[i] read: vector handle from slot byte1 (borrowed), index popped from
-    // the stack. Int-index vector access is inline; every other shape
-    // (string/table target, non-int index, negative/out-of-bounds) delegates
-    // to the generic handler with an OWNED handle re-pushed underneath the
-    // index - the delegate consumes both, so refcounts balance exactly.
+    // str[index] of a string, a small one or a heap one: the character as the cached single-char
+    // string, a negative index counted from the end, none past either end. Nothing is retained
+    PG_FUSION_INLINE Value charAt(VM* vm, Value str, int64_t index)
+    {
+        if (IS_SMALL_STRING(str))
+        {
+            const int64_t length = AS_SMALL_STRING_LENGTH(str);
+            if (index < 0)
+                index += length;
+
+            return index >= 0 and index < length ? vm->singleCharCache[static_cast<unsigned char>((str >> (8 * index)) & 0xFF)]
+                                                 : makeNoneValue();
+        }
+
+        const std::string& chars = *vm->asStringPtr(str);
+        if (index < 0)
+            index += static_cast<int64_t>(chars.size());
+
+        return index >= 0 and index < static_cast<int64_t>(chars.size()) ? vm->singleCharCache[static_cast<unsigned char>(chars[index])]
+                                                                         : makeNoneValue();
+    }
+
+    // v[i] read with the vector handle from slot byte1 (borrowed). IndexSrc::Stack: the index popped
+    // from the stack. IndexSrc::Local: the index from slot byte2, also borrowed. Int-index vector
+    // access is inline; every other shape (string/table target, non-int index, negative/out-of-bounds
+    // vector index) delegates to the generic handler with an OWNED handle (and, for a local index,
+    // an owned index) pushed - the delegate consumes what it is given, so refcounts balance exactly.
+    template <Src IndexSrc>
     inline const DecodedInstruction* fusedGetIndexLocal(VM* vm, const DecodedInstruction& instr)
     {
+        static_assert(IndexSrc == Src::Stack or IndexSrc == Src::Local);
+        constexpr bool retainIndex = IndexSrc == Src::Local;
+
         const Value target = vm->currentFrame->slots[instr.operands.indexed.byte1];
-        Value index = vm->pop();
+        Value index;
+        if constexpr (IndexSrc == Src::Stack)
+            index = vm->pop();
+        else
+            index = vm->currentFrame->slots[instr.operands.indexed.byte2];
 
         if (IS_VECTOR(target) and IS_INT(index))
         {
@@ -273,65 +334,15 @@ namespace fusion
         // Single chars are small strings, not refcounted. Reading past either end gives none.
         if (IS_LONG_STRING(target) and IS_INT(index))
         {
-            const std::string& str = *vm->asStringPtr(target);
-            int64_t idx = AS_INT(index);
-            if (idx < 0)
-                idx += static_cast<int64_t>(str.size());
-
-            if (idx >= 0 and idx < static_cast<int64_t>(str.size()))
-                vm->push(vm->singleCharCache[static_cast<unsigned char>(str[idx])]);
-            else
-                vm->push(makeNoneValue());
-
-            return &instr + 1;
-        }
-
-        // t[k], an integer key of a table (an integer index holds no reference)
-        if (IS_INSTANCE(target) and IS_INT(index))
-            return getIntKeyOrPushing(vm, instr, target, index, false);
-
-        return getIndexPushing(vm, instr, target, index, false);
-    }
-
-    // v[i] read with both in locals: handle from slot byte1, index from slot
-    // byte2, both borrowed. Same shapes as fusedGetIndexLocal; the delegate
-    // consumes what it is given, so it gets owned copies.
-    inline const DecodedInstruction* fusedGetIndexLocals(VM* vm, const DecodedInstruction& instr)
-    {
-        const Value target = vm->currentFrame->slots[instr.operands.indexed.byte1];
-        const Value index = vm->currentFrame->slots[instr.operands.indexed.byte2];
-
-        if (IS_VECTOR(target) and IS_INT(index))
-        {
-            ObjVector* vec = vm->asVector(target);
-            const int64_t idx = AS_INT(index);
-            if (idx >= 0 and idx < static_cast<int64_t>(vec->fields.size()))
-            {
-                vm->push(vm->retainValue(vec->fields[idx]));
-                return &instr + 1;
-            }
-        }
-
-        if (IS_LONG_STRING(target) and IS_INT(index))
-        {
-            const std::string& str = *vm->asStringPtr(target);
-            int64_t idx = AS_INT(index);
-            if (idx < 0)
-                idx += static_cast<int64_t>(str.size());
-
-            if (idx >= 0 and idx < static_cast<int64_t>(str.size()))
-                vm->push(vm->singleCharCache[static_cast<unsigned char>(str[idx])]);
-            else
-                vm->push(makeNoneValue());
-
+            vm->push(charAt(vm, target, AS_INT(index)));
             return &instr + 1;
         }
 
         // t[k], an integer key of a table
         if (IS_INSTANCE(target) and IS_INT(index))
-            return getIntKeyOrPushing(vm, instr, target, index, true);
+            return getIntKeyOrPushing(vm, instr, target, index, retainIndex);
 
-        return getIndexPushing(vm, instr, target, index, true);
+        return getIndexPushing(vm, instr, target, index, retainIndex);
     }
 
     // t[i] read on what the stack holds (a row just read: `t[a][i]`), the index from slot byte1
@@ -358,31 +369,14 @@ namespace fusion
             }
             else if (IS_SMALL_STRING(target))
             {
-                const int64_t length = AS_SMALL_STRING_LENGTH(target);
-                if (idx < 0)
-                    idx += length;
-
                 vm->pop();
-
-                if (idx >= 0 and idx < length)
-                    vm->push(vm->singleCharCache[static_cast<unsigned char>((target >> (8 * idx)) & 0xFF)]);
-                else
-                    vm->push(makeNoneValue());
-
+                vm->push(charAt(vm, target, idx));
                 return &instr + 1;
             }
             else if (IS_LONG_STRING(target))
             {
-                const std::string& str = *vm->asStringPtr(target);
-                if (idx < 0)
-                    idx += static_cast<int64_t>(str.size());
-
                 // Read the char before letting go of the string, it may be its last owner
-                const Value ch = (idx >= 0 and idx < static_cast<int64_t>(str.size()))
-                    ? vm->singleCharCache[static_cast<unsigned char>(str[idx])]
-                    : makeNoneValue();
-
-                return replaceTarget(vm, instr, ch);
+                return replaceTarget(vm, instr, charAt(vm, target, idx));
             }
         }
 
@@ -866,12 +860,7 @@ namespace fusion
         if (cond == Taken)
         {
             if constexpr (RelTarget)
-            {
-                const int16_t rel = static_cast<int16_t>(
-                    static_cast<uint16_t>(instr.operands.indexed.byte3)
-                    | (static_cast<uint16_t>(instr.operands.indexed.byte4) << 8));
-                return &instr + rel;
-            }
+                return &instr + relativeTarget(instr);
             else
                 return instr.jumpTargetPtr;
         }
@@ -1050,23 +1039,13 @@ namespace fusion
 
         if (IS_SMALL_STRING(target))
         {
-            const int64_t length = AS_SMALL_STRING_LENGTH(target);
-            if (idx < 0)
-                idx += length;
-
-            read = idx >= 0 and idx < length ? vm->singleCharCache[static_cast<unsigned char>((target >> (8 * idx)) & 0xFF)]
-                                             : makeNoneValue();
+            read = charAt(vm, target, idx);
             return true;
         }
 
         if (IS_LONG_STRING(target))
         {
-            const std::string& str = *vm->asStringPtr(target);
-            if (idx < 0)
-                idx += static_cast<int64_t>(str.size());
-
-            read = idx >= 0 and idx < static_cast<int64_t>(str.size()) ? vm->singleCharCache[static_cast<unsigned char>(str[idx])]
-                                                                       : makeNoneValue();
+            read = charAt(vm, target, idx);
             return true;
         }
 
@@ -1100,7 +1079,7 @@ namespace fusion
             }
         }
 
-        return fusedThen<&fusedGetIndexLocals, &fusedGetIndexByLocal>(vm, instr);
+        return fusedThen<&fusedGetIndexLocal<Src::Local>, &fusedGetIndexByLocal>(vm, instr);
     }
 
     // `len(x)`: Get_Constant_Global of `len` here, x read by the instruction after it (a local, or
@@ -1137,7 +1116,7 @@ namespace fusion
             if (length >= 0)
             {
                 vm->push(makeIntValue(length));
-                return &instr + 3;
+                return &instr + kLenCallLength;
             }
         }
 
@@ -1177,15 +1156,9 @@ namespace fusion
         Value read;
 
         if (not peekIndexLocals(vm, instr, read))
-            return fusedThen<&fusedGetIndexLocals, &fusedCmpBranchIfFalse<Op, Src::Stack, Src::Const, true>>(vm, instr);
+            return fusedThen<&fusedGetIndexLocal<Src::Local>, &fusedCmpBranchIfFalse<Op, Src::Stack, Src::Const, true>>(vm, instr);
 
-        if (Op::applyCond(vm, read, *cmp.constantPtr))
-            return &cmp + 1;
-
-        const int16_t rel = static_cast<int16_t>(
-            static_cast<uint16_t>(cmp.operands.indexed.byte3)
-            | (static_cast<uint16_t>(cmp.operands.indexed.byte4) << 8));
-        return &cmp + rel;
+        return cmpBranchTo<false, true>(cmp, Op::applyCond(vm, read, *cmp.constantPtr));
     }
 
     // `while (going)`, a for-in's test: Get_Local and the popping jump after it, the local tested
@@ -1249,7 +1222,7 @@ namespace fusion
             {
                 vm->push(vm->retainValue(vec->fields[at]));
                 counter = INT_VAL(at + 1);
-                return step + 5;
+                return step + kForInListStepLength;
             }
         }
 
@@ -1285,7 +1258,7 @@ namespace fusion
             return &get + 1;
         }
 
-        return fusedThen<&fusedGetIndexLocals, &op_get_property_decoded>(vm, instr);
+        return fusedThen<&fusedGetIndexLocal<Src::Local>, &op_get_property_decoded>(vm, instr);
     }
 
     // `a > r.f` with r in a local: FUSED_GetProperty(L) here and the compare of the stack's value with

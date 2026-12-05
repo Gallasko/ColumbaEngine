@@ -68,10 +68,6 @@ namespace pg
 
         // Flags for instruction properties
         static constexpr uint8_t PURE         = 0x01;  // No side effects
-        static constexpr uint8_t CONST_TIME   = 0x02;  // Always same execution time
-        static constexpr uint8_t NO_CALL      = 0x04;  // Doesn't call functions
-        static constexpr uint8_t NO_BRANCH    = 0x08;  // Doesn't change control flow
-        static constexpr uint8_t NO_MEMORY    = 0x10;  // Doesn't allocate/free memory
         static constexpr uint8_t BATCHABLE    = 0x20;  // Safe for batch execution
         static constexpr uint8_t LOCAL_ONLY   = 0x40;  // Only touches locals/stack
 
@@ -80,7 +76,6 @@ namespace pg
 
         OpCodeInfo() = default;
         OpCodeInfo(OpDecodedHandler dh, uint8_t f = 0) : decodedHandler(dh), flags(f) {}
-
     };
 
     // Forward declare VM for helper functions
