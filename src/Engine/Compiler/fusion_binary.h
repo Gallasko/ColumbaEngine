@@ -368,9 +368,9 @@ namespace fusion
     //           when neither operand is a Const).
     //   true  - one operand is a Const, so the union pointer holds
     //           constantPtr; the target is a signed 16-bit RELATIVE
-    //           instruction offset in operand bytes 3/4, written when the
-    //           fused branches are fixed up. This lets `local == const`
-    //           (etc.) fuse its branch as well.
+    //           instruction offset in operand bytes 3/4, written by
+    //           resolveFusedBranches. This lets `local == const` (etc.)
+    //           fuse its branch as well.
     template <bool Taken, bool RelTarget>
     PG_FUSION_INLINE const DecodedInstruction* cmpBranchTo(const DecodedInstruction& instr, bool cond)
     {
@@ -435,7 +435,8 @@ namespace fusion
     // Comparison + backward popping conditional jump (loop-rotation bottom
     // test): identical to fusedCmpBranchIfFalse but branches when the result is
     // TRUE, back to the loop body. The target (pointer or relative offset) is
-    // resolved to a BACKWARD destination by branchTargetOffsetOf / the fixup.
+    // resolved to a BACKWARD destination by branchTargetOffsetOf and
+    // resolveFusedBranches.
     template <typename Op, Src A, Src B, bool RelTarget = false>
     const DecodedInstruction* fusedCmpBranchIfTrue(VM* vm, const DecodedInstruction& instr)
     {

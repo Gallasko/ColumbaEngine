@@ -1191,8 +1191,8 @@ namespace pg
                 continue;
             }
 
-            // (a store whose Pop is in a PopN: one instruction, the Set_Local alone.) Not reached
-            // yet: that PopN is read from `instructions` with its new count
+            // A store whose Pop went into a PopN is a window of one, the Set_Local alone. That PopN
+            // is not reached yet: it is read from `instructions` with its count lowered
             if (window.reducedPopN != 0)
                 instructions[window.reducedPopN].operands.byte -= 1;
 

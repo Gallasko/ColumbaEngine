@@ -238,7 +238,7 @@ namespace pg
         // Instruction INDICES targeted by fused conditional branches (their
         // original opcode/operands are gone after fusion, so
         // branchTargetOffsetOf cannot decode them). Recorded by
-        // fuseInstructions' fixup step; read by fuseIndexedAccess and
+        // resolveFusedBranches (fuseInstructions); read by fuseIndexedAccess and
         // fuseLeftOperandsInPlace for their jump-into-window checks, and
         // remapped by compactElided.
         std::vector<size_t> fusedBranchTargets;
