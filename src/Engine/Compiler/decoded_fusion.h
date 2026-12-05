@@ -34,9 +34,10 @@
 // after their own through `&instr + 1` (and `+ 2`): the pair handlers
 // (fusedThen, fusedThen3) run the next instruction's handler on it, and the
 // indexed-access, field-read and for-in handlers read the operands of the
-// instruction(s) they absorbed. That only works because nothing moves instructions
-// once compactElided has run: pairInstructions is the last pass, and the
-// instruction after a fused one in the array is the one it was decoded with.
+// instruction(s) they absorbed. That only works because nothing moves
+// instructions once compactElided has run: pairInstructions is the last pass,
+// and the instruction after a fused one in the array is the one it was
+// decoded with.
 //
 // Refcount semantics (ground truth = the base handlers it replaces):
 //   Local / Const / ShortInt sources are BORROWED (the retain the original
@@ -1356,7 +1357,7 @@ namespace fusion
             switch (sink)
             {
                 case Sink::Push:
-                    if constexpr (A == Src::Stack && B == Src::Stack)
+                    if constexpr (A == Src::Stack and B == Src::Stack)
                         return nullptr; // that's just the base op
                     else
                         return &fusedBinaryPush<Op, A, B>;

@@ -125,7 +125,7 @@ namespace pg
 
             const DecodedInstruction* target = ins[i].jumpTargetPtr;
 
-            if (meta.hasControlFlow() and target >= ins.data() and target < ins.data() + ins.size())
+            if (target >= ins.data() and target < ins.data() + ins.size())
                 out << (target - ins.data());
             else
                 out << '-';
@@ -134,14 +134,6 @@ namespace pg
         }
     }
 
-    ObjFunction::~ObjFunction()
-    {
-        if (decodedChunk != nullptr)
-        {
-            delete decodedChunk;
-            decodedChunk = nullptr;
-        }
-    }
 
     // Synthetic terminator appended by ChunkDecoder::decode when a chunk's
     // last instruction is not OP_Return (possible for hand-crafted or
@@ -173,7 +165,7 @@ namespace pg
         //  6. resolveJumpTargets: jumpTargetPtr for the unfused jumps (the
         //     fused branches got theirs in step 4).
         //  7. resolveGlobalSlots: the global name constant becomes a slot in
-        //     operands.dword. Before 8, which reads that dword as a slot.
+        //     operands.dword. Before 8, which reads the slot or the handler it installs.
         //  8. fuseLenCalls, fuseGlobalIndexReads, fuseForInHeads (only with
         //     enableDecodeFusion). fuseForInHeads reads the jumpTargetPtr of
         //     step 6.
@@ -182,7 +174,6 @@ namespace pg
         //     that read their neighbours (see decoded_fusion.h) rely on.
         DecodedChunk* decoded = new DecodedChunk();
         decoded->originalChunk = &chunk;
-        decoded->totalInstructions = 0;
 
         if (chunk.code.empty())
         {
@@ -259,7 +250,6 @@ namespace pg
             decoded->instructions.push_back(halt);
 
             DecodedInstructionMeta haltMeta{};
-            haltMeta.flags          = OpCodeInfo::NO_BRANCH; // hasControlFlow() == false -> skipped by resolveJumpTargets
             haltMeta.originalOpcode = static_cast<uint8_t>(OpCode::OP_Return); // skipped by resolveConstantPointers
             haltMeta.lineNumber     = chunk.lines.empty() ? -1 : chunk.lines.back();
             haltMeta.bytecodeOffset = chunk.code.size();
@@ -267,16 +257,13 @@ namespace pg
 
             // A forward jump targeting end-of-code resolves to the halt.
             decoded->jumpTargets.set(chunk.code.size(), decoded->instructions.size() - 1);
-            instructionIndex++;
         }
-
-        decoded->totalInstructions = instructionIndex;
 
         // Decode-time superinstruction fusion (must run before the pointer
         // resolvers: it compacts the arrays and remaps jumpTargets).
         if (vm != nullptr and vm->enableDecodeFusion)
         {
-            fuseInstructions(decoded, chunk, vm);
+            fuseInstructions(decoded, chunk);
             fuseIndexedAccess(decoded);
             fuseDeferredOperands(decoded, chunk, vm);
             compactElided(decoded);
@@ -299,11 +286,6 @@ namespace pg
 
         if (vm != nullptr and vm->enableDecodeFusion and not vm->profiler.isEnabled())
             pairInstructions(decoded, vm);
-
-        // TODO Future: analyze pure batches for instruction fusion
-        // This will allow us to detect patterns like GET_LOCAL + GET_LOCAL + ADD
-        // and replace them with fused instructions like ADD_LL
-        // analyzePureBatches(decoded);
 
         if (decodedDumpStream != nullptr)
             dumpDecodedChunk(*decoded, name, *decodedDumpStream);
@@ -328,8 +310,6 @@ namespace pg
         // Look up handler and metadata
         const OpCodeInfo& info = vm->operations[opcode];
         instr.decodedHandler = info.decodedHandler;
-        meta.flags = info.flags;
-        meta.operandBytes = info.operandBytes;
 
         // Get line number for error reporting
         if (offset < chunk.lines.size())
@@ -341,65 +321,14 @@ namespace pg
             meta.lineNumber = -1;
         }
 
-        // Decode operands based on metadata
-        // The operandBytes field tells us how many bytes follow the opcode
-        // If operandBytes is 0 (not set), fall back to getInstructionSize()
-        size_t operandBytes = info.operandBytes;
-        if (operandBytes == 0)
-        {
-            // Fallback: use getInstructionSize() from chunk.h
-            int totalSize = getInstructionSize(static_cast<OpCode>(opcode));
-            operandBytes = (totalSize > 1) ? (totalSize - 1) : 0;
-            meta.operandBytes = operandBytes;
-        }
-
-        // Clear operands first
+        // The operand bytes follow the opcode; an instruction cut short by the end of the code keeps zeros
+        const size_t operandBytes = std::max(getInstructionSize(static_cast<OpCode>(opcode)), 1) - 1;
+        meta.operandBytes = operandBytes;
         instr.operands.dword = 0;
 
-        switch (operandBytes)
-        {
-            case 0:
-                // No operands (e.g., OP_Add, OP_Return, OP_Pop)
-                break;
-
-            case 1:
-                // Single byte operand (e.g., OP_Constant, OP_Get_Local, OP_Call)
-                if (offset + 1 < chunk.code.size())
-                {
-                    instr.operands.byte = chunk.code[offset + 1];
-                }
-                break;
-
-            case 2:
-                // Two byte operands (e.g., OP_Jump, OP_AddLL has 2 operands of 1 byte each)
-                if (offset + 2 < chunk.code.size())
-                {
-                    instr.operands.indexed.byte1 = chunk.code[offset + 1];
-                    instr.operands.indexed.byte2 = chunk.code[offset + 2];
-                }
-                break;
-
-            case 3:
-                // Three byte operands (e.g., OP_LongConstant)
-                if (offset + 3 < chunk.code.size())
-                {
-                    instr.operands.indexed.byte1 = chunk.code[offset + 1];
-                    instr.operands.indexed.byte2 = chunk.code[offset + 2];
-                    instr.operands.indexed.byte3 = chunk.code[offset + 3];
-                }
-                break;
-
-            case 4:
-                // Four byte operands (e.g., OP_Long_Jump)
-                if (offset + 4 < chunk.code.size())
-                {
-                    instr.operands.indexed.byte1 = chunk.code[offset + 1];
-                    instr.operands.indexed.byte2 = chunk.code[offset + 2];
-                    instr.operands.indexed.byte3 = chunk.code[offset + 3];
-                    instr.operands.indexed.byte4 = chunk.code[offset + 4];
-                }
-                break;
-        }
+        if (offset + operandBytes < chunk.code.size())
+            for (size_t i = 0; i < operandBytes; ++i)
+                instr.operands.bytes[i] = chunk.code[offset + 1 + i];
 
         // Pre-resolve property-name pointer for ops that index into
         // chunk.constantStrings, so handlers can dereference directly
@@ -416,7 +345,9 @@ namespace pg
                     instr.propertyNamePtr = &chunk.constantStrings[instr.operands.indexed.byte1];
                 break;
             case OpCode::OP_Convert:
-                instr.convertType = instr.operands.byte < chunk.constantStrings.size() ? internType(chunk.constantStrings[instr.operands.byte]) : nullptr;
+                instr.convertType = instr.operands.byte < chunk.constantStrings.size()
+                                        ? internType(chunk.constantStrings[instr.operands.byte])
+                                        : nullptr;
                 break;
             case OpCode::OP_Check_Distinct:
                 if (instr.operands.indexed.byte2 < chunk.constantStrings.size())
@@ -494,7 +425,7 @@ namespace pg
         }
     }
 
-    void ChunkDecoder::fuseInstructions(DecodedChunk* decoded, const Chunk& chunk, VM*)
+    void ChunkDecoder::fuseInstructions(DecodedChunk* decoded, const Chunk& chunk)
     {
         using namespace fusion;
 
@@ -961,7 +892,6 @@ namespace pg
 
         decoded->instructions = std::move(outI);
         decoded->meta         = std::move(outM);
-        decoded->totalInstructions = decoded->instructions.size();
 
         // 3. Resolve fused branch targets now that the array is final.
         for (const auto& fx : branchFixups)
@@ -1664,6 +1594,8 @@ namespace pg
 
     void ChunkDecoder::pairInstructions(DecodedChunk* decoded, VM* vm)
     {
+        using namespace fusion;
+
         std::vector<DecodedInstruction>& ins = decoded->instructions;
         std::vector<DecodedInstructionMeta>& im = decoded->meta;
         const PairRules& rules = pairRules();
@@ -1678,7 +1610,7 @@ namespace pg
 
                 if (triple != triples.end())
                 {
-                    im[i].fusedName = fusion::internFusionName("PAIR(" + decodedName(im[i]) + "," + decodedName(im[i + 1])
+                    im[i].fusedName = internFusionName("PAIR(" + decodedName(im[i]) + "," + decodedName(im[i + 1])
                                                                + "," + decodedName(im[i + 2]) + ")");
                     ins[i].decodedHandler = triple->second;
                     ++vm->pairedInstructions;
@@ -1690,7 +1622,7 @@ namespace pg
 
             if (it != rules.end())
             {
-                im[i].fusedName = fusion::internFusionName("PAIR(" + decodedName(im[i]) + "," + decodedName(im[i + 1]) + ")");
+                im[i].fusedName = internFusionName("PAIR(" + decodedName(im[i]) + "," + decodedName(im[i + 1]) + ")");
                 ins[i].decodedHandler = it->second;
                 ++vm->pairedInstructions;
             }
@@ -1699,6 +1631,8 @@ namespace pg
 
     void ChunkDecoder::fuseLenCalls(DecodedChunk* decoded, VM* vm)
     {
+        using namespace fusion;
+
         std::vector<DecodedInstruction>& ins = decoded->instructions;
         std::vector<DecodedInstructionMeta>& im = decoded->meta;
         size_t rewrites = 0;
@@ -1719,13 +1653,13 @@ namespace pg
 
             if (ins[i + 1].decodedHandler == &op_get_local_decoded)
             {
-                ins[i].decodedHandler = &fusion::fusedLen<false>;
-                im[i].fusedName = fusion::internFusionName("FUSED_Len(L)");
+                ins[i].decodedHandler = &fusedLen<false>;
+                im[i].fusedName = internFusionName("FUSED_Len(L)");
             }
-            else if (ins[i + 1].decodedHandler == &fusion::fusedGetIndexLocals)
+            else if (ins[i + 1].decodedHandler == &fusedGetIndexLocals)
             {
-                ins[i].decodedHandler = &fusion::fusedLen<true>;
-                im[i].fusedName = fusion::internFusionName("FUSED_Len(L[L])");
+                ins[i].decodedHandler = &fusedLen<true>;
+                im[i].fusedName = internFusionName("FUSED_Len(L[L])");
             }
             else
                 continue;
@@ -1739,6 +1673,8 @@ namespace pg
 
     void ChunkDecoder::fuseGlobalIndexReads(DecodedChunk* decoded)
     {
+        using namespace fusion;
+
         std::vector<DecodedInstruction>& ins = decoded->instructions;
         std::vector<DecodedInstructionMeta>& im = decoded->meta;
         size_t rewrites = 0;
@@ -1749,11 +1685,11 @@ namespace pg
             if (im[i].fusedLength != 0 or ins[i].decodedHandler != &op_get_constant_global_decoded)
                 continue;
 
-            if (ins[i + 1].decodedHandler != &fusion::fusedGetIndexByLocal)
+            if (ins[i + 1].decodedHandler != &fusedGetIndexByLocal)
                 continue;
 
-            ins[i].decodedHandler = &fusion::fusedGetIndexGlobal;
-            im[i].fusedName = fusion::internFusionName("FUSED_GetIndex(G,L)");
+            ins[i].decodedHandler = &fusedGetIndexGlobal;
+            im[i].fusedName = internFusionName("FUSED_GetIndex(G,L)");
             ++rewrites;
         }
 
@@ -1763,11 +1699,13 @@ namespace pg
 
     void ChunkDecoder::fuseForInHeads(DecodedChunk* decoded)
     {
+        using namespace fusion;
+
         std::vector<DecodedInstruction>& ins = decoded->instructions;
         std::vector<DecodedInstructionMeta>& im = decoded->meta;
         size_t rewrites = 0;
 
-        const OpDecodedHandler counterTest = &fusion::fusedCmpBranchIfFalse<fusion::FLess, fusion::Src::Local, fusion::Src::Local, false>;
+        const OpDecodedHandler counterTest = &fusedCmpBranchIfFalse<FLess, Src::Local, Src::Local, false>;
 
         // Only the head changes: the step and what jumps to it run as they were
         for (size_t k = 0; k + 1 < ins.size(); ++k)
@@ -1792,7 +1730,7 @@ namespace pg
                 or ins[step + 1].decodedHandler != &op_get_local_decoded
                 or ins[step + 2].decodedHandler != &op_get_local_decoded
                 or ins[step + 3].decodedHandler != &op_table_at_decoded
-                or ins[step + 4].decodedHandler != &fusion::fusedIncrDecrLocal<true>)
+                or ins[step + 4].decodedHandler != &fusedIncrDecrLocal<true>)
                 continue;
 
             // __i < __size, __table[__i], __i++: the same __i throughout
@@ -1804,8 +1742,8 @@ namespace pg
             ins[k].operands.indexed.byte2 = counter;
             ins[k].operands.indexed.byte3 = ins[step].operands.indexed.byte2;
             ins[k].operands.indexed.byte4 = ins[step + 1].operands.byte;
-            ins[k].decodedHandler = &fusion::fusedForInList;
-            im[k].fusedName = fusion::internFusionName("FUSED_ForInList");
+            ins[k].decodedHandler = &fusedForInList;
+            im[k].fusedName = internFusionName("FUSED_ForInList");
             ++rewrites;
         }
 
@@ -1886,24 +1824,7 @@ namespace pg
         ins.resize(kept);
         im.resize(kept);
 
-        decoded->totalInstructions = kept;
-
         LOG_INFO("ChunkDecoder", "Compacted " << (n - kept) << " elided instructions");
-    }
-
-    void ChunkDecoder::analyzePureBatches(DecodedChunk*)
-    {
-        // TODO: Future implementation for instruction fusion
-        // This will identify sequences of instructions without control flow
-        // that can be optimized or fused together
-        //
-        // Example patterns to detect:
-        // - GET_LOCAL + GET_LOCAL + ADD -> ADD_LL (already exists)
-        // - Multiple CONSTANT loads
-        // - Arithmetic chains
-        //
-        // For now, we're just focusing on pre-decoding to eliminate
-        // the fetch/decode overhead at runtime
     }
 
     void ChunkDecoder::resolveConstantPointers(DecodedChunk* decoded, const Chunk& chunk)

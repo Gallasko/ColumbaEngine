@@ -3,6 +3,7 @@
 #include "object.h"
 
 #include "chunk.h"
+#include "decoded_chunk.h"
 
 #include "vm.h"
 
@@ -11,6 +12,15 @@
 
 namespace pg
 {
+    ObjFunction::~ObjFunction()
+    {
+        if (decodedChunk != nullptr)
+        {
+            delete decodedChunk;
+            decodedChunk = nullptr;
+        }
+    }
+
     Closure::Closure(ObjFunction* func) : function(func)
     {
         upvalues.resize(func->upvalueCount);

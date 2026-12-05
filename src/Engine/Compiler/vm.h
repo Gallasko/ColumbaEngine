@@ -64,9 +64,7 @@ namespace pg
     {
         OpDecodedHandler decodedHandler = nullptr;
 
-        uint8_t flags        = 0;   // Instruction properties
-        uint8_t operandBytes = 0;   // Number of operand bytes (0-4) - inferred from getInstructionSize if 0
-        int8_t  stackEffect  = 0;   // Net stack change (-128 to +127) - not used yet
+        uint8_t flags = 0;          // Instruction properties
 
         // Flags for instruction properties
         static constexpr uint8_t PURE         = 0x01;  // No side effects

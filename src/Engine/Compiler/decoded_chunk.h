@@ -128,7 +128,6 @@ namespace pg
         {
             uint8_t bytes[4];        // Generic byte access
             uint32_t dword;          // 32-bit operand
-            uint16_t word;           // 16-bit operand
             uint8_t byte;            // 8-bit operand
 
             struct OperandBytes     // For multi-operand instructions (e.g., OP_AddLL)
@@ -158,7 +157,6 @@ namespace pg
         size_t  bytecodeOffset = 0;  // Offset of the instruction in chunk.code
         int     lineNumber = -1;     // For error reporting
         uint8_t originalOpcode = 0;  // For debugging/profiling (head opcode when fused)
-        uint8_t flags = 0;           // Instruction properties (see OpCodeInfo flags)
         uint8_t operandBytes = 0;    // Number of operand bytes
         uint8_t fusedLength = 0;     // 0 = plain decode; N = this instruction
                                      // replaces N original instructions (decode-
@@ -175,11 +173,6 @@ namespace pg
         // Points into the fusion name interner (program lifetime); nullptr
         // for plain instructions, which use opcodeToString(originalOpcode).
         const std::string* fusedName = nullptr;
-
-        // Flag checks (matching OpCodeInfo flags)
-        bool isPure() const { return (flags & 0x01) != 0; }
-        bool isBatchable() const { return (flags & 0x20) != 0; }
-        bool hasControlFlow() const { return (flags & 0x08) == 0; }  // NO_BRANCH flag is NOT set
     };
 
     // ============================================================================
@@ -222,15 +215,6 @@ namespace pg
         // an instruction's metadata via `meta[instr - instructions.data()]`.
         std::vector<DecodedInstructionMeta> meta;
 
-        // Batch metadata: groups of consecutive pure instructions
-        struct PureBatch
-        {
-            size_t startIndex;       // First instruction in batch
-            size_t count;            // Number of instructions in batch
-            int8_t netStackEffect;   // Total stack effect of batch
-        };
-        std::vector<PureBatch> pureBatches;
-
         // Jump target mapping: bytecode offset -> decoded instruction index
         // Needed for control flow instructions
         OffsetIndex jumpTargets;
@@ -256,16 +240,7 @@ namespace pg
         std::deque<CallCache> callCaches;
 
         // Back-reference to original bytecode chunk
-        const Chunk* originalChunk;
-
-        // Performance hints
-        bool hasLoops;               // Contains OP_Loop
-        bool hasCalls;               // Contains OP_Call
-        size_t hotPathLength;        // Longest pure batch (for statistics)
-        size_t totalInstructions;    // Total number of instructions
-
-        DecodedChunk() : originalChunk(nullptr), hasLoops(false), hasCalls(false),
-                        hotPathLength(0), totalInstructions(0) {}
+        const Chunk* originalChunk = nullptr;
 
         // Find decoded instruction index from bytecode offset
         size_t findInstructionIndex(size_t bytecodeOffset) const
@@ -284,19 +259,6 @@ namespace pg
                 }
             }
             return 0;  // Last resort
-        }
-
-        // Check if instruction index is at the start of a pure batch
-        const PureBatch* findBatchAt(size_t instructionIndex) const
-        {
-            for (const auto& batch : pureBatches)
-            {
-                if (batch.startIndex == instructionIndex)
-                {
-                    return &batch;
-                }
-            }
-            return nullptr;
         }
     };
 
@@ -323,14 +285,11 @@ namespace pg
             size_t& nextOffset  // Output: where next instruction starts
         );
 
-        // Analyze and group pure instruction sequences
-        void analyzePureBatches(DecodedChunk* decoded);
-
         // Decode-time superinstruction fusion: collapses windows of pure
         // producer/op/consumer instructions into single fused
         // DecodedInstructions (specialized handlers, NO new opcodes - the
         // bytecode is untouched). Gated by vm->enableDecodeFusion.
-        void fuseInstructions(DecodedChunk* decoded, const Chunk& chunk, VM* vm);
+        void fuseInstructions(DecodedChunk* decoded, const Chunk& chunk);
 
         // Second fusion sweep: indexed accesses whose target is a plain
         // local (`v[expr]` read/write) are rewritten so the container handle
