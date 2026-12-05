@@ -2,6 +2,7 @@
 
 #include "chunk.h"
 #include <deque>
+#include <ostream>
 #include <string>
 #include <cstdint>
 #include <vector>
@@ -306,7 +307,8 @@ namespace pg
     {
     public:
         // Main API: decode a bytecode chunk into execution-optimized format
-        DecodedChunk* decode(const Chunk& chunk, VM* vm);
+        // `name` is the function's, for the decoded dump's header
+        DecodedChunk* decode(const Chunk& chunk, VM* vm, const std::string& name = std::string());
 
     private:
         // Decode a single instruction at given offset, filling the hot
@@ -376,4 +378,12 @@ namespace pg
         void resolveGlobalSlots(DecodedChunk* decoded, const Chunk& chunk, VM* vm);
     };
 
+    // Where each decoded chunk is dumped when its decoding ends (null: nowhere). Debug output: the
+    // text has no addresses, so two runs of a script print the same
+    void setDecodedDumpStream(std::ostream* out);
+
+    // One header line (name, instruction count), then a line per instruction: index, bytecode offset,
+    // source line, name, fused length, stack pops and pushes, the four operand bytes in hex, the
+    // jump target as an index, the handler (a fused name, `paired`, or `-`)
+    void dumpDecodedChunk(const DecodedChunk& decoded, const std::string& name, std::ostream& out);
 } // namespace pg

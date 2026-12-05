@@ -7,6 +7,8 @@
 #include "Interpreter/typespec.h"
 
 #include <array>
+#include <iomanip>
+#include <ostream>
 #include <map>
 #include <unordered_set>
 #include <cstdint>
@@ -75,6 +77,64 @@ namespace pg
         }
     }
 
+    namespace
+    {
+        std::ostream* decodedDumpStream = nullptr;
+
+        // What an instruction is called: its fused name, else its opcode's
+        std::string decodedName(const DecodedInstructionMeta& meta)
+        {
+            if (meta.fusedName != nullptr)
+                return *meta.fusedName;
+
+            return opcodeToString(static_cast<OpCode>(meta.originalOpcode));
+        }
+    }
+
+    void setDecodedDumpStream(std::ostream* out)
+    {
+        decodedDumpStream = out;
+    }
+
+    void dumpDecodedChunk(const DecodedChunk& decoded, const std::string& name, std::ostream& out)
+    {
+        const std::vector<DecodedInstruction>& ins = decoded.instructions;
+        const std::vector<DecodedInstructionMeta>& im = decoded.meta;
+        static const char* const hex = "0123456789abcdef";
+
+        out << "== decoded " << (name.empty() ? "<script>" : name) << " (" << ins.size() << " instructions) ==\n";
+
+        for (size_t i = 0; i < ins.size(); ++i)
+        {
+            const DecodedInstructionMeta& meta = im[i];
+            const bool paired = meta.fusedName != nullptr and meta.fusedName->compare(0, 5, "PAIR(") == 0;
+
+            out << i << " off=" << meta.bytecodeOffset << " line=" << meta.lineNumber << " " << decodedName(meta)
+                << " len=" << static_cast<unsigned>(meta.fusedLength)
+                << " pops=" << static_cast<unsigned>(meta.stackPops)
+                << " pushes=" << static_cast<unsigned>(meta.stackPushes) << " ops=";
+
+            for (int b = 0; b < 4; ++b)
+            {
+                if (b > 0)
+                    out << ' ';
+
+                out << hex[ins[i].operands.bytes[b] >> 4] << hex[ins[i].operands.bytes[b] & 0xF];
+            }
+
+            out << " target=";
+
+            const DecodedInstruction* target = ins[i].jumpTargetPtr;
+
+            if (meta.hasControlFlow() and target >= ins.data() and target < ins.data() + ins.size())
+                out << (target - ins.data());
+            else
+                out << '-';
+
+            out << " handler=" << (paired ? "paired" : meta.fusedName != nullptr ? *meta.fusedName : std::string("-")) << "\n";
+        }
+    }
+
     ObjFunction::~ObjFunction()
     {
         if (decodedChunk != nullptr)
@@ -96,7 +156,7 @@ namespace pg
         return nullptr; // stops the dispatch loop
     }
 
-    DecodedChunk* ChunkDecoder::decode(const Chunk& chunk, VM* vm)
+    DecodedChunk* ChunkDecoder::decode(const Chunk& chunk, VM* vm, const std::string& name)
     {
         DecodedChunk* decoded = new DecodedChunk();
         decoded->originalChunk = &chunk;
@@ -221,6 +281,9 @@ namespace pg
         // This will allow us to detect patterns like GET_LOCAL + GET_LOCAL + ADD
         // and replace them with fused instructions like ADD_LL
         // analyzePureBatches(decoded);
+
+        if (decodedDumpStream != nullptr)
+            dumpDecodedChunk(*decoded, name, *decodedDumpStream);
 
         LOG_INFO("ChunkDecoder", "Decoded " << decoded->instructions.size() << " instructions");
 
@@ -1579,6 +1642,7 @@ namespace pg
     void ChunkDecoder::pairInstructions(DecodedChunk* decoded, VM* vm)
     {
         std::vector<DecodedInstruction>& ins = decoded->instructions;
+        std::vector<DecodedInstructionMeta>& im = decoded->meta;
         const PairRules& rules = pairRules();
         const TripleRules& triples = tripleRules();
 
@@ -1591,6 +1655,8 @@ namespace pg
 
                 if (triple != triples.end())
                 {
+                    im[i].fusedName = fusion::internFusionName("PAIR(" + decodedName(im[i]) + "," + decodedName(im[i + 1])
+                                                               + "," + decodedName(im[i + 2]) + ")");
                     ins[i].decodedHandler = triple->second;
                     ++vm->pairedInstructions;
                     continue;
@@ -1601,6 +1667,7 @@ namespace pg
 
             if (it != rules.end())
             {
+                im[i].fusedName = fusion::internFusionName("PAIR(" + decodedName(im[i]) + "," + decodedName(im[i + 1]) + ")");
                 ins[i].decodedHandler = it->second;
                 ++vm->pairedInstructions;
             }

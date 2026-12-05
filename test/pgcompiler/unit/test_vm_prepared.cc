@@ -17,6 +17,7 @@
 #include "Compiler/value_nanbox.h"
 #include "Compiler/chunk.h"
 #include "Compiler/frontend.h"
+#include "Compiler/decoded_chunk.h"
 #include "ECS/entitysystem.h"
 
 #include <atomic>
@@ -25,6 +26,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -459,6 +461,26 @@ TEST(VMPreparedTest, ConstKeptAcrossRunsPratt)
 TEST(VMPreparedTest, ConstKeptAcrossRunsPrattOptimized)
 {
     checkConstRuns(ScriptFrontEnd::Pratt, true);
+}
+
+TEST(DecodedDump, PrintsFusedWindowAndPair)
+{
+    std::ostringstream dump;
+    setDecodedDumpStream(&dump);
+
+    {
+        VM vm;
+        EXPECT_EQ(vm.interpretFromText("var s = 0; for (var i = 0; i < 3; i++) { s = s + i; } __dprint(s)"),
+                  InterpretResult::OK);
+    }
+
+    setDecodedDumpStream(nullptr);
+
+    const std::string text = dump.str();
+
+    EXPECT_NE(text.find("FUSED_"), std::string::npos) << text;
+    EXPECT_NE(text.find("PAIR("), std::string::npos) << text;
+    EXPECT_EQ(text.find("0x"), std::string::npos) << text;
 }
 
 } // namespace test

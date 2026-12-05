@@ -28,6 +28,7 @@ private:
     bool needCompileOnly = false;
     bool needGeneratedBytecodeOutput = false;
     bool needSsaDump = false;       // --dump-ssa: the effects analysis's SSA of each function, before the run
+    bool needDecodedDump = false;   // --dump-decoded: every function's decoded instructions (fused, paired) when first decoded
     bool needBytecodeDump = false;  // --dump-bytecode: every function's final bytecode, once its passes ran
     std::string outputFile;  // -o: where the compiled program is written (-c alone: temp.pgc)
     std::string typedNativesFile;  // --typed-natives: where each native fun's typed AST is written (.sz), the compile only

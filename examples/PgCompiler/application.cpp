@@ -190,6 +190,10 @@ void CompilerApp::setLoggerSink()
         {
             needSsaDump = true;
         }
+        else if (arg == "--dump-decoded")
+        {
+            needDecodedDump = true;
+        }
         else if (arg == "--dump-bytecode")
         {
             needBytecodeDump = true;
@@ -456,6 +460,9 @@ void CompilerApp::runFile(bool needCompile)
         auto tokens = lexer.getTokens();
 
         vm->printFinalBytecode = needBytecodeDump;
+
+        if (needDecodedDump)
+            setDecodedDumpStream(&std::cout);
 
         if (optimizationLevel != VmOptimizationLevel::O0)
         {

@@ -311,7 +311,7 @@ namespace pg
 
                 LOG_INFO("VM", "Pre-decoding chunk for function: " << func->name);
                 ChunkDecoder decoder;
-                func->decodedChunk = decoder.decode(func->chunk, this);
+                func->decodedChunk = decoder.decode(func->chunk, this, func->name);
 
                 end = std::chrono::steady_clock::now();
 
@@ -445,7 +445,7 @@ namespace pg
         if (funcObj->decodedChunk == nullptr and not funcObj->chunk.code.empty())
         {
             ChunkDecoder decoder;
-            funcObj->decodedChunk = decoder.decode(funcObj->chunk, vm);
+            funcObj->decodedChunk = decoder.decode(funcObj->chunk, vm, funcObj->name);
         }
 
         for (const auto& constant : funcObj->chunk.constants)
