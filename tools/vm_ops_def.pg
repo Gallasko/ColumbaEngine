@@ -1,8 +1,8 @@
-// vm_ops_def.pg — declarative spec for the VM's binary operator kernels.
+// vm_ops_def.pg - declarative spec for the VM's binary operator kernels.
 // Consumed by gen_vm_ops.pg (run it via PgCompiler/PgCompilerBootstrap) to
 // generate the fusion functors, base stack handlers, *Values helper bodies
 // and fusion selection tables. ONE entry here is the single source of truth
-// for an operator's typed semantics — fast and slow paths render from it.
+// for an operator's typed semantics - fast and slow paths render from it.
 //
 // Op entry fields:
 //   name        base identifier: functor = F + Capitalized(name),
@@ -10,7 +10,7 @@
 //   opcode      the base OpCode this op decodes from (selection tables)
 //   kind        "arith" (result boxes INT_VAL/FLOAT_VAL) or
 //               "cmp"   (result boxes BOOL_VAL; a raw-bool applyCond is
-//                        also generated for branch sinks — no boxing)
+//                        also generated for branch sinks - no boxing)
 //   helper      the VM::*Values slow-path function (single source of truth
 //               for types not covered by kernels)
 //   commutative used by the fusion pass to match `x = b op x` compounds
@@ -26,14 +26,14 @@
 //
 // Kernel tuple: [typeA, typeB, expr, guard, where]
 //   typeA/typeB "int" | "dbl" | "rawint" | "tagged" | "long"  (rawint: $a/$b are the BOXED
-//               values — canonical NaN-boxed int bit-compare; tagged: any
+//               values - canonical NaN-boxed int bit-compare; tagged: any
 //               value that is not a double, also seen BOXED; long: a long
 //               string, seen BOXED)
 //   expr        C++ over $a/$b (unboxed reads substituted; raw for rawint);
 //               $vm is the VM it runs in
 //   guard       extra C++ condition over $a/$b, "" for none
-//   where       "inline" → functor + base handler + helper
-//               "helper" → helper body only (epsilon/error-prone cases kept
+//   where       "inline" -> functor + base handler + helper
+//               "helper" -> helper body only (epsilon/error-prone cases kept
 //                          out of the hot inline path)
 
 fun binaryOps()

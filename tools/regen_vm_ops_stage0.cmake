@@ -23,7 +23,7 @@ if(EXISTS "${STAGE0}")
     endif()
     message(STATUS "VM op kernels regenerated from tools/vm_ops_def.pg (stage-0)")
 else()
-    message(STATUS "No stage-0 PgCompilerBootstrap yet — using committed generated VM op files")
+    message(STATUS "No stage-0 PgCompilerBootstrap yet - using committed generated VM op files")
 endif()
 
 get_filename_component(stamp_dir "${STAMP}" DIRECTORY)

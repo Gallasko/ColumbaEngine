@@ -8,25 +8,37 @@
 // decoded instruction stream with these classifications and collapses
 // windows like
 //
-//      Get_Local a; Get_Local b; Add                  → fused<Add, L, L, Push>
-//      Get_Local a; Constant  c; Add; Set_Local_Pop d → fused<Add, L, C, Store>
+//      Get_Local a; Get_Local b; Add                  -> fused<Add, L, L, Push>
+//      Get_Local a; Constant  c; Add; Set_Local_Pop d -> fused<Add, L, C, Store>
 //      Get_Local a; Get_Local b; Less; Jump_If_False_Popping
-//                                                     → fused<Less, L, L, BranchIfFalse>
+//                                                     -> fused<Less, L, L, BranchIfFalse>
 //
 // into ONE DecodedInstruction whose handler is a template instantiation
-// below. No bytecode opcode exists for these — they live purely in the
+// below. No bytecode opcode exists for these - they live purely in the
 // decoded form (Ertl & Gregg's "dynamic superinstructions").
 //
 // Encoding contract (DecodedInstruction is 24 bytes, see decoded_chunk.h):
 //   operands.indexed.byte1 = source A (local slot / short-int literal)
 //   operands.indexed.byte2 = source B (local slot / short-int literal)
-//   operands.indexed.byte3 = destination slot (Store sink only)
+//   operands.indexed.byte3 = destination slot (Store sink), or the low byte
+//                            of the signed 16-bit relative branch target
+//                            (branch sink with a Const source)
+//   operands.indexed.byte4 = the high byte of that relative target
 //   union pointer          = constantPtr (one Const source max)
-//                            OR jumpTargetPtr (BranchIfFalse sink)
-//   ⇒ a fused instruction may use at most ONE Const source, and a branch
-//     sink excludes Const sources entirely.
+//                            OR jumpTargetPtr (branch sink, no Const source)
+//   => a fused instruction may use at most ONE Const source. A branch sink
+//     with a Const source keeps its target as the relative distance in
+//     byte3/byte4 (RelTarget below), since constantPtr owns the pointer.
 //
-// Refcount semantics (ground truth = the legacy fused handlers):
+// Neighbour-reading handlers: some fused handlers read the instruction(s)
+// after their own through `&instr + 1` (and `+ 2`): the pair handlers
+// (fusedThen, fusedThen3) run the next instruction's handler on it, and the
+// indexed-access, field-read and for-in handlers read the operands of the
+// instruction(s) they absorbed. That only works because nothing moves instructions
+// once compactElided has run: pairInstructions is the last pass, and the
+// instruction after a fused one in the array is the one it was decoded with.
+//
+// Refcount semantics (ground truth = the base handlers it replaces):
 //   Local / Const / ShortInt sources are BORROWED (the retain the original
 //   producer did and the release the original consumer did cancel out).
 //   A Stack source consumes the value's stack reference, so it is released
@@ -112,9 +124,9 @@ namespace fusion
             or static_cast<OpCode>(opcode) == OpCode::OP_Long_Jump_If_True_Popping;
     }
 
-    // Legacy fused opcodes (still produced by old serialized bytecode):
-    // self-contained binary ops with embedded sources. Re-fusable with a
-    // following consumer.
+    // OP_AddLL etc. are still read from .pgc files written before decode-time fusion:
+    // self-contained binary ops with embedded sources. Shape D of fuseInstructions fuses
+    // them again with a following consumer.
     inline bool classifyLegacyBinary(uint8_t opcode, BinOp& op, Src& a, Src& b)
     {
         switch (static_cast<OpCode>(opcode))
@@ -130,7 +142,7 @@ namespace fusion
     }
 
     // ------------------------------------------------------------------
-    // Op functors — delegate to the existing value semantics (ground truth)
+    // Op functors - delegate to the existing value semantics (ground truth)
     //
     // The int/int and double/double cases are duplicated inline: the VM
     // helpers live in vm_binary_op.cpp, so without LTO every fused op would
@@ -140,7 +152,7 @@ namespace fusion
     // ------------------------------------------------------------------
 
     // The compiler sometimes outlines these small apply() bodies (isra
-    // clones), putting the call back on the hot path — force the issue.
+    // clones), putting the call back on the hot path - force the issue.
     #if defined(__GNUC__) or defined(__clang__)
         #define PG_FUSION_INLINE inline __attribute__((always_inline))
         // A handler made of others: they are inlined into it, down to what is out of line on purpose
@@ -151,7 +163,7 @@ namespace fusion
     #endif
 
     // The functor structs are GENERATED from the declarative kernel spec in
-    // /tools/vm_ops_def.pg — one entry there renders the fused fast paths,
+    // /tools/vm_ops_def.pg - one entry there renders the fused fast paths,
     // the base stack handlers and the *Values helpers, so fast and slow
     // semantics cannot drift. Regenerate with the GenerateVmOps target.
     #include "generated/ops_functors.inc"
@@ -180,12 +192,12 @@ namespace fusion
     // Indexed-access fusion handlers (see ChunkDecoder::fuseIndexedAccess).
     // The container handle comes BORROWED from a local slot: the slot's own
     // reference keeps it alive for the handler's duration, so the original
-    // retain (at Get_Local) and release (inside Get/Set_Index) pair — plus
-    // the handle's push/pop round-trip — disappear entirely.
+    // retain (at Get_Local) and release (inside Get/Set_Index) pair - plus
+    // the handle's push/pop round-trip - disappear entirely.
     // ------------------------------------------------------------------
 
-    // Marks a producer (or trailing Pop) whose work is now done by a downstream
-    // fused indexed-access handler. A no-op so instruction indices/branch
+    // Marks a producer (or trailing Pop) whose work a downstream
+    // fused indexed-access handler does. A no-op so instruction indices/branch
     // targets stay stable during the sweep (the windows here are not
     // contiguous, unlike fuseInstructions' shapes); compactElided then takes
     // the instruction out, so it never actually runs.
@@ -239,7 +251,7 @@ namespace fusion
     // the stack. Int-index vector access is inline; every other shape
     // (string/table target, non-int index, negative/out-of-bounds) delegates
     // to the generic handler with an OWNED handle re-pushed underneath the
-    // index — the delegate consumes both, so refcounts balance exactly.
+    // index - the delegate consumes both, so refcounts balance exactly.
     inline const DecodedInstruction* fusedGetIndexLocal(VM* vm, const DecodedInstruction& instr)
     {
         const Value target = vm->currentFrame->slots[instr.operands.indexed.byte1];
@@ -382,7 +394,7 @@ namespace fusion
     // in-bounds assign and append-at-end fast paths mirror
     // op_set_index_decoded's vector branch minus the handle traffic.
     // Uncommon shapes delegate; the generic handler leaves the target on
-    // the stack (its contract) — drop it here, standing in for the
+    // the stack (its contract) - drop it here, standing in for the
     // elided Pop. Out of line: op_set_index_decoded inlined would give the
     // fast path its frame and stack guard
     [[gnu::noinline]] inline const DecodedInstruction* setIndexLocalGeneral(VM* vm, const DecodedInstruction& instr,
@@ -508,7 +520,7 @@ namespace fusion
             return vm->currentFrame->slots[byteVal];
         else if constexpr (S == Src::Const)
             return *instr.constantPtr;
-        else // Src::ShortInt — the literal lives in the operand byte
+        else // Src::ShortInt - the literal lives in the operand byte
             return makeIntValue(byteVal);
     }
 
@@ -523,7 +535,7 @@ namespace fusion
         }
         else
         {
-            (void)vm; (void)v; // borrowed — nothing to do
+            (void)vm; (void)v; // borrowed - nothing to do
         }
     }
 
@@ -631,10 +643,10 @@ namespace fusion
 
         if constexpr (A == Src::Stack)
         {
-            // The deeper operand is the current stack top (B is inline —
+            // The deeper operand is the current stack top (B is inline -
             // Stack/Stack push is the base op and never fuses). Replace it
             // in place: changeTop releases the old top, consuming a's stack
-            // reference — no pop/push round-trip.
+            // reference - no pop/push round-trip.
             Value a = vm->peek();
             Value r = Op::apply(vm, a, b);
             releaseSrc<B>(vm, b);
@@ -739,7 +751,7 @@ namespace fusion
 
     // In-place compound assignment: slot = slot <op> operand.
     // The destination local is ALSO the left operand, so it is read and written
-    // in place — no re-read of the slot as a separate store destination, no
+    // in place - no re-read of the slot as a separate store destination, no
     // extra stack traffic. Generalizes fusedIncrDecrLocal to any binary op and
     // any operand source. Refcount accounting matches fusedBinaryStore for the
     // dst==srcA case: the local's old value is released once, a Stack operand is
@@ -835,17 +847,18 @@ namespace fusion
     }
 
     // Comparison + popping conditional jump: the condition value never
-    // touches the stack (it's a primitive bool — nothing to release).
+    // touches the stack (it's a primitive bool - nothing to release).
     //
-    // RelTarget selects how the branch destination is encoded:
-    //   false — the pre-resolved jumpTargetPtr lives in the union pointer
-    //           (the fast default, used when neither operand is a Const).
-    //   true  — one operand is a Const, so the union pointer already holds
-    //           constantPtr; the target is instead a signed 16-bit RELATIVE
-    //           instruction offset in operand bytes 3/4, written at fixup time.
-    //           This lets `local == const` (etc.) fuse its branch as well.
-    // Where a compare-and-branch goes: its target when the condition is `Taken`, the next
-    // instruction otherwise
+    // cmpBranchTo returns where the branch goes: its target when the condition is
+    // `Taken`, the next instruction otherwise. RelTarget selects how the
+    // target is encoded:
+    //   false - the pre-resolved jumpTargetPtr in the union pointer (used
+    //           when neither operand is a Const).
+    //   true  - one operand is a Const, so the union pointer holds
+    //           constantPtr; the target is a signed 16-bit RELATIVE
+    //           instruction offset in operand bytes 3/4, written when the
+    //           fused branches are fixed up. This lets `local == const`
+    //           (etc.) fuse its branch as well.
     template <bool Taken, bool RelTarget>
     PG_FUSION_INLINE const DecodedInstruction* cmpBranchTo(const DecodedInstruction& instr, bool cond)
     {
@@ -945,7 +958,7 @@ namespace fusion
 
     // Statement-form local increment/decrement: fuses the
     // [Short_Int slot][Post_Incr_Local] pair that IncrementOptimization
-    // emits for `i += 1` — the slot index goes straight into the operand
+    // emits for `i += 1` - the slot index goes straight into the operand
     // byte instead of a push/pop round-trip. Mirrors op_post_incr_local's
     // semantics (in-place update, nothing pushed).
     template <bool Increment>
@@ -954,7 +967,7 @@ namespace fusion
         const uint8_t slot = instr.operands.indexed.byte1;
         Value& val = vm->currentFrame->slots[slot];
 
-        // Int fast path first — the type guard is folded into it so the
+        // Int fast path first - the type guard is folded into it so the
         // dominant case never leaves this function.
         if (IS_INT(val))
         {
@@ -1209,7 +1222,7 @@ namespace fusion
     }
 
     // The head of a for-in (CParser::emitForIn): Get_Local of __iter (byte1) here, the popping jump
-    // after it to the list's step: `__i < __size`, the element read (Get_Local ×2, Table_At), `__i++`,
+    // after it to the list's step: `__i < __size`, the element read (Get_Local x2, Table_At), `__i++`,
     // then the body. An iterator goes on to __next as the jump would; a list's element in range is
     // pushed and __i (byte2) moved on here, straight to the body. Anything else (a table's key, a
     // list that shrank, the end) goes to the step, which runs as it was. byte3 is __size, byte4 the list
@@ -1324,7 +1337,7 @@ namespace fusion
     }
 
     // ------------------------------------------------------------------
-    // Handler selection: (BinOp, SrcA, SrcB, Sink) → template instantiation.
+    // Handler selection: (BinOp, SrcA, SrcB, Sink) -> template instantiation.
     // Returns nullptr for combinations that must not fuse (two Const
     // sources; Const source with a branch sink; Stack/Stack push = base op).
     // ------------------------------------------------------------------
@@ -1435,7 +1448,7 @@ namespace fusion
         return nullptr;
     }
 
-    // The selection switches are GENERATED alongside the functors — a new op
+    // The selection switches are GENERATED alongside the functors - a new op
     // in the spec flows into the fusion pass with no code edits here.
     #include "generated/ops_select.inc"
 

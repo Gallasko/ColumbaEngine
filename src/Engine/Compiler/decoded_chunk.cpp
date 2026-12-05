@@ -7,7 +7,6 @@
 #include "Interpreter/typespec.h"
 
 #include <array>
-#include <iomanip>
 #include <ostream>
 #include <map>
 #include <unordered_set>
@@ -146,9 +145,9 @@ namespace pg
 
     // Synthetic terminator appended by ChunkDecoder::decode when a chunk's
     // last instruction is not OP_Return (possible for hand-crafted or
-    // corrupted bytecode files). The dispatch loop has no bounds check —
+    // corrupted bytecode files). The dispatch loop has no bounds check -
     // it relies on every chunk ending in an instruction that never falls
-    // through — so this guarantees the invariant for untrusted input.
+    // through - so this guarantees the invariant for untrusted input.
     static const DecodedInstruction* op_halt_decoded(VM* vm, const DecodedInstruction&)
     {
         vm->runtimeError("Reached end of bytecode without OP_Return.");
@@ -158,6 +157,29 @@ namespace pg
 
     DecodedChunk* ChunkDecoder::decode(const Chunk& chunk, VM* vm, const std::string& name)
     {
+        // The passes, in order. Each needs what the ones above it produced:
+        //  1. decodeInstruction per bytecode instruction: handler, operands,
+        //     meta, and the jumpTargets offset -> index map.
+        //  2. caches: a property, invoke, call or table-literal cache per
+        //     instruction; needs propertyNamePtr from step 1.
+        //  3. halt: a terminator appended when the chunk does not end in
+        //     OP_Return. Before any pointer into the instructions is stored,
+        //     since push_back can reallocate the vector.
+        //  4. fuseInstructions, fuseIndexedAccess, fuseDeferredOperands,
+        //     compactElided (only with enableDecodeFusion): fuse windows,
+        //     then drop the elided no-ops and remap jumpTargets. All come
+        //     before the resolvers, which store pointers into the final array.
+        //  5. resolveConstantPointers: constantPtr of OP_Constant / OP_LongConstant.
+        //  6. resolveJumpTargets: jumpTargetPtr for the unfused jumps (the
+        //     fused branches got theirs in step 4).
+        //  7. resolveGlobalSlots: the global name constant becomes a slot in
+        //     operands.dword. Before 8, which reads that dword as a slot.
+        //  8. fuseLenCalls, fuseGlobalIndexReads, fuseForInHeads (only with
+        //     enableDecodeFusion). fuseForInHeads reads the jumpTargetPtr of
+        //     step 6.
+        //  9. pairInstructions (not while profiling): runs last. Nothing
+        //     moves instructions after compactElided, which the handlers
+        //     that read their neighbours (see decoded_fusion.h) rely on.
         DecodedChunk* decoded = new DecodedChunk();
         decoded->originalChunk = &chunk;
         decoded->totalInstructions = 0;
@@ -180,8 +202,8 @@ namespace pg
         while (offset < chunk.code.size())
         {
             // Record jump target mapping (bytecode offset to instruction index)
-            // This is needed for ALL control flow instructions:
-            // OP_Jump, OP_Long_Jump, OP_Jump_If_False, OP_Long_Jump_If_False, OP_Loop, OP_Long_Loop
+            // Every offset gets an entry, since any of these can be a branch target:
+            // the jumps, conditional jumps and loops, short and long forms
             decoded->jumpTargets.set(offset, instructionIndex);
 
             size_t nextOffset;
@@ -227,8 +249,9 @@ namespace pg
         }
 
         // Guarantee the no-fall-through terminator the dispatch loop relies
-        // on. Must happen BEFORE resolveJumpTargets: push_back can
-        // reallocate the vector, which would dangle the resolved pointers.
+        // on. It is appended before fusion and the resolvers store any pointer
+        // into the instructions: push_back can reallocate the vector, which
+        // would dangle them.
         if (decoded->meta.back().originalOpcode != static_cast<uint8_t>(OpCode::OP_Return))
         {
             DecodedInstruction halt{};
@@ -236,7 +259,7 @@ namespace pg
             decoded->instructions.push_back(halt);
 
             DecodedInstructionMeta haltMeta{};
-            haltMeta.flags          = OpCodeInfo::NO_BRANCH; // hasControlFlow() == false → skipped by resolveJumpTargets
+            haltMeta.flags          = OpCodeInfo::NO_BRANCH; // hasControlFlow() == false -> skipped by resolveJumpTargets
             haltMeta.originalOpcode = static_cast<uint8_t>(OpCode::OP_Return); // skipped by resolveConstantPointers
             haltMeta.lineNumber     = chunk.lines.empty() ? -1 : chunk.lines.back();
             haltMeta.bytecodeOffset = chunk.code.size();
@@ -407,7 +430,7 @@ namespace pg
 
         // OP_Closure carries a variable-length upvalue payload (2 bytes per
         // upvalue) after its constant operand. The payload is read by
-        // op_closure_decoded through the frame ip, not dispatched — skip it
+        // op_closure_decoded through the frame ip, not dispatched - skip it
         // here so its bytes aren't decoded as spurious instructions.
         if (static_cast<OpCode>(opcode) == OpCode::OP_Closure
             and instr.operands.byte < chunk.constants.size())
@@ -429,7 +452,7 @@ namespace pg
     //
     // Walks the decoded stream with the stack-effect classifications from
     // decoded_fusion.h and collapses producer/op/consumer windows into one
-    // fused DecodedInstruction. The bytecode is untouched — fused handlers
+    // fused DecodedInstruction. The bytecode is untouched - fused handlers
     // exist only in the decoded form. See decoded_fusion.h for the encoding
     // contract (operand bytes, single union pointer).
     // ======================================================================
@@ -437,7 +460,7 @@ namespace pg
     namespace
     {
         // A fusable input source extracted from a producer instruction (or
-        // the stack / a legacy fused op's embedded operand).
+        // the stack / an OP_AddLL-style fused op's embedded operand).
         struct SrcDesc
         {
             fusion::Src kind = fusion::Src::Stack;
@@ -576,10 +599,10 @@ namespace pg
             return true;
         };
 
-        // A store consumer is either the fused OP_Set_Local_Pop (legacy
-        // bytecode) or the plain OP_Set_Local + OP_Pop pair the compiler
-        // emits now that the bytecode-level fusion passes are gone. That Pop may
-        // have merged with those of the locals a body ends on: the store then
+        // A store consumer is either the fused OP_Set_Local_Pop (still read
+        // from .pgc files written before decode-time fusion) or the plain
+        // OP_Set_Local + OP_Pop pair the compiler emits. That Pop may have
+        // merged with those of the locals a body ends on: the store then
         // takes one off the PopN that stays (`popN`: its index, 0 for none). A
         // jump landing on it comes with all of it to pop, so it is left whole.
         struct StoreConsumer { bool found = false; uint8_t dst = 0; size_t len = 0; size_t popN = 0; };
@@ -687,7 +710,7 @@ namespace pg
                     // the target is within int16 range. The pre-fusion distance
                     // (old indices, measured from the window head i) is a safe
                     // upper bound on |distance| for both forward and backward
-                    // branches — fusion only shrinks the gap. Non-Const branches
+                    // branches - fusion only shrinks the gap. Non-Const branches
                     // use the pointer (no limit).
                     const bool usesConst = (a.kind == Src::Const or b.kind == Src::Const);
                     bool encodable = true;
@@ -753,7 +776,7 @@ namespace pg
                 }
             }
 
-            // C) producer(Local) unary — `!flag` / `-x` over a local
+            // C) producer(Local) unary - `!flag` / `-x` over a local
             if (windowLen == 0 and p1 == Producer::Local and i + 1 < n)
             {
                 const UnOp op = classifyUnary(im[i + 1].originalOpcode);
@@ -770,8 +793,8 @@ namespace pg
                 }
             }
 
-            // D) legacy fused binop (AddLL, LessLL, …) + consumer — lets old
-            //    serialized bytecode re-fuse its trailing store/branch.
+            // D) OP_AddLL / OP_LessLL etc. + consumer: these are still read from
+            //    .pgc files written before decode-time fusion; fuse the trailing store/branch again
             if (windowLen == 0 and i + 1 < n)
             {
                 BinOp op; Src la, lb;
@@ -785,7 +808,7 @@ namespace pg
                     if (lb == Src::Const) b.constIndex = in[i].operands.indexed.byte2;
                     else                  b.byteVal    = in[i].operands.indexed.byte2;
 
-                    // headLen 1 = the legacy op itself; only fuse if a
+                    // headLen 1 = the OP_AddLL-style op itself; only fuse if a
                     // consumer follows (alone it's already fused).
                     tryBinary(op, a, b, 1);
                 }
@@ -802,7 +825,7 @@ namespace pg
                 }
             }
 
-            // F) bare Set_Local + Pop → the existing op_set_local_pop_decoded
+            // F) bare Set_Local + Pop -> the existing op_set_local_pop_decoded
             //    handler (replaces the removed SetLocalPopFusion bytecode pass),
             //    the Set_Local alone when its Pop merged into a PopN
             if (windowLen == 0 and im[i].originalOpcode == static_cast<uint8_t>(OpCode::OP_Set_Local))
@@ -822,7 +845,7 @@ namespace pg
                 }
             }
 
-            // G) Short_Int slot + Post_Incr/Decr_Local → fused in-place local
+            // G) Short_Int slot + Post_Incr/Decr_Local -> fused in-place local
             //    increment (IncrementOptimization's statement form: the slot
             //    index round-trips through the stack today)
             if (windowLen == 0 and i + 1 < n
@@ -874,7 +897,7 @@ namespace pg
                 }
             }
 
-            // I) Get_Local + Get_Property → a read of the field through the slot.
+            // I) Get_Local + Get_Property -> a read of the field through the slot.
             //    Its effect stays unknown: __get may run, the indexed sweep must
             //    stop here.
             if (windowLen == 0 and p1 == Producer::Local and i + 1 < n
@@ -927,7 +950,7 @@ namespace pg
         if (fusedWindows == 0)
             return;
 
-        // 2. Remap the offset → index table to the compacted array (offsets
+        // 2. Remap the offset -> index table to the compacted array (offsets
         // of fused-away members map to their window head, which also keeps
         // findInstructionIndex / the nested-resume path coherent).
         for (auto& index : decoded->jumpTargets.indexOf)
@@ -950,7 +973,7 @@ namespace pg
             if (target == OffsetIndex::none)
             {
                 LOG_ERROR("ChunkDecoder", "Unresolved fused branch target (offset "
-                          << fx.targetOffset << ") — falling back to "
+                          << fx.targetOffset << ") - falling back to "
                           << (fx.relative ? "fall-through" : "instruction 0"));
                 if (fx.relative)
                 {
@@ -979,7 +1002,7 @@ namespace pg
             }
 
             // The branch's opcode/operands are fused away, so later passes
-            // can't recover this target — record the index explicitly.
+            // can't recover this target - record the index explicitly.
             decoded->fusedBranchTargets.push_back(target);
         }
 
@@ -990,11 +1013,11 @@ namespace pg
     // Second fusion sweep, over the already-fused stream: indexed accesses
     // whose TARGET is a plain local.
     //
-    //   Get_Local v; <pure index expr>; Get_Index        → nop; expr; FUSED_GetIndex(L,S)
-    //   Get_Local v; Get_Local i; Get_Index              → nop; nop; FUSED_GetIndex(L,L)
-    //   Get_Local v; <pure exprs>; Set_Index; Pop        → nop; exprs; FUSED_SetIndex(L,S,S); nop
+    //   Get_Local v; <pure index expr>; Get_Index        -> nop; expr; FUSED_GetIndex(L,S)
+    //   Get_Local v; Get_Local i; Get_Index              -> nop; nop; FUSED_GetIndex(L,L)
+    //   Get_Local v; <pure exprs>; Set_Index; Pop        -> nop; exprs; FUSED_SetIndex(L,S,S); nop
     //
-    // The container handle is then read straight from the slot (BORROWED —
+    // The container handle is then read straight from the slot (BORROWED -
     // the slot's reference keeps it alive), eliminating a retain/release
     // pair, the handle's push/pop round-trip and a dispatch per access.
     //
@@ -1003,8 +1026,8 @@ namespace pg
     // conservative stack-depth simulation: only instructions with a known
     // effect (whitelisted plain ops, or fused ops that recorded pops/pushes
     // at fusion time) may sit in between, and none of them may dig below the
-    // handle's stack position. Anything else — calls, branches, stores,
-    // unknown effects, or a branch target landing inside the window — bails.
+    // handle's stack position. Anything else - calls, branches, stores,
+    // unknown effects, or a branch target landing inside the window - bails.
     // Elided instructions are only marked here, keeping instruction indices
     // and resolved branch pointers stable for the sweep; compactElided takes
     // them out once it is done.
@@ -1134,7 +1157,7 @@ namespace pg
 
                 // Write access: handle below index + value; the generic
                 // Set_Index leaves the handle on the stack for the trailing
-                // Pop — both are absorbed by the fused form. A Pop merged with
+                // Pop - both are absorbed by the fused form. A Pop merged with
                 // those of the locals that follow comes off their count.
                 const bool setIndex = plain and op == OpCode::OP_Set_Index and depth == 2
                     and ins[j].decodedHandler == &op_set_index_decoded
@@ -1181,7 +1204,7 @@ namespace pg
         }
 
         // What is left: an index that is a local, on a target that is not (the row of `t[a][i]`).
-        //   Get_Local i; Get_Index → nop; FUSED_GetIndex(S,L)
+        //   Get_Local i; Get_Index -> nop; FUSED_GetIndex(S,L)
         // A branch landing on the Get_Local lands on the fused read, which does its work too; none
         // may land between the two
         for (size_t i = 0; i + 1 < n; ++i)
@@ -1210,10 +1233,10 @@ namespace pg
     // Third sweep, after fuseIndexedAccess: a local, a constant or a short int pushed before the
     // right-hand side of the op that takes it, the deeper of its two operands.
     //
-    //   Get_Local x; <expr>; Add                    → nop; expr; FUSED_Add(L,S)->Push
-    //   Get_Local x; <expr>; FUSED_Add(S,S)->Store x → nop; expr; FUSED_Add(L=,S)->Local
-    //   Constant k;  <expr>; Divide                 → nop; expr; FUSED_Divide(C,S)->Push
-    //   Get_Local o; <expr>; Set_Property f; Pop    → nop; expr; FUSED_SetProperty(L,S); Pop
+    //   Get_Local x; <expr>; Add                    -> nop; expr; FUSED_Add(L,S)->Push
+    //   Get_Local x; <expr>; FUSED_Add(S,S)->Store x -> nop; expr; FUSED_Add(L=,S)->Local
+    //   Constant k;  <expr>; Divide                 -> nop; expr; FUSED_Divide(C,S)->Push
+    //   Get_Local o; <expr>; Set_Property f; Pop    -> nop; expr; FUSED_SetProperty(L,S); Pop
     //
     // The op reads the operand where it is, after the expression has run, which is the same value
     // when nothing in the expression writes it: a constant never changes; a local only by a store
@@ -1888,7 +1911,7 @@ namespace pg
         // For OP_Constant instructions, pre-compute pointer to constant value
         // This eliminates chunk.constants[index] lookup during execution
         // Turning it from: Value constant = chunk.constants[*ip++]
-        // Into: Value constant = *instr.constantPtr (much faster!)
+        // Into: Value constant = *instr.constantPtr
 
         for (size_t i = 0; i < decoded->instructions.size(); ++i)
         {
@@ -1981,7 +2004,7 @@ namespace pg
     {
         // For control flow instructions (jumps and loops), resolve the
         // target instruction POINTER. Jump handlers return it straight to
-        // the dispatch loop — no offset mapping or indexing at runtime.
+        // the dispatch loop - no offset mapping or indexing at runtime.
         // The instructions vector is final at this point (decode() appends
         // nothing after the synthetic-halt step), so the pointers are stable.
 
@@ -2007,7 +2030,7 @@ namespace pg
             }
             else
             {
-                // Parity with the old index-0 fallback; a registered
+                // Fall back to instruction 0: a registered
                 // control-flow op must never carry a null target.
                 LOG_ERROR("ChunkDecoder", "Unresolved jump target at bytecode offset "
                           << meta.bytecodeOffset << " (target " << targetBytecodeOffset << ")");

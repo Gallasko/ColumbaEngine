@@ -82,16 +82,16 @@ namespace pg
     // ============================================================================
 
     // Hot half of a decoded instruction: ONLY what handlers read on the
-    // dispatch path. 24 bytes — 2.6 instructions per cache line (the old
-    // combined struct was 56 bytes). Everything decode-time or debug-only
-    // lives in the parallel DecodedInstructionMeta array.
+    // dispatch path. 24 bytes - 2.6 instructions per cache line. Everything
+    // decode-time or debug-only lives in the parallel DecodedInstructionMeta
+    // array.
     struct DecodedInstruction
     {
         OpDecodedHandler decodedHandler = nullptr; // Pre-resolved handler that receives the full instruction
 
         // Per-opcode pre-resolved pointer. The three uses are mutually
         // exclusive: an op is a jump, a constant load, or a property/invoke
-        // op — never two at once.
+        // op - never two at once.
         union
         {
             // Jump target (control-flow ops). Filled by resolveJumpTargets
@@ -99,12 +99,12 @@ namespace pg
             // it directly.
             const DecodedInstruction* jumpTargetPtr = nullptr;
 
-            // Constant pointer (OP_Constant/OP_LongConstant) — eliminates
+            // Constant pointer (OP_Constant/OP_LongConstant) - eliminates
             // the chunk.constants[index] lookup during execution.
             Value* constantPtr;
 
             // Property name (OP_Get_Property, OP_Set_Property, OP_Invoke)
-            // — eliminates the chunk.constantStrings[index] lookup.
+            // - eliminates the chunk.constantStrings[index] lookup.
             const std::string* propertyNamePtr;
 
             // OP_Get_Property / OP_Set_Property: the name and what was learned of it
@@ -141,17 +141,17 @@ namespace pg
         } operands;
     };
 
-    // Dispatch reads this struct once per instruction — keep it lean. If a
+    // Dispatch reads this struct once per instruction - keep it lean. If a
     // new field is genuinely hot, it must fit here; anything else belongs
     // in DecodedInstructionMeta. It is 24 bytes with 64-bit pointers and
     // 12 with 32-bit ones (wasm32), hence the upper bound.
     static_assert(sizeof(DecodedInstruction) <= 24,
-                  "DecodedInstruction grew past 24 bytes — move cold fields to DecodedInstructionMeta");
+                  "DecodedInstruction grew past 24 bytes - move cold fields to DecodedInstructionMeta");
 
     // Cold half: decode-time bookkeeping and debug/profiling metadata,
     // stored in DecodedChunk::meta parallel to the instructions array
     // (same index). Read by the decoder, the profiler/debug-trace loop
-    // variants, error reporting, and the rare op_closure handler — never
+    // variants, error reporting, and the rare op_closure handler - never
     // on the per-instruction dispatch path.
     struct DecodedInstructionMeta
     {
@@ -189,7 +189,7 @@ namespace pg
     // Created once from Chunk, then executed many times without decode overhead.
     // ============================================================================
 
-    // Bytecode offset → decoded instruction index, for the offset of every instruction (and the end
+    // Bytecode offset -> decoded instruction index, for the offset of every instruction (and the end
     // of the code): a vector indexed by offset, `none` where no instruction starts. A hash map of
     // every instruction cost an allocation each, a third of decoding
     struct OffsetIndex
@@ -231,15 +231,16 @@ namespace pg
         };
         std::vector<PureBatch> pureBatches;
 
-        // Jump target mapping: bytecode offset → decoded instruction index
+        // Jump target mapping: bytecode offset -> decoded instruction index
         // Needed for control flow instructions
         OffsetIndex jumpTargets;
 
-        // Instruction INDICES targeted by fused conditional branches (whose
-        // original opcode/operands are gone after fusion, so they can no
-        // longer be decoded via branchTargetOffsetOf). Recorded by
-        // fuseInstructions' fixup step; consumed by fuseIndexedAccess's
-        // jump-into-window safety check.
+        // Instruction INDICES targeted by fused conditional branches (their
+        // original opcode/operands are gone after fusion, so
+        // branchTargetOffsetOf cannot decode them). Recorded by
+        // fuseInstructions' fixup step; read by fuseIndexedAccess and
+        // fuseDeferredOperands for their jump-into-window checks, and
+        // remapped by compactElided.
         std::vector<size_t> fusedBranchTargets;
 
         // The fused conditional branches themselves: `relative` ones keep their target as a distance
@@ -327,7 +328,7 @@ namespace pg
 
         // Decode-time superinstruction fusion: collapses windows of pure
         // producer/op/consumer instructions into single fused
-        // DecodedInstructions (specialized handlers, NO new opcodes — the
+        // DecodedInstructions (specialized handlers, NO new opcodes - the
         // bytecode is untouched). Gated by vm->enableDecodeFusion.
         void fuseInstructions(DecodedChunk* decoded, const Chunk& chunk, VM* vm);
 

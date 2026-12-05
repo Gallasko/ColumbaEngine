@@ -769,10 +769,10 @@ namespace pg
         if (currentFrame->closure->function->chunk.code.empty())
             return InterpretResult::OK;
 
-        // Every chunk reachable here has been pre-decoded — interpret() does
+        // Every chunk reachable here has been pre-decoded: interpret() does
         // it during compilation, executeChunk() does it before dispatch.
-        // The legacy bytecode interpreter loop has been removed; this is now
-        // just an entry-point shim onto the decoded dispatcher.
+        // This is an entry point onto the decoded dispatcher; there is no
+        // bytecode interpreter loop.
         return runDecoded(currentFrame->closure->function->decodedChunk);
     }
 
