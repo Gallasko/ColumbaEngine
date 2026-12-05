@@ -179,7 +179,7 @@ namespace pg
         //     step 6.
         //  9. pairInstructions (not while profiling): runs last. Nothing
         //     moves instructions after compactElided, which the handlers
-        //     that read their neighbours (see decoded_fusion.h) rely on.
+        //     that read their neighbours (see fusion_pairs.h) rely on.
         DecodedChunk* decoded = new DecodedChunk();
         decoded->originalChunk = &chunk;
 
@@ -390,9 +390,9 @@ namespace pg
     // Decode-time superinstruction fusion.
     //
     // Walks the decoded stream with the stack-effect classifications from
-    // decoded_fusion.h and collapses producer/op/consumer windows into one
+    // fusion_classify.h and collapses producer/op/consumer windows into one
     // fused DecodedInstruction. The bytecode is untouched - fused handlers
-    // exist only in the decoded form. See decoded_fusion.h for the encoding
+    // exist only in the decoded form. See fusion_binary.h for the encoding
     // contract (operand bytes, single union pointer).
     // ======================================================================
 
@@ -400,6 +400,14 @@ namespace pg
     {
         // A local's slot is a byte
         constexpr size_t kMaxLocals = 256;
+
+        // How far fuseIndexedAccess looks past the container's Get_Local for the index op: the
+        // instructions of the index (a read), or of the index and the value (a write)
+        constexpr size_t kIndexedAccessScanLimit = 24;
+
+        // How far fuseLeftOperandsInPlace looks past the operand's push for the op that takes it: the
+        // instructions of the right-hand side
+        constexpr size_t kLeftOperandScanLimit = 32;
 
         // The profiler name of an instruction taken out because the fused handler after it does its work
         constexpr const char* kElidedProducerName = "ELIDED_Producer";
@@ -1343,7 +1351,7 @@ namespace pg
 
             int depth = 0; // values above the operand's place
 
-            for (size_t j = i + 1; j < instructionCount and (j - i) <= kDeferredOperandScanLimit; ++j)
+            for (size_t j = i + 1; j < instructionCount and (j - i) <= kLeftOperandScanLimit; ++j)
             {
                 if (isTarget(j))
                     break;

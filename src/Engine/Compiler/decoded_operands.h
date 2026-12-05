@@ -8,7 +8,7 @@
 // decoder (decoded_chunk.cpp) writes them, the handler reads them. Each use below is named once
 // here, by an accessor struct, so the two sides cannot drift.
 //
-//   Handler (decoded_fusion.h)             byte1        byte2       byte3        byte4       other
+//   Handler (fusion_*.h)                   byte1        byte2       byte3        byte4       other
 //   -------------------------------------  -----------  ----------  -----------  ----------  ------------------------
 //   fusedBinaryPush<Op,A,B>                A            B           -            -           constantPtr: a Const source
 //   fusedBinaryStore<Op,A,B>               A            B           destination  -           constantPtr: a Const source
@@ -37,11 +37,11 @@
 //   fusedGetIndexGlobal                    operands.dword = global slot of the list; the next instruction's byte1 = index slot
 //
 //   *  the signed 16-bit relative branch target of a branch whose union pointer holds a constant
-//      (setRelativeTarget / relativeTarget in decoded_fusion.h); unused otherwise
+//      (setRelativeTarget / relativeTarget below); unused otherwise
 //   ** read when the instruction was decoded (propertyNamePtr), not by the handler
 //
 // Where a handler is generic in A and B, a source is a local slot or a short-int literal; a Const
-// source has its value in the union pointer instead (see decoded_fusion.h, "Encoding contract").
+// source has its value in the union pointer instead (see fusion_binary.h, "Encoding contract").
 //
 // The accessors read the same bytes a handler read before they existed: each is one load.
 // ===========================================================================
@@ -140,5 +140,21 @@ namespace pg
             static void setSize(DecodedInstruction& instr, uint8_t value)    { instr.operands.indexed.byte3 = value; }
             static void setList(DecodedInstruction& instr, uint8_t value)    { instr.operands.indexed.byte4 = value; }
         };
+
+        // A fused compare's relative branch target: a signed 16-bit instruction offset in the operand
+        // bytes 3 (low) and 4 (high), for a fusion whose union pointer holds a constant
+        inline void setRelativeTarget(DecodedInstruction& instr, int16_t relative)
+        {
+            const uint16_t bits = static_cast<uint16_t>(relative);
+            instr.operands.indexed.byte3 = static_cast<uint8_t>(bits & 0xFF);
+            instr.operands.indexed.byte4 = static_cast<uint8_t>(bits >> 8);
+        }
+
+        inline int16_t relativeTarget(const DecodedInstruction& instr)
+        {
+            return static_cast<int16_t>(
+                static_cast<uint16_t>(instr.operands.indexed.byte3)
+                | (static_cast<uint16_t>(instr.operands.indexed.byte4) << 8));
+        }
     }
 }
