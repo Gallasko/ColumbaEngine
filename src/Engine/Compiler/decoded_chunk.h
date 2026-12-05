@@ -81,6 +81,9 @@ namespace pg
     // Goal: Eliminate instruction fetch and decode overhead at runtime.
     // ============================================================================
 
+    // DecodedInstructionMeta::stackPops / stackPushes of an instruction whose effect is not recorded
+    constexpr uint8_t kUnknownStackEffect = 0xFF;
+
     // Hot half of a decoded instruction: ONLY what handlers read on the
     // dispatch path. 24 bytes - 2.6 instructions per cache line. Everything
     // decode-time or debug-only lives in the parallel DecodedInstructionMeta
@@ -165,11 +168,11 @@ namespace pg
                                      // every pass that changes decodedHandler)
 
         // Stack effect of FUSED instructions, recorded at fusion time and
-        // consumed by the indexed-access sweep (fuseIndexedAccess). 0xFF =
-        // unknown (acts as a scan barrier). Plain instructions derive their
-        // effect from originalOpcode instead.
-        uint8_t stackPops = 0xFF;
-        uint8_t stackPushes = 0xFF;
+        // consumed by the indexed-access sweep (fuseIndexedAccess).
+        // kUnknownStackEffect = unknown (acts as a scan barrier). Plain
+        // instructions derive their effect from originalOpcode instead.
+        uint8_t stackPops = kUnknownStackEffect;
+        uint8_t stackPushes = kUnknownStackEffect;
 
         // Display name for fused instructions (profiler / debugging).
         // Points into the fusion name interner (program lifetime); nullptr
@@ -178,7 +181,7 @@ namespace pg
     };
 
     // A window of two or more instructions merged into one (a lone rewritten instruction is
-    // marked as one too: fuseDeferredOperands does it so later passes leave it alone)
+    // marked as one too: fuseLeftOperandsInPlace does it so later passes leave it alone)
     inline bool isWindow(const DecodedInstructionMeta& m) { return m.replacedCount >= 2; }
 
     // Anything merged: a window, or a store whose Pop went into a PopN. A result of
@@ -236,7 +239,7 @@ namespace pg
         // original opcode/operands are gone after fusion, so
         // branchTargetOffsetOf cannot decode them). Recorded by
         // fuseInstructions' fixup step; read by fuseIndexedAccess and
-        // fuseDeferredOperands for their jump-into-window checks, and
+        // fuseLeftOperandsInPlace for their jump-into-window checks, and
         // remapped by compactElided.
         std::vector<size_t> fusedBranchTargets;
 
@@ -313,7 +316,7 @@ namespace pg
         // Third sweep: a local or a constant pushed before the right-hand side of the op that takes
         // it (`s + v[i]`, `1.0 / (2 * i + 1)`, `o.f = x`): the push taken out, the op reading it where
         // it is. Calls may stand between for a constant, or a local no closure of the function takes
-        void fuseDeferredOperands(DecodedChunk* decoded, const Chunk& chunk, VM* vm);
+        void fuseLeftOperandsInPlace(DecodedChunk* decoded, const Chunk& chunk, VM* vm);
 
         // Takes out what fuseIndexedAccess elided, so it costs no dispatch: moves the instructions
         // down and everything that points at them.

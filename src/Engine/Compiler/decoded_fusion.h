@@ -9,7 +9,7 @@
 // windows like
 //
 //      Get_Local a; Get_Local b; Add                  -> fused<Add, L, L, Push>
-//      Get_Local a; Constant  c; Add; Set_Local_Pop d -> fused<Add, L, C, Store>
+//      Get_Local a; Constant  c; Add; Set_Local_Pop d -> fused<Add, L, C, StoreAndPop>
 //      Get_Local a; Get_Local b; Less; Jump_If_False_Popping
 //                                                     -> fused<Less, L, L, BranchIfFalse>
 //
@@ -48,6 +48,7 @@
 
 #include "vm.h"
 #include "decoded_chunk.h"
+#include "decoded_operands.h"
 
 #include <mutex>
 #include <type_traits>
@@ -61,8 +62,8 @@ namespace fusion
     // Classification (the "stack effect spec" of each base op)
     // ------------------------------------------------------------------
 
-    // NoneValue: OP_None, fused as a Const source that is none (kNoneConstIndex)
-    enum class Producer : uint8_t { None, Local, Const, ShortInt, NoneValue };
+    // NoneLiteral: OP_None, fused as a Const source that is none (kNoneConstIndex)
+    enum class Producer : uint8_t { NotAProducer, Local, Const, ShortInt, NoneLiteral };
 
     // The constIndex of a Const source that is the none of an OP_None, not a chunk constant
     constexpr uint32_t kNoneConstIndex = UINT32_MAX;
@@ -70,18 +71,13 @@ namespace fusion
     // What a fused Const source that is none points at: never written (sources are only read)
     inline const Value noneConstant = makeNoneValue();
 
-    // DecodedInstructionMeta::stackPops / stackPushes of an instruction whose effect is not recorded
-    constexpr uint8_t kUnknownStackEffect = 0xFF;
-
     // Instructions a fused handler passes over: from a for-in list's step (the test) to its body
     // (the test, the element read of three, `__i++`: see fusedForInList), and the three of `len(x)`
     // (Get_Constant_Global, the argument, the Call: see fusedLen)
     constexpr size_t kForInListStepLength = 5;
     constexpr size_t kLenCallLength = 3;
 
-    // How far past its producer a sweep looks for the op that takes it. The indexed-access sweep
-    // reads an index expression, so it stays short; the deferred-operand sweep follows a whole
-    // right-hand side (calls, property reads), which runs longer
+    // How many instructions past its producer each sweep scans for the op that takes it
     constexpr size_t kIndexedAccessScanLimit = 24;
     constexpr size_t kDeferredOperandScanLimit = 32;
 
@@ -107,7 +103,7 @@ namespace fusion
 
     enum class UnOp : uint8_t { None, Not, Negate };
 
-    enum class Sink : uint8_t { Push, Store, BranchIfFalse, BranchIfTrue };
+    enum class Sink : uint8_t { Push, StoreAndPop, BranchIfFalse, BranchIfTrue };
 
     enum class Src : uint8_t { Stack, Local, Const, ShortInt };
 
@@ -118,8 +114,8 @@ namespace fusion
             case OpCode::OP_Get_Local: return Producer::Local;
             case OpCode::OP_Constant:  return Producer::Const;
             case OpCode::OP_Short_Int: return Producer::ShortInt;
-            case OpCode::OP_None:      return Producer::NoneValue;
-            default:                   return Producer::None;
+            case OpCode::OP_None:      return Producer::NoneLiteral;
+            default:                   return Producer::NotAProducer;
         }
     }
 
@@ -133,7 +129,7 @@ namespace fusion
         }
     }
 
-    inline bool isStoreConsumer(uint8_t opcode)
+    inline bool isSetLocalPop(uint8_t opcode)
     {
         return static_cast<OpCode>(opcode) == OpCode::OP_Set_Local_Pop;
     }
@@ -159,7 +155,7 @@ namespace fusion
     // OP_AddLL etc. are still read from .pgc files written before decode-time fusion:
     // self-contained binary ops with embedded sources. Shape D of fuseInstructions fuses
     // them again with a following consumer.
-    inline bool classifyLegacyBinary(uint8_t opcode, BinOp& op, Src& a, Src& b)
+    inline bool classifyPrefusedBinary(uint8_t opcode, BinOp& op, Src& a, Src& b)
     {
         switch (static_cast<OpCode>(opcode))
         {
@@ -233,7 +229,7 @@ namespace fusion
     // targets stay stable during the sweep (the windows here are not
     // contiguous, unlike fuseInstructions' shapes); compactElided then takes
     // the instruction out, so it never actually runs.
-    inline const DecodedInstruction* fusedElidedProducer(VM*, const DecodedInstruction& instr)
+    inline const DecodedInstruction* elidedInstruction(VM*, const DecodedInstruction& instr)
     {
         return &instr + 1;
     }
@@ -312,12 +308,12 @@ namespace fusion
         static_assert(IndexSrc == Src::Stack or IndexSrc == Src::Local);
         constexpr bool retainIndex = IndexSrc == Src::Local;
 
-        const Value target = vm->currentFrame->slots[instr.operands.indexed.byte1];
+        const Value target = vm->currentFrame->slots[IndexOperands::target(instr)];
         Value index;
         if constexpr (IndexSrc == Src::Stack)
             index = vm->pop();
         else
-            index = vm->currentFrame->slots[instr.operands.indexed.byte2];
+            index = vm->currentFrame->slots[IndexOperands::index(instr)];
 
         if (IS_VECTOR(target) and IS_INT(index))
         {
@@ -351,7 +347,7 @@ namespace fusion
     // delegates with the index pushed back (owned)
     inline const DecodedInstruction* fusedGetIndexByLocal(VM* vm, const DecodedInstruction& instr)
     {
-        const Value index = vm->currentFrame->slots[instr.operands.indexed.byte1];
+        const Value index = vm->currentFrame->slots[IndexByLocalOperands::index(instr)];
 
         if (IS_INT(index))
         {
@@ -443,7 +439,7 @@ namespace fusion
 
     inline const DecodedInstruction* fusedSetIndexLocal(VM* vm, const DecodedInstruction& instr)
     {
-        const Value target = vm->currentFrame->slots[instr.operands.indexed.byte1];
+        const Value target = vm->currentFrame->slots[IndexOperands::target(instr)];
         Value value = vm->pop();
         Value index = vm->pop();
 
@@ -484,7 +480,7 @@ namespace fusion
     // for fuseIndexedAccess, as the Get_Property it replaces.
     inline const DecodedInstruction* fusedGetPropertyLocal(VM* vm, const DecodedInstruction& instr)
     {
-        const Value target = vm->currentFrame->slots[instr.operands.indexed.byte1];
+        const Value target = vm->currentFrame->slots[GetPropertyLocalOperands::target(instr)];
 
         if (IS_INSTANCE(target))
         {
@@ -507,16 +503,16 @@ namespace fusion
     // ------------------------------------------------------------------
 
     template <Src S>
-    inline Value readSrc(VM* vm, const DecodedInstruction& instr, uint8_t byteVal)
+    inline Value readSrc(VM* vm, const DecodedInstruction& instr, uint8_t slotOrLiteral)
     {
         if constexpr (S == Src::Stack)
             return vm->pop();
         else if constexpr (S == Src::Local)
-            return vm->currentFrame->slots[byteVal];
+            return vm->currentFrame->slots[slotOrLiteral];
         else if constexpr (S == Src::Const)
             return *instr.constantPtr;
         else // Src::ShortInt - the literal lives in the operand byte
-            return makeIntValue(byteVal);
+            return makeIntValue(slotOrLiteral);
     }
 
     // A Stack source consumes the value's stack reference.
@@ -597,12 +593,12 @@ namespace fusion
     // An operand read where it is, nothing consumed: the stack's is peeked, not popped. For a fast
     // path that may still hand the instruction to its slow form, which reads the operands again
     template <Src S>
-    PG_FUSION_INLINE Value peekSrc(VM* vm, const DecodedInstruction& instr, uint8_t byteVal, size_t depth = 0)
+    PG_FUSION_INLINE Value peekSrc(VM* vm, const DecodedInstruction& instr, uint8_t slotOrLiteral, size_t depth = 0)
     {
         if constexpr (S == Src::Stack)
             return vm->peek(depth);
         else
-            return readSrc<S>(vm, instr, byteVal);
+            return readSrc<S>(vm, instr, slotOrLiteral);
     }
 
     // Op has the VM-free kernels (generated tryApply, the arithmetic ops)
@@ -624,17 +620,17 @@ namespace fusion
         if constexpr (B == Src::Stack)
         {
             // The right operand is the stack top, the left one inline (a push taken out before the
-            // right-hand side, ChunkDecoder::fuseDeferredOperands): the top replaced in place, as
+            // right-hand side, ChunkDecoder::fuseLeftOperandsInPlace): the top replaced in place, as
             // changeTop releases it
             static_assert(A != Src::Stack, "Stack/Stack push is the base op");
 
-            Value a = readSrc<A>(vm, instr, instr.operands.indexed.byte1);
+            Value a = readSrc<A>(vm, instr, BinaryOperands::a(instr));
             Value r = Op::apply(vm, a, vm->peek());
             vm->changeTop(r);
             return &instr + 1;
         }
 
-        Value b = readSrc<B>(vm, instr, instr.operands.indexed.byte2);
+        Value b = readSrc<B>(vm, instr, BinaryOperands::b(instr));
 
         if constexpr (A == Src::Stack)
         {
@@ -649,7 +645,7 @@ namespace fusion
         }
         else
         {
-            Value a = readSrc<A>(vm, instr, instr.operands.indexed.byte1);
+            Value a = readSrc<A>(vm, instr, BinaryOperands::a(instr));
             Value r = Op::apply(vm, a, b);
             releaseSrc<B>(vm, b);
             vm->push(r);
@@ -670,8 +666,8 @@ namespace fusion
         {
             // At most one operand is on the stack (Stack/Stack is the base op): its place takes the
             // result, as a number it has nothing to release
-            const Value a = peekSrc<A>(vm, instr, instr.operands.indexed.byte1);
-            const Value b = peekSrc<B>(vm, instr, instr.operands.indexed.byte2);
+            const Value a = peekSrc<A>(vm, instr, BinaryOperands::a(instr));
+            const Value b = peekSrc<B>(vm, instr, BinaryOperands::b(instr));
             Value r;
 
             if (not Op::tryApply(a, b, r))
@@ -693,13 +689,13 @@ namespace fusion
     template <typename Op, Src A, Src B>
     PG_FUSION_INLINE const DecodedInstruction* binaryStoreBody(VM* vm, const DecodedInstruction& instr)
     {
-        Value b = readSrc<B>(vm, instr, instr.operands.indexed.byte2);
-        Value a = readSrc<A>(vm, instr, instr.operands.indexed.byte1);
+        Value b = readSrc<B>(vm, instr, BinaryOperands::b(instr));
+        Value a = readSrc<A>(vm, instr, BinaryOperands::a(instr));
         Value r = Op::apply(vm, a, b);
         releaseSrc<A>(vm, a);
         releaseSrc<B>(vm, b);
 
-        const uint8_t dst = instr.operands.indexed.byte3;
+        const uint8_t dst = BinaryOperands::destination(instr);
         Value oldValue = vm->currentFrame->slots[dst];
         vm->currentFrame->slots[dst] = r;
         if (requiresRefCount(oldValue))
@@ -722,9 +718,9 @@ namespace fusion
             // B is the stack top when both are on the stack (pushed last), A the one under it
             constexpr size_t depthOfA = (A == Src::Stack and B == Src::Stack) ? 1 : 0;
 
-            const Value b = peekSrc<B>(vm, instr, instr.operands.indexed.byte2);
-            const Value a = peekSrc<A>(vm, instr, instr.operands.indexed.byte1, depthOfA);
-            Value& dst = vm->currentFrame->slots[instr.operands.indexed.byte3];
+            const Value b = peekSrc<B>(vm, instr, BinaryOperands::b(instr));
+            const Value a = peekSrc<A>(vm, instr, BinaryOperands::a(instr), depthOfA);
+            Value& dst = vm->currentFrame->slots[BinaryOperands::destination(instr)];
             Value r;
 
             // Numbers, and a slot that holds nothing to release: nothing out of line
@@ -754,9 +750,9 @@ namespace fusion
     template <typename Op, Src B>
     PG_FUSION_INLINE const DecodedInstruction* localCompoundBody(VM* vm, const DecodedInstruction& instr)
     {
-        const uint8_t slot = instr.operands.indexed.byte1; // local == dst == src A
+        const uint8_t slot = LocalCompoundOperands::slot(instr); // local == dst == src A
         Value& val = vm->currentFrame->slots[slot];
-        Value b = readSrc<B>(vm, instr, instr.operands.indexed.byte2);
+        Value b = readSrc<B>(vm, instr, LocalCompoundOperands::operand(instr));
         Value r = Op::apply(vm, val, b); // read val BEFORE releasing it
         releaseSrc<B>(vm, b);
         if (requiresRefCount(val))
@@ -776,8 +772,8 @@ namespace fusion
     {
         if constexpr (HasTryApply<Op>::value)
         {
-            Value& val = vm->currentFrame->slots[instr.operands.indexed.byte1];
-            const Value b = peekSrc<B>(vm, instr, instr.operands.indexed.byte2);
+            Value& val = vm->currentFrame->slots[LocalCompoundOperands::slot(instr)];
+            const Value b = peekSrc<B>(vm, instr, LocalCompoundOperands::operand(instr));
             Value r;
 
             // A number in the slot (tryApply took it): nothing to release
@@ -800,9 +796,9 @@ namespace fusion
     template <typename Op, Src A>
     PG_FUSION_INLINE const DecodedInstruction* localCompoundSwappedBody(VM* vm, const DecodedInstruction& instr)
     {
-        const uint8_t slot = instr.operands.indexed.byte1; // local == dst == src B
+        const uint8_t slot = LocalCompoundOperands::slot(instr); // local == dst == src B
         Value& val = vm->currentFrame->slots[slot];
-        Value a = readSrc<A>(vm, instr, instr.operands.indexed.byte2);
+        Value a = readSrc<A>(vm, instr, LocalCompoundOperands::operand(instr));
         Value r = Op::isOrdered(a, val) ? Op::apply(vm, a, val) : Op::apply(vm, val, a); // read val BEFORE releasing it
         releaseSrc<A>(vm, a);
         if (requiresRefCount(val))
@@ -824,8 +820,8 @@ namespace fusion
         {
             // Numbers are not of the operand types the op keeps the order of (Op::isOrdered): they
             // run swapped, as slot <op> operand
-            Value& val = vm->currentFrame->slots[instr.operands.indexed.byte1];
-            const Value a = peekSrc<A>(vm, instr, instr.operands.indexed.byte2);
+            Value& val = vm->currentFrame->slots[LocalCompoundOperands::slot(instr)];
+            const Value a = peekSrc<A>(vm, instr, LocalCompoundOperands::operand(instr));
             Value r;
 
             if (not Op::tryApply(val, a, r))
@@ -889,8 +885,8 @@ namespace fusion
     template <typename Op, Src A, Src B, bool Taken, bool RelTarget>
     PG_FUSION_INLINE const DecodedInstruction* fusedCmpBranch(VM* vm, const DecodedInstruction& instr)
     {
-        Value b = readSrc<B>(vm, instr, instr.operands.indexed.byte2);
-        Value a = readSrc<A>(vm, instr, instr.operands.indexed.byte1);
+        Value b = readSrc<B>(vm, instr, BinaryOperands::b(instr));
+        Value a = readSrc<A>(vm, instr, BinaryOperands::a(instr));
 
         if constexpr (A != Src::Stack and B != Src::Stack and HasTryApplyCond<Op>::value)
         {
@@ -954,7 +950,7 @@ namespace fusion
     template <bool Increment>
     const DecodedInstruction* fusedIncrDecrLocal(VM* vm, const DecodedInstruction& instr)
     {
-        const uint8_t slot = instr.operands.indexed.byte1;
+        const uint8_t slot = LocalOperands::slot(instr);
         Value& val = vm->currentFrame->slots[slot];
 
         // Int fast path first - the type guard is folded into it so the
@@ -973,7 +969,7 @@ namespace fusion
     template <bool Increment>
     const DecodedInstruction* fusedPopIncrDecrLocal(VM* vm, const DecodedInstruction& instr)
     {
-        for (uint8_t left = instr.operands.indexed.byte2; left > 0; --left)
+        for (uint8_t left = PopIncrDecrOperands::popCount(instr); left > 0; --left)
         {
             const Value popped = vm->pop();
             if (requiresRefCount(popped))
@@ -1018,8 +1014,8 @@ namespace fusion
     // for what the generic read has to do, and a vector read past its end (the generic read says)
     PG_FUSION_INLINE bool peekIndexLocals(VM* vm, const DecodedInstruction& instr, Value& read)
     {
-        const Value target = vm->currentFrame->slots[instr.operands.indexed.byte1];
-        const Value index = vm->currentFrame->slots[instr.operands.indexed.byte2];
+        const Value target = vm->currentFrame->slots[IndexOperands::target(instr)];
+        const Value index = vm->currentFrame->slots[IndexOperands::index(instr)];
 
         if (not IS_INT(index))
             return false;
@@ -1057,9 +1053,9 @@ namespace fusion
     PG_FUSION_FLATTEN inline const DecodedInstruction* fusedGetIndex2Locals(VM* vm, const DecodedInstruction& instr)
     {
         const DecodedInstruction& second = *(&instr + 1);
-        const Value target = vm->currentFrame->slots[instr.operands.indexed.byte1];
-        const Value index = vm->currentFrame->slots[instr.operands.indexed.byte2];
-        const Value index2 = vm->currentFrame->slots[second.operands.indexed.byte1];
+        const Value target = vm->currentFrame->slots[IndexOperands::target(instr)];
+        const Value index = vm->currentFrame->slots[IndexOperands::index(instr)];
+        const Value index2 = vm->currentFrame->slots[IndexByLocalOperands::index(second)];
 
         if (IS_VECTOR(target) and IS_INT(index) and IS_INT(index2))
         {
@@ -1130,7 +1126,7 @@ namespace fusion
     {
         const DecodedInstruction& read = *(&instr + 1);
         const Value target = vm->globalCells[instr.operands.dword];
-        const Value index = vm->currentFrame->slots[read.operands.indexed.byte1];
+        const Value index = vm->currentFrame->slots[IndexByLocalOperands::index(read)];
 
         if (IS_VECTOR(target) and IS_INT(index))
         {
@@ -1205,13 +1201,13 @@ namespace fusion
         const DecodedInstruction& jump = *(&instr + 1);
         Value* slots = vm->currentFrame->slots;
 
-        if (isValueTrue(slots[instr.operands.indexed.byte1]))
+        if (isValueTrue(slots[ForInListOperands::iterator(instr)]))
             return &jump + 1;
 
         const DecodedInstruction* step = jump.jumpTargetPtr;
-        Value& counter = slots[instr.operands.indexed.byte2];
-        const Value size = slots[instr.operands.indexed.byte3];
-        const Value target = slots[instr.operands.indexed.byte4];
+        Value& counter = slots[ForInListOperands::counter(instr)];
+        const Value size = slots[ForInListOperands::size(instr)];
+        const Value target = slots[ForInListOperands::list(instr)];
 
         if (IS_INT(counter) and IS_INT(size) and IS_VECTOR(target))
         {
@@ -1270,7 +1266,7 @@ namespace fusion
         const DecodedInstruction& cmp = *(&instr + 1);
         Value field;
 
-        if (not peekProperty(vm, instr.propertyCache, vm->currentFrame->slots[instr.operands.indexed.byte1], field))
+        if (not peekProperty(vm, instr.propertyCache, vm->currentFrame->slots[GetPropertyLocalOperands::target(instr)], field))
             return fusedThen<&fusedGetPropertyLocal, &fusedCmpBranchIfFalse<Op, Src::Stack, Src::Stack, false>>(vm, instr);
 
         const Value a = vm->pop();
@@ -1284,7 +1280,7 @@ namespace fusion
     template <UnOp U>
     const DecodedInstruction* fusedUnaryLocalPush(VM* vm, const DecodedInstruction& instr)
     {
-        Value a = vm->currentFrame->slots[instr.operands.indexed.byte1];
+        Value a = vm->currentFrame->slots[LocalOperands::slot(instr)];
 
         if constexpr (U == UnOp::Not)
         {
@@ -1335,7 +1331,7 @@ namespace fusion
                     else
                         return &fusedBinaryPush<Op, A, B>;
 
-                case Sink::Store:
+                case Sink::StoreAndPop:
                     return &fusedBinaryStore<Op, A, B>;
 
                 case Sink::BranchIfFalse:
@@ -1370,7 +1366,7 @@ namespace fusion
         switch (b)
         {
             // A Stack right operand under a left one that is not: a local or a constant pushed before
-            // the right-hand side was worked out, its push taken out (ChunkDecoder::fuseDeferredOperands)
+            // the right-hand side was worked out, its push taken out (ChunkDecoder::fuseLeftOperandsInPlace)
             case Src::Stack:    return pickSink<Op, A, Src::Stack>(sink, comparison);
             case Src::Local:    return pickSink<Op, A, Src::Local>(sink, comparison);
             case Src::Const:    return pickSink<Op, A, Src::Const>(sink, comparison);

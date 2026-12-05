@@ -2,6 +2,7 @@
 
 #include "vm.h"
 #include "decoded_chunk.h"
+#include "decoded_operands.h"
 #include "componentproxy.h"
 
 #include "Helpers/algorithmmodule.h"
@@ -674,12 +675,12 @@ namespace pg
         return setPropertyGeneral(vm, instr);
     }
 
-    // `o.f = x` with o a local: its push taken out (ChunkDecoder::fuseDeferredOperands), o read in
+    // `o.f = x` with o a local: its push taken out (ChunkDecoder::fuseLeftOperandsInPlace), o read in
     // its slot (operand byte2: byte1 is the name's). The value stays on the stack as Set_Property
     // leaves it, for the Pop after (paired with it): a __set this runs resumes at that Pop
     const DecodedInstruction* fusedSetPropertyLocal(VM* vm, const DecodedInstruction& instr)
     {
-        const Value target = vm->currentFrame->slots[instr.operands.indexed.byte2];
+        const Value target = vm->currentFrame->slots[fusion::SetPropertyLocalOperands::slot(instr)];
 
         if (IS_INSTANCE(target))
         {
