@@ -1841,10 +1841,9 @@ namespace pg
 
                 if (triple != triples.end())
                 {
-                    metas[i].fusedName = internFusionName("PAIR(" + decodedName(metas[i]) + "," + decodedName(metas[i + 1])
-                                                               + "," + decodedName(metas[i + 2]) + ")");
-                    instructions[i].decodedHandler = triple->second;
-                    metas[i].rewritten = true;
+                    rewriteHandler(decoded, i, triple->second,
+                                   internFusionName("PAIR(" + decodedName(metas[i]) + "," + decodedName(metas[i + 1])
+                                                    + "," + decodedName(metas[i + 2]) + ")"));
                     ++vm->pairedInstructions;
                     continue;
                 }
@@ -1854,9 +1853,8 @@ namespace pg
 
             if (it != rules.end())
             {
-                metas[i].fusedName = internFusionName("PAIR(" + decodedName(metas[i]) + "," + decodedName(metas[i + 1]) + ")");
-                instructions[i].decodedHandler = it->second;
-                metas[i].rewritten = true;
+                rewriteHandler(decoded, i, it->second,
+                               internFusionName("PAIR(" + decodedName(metas[i]) + "," + decodedName(metas[i + 1]) + ")"));
                 ++vm->pairedInstructions;
             }
         }
@@ -1887,17 +1885,9 @@ namespace pg
                 continue;
 
             if (hasOwnHandler(instructions[i + 1], &op_get_local_decoded))
-            {
-                instructions[i].decodedHandler = &fusedLen<false>;
-                metas[i].rewritten = true;
-                metas[i].fusedName = internFusionName("FUSED_Len(L)");
-            }
+                rewriteHandler(decoded, i, &fusedLen<false>, internFusionName("FUSED_Len(L)"));
             else if (instructions[i + 1].decodedHandler == &fusedGetIndexLocal<Src::Local>)
-            {
-                instructions[i].decodedHandler = &fusedLen<true>;
-                metas[i].rewritten = true;
-                metas[i].fusedName = internFusionName("FUSED_Len(L[L])");
-            }
+                rewriteHandler(decoded, i, &fusedLen<true>, internFusionName("FUSED_Len(L[L])"));
             else
                 continue;
 
@@ -1927,9 +1917,7 @@ namespace pg
             if (instructions[i + 1].decodedHandler != &fusedGetIndexByLocal)
                 continue;
 
-            instructions[i].decodedHandler = &fusedGetIndexGlobal;
-            metas[i].rewritten = true;
-            metas[i].fusedName = internFusionName("FUSED_GetIndex(G,L)");
+            rewriteHandler(decoded, i, &fusedGetIndexGlobal, internFusionName("FUSED_GetIndex(G,L)"));
             ++rewrites;
         }
 
@@ -1985,9 +1973,7 @@ namespace pg
             ForInListOperands::setCounter(instructions[k], counter);
             ForInListOperands::setSize(instructions[k], BinaryOperands::b(instructions[step]));
             ForInListOperands::setList(instructions[k], instructions[step + 1].operands.byte);
-            instructions[k].decodedHandler = &fusedForInList;
-            metas[k].rewritten = true;
-            metas[k].fusedName = internFusionName("FUSED_ForInList");
+            rewriteHandler(decoded, k, &fusedForInList, internFusionName("FUSED_ForInList"));
             ++rewrites;
         }
 
