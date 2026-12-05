@@ -2,7 +2,6 @@
 
 #include "vm.h"
 #include "decoded_chunk.h"
-#include "decoded_operands.h"
 #include "componentproxy.h"
 
 #include "Helpers/algorithmmodule.h"
@@ -387,8 +386,9 @@ namespace pg
     }
 
     // Every write op_set_property_decoded does not take itself: not an instance, a proxy, __set,
-    // a shape this write has not learned yet
-    [[gnu::noinline]] static const DecodedInstruction* setPropertyGeneral(VM* vm, const DecodedInstruction& instr)
+    // a shape this write has not learned yet. fusion::fusedSetPropertyLocal leaves its own here too
+    // (fusion_access.h)
+    [[gnu::noinline]] const DecodedInstruction* setPropertyGeneral(VM* vm, const DecodedInstruction& instr)
     {
         if (not IS_INSTANCE(vm->peek(1)))
         {
@@ -672,44 +672,6 @@ namespace pg
             }
         }
 
-        return setPropertyGeneral(vm, instr);
-    }
-
-    // `o.f = x` with o a local: its push taken out (ChunkDecoder::fuseLeftOperandsInPlace), o read in
-    // its slot (operand byte2: byte1 is the name's). The value stays on the stack as Set_Property
-    // leaves it, for the Pop after (paired with it): a __set this runs resumes at that Pop
-    const DecodedInstruction* fusedSetPropertyLocal(VM* vm, const DecodedInstruction& instr)
-    {
-        const Value target = vm->currentFrame->slots[fusion::SetPropertyLocalOperands::slot(instr)];
-
-        if (IS_INSTANCE(target))
-        {
-            ObjInstance* instance = vm->asInstance(target);
-            PropertyCache* cache = instr.propertyCache;
-            Shape* shape = instance->layout();
-
-            if (shape != nullptr and (shape == cache->shape or shape == cache->addFrom)
-                and instance->proxyMeta == nullptr and not instance->klass->hasSetMeta() and not shape->hasSetField())
-            {
-                const Value value = vm->peek();
-
-                if (shape == cache->shape)
-                {
-                    Value& field = instance->fieldValueRef(cache->slot);
-                    vm->releaseAndDelete(field);
-                    field = vm->retainValue(value);
-                }
-                else
-                    instance->appendAlong(cache->addTo, vm->retainValue(value));
-
-                return &instr + 1;
-            }
-        }
-
-        // The write as Get_Local and Set_Property would have run it
-        const Value value = vm->pop();
-        vm->push(vm->retainValue(target));
-        vm->push(value);
         return setPropertyGeneral(vm, instr);
     }
 

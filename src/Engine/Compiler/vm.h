@@ -192,7 +192,8 @@ namespace pg
     const DecodedInstruction* op_invoke_decoded(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_get_property_decoded(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_set_property_decoded(VM* vm, const DecodedInstruction& instr);
-    const DecodedInstruction* fusedSetPropertyLocal(VM* vm, const DecodedInstruction& instr);
+    // The field writes op_set_property_decoded and fusion::fusedSetPropertyLocal leave, out of line
+    const DecodedInstruction* setPropertyGeneral(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_short_int_decoded(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_define_constant_global_decoded(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_add_ll_decoded(VM* vm, const DecodedInstruction& instr);

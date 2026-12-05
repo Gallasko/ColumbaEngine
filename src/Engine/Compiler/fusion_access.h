@@ -2,8 +2,8 @@
 
 // ===========================================================================
 // Fused handlers that reach a container or an instance through its local:
-// the indexed reads and writes fuseIndexedAccess makes, and the field read of
-// a local fuseInstructions makes.
+// the indexed reads and writes fuseIndexedAccess makes, the field read of a
+// local fuseInstructions makes and the field write fuseLeftOperandsInPlace makes.
 // ===========================================================================
 
 #include "fusion_classify.h"
@@ -292,6 +292,44 @@ namespace fusion
 
         vm->push(vm->retainValue(target));
         return op_get_property_decoded(vm, instr);
+    }
+
+    // `o.f = x` with o a local: its push taken out (fuseLeftOperandsInPlace), o read in
+    // its slot (operand byte2: byte1 is the name's). The value stays on the stack as Set_Property
+    // leaves it, for the Pop after (paired with it): a __set this runs resumes at that Pop
+    inline const DecodedInstruction* fusedSetPropertyLocal(VM* vm, const DecodedInstruction& instr)
+    {
+        const Value target = vm->currentFrame->slots[SetPropertyLocalOperands::slot(instr)];
+
+        if (IS_INSTANCE(target))
+        {
+            ObjInstance* instance = vm->asInstance(target);
+            PropertyCache* cache = instr.propertyCache;
+            Shape* shape = instance->layout();
+
+            if (shape != nullptr and (shape == cache->shape or shape == cache->addFrom)
+                and instance->proxyMeta == nullptr and not instance->klass->hasSetMeta() and not shape->hasSetField())
+            {
+                const Value value = vm->peek();
+
+                if (shape == cache->shape)
+                {
+                    Value& field = instance->fieldValueRef(cache->slot);
+                    vm->releaseAndDelete(field);
+                    field = vm->retainValue(value);
+                }
+                else
+                    instance->appendAlong(cache->addTo, vm->retainValue(value));
+
+                return &instr + 1;
+            }
+        }
+
+        // The write as Get_Local and Set_Property would have run it
+        const Value value = vm->pop();
+        vm->push(vm->retainValue(target));
+        vm->push(value);
+        return setPropertyGeneral(vm, instr);
     }
 
 } // namespace fusion
