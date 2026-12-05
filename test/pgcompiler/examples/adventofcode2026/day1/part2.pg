@@ -1,0 +1,73 @@
+import "file"
+import "string"
+import "algorithm"
+
+var path = "test/pgcompiler/examples/adventofcode2026/day1/"
+
+var files = ["test1", "full"]
+
+var res = 0
+
+class Pair
+{
+    init(f, s)
+    {
+        this.first = f
+        this.second = s
+    }
+
+    lesser(other)
+    {
+        return this.second < other.second
+    }
+}
+
+for (var file : files)
+{
+    // Todo make the readFile function also look up the script dir
+    var data = readFile(path + file)
+
+    var lines = splitLines(data)
+
+    var table = {}
+
+    for (var line : lines)
+    {
+        var l = toInt(line)
+        if (table[l] == none)
+        {
+            table[l] = 1
+        }
+        else
+        {
+            table[l] += 1
+        }
+    }
+
+    var pairs = []
+
+    for (var key : table)
+    {
+        pairs.push(Pair(key, table[key]))
+    }
+
+    var sortedPairs = sort(pairs, fun(a, b) { return a.lesser(b) })
+
+    // sort(pairs, fun(a, b) { return a.less(b) })
+
+    var res = 1
+
+    var i = 0
+    for (var val : sortedPairs)
+    {
+        res *= val.first
+        i++
+
+        if (i >= 3)
+        {
+            break
+        }
+    }
+
+    print(res)
+}

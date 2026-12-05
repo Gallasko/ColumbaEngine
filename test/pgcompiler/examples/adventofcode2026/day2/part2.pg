@@ -1,0 +1,75 @@
+import "file"
+import "string"
+import "algorithm"
+import "math"
+
+var path = "test/pgcompiler/examples/adventofcode2026/day2/"
+
+var files = ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "full"]
+
+const order = "roygbv"
+
+native fun getDist(prev: string, current: string)
+{
+    var prevIndex = indexOf(order, prev)
+    var currentIndex = indexOf(order, current)
+
+    if (currentIndex < prevIndex)
+        return currentIndex + 6 - prevIndex
+    else if(currentIndex > prevIndex)
+        return currentIndex - prevIndex
+    else
+        return 6
+}
+
+for (var file : files)
+{
+    var data = readFile(path + file)
+
+    var line = splitLines(data)[0]
+
+    var table = {"r": 0, "o": 0, "y": 0, "g": 0, "b": 0, "v": 0}
+
+    for (var i = 0; i < len(line); i++)
+    {
+        table[line[i]] += 1
+    }
+
+    // Those two loops should be equivalent
+    // for (var key : table)
+    // {
+    //     print(key + ": " + toString(table[key]))
+    // }
+
+    // for (var i = 0; i < len(order); i++)
+    // {
+    //     print(order[i] + ": " + toString(table[order[i]]))
+    // }
+
+    var sortedLine = ""
+
+    for (var j = 0; j < table[order[0]]; j++)
+    {
+        sortedLine += order[0]
+    }
+
+    for (var i = 5; i > 0; i--)
+    {
+        for (var j = 0; j < table[order[i]]; j++)
+        {
+            sortedLine += order[i]
+        }
+    }
+
+    var prev = "r"
+    var total = 0
+
+    for (var i = 0; i < len(sortedLine); i++)
+    {
+        var dist = getDist(prev, sortedLine[i])
+        total += dist
+        prev = sortedLine[i]
+    }
+
+    print(total)
+}

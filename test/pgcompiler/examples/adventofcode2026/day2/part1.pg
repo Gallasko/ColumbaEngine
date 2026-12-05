@@ -1,0 +1,42 @@
+import "file"
+import "string"
+import "algorithm"
+import "math"
+
+var path = "test/pgcompiler/examples/adventofcode2026/day2/"
+
+var files = ["t1", "t2", "t3", "t4", "full"]
+
+var order = "roygbv"
+
+fun getDist(prev, current)
+{
+    var prevIndex = indexOf(order, prev)
+    var currentIndex = indexOf(order, current)
+
+    if (currentIndex < prevIndex)
+        return currentIndex + 6 - prevIndex
+    else if(currentIndex > prevIndex)
+        return currentIndex - prevIndex
+    else
+        return 6
+}
+
+for (var file : files)
+{
+    var data = readFile(path + file)
+
+    var line = splitLines(data)[0]
+
+    var prev = "r"
+    var total = 0
+
+    for (var i = 0; i < len(line); i++)
+    {
+        var dist = getDist(prev, line[i])
+        total += dist
+        prev = line[i]
+    }
+
+    print(total)
+}
