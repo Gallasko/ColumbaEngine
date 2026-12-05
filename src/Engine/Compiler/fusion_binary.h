@@ -141,7 +141,7 @@ namespace fusion
         if constexpr (B == Src::Stack)
         {
             // The right operand is the stack top, the left one inline (a push taken out before the
-            // right-hand side, ChunkDecoder::fuseLeftOperandsInPlace): the top replaced in place, as
+            // right-hand side, fuseLeftOperandsInPlace): the top replaced in place, as
             // changeTop releases it
             static_assert(A != Src::Stack, "Stack/Stack push is the base op");
 
@@ -591,7 +591,7 @@ namespace fusion
         switch (b)
         {
             // A Stack right operand under a left one that is not: a local or a constant pushed before
-            // the right-hand side was worked out, its push taken out (ChunkDecoder::fuseLeftOperandsInPlace)
+            // the right-hand side was worked out, its push taken out (fuseLeftOperandsInPlace)
             case Src::Stack:    return pickSink<Op, A, Src::Stack>(sink, comparison);
             case Src::Local:    return pickSink<Op, A, Src::Local>(sink, comparison);
             case Src::Const:    return pickSink<Op, A, Src::Const>(sink, comparison);

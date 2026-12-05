@@ -23,9 +23,9 @@ namespace fusion
     constexpr size_t kForInListStepLength = 5;
     constexpr size_t kLenCallLength = 3;
 
-    // Two instructions in one dispatch (ChunkDecoder::pairInstructions): the first, then the second
-    // straight on when the first falls through to it. The second stays where it is, run by itself
-    // by what jumps to it and by what resumes at it (a call the first made)
+    // Two instructions in one dispatch (pairInstructions): the first, then the second straight on
+    // when the first falls through to it. The second stays where it is, run by itself by what jumps
+    // to it and by what resumes at it (a call the first made)
     template <OpDecodedHandler First, OpDecodedHandler Next>
     PG_FUSION_FLATTEN const DecodedInstruction* fusedThen(VM* vm, const DecodedInstruction& instr)
     {

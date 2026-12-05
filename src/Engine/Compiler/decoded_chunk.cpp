@@ -155,6 +155,21 @@ namespace pg
         return nullptr; // stops the dispatch loop
     }
 
+    // The passes decode() runs, in its order. Each is described where it is defined
+    static void decodeInstruction(const Chunk& chunk, size_t offset, VM* vm, DecodedInstruction& instr,
+                                  DecodedInstructionMeta& meta, size_t& nextOffset);
+    static void fuseInstructions(DecodedChunk* decoded, const Chunk& chunk);
+    static void fuseIndexedAccess(DecodedChunk* decoded);
+    static void fuseLeftOperandsInPlace(DecodedChunk* decoded, const Chunk& chunk, VM* vm);
+    static void compactElided(DecodedChunk* decoded);
+    static void resolveConstantPointers(DecodedChunk* decoded, const Chunk& chunk);
+    static void resolveJumpTargets(DecodedChunk* decoded);
+    static void resolveGlobalSlots(DecodedChunk* decoded, const Chunk& chunk, VM* vm);
+    static void fuseLenCalls(DecodedChunk* decoded, VM* vm);
+    static void fuseGlobalIndexReads(DecodedChunk* decoded);
+    static void fuseForInHeads(DecodedChunk* decoded);
+    static void pairInstructions(DecodedChunk* decoded, VM* vm);
+
     DecodedChunk* ChunkDecoder::decode(const Chunk& chunk, VM* vm, const std::string& name)
     {
         // The passes, in order. Each needs what the ones above it produced:
@@ -303,7 +318,9 @@ namespace pg
         return decoded;
     }
 
-    void ChunkDecoder::decodeInstruction(
+    // One bytecode instruction at `offset` decoded: its handler, operands and resolved name or type
+    // into `instr`, the rest into `meta`. `nextOffset` is where the next instruction starts
+    static void decodeInstruction(
         const Chunk& chunk,
         size_t offset,
         VM* vm,
@@ -588,7 +605,7 @@ namespace pg
         }
     }
 
-    void ChunkDecoder::fuseInstructions(DecodedChunk* decoded, const Chunk& chunk)
+    static void fuseInstructions(DecodedChunk* decoded, const Chunk& chunk)
     {
         using namespace fusion;
 
@@ -1100,7 +1117,7 @@ namespace pg
     // Elided instructions are only marked here, keeping instruction indices
     // and resolved branch pointers stable for the sweep; compactElided takes
     // them out once it is done.
-    void ChunkDecoder::fuseIndexedAccess(DecodedChunk* decoded)
+    static void fuseIndexedAccess(DecodedChunk* decoded)
     {
         using namespace fusion;
 
@@ -1261,7 +1278,7 @@ namespace pg
     // a property read) is let through only for a constant or a local no closure of this function
     // takes. Like fuseIndexedAccess, the scan follows the stack depth above the operand and stops at
     // anything of unknown effect, anything digging below it and a branch target inside.
-    void ChunkDecoder::fuseLeftOperandsInPlace(DecodedChunk* decoded, const Chunk& chunk, VM* vm)
+    static void fuseLeftOperandsInPlace(DecodedChunk* decoded, const Chunk& chunk, VM* vm)
     {
         using namespace fusion;
 
@@ -1613,7 +1630,10 @@ namespace pg
         }
     }
 
-    void ChunkDecoder::pairInstructions(DecodedChunk* decoded, VM* vm)
+    // Two instructions that follow each other run in one dispatch (fusion::fusedThen): the first
+    // takes a handler that runs both, the second stays as it is. Not while profiling, which counts
+    // each instruction
+    static void pairInstructions(DecodedChunk* decoded, VM* vm)
     {
         using namespace fusion;
 
@@ -1652,7 +1672,9 @@ namespace pg
         }
     }
 
-    void ChunkDecoder::fuseLenCalls(DecodedChunk* decoded, VM* vm)
+    // `len(x)`, x a local or `t[i]` of locals: the Get_Constant_Global of `len` measures x itself
+    // while the global is the native (fusion::fusedLen). Needs the global slots resolved
+    static void fuseLenCalls(DecodedChunk* decoded, VM* vm)
     {
         using namespace fusion;
 
@@ -1696,7 +1718,9 @@ namespace pg
             LOG_INFO("ChunkDecoder", "Fused " << rewrites << " len calls");
     }
 
-    void ChunkDecoder::fuseGlobalIndexReads(DecodedChunk* decoded)
+    // `xs[j]`, xs a global and j a local: the Get_Constant_Global reads the element itself while
+    // the global holds a list (fusion::fusedGetIndexGlobal). Needs the global slots resolved
+    static void fuseGlobalIndexReads(DecodedChunk* decoded)
     {
         using namespace fusion;
 
@@ -1723,7 +1747,10 @@ namespace pg
             LOG_INFO("ChunkDecoder", "Fused " << rewrites << " reads of a global's element");
     }
 
-    void ChunkDecoder::fuseForInHeads(DecodedChunk* decoded)
+    // A for-in's head (CParser::emitForIn) followed by its list step: the head's Get_Local of __iter
+    // reads a list's element itself and goes straight to the body (fusion::fusedForInList). Needs
+    // the jump targets resolved
+    static void fuseForInHeads(DecodedChunk* decoded)
     {
         using namespace fusion;
 
@@ -1778,7 +1805,9 @@ namespace pg
             LOG_INFO("ChunkDecoder", "Fused " << rewrites << " for-in heads");
     }
 
-    void ChunkDecoder::compactElided(DecodedChunk* decoded)
+    // Takes out what fuseIndexedAccess and fuseLeftOperandsInPlace elided, so it costs no dispatch:
+    // moves the instructions down and everything that points at them
+    static void compactElided(DecodedChunk* decoded)
     {
         using namespace fusion;
 
@@ -1852,7 +1881,7 @@ namespace pg
         LOG_INFO("ChunkDecoder", "Compacted " << (instructionCount - kept) << " elided instructions");
     }
 
-    void ChunkDecoder::resolveConstantPointers(DecodedChunk* decoded, const Chunk& chunk)
+    static void resolveConstantPointers(DecodedChunk* decoded, const Chunk& chunk)
     {
         // For OP_Constant instructions, pre-compute pointer to constant value
         // This eliminates chunk.constants[index] lookup during execution
@@ -1889,7 +1918,7 @@ namespace pg
         }
     }
 
-    void ChunkDecoder::resolveGlobalSlots(DecodedChunk* decoded, const Chunk& chunk, VM* vm)
+    static void resolveGlobalSlots(DecodedChunk* decoded, const Chunk& chunk, VM* vm)
     {
         // The constant-global ops embed the name's constant index. Resolve it
         // once here to a dense VM global slot (stored in operands.dword) so the
@@ -1942,7 +1971,7 @@ namespace pg
         }
     }
 
-    void ChunkDecoder::resolveJumpTargets(DecodedChunk* decoded)
+    static void resolveJumpTargets(DecodedChunk* decoded)
     {
         // For control flow instructions (jumps and loops), resolve the
         // target instruction POINTER. Jump handlers return it straight to

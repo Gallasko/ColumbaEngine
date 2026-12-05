@@ -285,73 +285,10 @@ namespace pg
     class ChunkDecoder
     {
     public:
-        // Main API: decode a bytecode chunk into execution-optimized format
-        // `name` is the function's, for the decoded dump's header
+        // Main API: decode a bytecode chunk into execution-optimized format.
+        // `name` is the function's, for the decoded dump's header. The passes
+        // it runs are in decoded_chunk.cpp, listed in order at decode()
         DecodedChunk* decode(const Chunk& chunk, VM* vm, const std::string& name = std::string());
-
-    private:
-        // Decode a single instruction at given offset, filling the hot
-        // instruction and its cold metadata.
-        void decodeInstruction(
-            const Chunk& chunk,
-            size_t offset,
-            VM* vm,
-            DecodedInstruction& instr,
-            DecodedInstructionMeta& meta,
-            size_t& nextOffset  // Output: where next instruction starts
-        );
-
-        // Decode-time superinstruction fusion: collapses windows of pure
-        // producer/op/consumer instructions into single fused
-        // DecodedInstructions (specialized handlers, NO new opcodes - the
-        // bytecode is untouched). Gated by vm->enableDecodeFusion.
-        void fuseInstructions(DecodedChunk* decoded, const Chunk& chunk);
-
-        // Second fusion sweep: indexed accesses whose target is a plain
-        // local (`v[expr]` read/write) are rewritten so the container handle
-        // is read straight from the slot (borrowed) instead of being pushed,
-        // retained and released around the index expression.
-        void fuseIndexedAccess(DecodedChunk* decoded);
-
-        // Third sweep: a local or a constant pushed before the right-hand side of the op that takes
-        // it (`s + v[i]`, `1.0 / (2 * i + 1)`, `o.f = x`): the push taken out, the op reading it where
-        // it is. Calls may stand between for a constant, or a local no closure of the function takes
-        void fuseLeftOperandsInPlace(DecodedChunk* decoded, const Chunk& chunk, VM* vm);
-
-        // Takes out what fuseIndexedAccess elided, so it costs no dispatch: moves the instructions
-        // down and everything that points at them.
-        void compactElided(DecodedChunk* decoded);
-
-        // Two instructions that follow each other run in one dispatch (fusion::fusedThen): the first
-        // takes a handler that runs both, the second stays as it is. Not while profiling, which
-        // counts each instruction
-        void pairInstructions(DecodedChunk* decoded, VM* vm);
-
-        // `len(x)`, x a local or `t[i]` of locals: the Get_Constant_Global of `len` measures x itself
-        // while the global is the native (fusion::fusedLen). Needs the global slots resolved
-        void fuseLenCalls(DecodedChunk* decoded, VM* vm);
-
-        // `xs[j]`, xs a global and j a local: the Get_Constant_Global reads the element itself while
-        // the global holds a list (fusion::fusedGetIndexGlobal). Needs the global slots resolved
-        void fuseGlobalIndexReads(DecodedChunk* decoded);
-
-        // A for-in's head (CParser::emitForIn) followed by its list step: the head's Get_Local of __iter
-        // reads a list's element itself and goes straight to the body (fusion::fusedForInList). Needs
-        // the jump targets resolved
-        void fuseForInHeads(DecodedChunk* decoded);
-
-        // Build jump target map for control flow
-        void buildJumpTargets(const Chunk& chunk, DecodedChunk* decoded);
-
-        // Optimize: pre-resolve constant pointers
-        void resolveConstantPointers(DecodedChunk* decoded, const Chunk& chunk);
-
-        void resolveJumpTargets(DecodedChunk* decoded);
-
-        // Optimize: pre-resolve constant-global ops to a dense VM global slot
-        // (and the value's constant pointer for set/define). Eliminates the
-        // per-access string copy + hash. Needs the VM for the slot registry.
-        void resolveGlobalSlots(DecodedChunk* decoded, const Chunk& chunk, VM* vm);
     };
 
     // Where each decoded chunk is dumped when its decoding ends (null: nowhere). Debug output: the

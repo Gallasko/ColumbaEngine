@@ -13,7 +13,7 @@ namespace pg
 namespace fusion
 {
     // ------------------------------------------------------------------
-    // Indexed-access fusion handlers (see ChunkDecoder::fuseIndexedAccess).
+    // Indexed-access fusion handlers (see fuseIndexedAccess, decoded_chunk.cpp).
     // The container handle comes BORROWED from a local slot: the slot's own
     // reference keeps it alive for the handler's duration, so the original
     // retain (at Get_Local) and release (inside Get/Set_Index) pair - plus
