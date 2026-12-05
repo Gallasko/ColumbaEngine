@@ -1238,169 +1238,212 @@ namespace pg
                  << instructionCount << " -> " << decoded->instructions.size() << " instructions)");
     }
 
-    // Second fusion sweep, over the already-fused stream: indexed accesses
-    // whose TARGET is a plain local.
-    //
-    //   Get_Local v; <pure index expr>; Get_Index        -> nop; expr; FUSED_GetIndex(L,S)
-    //   Get_Local v; Get_Local i; Get_Index              -> nop; nop; FUSED_GetIndex(L,L)
-    //   Get_Local v; <pure exprs>; Set_Index; Pop        -> nop; exprs; FUSED_SetIndex(L,S,S); nop
-    //
-    // The container handle is then read straight from the slot (BORROWED -
-    // the slot's reference keeps it alive), eliminating a retain/release
-    // pair, the handle's push/pop round-trip and a dispatch per access.
-    //
-    // Unlike fuseInstructions' contiguous windows, the producer and the
-    // index op are separated by the index expression, so matching walks a
-    // conservative stack-depth simulation: only instructions with a known
-    // effect (whitelisted plain ops, or fused ops that recorded pops/pushes
-    // at fusion time) may sit in between, and none of them may dig below the
-    // handle's stack position. Anything else - calls, branches, stores,
-    // unknown effects, or a branch target landing inside the window - bails.
-    // Elided instructions are only marked here, keeping instruction indices
-    // and resolved branch pointers stable for the sweep; compactElided takes
-    // them out once it is done.
-    static void fuseIndexedAccess(DecodedChunk* decoded)
+    namespace
     {
-        using namespace fusion;
-
-        const size_t instructionCount = decoded->instructions.size();
-        if (instructionCount < 2)
-            return;
-
-        std::vector<DecodedInstruction>&     instructions = decoded->instructions;
-        std::vector<DecodedInstructionMeta>& metas = decoded->meta;
-
-        // Branch targets: entering a window anywhere but its head would skip
-        // the elided producer.
-        const BranchTargets branchTargets(*decoded);
-        auto isTarget = [&](size_t idx) { return branchTargets.contains(idx); };
-
-        size_t rewrites = 0;
-
-        for (size_t i = 0; i + 1 < instructionCount; ++i)
+        // Instruction `index` runs `handler`, named `name` by the profiler. Its operands, window and
+        // stack effect are the caller's to set
+        void rewriteHandler(DecodedChunk* decoded, size_t index, OpDecodedHandler handler, const std::string* name)
         {
-            // A plain, un-fused Get_Local producer.
-            if (isWindow(metas[i]))
-                continue;
-            if (not hasOwnHandler(instructions[i], &op_get_local_decoded))
-                continue;
+            decoded->instructions[index].decodedHandler = handler;
+            decoded->meta[index].rewritten = true;
+            decoded->meta[index].fusedName = name;
+        }
 
-            const uint8_t slot = instructions[i].operands.byte;
-            int depth = 0; // group depth above the handle's stack position
+        // Instruction `index` does nothing: a fused handler after it does its work. compactElided
+        // takes it out
+        void elide(DecodedChunk* decoded, size_t index, const char* name)
+        {
+            rewriteHandler(decoded, index, &fusion::elidedInstruction, fusion::internFusionName(name));
+        }
 
-            for (size_t j = i + 1; j < instructionCount and (j - i) <= kIndexedAccessScanLimit; ++j)
+        // Walks from the value pushed at `producer` towards the op that takes it, following how many
+        // values stand above it (`depth`). `visit(j, depth)` is asked first at each instruction and
+        // ends the walk by returning true. The walk stops at a branch target (entering there would
+        // skip what the producer did), past `limit` instructions, at anything of unknown effect under
+        // `policy`, and at anything that would take the value or dig below it
+        template <typename Visit>
+        void scanAboveOperand(const DecodedChunk& decoded, const BranchTargets& branchTargets, size_t producer,
+                              size_t limit, CallPolicy policy, Visit visit)
+        {
+            int depth = 0;
+
+            for (size_t j = producer + 1; j < decoded.instructions.size() and (j - producer) <= limit; ++j)
             {
-                if (isTarget(j))
-                    break;
+                if (branchTargets.contains(j))
+                    return;
 
-                const bool plain = not isWindow(metas[j]);
-                const OpCode op = static_cast<OpCode>(metas[j].originalOpcode);
+                if (visit(j, depth))
+                    return;
 
-                // Read access: the handle sits just below the index.
-                if (plain and op == OpCode::OP_Get_Index and depth == 1
-                    and hasOwnHandler(instructions[j], &op_get_index_decoded))
-                {
-                    // The index is a local right there: neither goes through the stack
-                    if (j == i + 2 and not isWindow(metas[i + 1]) and hasOwnHandler(instructions[i + 1], &op_get_local_decoded))
-                    {
-                        instructions[j].decodedHandler = &fusedGetIndexLocal<Src::Local>;
-                        metas[j].rewritten = true;
-                        IndexOperands::setIndex(instructions[j], instructions[i + 1].operands.byte);
-                        instructions[i + 1].decodedHandler = &elidedInstruction;
-                        metas[i + 1].rewritten = true;
-                        metas[i + 1].fusedName = internFusionName(kElidedProducerName);
-                        metas[j].fusedName = internFusionName("FUSED_GetIndex(L,L)");
-                    }
-                    else
-                    {
-                        instructions[j].decodedHandler = &fusedGetIndexLocal<Src::Stack>;
-                        metas[j].rewritten = true;
-                        metas[j].fusedName = internFusionName("FUSED_GetIndex(L,S)");
-                    }
-
-                    IndexOperands::setTarget(instructions[j], slot);
-                    instructions[i].decodedHandler = &elidedInstruction;
-                    metas[i].rewritten = true;
-                    metas[i].fusedName = internFusionName(kElidedProducerName);
-                    ++rewrites;
-                    break;
-                }
-
-                // Write access: handle below index + value; the generic
-                // Set_Index leaves the handle on the stack for the trailing
-                // Pop - both are absorbed by the fused form. A Pop merged with
-                // those of the locals that follow comes off their count.
-                const bool setIndex = plain and op == OpCode::OP_Set_Index and depth == 2
-                    and hasOwnHandler(instructions[j], &op_set_index_decoded)
-                    and j + 1 < instructionCount and not isTarget(j + 1);
-
-                const bool lonePop = setIndex and not isWindow(metas[j + 1])
-                    and static_cast<OpCode>(metas[j + 1].originalOpcode) == OpCode::OP_Pop;
-
-                uint8_t* popCount = nullptr;
-
-                if (setIndex and hasOwnHandler(instructions[j + 1], &op_pop_n_decoded))
-                    popCount = &instructions[j + 1].operands.byte;
-                else if (setIndex and (instructions[j + 1].decodedHandler == &fusedPopIncrDecrLocal<true>
-                                       or instructions[j + 1].decodedHandler == &fusedPopIncrDecrLocal<false>))
-                    popCount = &instructions[j + 1].operands.indexed.byte2;
-
-                if (lonePop or (popCount != nullptr and *popCount >= 2))
-                {
-                    instructions[j].decodedHandler = &fusedSetIndexLocal;
-                    metas[j].rewritten = true;
-                    IndexOperands::setTarget(instructions[j], slot);
-                    metas[j].fusedName = internFusionName("FUSED_SetIndex(L,S,S)");
-
-                    if (lonePop)
-                    {
-                        instructions[j + 1].decodedHandler = &elidedInstruction;
-                        metas[j + 1].rewritten = true;
-                        metas[j + 1].fusedName = internFusionName("ELIDED_Pop");
-                    }
-                    else
-                        *popCount -= 1;
-
-                    instructions[i].decodedHandler = &elidedInstruction;
-                    metas[i].rewritten = true;
-                    metas[i].fusedName = internFusionName(kElidedProducerName);
-                    ++rewrites;
-                    break;
-                }
-
-                const StackEffect effect = stackEffect(*decoded, j, CallPolicy::IndexExpression);
+                const StackEffect effect = stackEffect(decoded, j, policy);
                 if (not effect.known)
-                    break;
+                    return;
                 if (depth < static_cast<int>(effect.pops))
-                    break; // would consume the handle (or dig below it)
+                    return; // would take the value (or dig below it)
                 depth += static_cast<int>(effect.pushes) - static_cast<int>(effect.pops);
             }
+        }
+
+        // `v[...]` read at j, v the local whose Get_Local is at `container`: the index op reads v from
+        // its slot. An index that is a local right before the op is read from its slot too
+        bool tryFuseGetIndex(DecodedChunk* decoded, size_t container, size_t j, int depth)
+        {
+            using namespace fusion;
+
+            std::vector<DecodedInstruction>& instructions = decoded->instructions;
+            const std::vector<DecodedInstructionMeta>& metas = decoded->meta;
+
+            // The container sits just below the index
+            if (isWindow(metas[j]) or static_cast<OpCode>(metas[j].originalOpcode) != OpCode::OP_Get_Index
+                or depth != 1 or not hasOwnHandler(instructions[j], &op_get_index_decoded))
+                return false;
+
+            const size_t index = container + 1;
+
+            if (j == index + 1 and not isWindow(metas[index]) and hasOwnHandler(instructions[index], &op_get_local_decoded))
+            {
+                // The index is a local right there: neither goes through the stack
+                rewriteHandler(decoded, j, &fusedGetIndexLocal<Src::Local>, internFusionName("FUSED_GetIndex(L,L)"));
+                IndexOperands::setIndex(instructions[j], instructions[index].operands.byte);
+                elide(decoded, index, kElidedProducerName);
+            }
+            else
+                rewriteHandler(decoded, j, &fusedGetIndexLocal<Src::Stack>, internFusionName("FUSED_GetIndex(L,S)"));
+
+            IndexOperands::setTarget(instructions[j], instructions[container].operands.byte);
+            elide(decoded, container, kElidedProducerName);
+            return true;
+        }
+
+        // `v[...] = x;` written at j, v the local whose Get_Local is at `container`: the Set_Index
+        // reads v from its slot, and the Pop after it, which dropped v, goes. A Pop merged with those
+        // of the locals that follow (a PopN, or one fused with a loop's step) comes off their count
+        bool tryFuseSetIndex(DecodedChunk* decoded, const BranchTargets& branchTargets, size_t container, size_t j,
+                             int depth)
+        {
+            using namespace fusion;
+
+            std::vector<DecodedInstruction>& instructions = decoded->instructions;
+            const std::vector<DecodedInstructionMeta>& metas = decoded->meta;
+
+            // The container sits below the index and the value; the generic Set_Index leaves it on
+            // the stack for the Pop after it
+            if (isWindow(metas[j]) or static_cast<OpCode>(metas[j].originalOpcode) != OpCode::OP_Set_Index
+                or depth != 2 or not hasOwnHandler(instructions[j], &op_set_index_decoded)
+                or j + 1 >= instructions.size() or branchTargets.contains(j + 1))
+                return false;
+
+            DecodedInstruction& pop = instructions[j + 1];
+            const bool lonePop = not isWindow(metas[j + 1])
+                and static_cast<OpCode>(metas[j + 1].originalOpcode) == OpCode::OP_Pop;
+            const bool popN = hasOwnHandler(pop, &op_pop_n_decoded);
+            const bool popThenStep = pop.decodedHandler == &fusedPopIncrDecrLocal<true>
+                                  or pop.decodedHandler == &fusedPopIncrDecrLocal<false>;
+            const uint8_t popCount = popN ? pop.operands.byte : popThenStep ? PopIncrDecrOperands::popCount(pop) : 0;
+
+            if (not lonePop and popCount < 2)
+                return false;
+
+            rewriteHandler(decoded, j, &fusedSetIndexLocal, internFusionName("FUSED_SetIndex(L,S,S)"));
+            IndexOperands::setTarget(instructions[j], instructions[container].operands.byte);
+
+            if (lonePop)
+                elide(decoded, j + 1, "ELIDED_Pop");
+            else if (popN)
+                pop.operands.byte -= 1;
+            else
+                PopIncrDecrOperands::setPopCount(pop, popCount - 1);
+
+            elide(decoded, container, kElidedProducerName);
+            return true;
+        }
+
+        // Indexed accesses whose container is a plain local:
+        //
+        //   Get_Local v; <pure index expr>; Get_Index        -> nop; expr; FUSED_GetIndex(L,S)
+        //   Get_Local v; Get_Local i; Get_Index              -> nop; nop; FUSED_GetIndex(L,L)
+        //   Get_Local v; <pure exprs>; Set_Index; Pop        -> nop; exprs; FUSED_SetIndex(L,S,S); nop
+        //
+        // The container handle is then read straight from the slot (BORROWED - the slot's reference
+        // keeps it alive), eliminating a retain/release pair, the handle's push/pop round-trip and a
+        // dispatch per access.
+        //
+        // Unlike fuseInstructions' contiguous windows, the producer and the index op are separated by
+        // the index expression, so matching walks a conservative stack-depth simulation
+        // (scanAboveOperand): only instructions with a known effect (whitelisted plain ops, or fused
+        // ops that recorded pops/pushes at fusion time) may sit in between, and none of them may dig
+        // below the handle's stack position. Anything else - calls, branches, stores, unknown effects,
+        // or a branch target landing inside the window - bails.
+        size_t fuseLocalTargetIndexing(DecodedChunk* decoded, const BranchTargets& branchTargets)
+        {
+            const std::vector<DecodedInstruction>&     instructions = decoded->instructions;
+            const std::vector<DecodedInstructionMeta>& metas        = decoded->meta;
+            size_t rewrites = 0;
+
+            for (size_t i = 0; i + 1 < instructions.size(); ++i)
+            {
+                // A plain, un-fused Get_Local producer
+                if (isWindow(metas[i]) or not hasOwnHandler(instructions[i], &op_get_local_decoded))
+                    continue;
+
+                scanAboveOperand(*decoded, branchTargets, i, kIndexedAccessScanLimit, CallPolicy::IndexExpression,
+                    [&](size_t j, int depth) {
+                        if (not tryFuseGetIndex(decoded, i, j, depth) and not tryFuseSetIndex(decoded, branchTargets, i, j, depth))
+                            return false;
+
+                        ++rewrites;
+                        return true;
+                    });
+            }
+
+            return rewrites;
         }
 
         // What is left: an index that is a local, on a target that is not (the row of `t[a][i]`).
         //   Get_Local i; Get_Index -> nop; FUSED_GetIndex(S,L)
         // A branch landing on the Get_Local lands on the fused read, which does its work too; none
         // may land between the two
-        for (size_t i = 0; i + 1 < instructionCount; ++i)
+        size_t fuseLocalIndexReads(DecodedChunk* decoded, const BranchTargets& branchTargets)
         {
-            if (isWindow(metas[i]) or not hasOwnHandler(instructions[i], &op_get_local_decoded))
-                continue;
+            using namespace fusion;
 
-            const size_t j = i + 1;
+            std::vector<DecodedInstruction>&           instructions = decoded->instructions;
+            const std::vector<DecodedInstructionMeta>& metas        = decoded->meta;
+            size_t rewrites = 0;
 
-            if (isWindow(metas[j]) or not hasOwnHandler(instructions[j], &op_get_index_decoded) or isTarget(j))
-                continue;
+            for (size_t i = 0; i + 1 < instructions.size(); ++i)
+            {
+                if (isWindow(metas[i]) or not hasOwnHandler(instructions[i], &op_get_local_decoded))
+                    continue;
 
-            instructions[j].decodedHandler = &fusedGetIndexByLocal;
-            metas[j].rewritten = true;
-            IndexByLocalOperands::setIndex(instructions[j], instructions[i].operands.byte);
-            metas[j].fusedName = internFusionName("FUSED_GetIndex(S,L)");
+                const size_t j = i + 1;
 
-            instructions[i].decodedHandler = &elidedInstruction;
-            metas[i].rewritten = true;
-            metas[i].fusedName = internFusionName(kElidedProducerName);
-            ++rewrites;
+                if (isWindow(metas[j]) or not hasOwnHandler(instructions[j], &op_get_index_decoded) or branchTargets.contains(j))
+                    continue;
+
+                rewriteHandler(decoded, j, &fusedGetIndexByLocal, internFusionName("FUSED_GetIndex(S,L)"));
+                IndexByLocalOperands::setIndex(instructions[j], instructions[i].operands.byte);
+                elide(decoded, i, kElidedProducerName);
+                ++rewrites;
+            }
+
+            return rewrites;
         }
+    }
+
+    // Second fusion sweep, over the already-fused stream: indexed accesses whose container
+    // (fuseLocalTargetIndexing) or, on what is left, whose index (fuseLocalIndexReads) is a plain
+    // local. Elided instructions are only marked here, keeping instruction indices and resolved
+    // branch pointers stable for the sweep; compactElided takes them out once it is done.
+    static void fuseIndexedAccess(DecodedChunk* decoded)
+    {
+        if (decoded->instructions.size() < 2)
+            return;
+
+        const BranchTargets branchTargets(*decoded);
+
+        size_t rewrites = fuseLocalTargetIndexing(decoded, branchTargets);
+        rewrites += fuseLocalIndexReads(decoded, branchTargets);
 
         if (rewrites > 0)
             LOG_INFO("ChunkDecoder", "Fused " << rewrites << " local indexed accesses");
