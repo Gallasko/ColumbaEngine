@@ -24,15 +24,16 @@
 //   fusedGetIndexByLocal                   index        -           -            -
 //   fusedSetIndexLocal                     target       -           -            -
 //   fusedGetPropertyLocal                  target       -           -            -           propertyCache
-//   fusedGetPropertyLocalCmp<Op>           target       -           -            -           propertyCache
+//   fusedGetPropertyLocalCmp<Op>           target       -           -            -           propertyCache; the next instruction's jumpTargetPtr
 //   fusedSetPropertyLocal                  name index** target      -            -           propertyCache
 //   fusedGetIndex2Locals                   target       index       -            -           the next instruction's byte1 is the second index
 //   fusedGetIndexLocalsProperty            target       index       -            -           the next instruction's propertyCache
-//   fusedGetIndexLocalsCmpConst<Op>        target       index       -            -           the next instruction's constantPtr
+//   fusedGetIndexLocalsCmpConst<Op>        target       index       -            -           the next instruction's constantPtr and relative target (byte3, byte4)
 //   fusedForInList                         iterator     counter     size         list        the next instruction's jumpTargetPtr
-//   fusedLocalJumpIfFalse                  operands.byte = slot of the tested local
+//   fusedLocalJumpIfFalse                  operands.byte = slot of the tested local; the next instruction's jumpTargetPtr
 //   fusedTableAtLocals                     operands.byte = list slot; the next instruction's operands.byte = position slot
-//   fusedLen<Row>                          operands.dword = global slot of the callee; the next instruction's operands.byte = argument slot
+//   fusedLen<false>                        operands.dword = global slot of the callee; the next instruction's operands.byte = argument slot
+//   fusedLen<true>                         operands.dword = global slot of the callee; the next instruction's byte1 = target, byte2 = index (IndexOperands)
 //   fusedGetIndexGlobal                    operands.dword = global slot of the list; the next instruction's byte1 = index slot
 //
 //   *  the signed 16-bit relative branch target of a branch whose union pointer holds a constant

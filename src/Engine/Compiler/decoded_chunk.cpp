@@ -839,7 +839,7 @@ namespace pg
                 }
             }
 
-            // C) producer(Local) unary - `!flag` / `-newInstructions` over a local
+            // C) producer(Local) unary - `!flag` / `-x` over a local
             if (windowLen == 0 and firstProducer == Producer::Local and i + 1 < instructionCount)
             {
                 const UnOp op = classifyUnary(metas[i + 1].originalOpcode);
