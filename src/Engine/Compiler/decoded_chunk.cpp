@@ -9,6 +9,7 @@
 #include <array>
 #include <ostream>
 #include <map>
+#include <optional>
 #include <unordered_set>
 #include <cstdint>
 
@@ -611,35 +612,62 @@ namespace pg
         }
     }
 
-    static void fuseInstructions(DecodedChunk* decoded, const Chunk& chunk)
+    namespace
     {
-        using namespace fusion;
+        // What fuseInstructions matches its windows in. `instructions` is the array being fused: a
+        // store whose Pop went into a PopN lowers that PopN's count in place, which the matchers
+        // read when they reach it (they never write)
+        struct FusionInput
+        {
+            const std::vector<DecodedInstruction>& instructions;
+            const std::vector<DecodedInstructionMeta>& metas;
+            const OffsetIndex& jumpTargets;
+            const BranchTargets& branchTargets;
+            const Chunk& chunk;
 
-        const size_t instructionCount = decoded->instructions.size();
-        if (instructionCount < 2)
-            return;
+            size_t count() const { return instructions.size(); }
 
-        // Not const: a store whose Pop went into a PopN has that PopN's count lowered in place (see Emit)
-        std::vector<DecodedInstruction>&           instructions = decoded->instructions;
-        const std::vector<DecodedInstructionMeta>& metas        = decoded->meta;
+            uint8_t opcode(size_t index) const { return metas[index].originalOpcode; }
 
-        // 1. The branch targets: a jump landing INSIDE a window (anywhere but its head) forbids fusion.
-        const BranchTargets branchTargets(*decoded);
-        auto isTarget = [&](size_t idx) { return branchTargets.contains(idx); };
-        // Window [head, head+len) is safe iff no member but the head is a
-        // branch target.
-        auto windowSafe = [&](size_t head, size_t len) {
-            for (size_t k = 1; k < len; ++k)
-                if (isTarget(head + k))
-                    return false;
-            return true;
+            bool is(size_t index, OpCode op) const { return opcode(index) == static_cast<uint8_t>(op); }
+
+            // Window [head, head + length) may fuse: a jump landing on any member but its head would
+            // skip what the fusion took out
+            bool windowSafe(size_t head, size_t length) const
+            {
+                for (size_t k = 1; k < length; ++k)
+                    if (branchTargets.contains(head + k))
+                        return false;
+
+                return true;
+            }
         };
 
-        // Builds the fused instruction for (op, A, B, sink). Returns false
-        // when the combination must not fuse (selection rules, const bounds).
-        auto buildBinary = [&](BinOp op, const SrcDesc& a, const SrcDesc& b, Sink sink,
-                               uint8_t dstSlot, DecodedInstruction& out) -> bool
+        // A fused conditional branch's target, as a bytecode offset: resolved once the compacted
+        // arrays are final (resolveFusedBranches). `relative`: a Const operand holds the union
+        // pointer, so the target is kept as a 16-bit instruction offset in the operand bytes
+        struct FusedBranchTarget { size_t offset; bool relative; };
+
+        // What a window shape matched: the one instruction its window becomes
+        struct FusedWindow
         {
+            DecodedInstruction instruction{};
+            size_t length = 0;                        // Instructions merged
+            const std::string* name = nullptr;        // The profiler's name for it
+            uint8_t pops = kUnknownStackEffect;       // Its stack effect, read by the later sweeps
+            uint8_t pushes = kUnknownStackEffect;     // (kUnknownStackEffect: a scan barrier)
+            size_t reducedPopN = 0;                   // StoreConsumer::popN of the store taken
+            std::optional<FusedBranchTarget> branch;  // A fused conditional branch's target
+        };
+
+        // The fused instruction for (op, a, b, sink), the result stored in `destination` for a
+        // StoreAndPop sink. False when the combination must not fuse (selection rules, a constant
+        // index past the chunk's)
+        bool buildBinary(fusion::BinOp op, const SrcDesc& a, const SrcDesc& b, fusion::Sink sink, uint8_t destination,
+                         const Chunk& chunk, DecodedInstruction& out)
+        {
+            using namespace fusion;
+
             OpDecodedHandler handler = selectFusedBinary(op, a.kind, b.kind, sink);
             if (handler == nullptr)
                 return false;
@@ -648,30 +676,31 @@ namespace pg
             out.decodedHandler = handler;
             BinaryOperands::setA(out, a.slotOrLiteral);
             BinaryOperands::setB(out, b.slotOrLiteral);
-            BinaryOperands::setDestination(out, dstSlot);
+            BinaryOperands::setDestination(out, destination);
 
             const SrcDesc* constSrc = (a.kind == Src::Const) ? &a
                                     : (b.kind == Src::Const) ? &b : nullptr;
             if (constSrc != nullptr and not resolveConstSource(*constSrc, chunk, out.constantPtr))
                 return false;
             return true;
-        };
+        }
 
-        // In-place compound assignment: when the store destination is also a
-        // Local source (`x = x <op> operand`, or `x = operand <op> x` for a
-        // commutative op), collapse to a single read-modify-write handler that
-        // updates the slot in place. A commutative op with an ordered case (add
-        // on strings) takes a swapped handler that keeps the operand on the left
-        // for that case only. `outB` reports the operand source used
-        // (for the profiler name). Returns false when no in-place form applies.
-        auto buildCompound = [&](BinOp op, const SrcDesc& a, const SrcDesc& b,
-                                 uint8_t dstSlot, DecodedInstruction& out, Src& outB) -> bool
+        // In-place compound assignment: when the store destination is also a Local source
+        // (`x = x <op> operand`, or `x = operand <op> x` for a commutative op), a single
+        // read-modify-write handler that updates the slot in place. A commutative op with an
+        // ordered case (add on strings) takes a swapped handler that keeps the operand on the left
+        // for that case only. `outB` reports the operand source used (for the profiler name).
+        // False when no in-place form applies
+        bool buildCompound(fusion::BinOp op, const SrcDesc& a, const SrcDesc& b, uint8_t destination,
+                           const Chunk& chunk, DecodedInstruction& out, fusion::Src& outB)
         {
+            using namespace fusion;
+
             const SrcDesc* other = nullptr; // the operand that is not the destination (byte2 / const)
             bool swapped = false; // other is the left operand in the source
-            if (a.kind == Src::Local and a.slotOrLiteral == dstSlot)
+            if (a.kind == Src::Local and a.slotOrLiteral == destination)
                 other = &b;
-            else if (isCommutative(op) and b.kind == Src::Local and b.slotOrLiteral == dstSlot)
+            else if (isCommutative(op) and b.kind == Src::Local and b.slotOrLiteral == destination)
             {
                 other = &a;
                 swapped = true;
@@ -685,418 +714,525 @@ namespace pg
 
             out = DecodedInstruction{};
             out.decodedHandler = handler;
-            LocalCompoundOperands::setSlot(out, dstSlot);
+            LocalCompoundOperands::setSlot(out, destination);
             LocalCompoundOperands::setOperand(out, other->slotOrLiteral);
             if (other->kind == Src::Const and not resolveConstSource(*other, chunk, out.constantPtr))
                 return false;
             outB = other->kind;
             return true;
+        }
+
+        // A store consumer is either the fused OP_Set_Local_Pop (still read from .pgc files written
+        // before decode-time fusion) or the plain OP_Set_Local + OP_Pop pair the compiler emits.
+        // That Pop may have merged with those of the locals a body ends on: the store then takes one
+        // off the PopN that stays (`popN`: its index, 0 for none). A jump landing on it comes with
+        // all of it to pop, so it is left whole.
+        struct StoreConsumer { bool found = false; uint8_t dst = 0; size_t len = 0; size_t popN = 0; };
+
+        StoreConsumer storeConsumerAt(const FusionInput& in, size_t index)
+        {
+            using namespace fusion;
+
+            if (index >= in.count())
+                return {};
+            if (isSetLocalPop(in.opcode(index)))
+                return {true, in.instructions[index].operands.byte, 1};
+            if (index + 1 < in.count()
+                and in.is(index, OpCode::OP_Set_Local)
+                and in.is(index + 1, OpCode::OP_Pop))
+                return {true, in.instructions[index].operands.byte, 2};
+            if (index + 1 < in.count()
+                and in.is(index, OpCode::OP_Set_Local)
+                and in.is(index + 1, OpCode::OP_PopN)
+                and in.instructions[index + 1].operands.byte >= 2
+                and not in.branchTargets.contains(index + 1))
+                return {true, in.instructions[index].operands.byte, 1, index + 1};
+            return {};
+        }
+
+        uint8_t stackSrcCount(fusion::Src a, fusion::Src b)
+        {
+            using namespace fusion;
+
+            return static_cast<uint8_t>((a == Src::Stack ? 1 : 0) + (b == Src::Stack ? 1 : 0));
+        }
+
+        // The binary op ends the window's head (instructions i to i + headLength - 1) and a store
+        // takes its result: `x = a <op> b`, in place when x is an operand
+        bool matchStoreSink(const FusionInput& in, size_t i, fusion::BinOp op, const SrcDesc& a, const SrcDesc& b,
+                            size_t headLength, FusedWindow& out)
+        {
+            using namespace fusion;
+
+            const StoreConsumer store = storeConsumerAt(in, i + headLength);
+            if (not store.found or not in.windowSafe(i, headLength + store.len))
+                return false;
+
+            Src compoundB;
+            if (buildCompound(op, a, b, store.dst, in.chunk, out.instruction, compoundB))
+            {
+                out.name = compoundFusionName(op, compoundB);
+                out.pops = (compoundB == Src::Stack) ? 1 : 0;
+            }
+            else if (buildBinary(op, a, b, Sink::StoreAndPop, store.dst, in.chunk, out.instruction))
+            {
+                out.name = fusionName(op, a.kind, b.kind, Sink::StoreAndPop);
+                out.pops = stackSrcCount(a.kind, b.kind);
+            }
+            else
+                return false;
+
+            out.length = headLength + store.len;
+            out.pushes = 0;
+            out.reducedPopN = store.popN;
+            return true;
+        }
+
+        // The binary op is a compare and a popping conditional jump follows it: the compare branches
+        // itself. The true variant (the loop-rotation bottom test) branches backward, which
+        // branchTargetOffsetOf already resolved
+        bool matchBranchSink(const FusionInput& in, size_t i, fusion::BinOp op, const SrcDesc& a, const SrcDesc& b,
+                             size_t headLength, FusedWindow& out)
+        {
+            using namespace fusion;
+
+            const size_t after = i + headLength;
+            if (after >= in.count())
+                return false;
+
+            const bool branchIfFalse = isPoppingCondBranch(in.opcode(after));
+            const bool branchIfTrue = isPoppingTrueCondBranch(in.opcode(after));
+            size_t targetOffset = 0;
+
+            if (not (branchIfFalse or branchIfTrue)
+                or not in.windowSafe(i, headLength + 1)
+                or not branchTargetOffsetOf(in.instructions[after], in.metas[after], targetOffset))
+                return false;
+
+            // A Const operand forces a relative-offset branch target (constantPtr owns the union
+            // pointer), so only fuse when the target is within int16 range. The pre-fusion distance
+            // (old indices, measured from the window head i) is a safe upper bound on |distance|
+            // for both forward and backward branches - fusion only shrinks the gap. Non-Const
+            // branches use the pointer (no limit).
+            const bool relative = (a.kind == Src::Const or b.kind == Src::Const);
+            if (relative)
+            {
+                const uint32_t target = in.jumpTargets.at(targetOffset);
+                const ptrdiff_t distance = (target == OffsetIndex::none)
+                    ? PTRDIFF_MAX
+                    : static_cast<ptrdiff_t>(target) - static_cast<ptrdiff_t>(i);
+                if (distance < INT16_MIN or distance > INT16_MAX)
+                    return false;
+            }
+
+            const Sink sink = branchIfTrue ? Sink::BranchIfTrue : Sink::BranchIfFalse;
+            if (not buildBinary(op, a, b, sink, 0, in.chunk, out.instruction))
+                return false;
+
+            out.length = headLength + 1;
+            out.name = fusionName(op, a.kind, b.kind, sink);
+            out.branch = FusedBranchTarget{targetOffset, relative};
+            return true;
+        }
+
+        // Nothing takes the binary op's result: it is pushed. A lone op (headLength 1) is its own
+        // base handler already
+        bool matchPushSink(const FusionInput& in, size_t i, fusion::BinOp op, const SrcDesc& a, const SrcDesc& b,
+                           size_t headLength, FusedWindow& out)
+        {
+            using namespace fusion;
+
+            if (headLength < 2 or not in.windowSafe(i, headLength)
+                or not buildBinary(op, a, b, Sink::Push, 0, in.chunk, out.instruction))
+                return false;
+
+            out.length = headLength;
+            out.name = fusionName(op, a.kind, b.kind, Sink::Push);
+            out.pops = stackSrcCount(a.kind, b.kind);
+            out.pushes = 1;
+            return true;
+        }
+
+        // Shared by every binary shape: the op on sources a and b ends the window's head
+        // (headLength instructions from i), then what takes its result: a store, else a popping
+        // conditional branch, else a plain push
+        bool matchBinaryWindow(const FusionInput& in, size_t i, fusion::BinOp op, const SrcDesc& a, const SrcDesc& b,
+                               size_t headLength, FusedWindow& out)
+        {
+            return matchStoreSink(in, i, op, a, b, headLength, out)
+                or matchBranchSink(in, i, op, a, b, headLength, out)
+                or matchPushSink(in, i, op, a, b, headLength, out);
+        }
+
+        // A) producer producer binop [consumer]
+        bool matchProducerProducerBinary(const FusionInput& in, size_t i, FusedWindow& out)
+        {
+            using namespace fusion;
+
+            if (i + 2 >= in.count())
+                return false;
+
+            const Producer firstProducer = classifyProducer(in.opcode(i));
+            const Producer secondProducer = classifyProducer(in.opcode(i + 1));
+            const BinOp op = classifyBinary(in.opcode(i + 2));
+            if (firstProducer == Producer::NotAProducer or secondProducer == Producer::NotAProducer or op == BinOp::None)
+                return false;
+
+            SrcDesc a, b;
+            producerToSrc(in.instructions[i], firstProducer, a);
+            producerToSrc(in.instructions[i + 1], secondProducer, b);
+            return matchBinaryWindow(in, i, op, a, b, 3, out);
+        }
+
+        // B) producer binop [consumer]  (deeper operand stays on the stack)
+        bool matchProducerBinary(const FusionInput& in, size_t i, FusedWindow& out)
+        {
+            using namespace fusion;
+
+            if (i + 1 >= in.count())
+                return false;
+
+            const Producer producer = classifyProducer(in.opcode(i));
+            const BinOp op = classifyBinary(in.opcode(i + 1));
+            if (producer == Producer::NotAProducer or op == BinOp::None)
+                return false;
+
+            SrcDesc a; // Src::Stack
+            SrcDesc b;
+            producerToSrc(in.instructions[i], producer, b);
+            return matchBinaryWindow(in, i, op, a, b, 2, out);
+        }
+
+        // C) Get_Local unary - `!flag` / `-x` over a local
+        bool matchLocalUnary(const FusionInput& in, size_t i, FusedWindow& out)
+        {
+            using namespace fusion;
+
+            if (i + 1 >= in.count() or not in.is(i, OpCode::OP_Get_Local))
+                return false;
+
+            const UnOp op = classifyUnary(in.opcode(i + 1));
+            if (op == UnOp::None or not in.windowSafe(i, 2))
+                return false;
+
+            out.instruction.decodedHandler = selectFusedUnary(op);
+            LocalOperands::setSlot(out.instruction, in.instructions[i].operands.byte);
+            out.length = 2;
+            out.pops = 0;
+            out.pushes = 1;
+            out.name = internFusionName(op == UnOp::Not ? "FUSED_Not(L)->Push" : "FUSED_Negate(L)->Push");
+            return true;
+        }
+
+        // A source a prefused op holds in an operand byte: a constant's index, else a slot or literal
+        SrcDesc embeddedSource(fusion::Src kind, uint8_t operand)
+        {
+            using namespace fusion;
+
+            SrcDesc src;
+            src.kind = kind;
+
+            if (kind == Src::Const)
+                src.constIndex = operand;
+            else
+                src.slotOrLiteral = operand;
+
+            return src;
+        }
+
+        // D) OP_AddLL / OP_LessLL etc. + consumer: these are still read from .pgc files written
+        //    before decode-time fusion; their trailing store or branch is fused again (headLength 1:
+        //    alone the op is fused already, a consumer must follow)
+        bool matchPrefusedBinary(const FusionInput& in, size_t i, FusedWindow& out)
+        {
+            using namespace fusion;
+
+            BinOp op;
+            Src aKind, bKind;
+            if (i + 1 >= in.count() or not classifyPrefusedBinary(in.opcode(i), op, aKind, bKind))
+                return false;
+
+            const SrcDesc a = embeddedSource(aKind, in.instructions[i].operands.indexed.byte1);
+            const SrcDesc b = embeddedSource(bKind, in.instructions[i].operands.indexed.byte2);
+            return matchBinaryWindow(in, i, op, a, b, 1, out);
+        }
+
+        // E) binop + consumer (both operands from the stack)
+        bool matchStackBinary(const FusionInput& in, size_t i, FusedWindow& out)
+        {
+            using namespace fusion;
+
+            const BinOp op = classifyBinary(in.opcode(i));
+            if (op == BinOp::None)
+                return false;
+
+            const SrcDesc a, b; // both Src::Stack
+            return matchBinaryWindow(in, i, op, a, b, 1, out);
+        }
+
+        // F) Set_Local + Pop -> op_set_local_pop_decoded; the Set_Local alone when its Pop merged
+        //    into a PopN
+        bool matchSetLocalPop(const FusionInput& in, size_t i, FusedWindow& out)
+        {
+            using namespace fusion;
+
+            if (not in.is(i, OpCode::OP_Set_Local))
+                return false;
+
+            const StoreConsumer store = storeConsumerAt(in, i);
+            if (not store.found or not in.windowSafe(i, store.len))
+                return false;
+
+            out.instruction.decodedHandler = op_set_local_pop_decoded;
+            out.instruction.operands.byte = in.instructions[i].operands.byte;
+            out.length = store.len;
+            out.pops = 1;
+            out.pushes = 0;
+            out.reducedPopN = store.popN;
+            out.name = internFusionName("FUSED_SetLocalPop");
+            return true;
+        }
+
+        // G) Short_Int slot + Post_Incr/Decr_Local -> the local stepped in place
+        //    (IncrementOptimization's statement form: the slot index goes through the stack)
+        bool matchLocalStep(const FusionInput& in, size_t i, FusedWindow& out)
+        {
+            using namespace fusion;
+
+            if (i + 1 >= in.count() or not in.is(i, OpCode::OP_Short_Int) or not in.windowSafe(i, 2))
+                return false;
+
+            const bool increment = in.is(i + 1, OpCode::OP_Post_Incr_Local);
+            const bool decrement = in.is(i + 1, OpCode::OP_Post_Decr_Local);
+            if (not increment and not decrement)
+                return false;
+
+            out.instruction.decodedHandler = increment ? &fusedIncrDecrLocal<true> : &fusedIncrDecrLocal<false>;
+            LocalOperands::setSlot(out.instruction, in.instructions[i].operands.byte);
+            out.length = 2;
+            out.pops = 0;
+            out.pushes = 0;
+            out.name = internFusionName(increment ? "FUSED_IncrLocal" : "FUSED_DecrLocal");
+            return true;
+        }
+
+        // H) Pop or PopN + the step G fuses. A `continue` lands on the step, after popping for
+        //    itself: windowSafe then keeps them apart. A Pop right after a Set_Index is the one
+        //    fuseIndexedAccess absorbs (of a PopN, it takes one off the count). The release can run
+        //    anything a Pop can: a barrier for that sweep, as the Pop is (its effect stays unknown).
+        bool matchPopThenStep(const FusionInput& in, size_t i, FusedWindow& out)
+        {
+            using namespace fusion;
+
+            if (i + 2 >= in.count())
+                return false;
+
+            const bool plainPop = in.is(i, OpCode::OP_Pop);
+            const bool popN = in.is(i, OpCode::OP_PopN);
+            if (not (popN or plainPop)
+                or (plainPop and i > 0 and in.is(i - 1, OpCode::OP_Set_Index))
+                or not in.is(i + 1, OpCode::OP_Short_Int)
+                or not in.windowSafe(i, 3))
+                return false;
+
+            const bool increment = in.is(i + 2, OpCode::OP_Post_Incr_Local);
+            const bool decrement = in.is(i + 2, OpCode::OP_Post_Decr_Local);
+            if (not increment and not decrement)
+                return false;
+
+            out.instruction.decodedHandler = increment ? &fusedPopIncrDecrLocal<true> : &fusedPopIncrDecrLocal<false>;
+            PopIncrDecrOperands::setSlot(out.instruction, in.instructions[i + 1].operands.byte);
+            PopIncrDecrOperands::setPopCount(out.instruction, popN ? in.instructions[i].operands.byte : 1);
+            out.length = 3;
+            out.name = internFusionName(increment ? "FUSED_Pop+IncrLocal" : "FUSED_Pop+DecrLocal");
+            return true;
+        }
+
+        // I) Get_Local + Get_Property -> a read of the field through the slot. Its effect stays
+        //    unknown: __get may run, fuseIndexedAccess must stop here.
+        bool matchLocalPropertyRead(const FusionInput& in, size_t i, FusedWindow& out)
+        {
+            using namespace fusion;
+
+            if (i + 1 >= in.count()
+                or not in.is(i, OpCode::OP_Get_Local)
+                or not in.is(i + 1, OpCode::OP_Get_Property)
+                or not in.windowSafe(i, 2))
+                return false;
+
+            out.instruction.decodedHandler = &fusedGetPropertyLocal;
+            out.instruction.propertyCache = in.instructions[i + 1].propertyCache;
+            GetPropertyLocalOperands::setTarget(out.instruction, in.instructions[i].operands.byte);
+            out.length = 2;
+            out.name = internFusionName("FUSED_GetProperty(L)");
+            return true;
+        }
+
+        // A window shape: true when it matches at i, `out` then holding the fused instruction.
+        // `out` starts empty
+        using WindowMatcher = bool (*)(const FusionInput& in, size_t i, FusedWindow& out);
+
+        // The window shapes, longest head first: the first that matches at an index wins
+        constexpr WindowMatcher kWindowMatchers[] = {
+            matchProducerProducerBinary,  // A
+            matchProducerBinary,          // B
+            matchLocalUnary,              // C
+            matchPrefusedBinary,          // D
+            matchStackBinary,             // E
+            matchSetLocalPop,             // F
+            matchLocalStep,               // G
+            matchPopThenStep,             // H
+            matchLocalPropertyRead        // I
         };
 
-        // A store consumer is either the fused OP_Set_Local_Pop (still read
-        // from .pgc files written before decode-time fusion) or the plain
-        // OP_Set_Local + OP_Pop pair the compiler emits. That Pop may have
-        // merged with those of the locals a body ends on: the store then
-        // takes one off the PopN that stays (`popN`: its index, 0 for none). A
-        // jump landing on it comes with all of it to pop, so it is left whole.
-        struct StoreConsumer { bool found = false; uint8_t dst = 0; size_t len = 0; size_t popN = 0; };
-        auto storeConsumerAt = [&](size_t idx) -> StoreConsumer {
-            if (idx >= instructionCount)
-                return {};
-            if (isSetLocalPop(metas[idx].originalOpcode))
-                return {true, instructions[idx].operands.byte, 1};
-            if (idx + 1 < instructionCount
-                and metas[idx].originalOpcode == static_cast<uint8_t>(OpCode::OP_Set_Local)
-                and metas[idx + 1].originalOpcode == static_cast<uint8_t>(OpCode::OP_Pop))
-                return {true, instructions[idx].operands.byte, 2};
-            if (idx + 1 < instructionCount
-                and metas[idx].originalOpcode == static_cast<uint8_t>(OpCode::OP_Set_Local)
-                and metas[idx + 1].originalOpcode == static_cast<uint8_t>(OpCode::OP_PopN)
-                and instructions[idx + 1].operands.byte >= 2
-                and not isTarget(idx + 1))
-                return {true, instructions[idx].operands.byte, 1, idx + 1};
-            return {};
-        };
+        // The first window shape that matches at i. What a shape that did not match wrote is not kept
+        bool matchWindow(const FusionInput& in, size_t i, FusedWindow& out)
+        {
+            for (WindowMatcher match : kWindowMatchers)
+            {
+                out = FusedWindow{};
+
+                if (match(in, i, out))
+                    return true;
+            }
+
+            return false;
+        }
+
+        // A fused branch at newIndex in the compacted array, and its target
+        struct BranchFixup { size_t newIndex; FusedBranchTarget target; };
+
+        // The offset -> index table remapped to the compacted array: the offsets of a window's
+        // members map to its head, which also keeps findInstructionIndex / the nested-resume path
+        // coherent
+        void remapJumpTargets(OffsetIndex& jumpTargets, const std::vector<size_t>& oldToNew)
+        {
+            for (auto& index : jumpTargets.indexOf)
+            {
+                if (index != OffsetIndex::none)
+                    index = static_cast<uint32_t>(oldToNew[index]);
+            }
+        }
+
+        // Each fused branch pointed at its target, now that the array is final. The branch's opcode
+        // and operands are fused away, so later passes cannot recover the target: its index is
+        // recorded in fusedBranchTargets
+        void resolveFusedBranches(DecodedChunk* decoded, const std::vector<BranchFixup>& fixups)
+        {
+            using namespace fusion;
+
+            for (const auto& fixup : fixups)
+            {
+                decoded->fusedBranches.push_back({fixup.newIndex, fixup.target.relative});
+
+                DecodedInstruction& branchInstruction = decoded->instructions[fixup.newIndex];
+                const uint32_t target = decoded->jumpTargets.at(fixup.target.offset);
+                if (target == OffsetIndex::none)
+                {
+                    LOG_ERROR("ChunkDecoder", "Unresolved fused branch target (offset "
+                              << fixup.target.offset << ") - falling back to "
+                              << (fixup.target.relative ? "fall-through" : "instruction 0"));
+                    if (fixup.target.relative)
+                    {
+                        setRelativeTarget(branchInstruction, 1); // &instr + 1 (fall through)
+                    }
+                    else
+                        branchInstruction.jumpTargetPtr = decoded->instructions.data();
+                    continue;
+                }
+
+                if (fixup.target.relative)
+                {
+                    // Const operand: constantPtr owns the union pointer, so store the target as a
+                    // signed 16-bit relative instruction offset in operand bytes 3/4 (range
+                    // guaranteed at fusion time). The separate operand union leaves constantPtr
+                    // untouched.
+                    const ptrdiff_t rel = static_cast<ptrdiff_t>(target)
+                                        - static_cast<ptrdiff_t>(fixup.newIndex);
+                    setRelativeTarget(branchInstruction, static_cast<int16_t>(rel));
+                }
+                else
+                {
+                    branchInstruction.jumpTargetPtr = decoded->instructions.data() + target;
+                }
+
+                decoded->fusedBranchTargets.push_back(target);
+            }
+        }
+    }
+
+    // The first fusion sweep: at each index, the first window shape that matches (kWindowMatchers)
+    // becomes one instruction. Then the array is compacted, the offset -> index table remapped and
+    // the fused branches pointed at their targets
+    static void fuseInstructions(DecodedChunk* decoded, const Chunk& chunk)
+    {
+        const size_t instructionCount = decoded->instructions.size();
+        if (instructionCount < 2)
+            return;
+
+        // Not const: a store whose Pop went into a PopN has that PopN's count lowered in place
+        std::vector<DecodedInstruction>&           instructions = decoded->instructions;
+        const std::vector<DecodedInstructionMeta>& metas        = decoded->meta;
+
+        const BranchTargets branchTargets(*decoded);
+        const FusionInput in{instructions, metas, decoded->jumpTargets, branchTargets, chunk};
 
         std::vector<DecodedInstruction>     newInstructions;
         std::vector<DecodedInstructionMeta> newMetas;
         newInstructions.reserve(instructionCount);
         newMetas.reserve(instructionCount);
         std::vector<size_t> oldToNew(instructionCount, 0);
-
-        // Fused conditional branches record their target OFFSET here; it is
-        // resolved once the compacted arrays are final. `relative` branches
-        // (a Const operand occupies the union pointer) store a 16-bit relative
-        // instruction offset in the operand bytes instead of a jumpTargetPtr.
-        struct BranchFixup { size_t newIndex; size_t targetOffset; bool relative; };
         std::vector<BranchFixup> branchFixups;
 
         size_t fusedWindows = 0;
         size_t i = 0;
         while (i < instructionCount)
         {
-            DecodedInstruction fused{};
-            size_t windowLen = 0;
-            bool   hasBranch = false;
-            bool   branchRelative = false;
-            size_t branchTarget = 0;
-            const std::string* fusedName = nullptr;
-            // Stack effect of the fused instruction, consumed by the
-            // indexed-access sweep. kUnknownStackEffect = unknown (scan barrier).
-            uint8_t windowPops = kUnknownStackEffect;
-            uint8_t windowPushes = kUnknownStackEffect;
-            size_t  reducedPopN = 0; // StoreConsumer::popN of the store taken
+            FusedWindow window;
 
-            auto stackSrcCount = [](Src a, Src b) -> uint8_t {
-                return static_cast<uint8_t>((a == Src::Stack ? 1 : 0)
-                                          + (b == Src::Stack ? 1 : 0));
-            };
-
-            // Shared tail for every binary-op shape: given the sources and
-            // the index right after the op, try store consumer, then popping
-            // conditional branch, then plain push. headLen = instructions up
-            // to and including the binary op.
-            auto tryBinary = [&](BinOp op, const SrcDesc& a, const SrcDesc& b,
-                                 size_t headLen) -> bool
-            {
-                const size_t after = i + headLen;
-
-                const StoreConsumer storeConsumer = storeConsumerAt(after);
-                if (storeConsumer.found and windowSafe(i, headLen + storeConsumer.len))
-                {
-                    Src compoundB;
-                    if (buildCompound(op, a, b, storeConsumer.dst, fused, compoundB))
-                    {
-                        windowLen = headLen + storeConsumer.len;
-                        fusedName = compoundFusionName(op, compoundB);
-                        windowPops = (compoundB == Src::Stack) ? 1 : 0;
-                        windowPushes = 0;
-                        reducedPopN = storeConsumer.popN;
-                        return true;
-                    }
-                    if (buildBinary(op, a, b, Sink::StoreAndPop, storeConsumer.dst, fused))
-                    {
-                        windowLen = headLen + storeConsumer.len;
-                        fusedName = fusionName(op, a.kind, b.kind, Sink::StoreAndPop);
-                        windowPops = stackSrcCount(a.kind, b.kind);
-                        windowPushes = 0;
-                        reducedPopN = storeConsumer.popN;
-                        return true;
-                    }
-                }
-
-                const bool afterFalseBranch =
-                    after < instructionCount and isPoppingCondBranch(metas[after].originalOpcode);
-                const bool afterTrueBranch =
-                    after < instructionCount and isPoppingTrueCondBranch(metas[after].originalOpcode);
-
-                if ((afterFalseBranch or afterTrueBranch)
-                    and windowSafe(i, headLen + 1)
-                    and branchTargetOffsetOf(instructions[after], metas[after], branchTarget))
-                {
-                    // The true variant (loop-rotation bottom test) branches
-                    // BACKWARD; branchTargetOffsetOf already resolved that.
-                    const Sink branchSink = afterTrueBranch ? Sink::BranchIfTrue
-                                                            : Sink::BranchIfFalse;
-
-                    // A Const operand forces a relative-offset branch target
-                    // (constantPtr owns the union pointer), so only fuse when
-                    // the target is within int16 range. The pre-fusion distance
-                    // (old indices, measured from the window head i) is a safe
-                    // upper bound on |distance| for both forward and backward
-                    // branches - fusion only shrinks the gap. Non-Const branches
-                    // use the pointer (no limit).
-                    const bool usesConst = (a.kind == Src::Const or b.kind == Src::Const);
-                    bool encodable = true;
-                    if (usesConst)
-                    {
-                        const uint32_t target = decoded->jumpTargets.at(branchTarget);
-                        const ptrdiff_t rel = (target == OffsetIndex::none)
-                            ? PTRDIFF_MAX
-                            : static_cast<ptrdiff_t>(target) - static_cast<ptrdiff_t>(i);
-                        encodable = (rel >= INT16_MIN and rel <= INT16_MAX);
-                    }
-
-                    if (encodable
-                        and buildBinary(op, a, b, branchSink, 0, fused))
-                    {
-                        windowLen = headLen + 1;
-                        hasBranch = true;
-                        branchRelative = usesConst;
-                        fusedName = fusionName(op, a.kind, b.kind, branchSink);
-                        return true;
-                    }
-                }
-
-                if (headLen >= 2 and windowSafe(i, headLen)
-                    and buildBinary(op, a, b, Sink::Push, 0, fused))
-                {
-                    windowLen = headLen;
-                    fusedName = fusionName(op, a.kind, b.kind, Sink::Push);
-                    windowPops = stackSrcCount(a.kind, b.kind);
-                    windowPushes = 1;
-                    return true;
-                }
-                return false;
-            };
-
-            const Producer firstProducer = classifyProducer(metas[i].originalOpcode);
-
-            // --- Window shapes, longest head first --------------------------
-            // A) producer producer binop [consumer]
-            if (firstProducer != Producer::NotAProducer and i + 2 < instructionCount)
-            {
-                const Producer secondProducer = classifyProducer(metas[i + 1].originalOpcode);
-                const BinOp    op = classifyBinary(metas[i + 2].originalOpcode);
-                if (secondProducer != Producer::NotAProducer and op != BinOp::None)
-                {
-                    SrcDesc a, b;
-                    producerToSrc(instructions[i], firstProducer, a);
-                    producerToSrc(instructions[i + 1], secondProducer, b);
-                    tryBinary(op, a, b, 3);
-                }
-            }
-
-            // B) producer binop [consumer]  (deeper operand stays on the stack)
-            if (windowLen == 0 and firstProducer != Producer::NotAProducer and i + 1 < instructionCount)
-            {
-                const BinOp op = classifyBinary(metas[i + 1].originalOpcode);
-                if (op != BinOp::None)
-                {
-                    SrcDesc a; // Src::Stack
-                    SrcDesc b;
-                    producerToSrc(instructions[i], firstProducer, b);
-                    tryBinary(op, a, b, 2);
-                }
-            }
-
-            // C) producer(Local) unary - `!flag` / `-x` over a local
-            if (windowLen == 0 and firstProducer == Producer::Local and i + 1 < instructionCount)
-            {
-                const UnOp op = classifyUnary(metas[i + 1].originalOpcode);
-                if (op != UnOp::None and windowSafe(i, 2))
-                {
-                    fused = DecodedInstruction{};
-                    fused.decodedHandler = selectFusedUnary(op);
-                    LocalOperands::setSlot(fused, instructions[i].operands.byte);
-                    windowLen = 2;
-                    windowPops = 0;
-                    windowPushes = 1;
-                    fusedName = internFusionName(op == UnOp::Not ? "FUSED_Not(L)->Push"
-                                                                 : "FUSED_Negate(L)->Push");
-                }
-            }
-
-            // D) OP_AddLL / OP_LessLL etc. + consumer: these are still read from
-            //    .pgc files written before decode-time fusion; fuse the trailing store/branch again
-            if (windowLen == 0 and i + 1 < instructionCount)
-            {
-                BinOp op; Src la, lb;
-                if (classifyPrefusedBinary(metas[i].originalOpcode, op, la, lb))
-                {
-                    SrcDesc a, b;
-                    a.kind = la;
-                    b.kind = lb;
-                    if (la == Src::Const) a.constIndex = instructions[i].operands.indexed.byte1;
-                    else                  a.slotOrLiteral    = instructions[i].operands.indexed.byte1;
-                    if (lb == Src::Const) b.constIndex = instructions[i].operands.indexed.byte2;
-                    else                  b.slotOrLiteral    = instructions[i].operands.indexed.byte2;
-
-                    // headLen 1 = the OP_AddLL-style op itself; only fuse if a
-                    // consumer follows (alone it's already fused).
-                    tryBinary(op, a, b, 1);
-                }
-            }
-
-            // E) binop + consumer (both operands from the stack)
-            if (windowLen == 0)
-            {
-                const BinOp op = classifyBinary(metas[i].originalOpcode);
-                if (op != BinOp::None)
-                {
-                    SrcDesc a, b; // both Src::Stack by default
-                    tryBinary(op, a, b, 1);
-                }
-            }
-
-            // F) bare Set_Local + Pop -> the existing op_set_local_pop_decoded
-            //    handler (replaces the removed SetLocalPopFusion bytecode pass),
-            //    the Set_Local alone when its Pop merged into a PopN
-            if (windowLen == 0 and metas[i].originalOpcode == static_cast<uint8_t>(OpCode::OP_Set_Local))
-            {
-                const StoreConsumer storeConsumer = storeConsumerAt(i);
-
-                if (storeConsumer.found and windowSafe(i, storeConsumer.len))
-                {
-                    fused = DecodedInstruction{};
-                    fused.decodedHandler = op_set_local_pop_decoded;
-                    fused.operands.byte = instructions[i].operands.byte;
-                    windowLen = storeConsumer.len;
-                    windowPops = 1;
-                    windowPushes = 0;
-                    reducedPopN = storeConsumer.popN;
-                    fusedName = internFusionName("FUSED_SetLocalPop");
-                }
-            }
-
-            // G) Short_Int slot + Post_Incr/Decr_Local -> fused in-place local
-            //    increment (IncrementOptimization's statement form: the slot
-            //    index round-trips through the stack today)
-            if (windowLen == 0 and i + 1 < instructionCount
-                and metas[i].originalOpcode == static_cast<uint8_t>(OpCode::OP_Short_Int)
-                and windowSafe(i, 2))
-            {
-                const uint8_t next = metas[i + 1].originalOpcode;
-                const bool incr = (next == static_cast<uint8_t>(OpCode::OP_Post_Incr_Local));
-                const bool decr = (next == static_cast<uint8_t>(OpCode::OP_Post_Decr_Local));
-                if (incr or decr)
-                {
-                    fused = DecodedInstruction{};
-                    fused.decodedHandler = incr ? &fusedIncrDecrLocal<true>
-                                                : &fusedIncrDecrLocal<false>;
-                    LocalOperands::setSlot(fused, instructions[i].operands.byte);
-                    windowLen = 2;
-                    windowPops = 0;
-                    windowPushes = 0;
-                    fusedName = internFusionName(incr ? "FUSED_IncrLocal"
-                                                      : "FUSED_DecrLocal");
-                }
-            }
-
-            // H) Pop or PopN + the increment G fuses. A `continue` lands on the
-            //    increment, after popping for itself: windowSafe then keeps them
-            //    apart. A Pop right after a Set_Index is the one fuseIndexedAccess
-            //    absorbs (of a PopN, it takes one off the count). The release can
-            //    run anything a Pop can: a barrier for that sweep, as the Pop is.
-            const bool plainPop = metas[i].originalOpcode == static_cast<uint8_t>(OpCode::OP_Pop);
-            const bool popN = metas[i].originalOpcode == static_cast<uint8_t>(OpCode::OP_PopN);
-            if (windowLen == 0 and i + 2 < instructionCount and (popN or plainPop)
-                and not (plainPop and i > 0 and metas[i - 1].originalOpcode == static_cast<uint8_t>(OpCode::OP_Set_Index))
-                and metas[i + 1].originalOpcode == static_cast<uint8_t>(OpCode::OP_Short_Int)
-                and windowSafe(i, 3))
-            {
-                const uint8_t next = metas[i + 2].originalOpcode;
-                const bool incr = (next == static_cast<uint8_t>(OpCode::OP_Post_Incr_Local));
-                const bool decr = (next == static_cast<uint8_t>(OpCode::OP_Post_Decr_Local));
-                if (incr or decr)
-                {
-                    fused = DecodedInstruction{};
-                    fused.decodedHandler = incr ? &fusedPopIncrDecrLocal<true>
-                                                : &fusedPopIncrDecrLocal<false>;
-                    PopIncrDecrOperands::setSlot(fused, instructions[i + 1].operands.byte);
-                    PopIncrDecrOperands::setPopCount(fused, popN ? instructions[i].operands.byte : 1);
-                    windowLen = 3;
-                    fusedName = internFusionName(incr ? "FUSED_Pop+IncrLocal"
-                                                      : "FUSED_Pop+DecrLocal");
-                }
-            }
-
-            // I) Get_Local + Get_Property -> a read of the field through the slot.
-            //    Its effect stays unknown: __get may run, the indexed sweep must
-            //    stop here.
-            if (windowLen == 0 and firstProducer == Producer::Local and i + 1 < instructionCount
-                and metas[i + 1].originalOpcode == static_cast<uint8_t>(OpCode::OP_Get_Property)
-                and windowSafe(i, 2))
-            {
-                fused = DecodedInstruction{};
-                fused.decodedHandler = &fusedGetPropertyLocal;
-                fused.propertyCache = instructions[i + 1].propertyCache;
-                GetPropertyLocalOperands::setTarget(fused, instructions[i].operands.byte);
-                windowLen = 2;
-                fusedName = internFusionName("FUSED_GetProperty(L)");
-            }
-
-            // --- Emit -------------------------------------------------------
-            // (a store whose Pop is in a PopN: one instruction, the Set_Local alone)
-            if (windowLen >= 2 or reducedPopN != 0)
-            {
-                // Not reached yet: it is read from `instructions` with its new count
-                if (reducedPopN != 0)
-                    decoded->instructions[reducedPopN].operands.byte -= 1;
-
-                const size_t newIdx = newInstructions.size();
-                for (size_t k = 0; k < windowLen; ++k)
-                    oldToNew[i + k] = newIdx;
-
-                DecodedInstructionMeta m = metas[i]; // head's offset/line/opcode
-                m.replacedCount = static_cast<uint8_t>(windowLen);
-                m.rewritten   = true;
-                m.fusedName   = fusedName;
-                m.stackPops   = windowPops;
-                m.stackPushes = windowPushes;
-
-                if (hasBranch)
-                    branchFixups.push_back({newIdx, branchTarget, branchRelative});
-
-                newInstructions.push_back(fused);
-                newMetas.push_back(m);
-                fusedWindows++;
-                i += windowLen;
-            }
-            else
+            if (not matchWindow(in, i, window))
             {
                 oldToNew[i] = newInstructions.size();
                 newInstructions.push_back(instructions[i]);
                 newMetas.push_back(metas[i]);
                 ++i;
+                continue;
             }
+
+            // (a store whose Pop is in a PopN: one instruction, the Set_Local alone.) Not reached
+            // yet: that PopN is read from `instructions` with its new count
+            if (window.reducedPopN != 0)
+                instructions[window.reducedPopN].operands.byte -= 1;
+
+            const size_t newIndex = newInstructions.size();
+            for (size_t k = 0; k < window.length; ++k)
+                oldToNew[i + k] = newIndex;
+
+            DecodedInstructionMeta meta = metas[i]; // head's offset/line/opcode
+            meta.replacedCount = static_cast<uint8_t>(window.length);
+            meta.rewritten     = true;
+            meta.fusedName     = window.name;
+            meta.stackPops     = window.pops;
+            meta.stackPushes   = window.pushes;
+
+            if (window.branch)
+                branchFixups.push_back({newIndex, *window.branch});
+
+            newInstructions.push_back(window.instruction);
+            newMetas.push_back(meta);
+            fusedWindows++;
+            i += window.length;
         }
 
         if (fusedWindows == 0)
             return;
 
-        // 2. Remap the offset -> index table to the compacted array (offsets
-        // of fused-away members map to their window head, which also keeps
-        // findInstructionIndex / the nested-resume path coherent).
-        for (auto& index : decoded->jumpTargets.indexOf)
-        {
-            if (index != OffsetIndex::none)
-                index = static_cast<uint32_t>(oldToNew[index]);
-        }
+        remapJumpTargets(decoded->jumpTargets, oldToNew);
 
         decoded->instructions = std::move(newInstructions);
         decoded->meta         = std::move(newMetas);
 
-        // 3. Resolve fused branch targets now that the array is final.
-        for (const auto& fixup : branchFixups)
-        {
-            decoded->fusedBranches.push_back({fixup.newIndex, fixup.relative});
-
-            DecodedInstruction& branchInstruction = decoded->instructions[fixup.newIndex];
-            const uint32_t target = decoded->jumpTargets.at(fixup.targetOffset);
-            if (target == OffsetIndex::none)
-            {
-                LOG_ERROR("ChunkDecoder", "Unresolved fused branch target (offset "
-                          << fixup.targetOffset << ") - falling back to "
-                          << (fixup.relative ? "fall-through" : "instruction 0"));
-                if (fixup.relative)
-                {
-                    setRelativeTarget(branchInstruction, 1); // &instr + 1 (fall through)
-                }
-                else
-                    branchInstruction.jumpTargetPtr = decoded->instructions.data();
-                continue;
-            }
-
-            if (fixup.relative)
-            {
-                // Const operand: constantPtr owns the union pointer, so store
-                // the target as a signed 16-bit relative instruction offset in
-                // operand bytes 3/4 (range guaranteed at fusion time). The
-                // separate operand union leaves constantPtr untouched.
-                const ptrdiff_t rel = static_cast<ptrdiff_t>(target)
-                                    - static_cast<ptrdiff_t>(fixup.newIndex);
-                setRelativeTarget(branchInstruction, static_cast<int16_t>(rel));
-            }
-            else
-            {
-                branchInstruction.jumpTargetPtr = decoded->instructions.data() + target;
-            }
-
-            // The branch's opcode/operands are fused away, so later passes
-            // can't recover this target - record the index explicitly.
-            decoded->fusedBranchTargets.push_back(target);
-        }
+        resolveFusedBranches(decoded, branchFixups);
 
         LOG_INFO("ChunkDecoder", "Fused " << fusedWindows << " windows ("
                  << instructionCount << " -> " << decoded->instructions.size() << " instructions)");
