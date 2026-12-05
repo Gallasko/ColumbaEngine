@@ -107,8 +107,8 @@ namespace pg
 
     void dumpDecodedChunk(const DecodedChunk& decoded, const std::string& name, std::ostream& out)
     {
-        const std::vector<DecodedInstruction>& instructions = decoded.instructions;
-        const std::vector<DecodedInstructionMeta>& metas = decoded.meta;
+        const std::vector<DecodedInstruction>&     instructions = decoded.instructions;
+        const std::vector<DecodedInstructionMeta>& metas        = decoded.meta;
         static const char* const hex = "0123456789abcdef";
 
         out << "== decoded " << (name.empty() ? "<script>" : name) << " (" << instructions.size() << " instructions) ==\n";
@@ -440,9 +440,9 @@ namespace pg
         // the stack / an OP_AddLL-style fused op's embedded operand).
         struct SrcDesc
         {
-            fusion::Src kind = fusion::Src::Stack;
-            uint8_t     slotOrLiteral = 0;     // slot index or short-int literal
-            uint32_t    constIndex = 0;  // when kind == Const
+            fusion::Src kind          = fusion::Src::Stack;
+            uint8_t     slotOrLiteral = 0;  // slot index or short-int literal
+            uint32_t    constIndex    = 0;  // when kind == Const
         };
 
         bool producerToSrc(const DecodedInstruction& instr, fusion::Producer p, SrcDesc& out)
@@ -1290,8 +1290,8 @@ namespace pg
         {
             using namespace fusion;
 
-            std::vector<DecodedInstruction>& instructions = decoded->instructions;
-            const std::vector<DecodedInstructionMeta>& metas = decoded->meta;
+            std::vector<DecodedInstruction>&           instructions = decoded->instructions;
+            const std::vector<DecodedInstructionMeta>& metas        = decoded->meta;
 
             // The container sits just below the index
             if (isWindow(metas[j]) or static_cast<OpCode>(metas[j].originalOpcode) != OpCode::OP_Get_Index
@@ -1323,8 +1323,8 @@ namespace pg
         {
             using namespace fusion;
 
-            std::vector<DecodedInstruction>& instructions = decoded->instructions;
-            const std::vector<DecodedInstructionMeta>& metas = decoded->meta;
+            std::vector<DecodedInstruction>&           instructions = decoded->instructions;
+            const std::vector<DecodedInstructionMeta>& metas        = decoded->meta;
 
             // The container sits below the index and the value; the generic Set_Index leaves it on
             // the stack for the Pop after it
@@ -1827,8 +1827,8 @@ namespace pg
     {
         using namespace fusion;
 
-        std::vector<DecodedInstruction>& instructions = decoded->instructions;
-        std::vector<DecodedInstructionMeta>& metas = decoded->meta;
+        const std::vector<DecodedInstruction>&     instructions = decoded->instructions;
+        const std::vector<DecodedInstructionMeta>& metas        = decoded->meta;
         const PairRules& rules = pairRules();
         const TripleRules& triples = tripleRules();
 
@@ -1866,8 +1866,8 @@ namespace pg
     {
         using namespace fusion;
 
-        std::vector<DecodedInstruction>& instructions = decoded->instructions;
-        std::vector<DecodedInstructionMeta>& metas = decoded->meta;
+        const std::vector<DecodedInstruction>&     instructions = decoded->instructions;
+        const std::vector<DecodedInstructionMeta>& metas        = decoded->meta;
         size_t rewrites = 0;
 
         // The argument and the call stay behind it: what jumps or falls to them runs them as they were
@@ -1904,8 +1904,8 @@ namespace pg
     {
         using namespace fusion;
 
-        std::vector<DecodedInstruction>& instructions = decoded->instructions;
-        std::vector<DecodedInstructionMeta>& metas = decoded->meta;
+        const std::vector<DecodedInstruction>&     instructions = decoded->instructions;
+        const std::vector<DecodedInstructionMeta>& metas        = decoded->meta;
         size_t rewrites = 0;
 
         // The read stays behind the global: what jumps or falls to it runs it as it was
@@ -1932,8 +1932,8 @@ namespace pg
     {
         using namespace fusion;
 
-        std::vector<DecodedInstruction>& instructions = decoded->instructions;
-        std::vector<DecodedInstructionMeta>& metas = decoded->meta;
+        std::vector<DecodedInstruction>&           instructions = decoded->instructions;
+        const std::vector<DecodedInstructionMeta>& metas        = decoded->meta;
         size_t rewrites = 0;
 
         const OpDecodedHandler counterTest = &fusedCmpBranchIfFalse<FLess, Src::Local, Src::Local, false>;
@@ -1988,7 +1988,7 @@ namespace pg
         using namespace fusion;
 
         std::vector<DecodedInstruction>&     instructions = decoded->instructions;
-        std::vector<DecodedInstructionMeta>& metas = decoded->meta;
+        std::vector<DecodedInstructionMeta>& metas        = decoded->meta;
 
         const size_t instructionCount = instructions.size();
 
