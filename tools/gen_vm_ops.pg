@@ -45,6 +45,38 @@ fun expandKernels(op)
     return kernels
 }
 
+// A kernel is [typeA, typeB, expr, guard, where]; these read its fields by name.
+fun kernelTypeA(kernel)
+{
+    return kernel[0]
+}
+
+fun kernelTypeB(kernel)
+{
+    return kernel[1]
+}
+
+fun kernelExpr(kernel)
+{
+    return kernel[2]
+}
+
+fun kernelGuard(kernel)
+{
+    return kernel[3]
+}
+
+fun kernelWhere(kernel)
+{
+    return kernel[4]
+}
+
+// True when the kernel's expression or guard calls into the VM ($vm).
+fun needsVm(kernel)
+{
+    return contains(kernelExpr(kernel), "$vm") or contains(kernelGuard(kernel), "$vm")
+}
+
 fun validateOps(ops)
 {
     var seen = {}
@@ -100,9 +132,9 @@ fun validateOps(ops)
                     return false
                 }
             }
-            if (kernel[4] != "inline" and kernel[4] != "helper")
+            if (kernelWhere(kernel) != "inline" and kernelWhere(kernel) != "helper")
             {
-                log("ERROR: op '" + name + "' kernel " + toString(k) + " has invalid `where`: " + kernel[4])
+                log("ERROR: op '" + name + "' kernel " + toString(k) + " has invalid `where`: " + kernelWhere(kernel))
                 return false
             }
         }
@@ -159,10 +191,10 @@ fun substKernel(expr, ta, tb, vm)
 // The `if (...)` condition for a kernel: both type guards + optional guard.
 fun kernelCond(kernel, vm)
 {
-    var cond = typeCond(kernel[0], "a") + " and " + typeCond(kernel[1], "b")
-    if (kernel[3] != "")
+    var cond = typeCond(kernelTypeA(kernel), "a") + " and " + typeCond(kernelTypeB(kernel), "b")
+    if (kernelGuard(kernel) != "")
     {
-        cond += " and (" + substKernel(kernel[3], kernel[0], kernel[1], vm) + ")"
+        cond += " and (" + substKernel(kernelGuard(kernel), kernelTypeA(kernel), kernelTypeB(kernel), vm) + ")"
     }
     return cond
 }
@@ -174,7 +206,7 @@ fun boxResult(op, kernel, expr)
     {
         return "BOOL_VAL(" + expr + ")"
     }
-    if (kernel[0] == "int" and kernel[1] == "int")
+    if (kernelTypeA(kernel) == "int" and kernelTypeB(kernel) == "int")
     {
         return "INT_VAL(" + expr + ")"
     }
@@ -193,7 +225,7 @@ fun kernelsWhere(op, where)
     var kernels = expandKernels(op)
     for (var i = 0; i < len(kernels); i = i + 1)
     {
-        if (where == "all" or kernels[i][4] == where)
+        if (where == "all" or kernelWhere(kernels[i]) == where)
         {
             push(out, kernels[i])
         }
@@ -225,7 +257,7 @@ fun renderApply(op, indent)
     for (var i = 0; i < len(kernels); i = i + 1)
     {
         var kernel = kernels[i]
-        var expr = substKernel(kernel[2], kernel[0], kernel[1], "vm")
+        var expr = substKernel(kernelExpr(kernel), kernelTypeA(kernel), kernelTypeB(kernel), "vm")
         code += indent + "    if (" + kernelCond(kernel, "vm") + ")\n"
         code += indent + "        return " + boxResult(op, kernel, expr) + ";\n"
     }
@@ -249,12 +281,12 @@ fun renderTryApply(op, indent)
     for (var i = 0; i < len(kernels); i = i + 1)
     {
         var kernel = kernels[i]
-        if (contains(kernel[2], "$vm") or contains(kernel[3], "$vm"))
+        if (needsVm(kernel))
         {
             continue
         }
 
-        var expr = substKernel(kernel[2], kernel[0], kernel[1], "vm")
+        var expr = substKernel(kernelExpr(kernel), kernelTypeA(kernel), kernelTypeB(kernel), "vm")
         code += indent + "    if (" + kernelCond(kernel, "vm") + ")\n"
         code += indent + "    {\n"
         code += indent + "        out = " + boxResult(op, kernel, expr) + ";\n"
@@ -278,7 +310,7 @@ fun renderApplyCond(op, indent)
     for (var i = 0; i < len(kernels); i = i + 1)
     {
         var kernel = kernels[i]
-        var expr = substKernel(kernel[2], kernel[0], kernel[1], "vm")
+        var expr = substKernel(kernelExpr(kernel), kernelTypeA(kernel), kernelTypeB(kernel), "vm")
         code += indent + "    if (" + kernelCond(kernel, "vm") + ")\n"
         code += indent + "        return " + expr + ";\n"
     }
@@ -302,12 +334,12 @@ fun renderTryApplyCond(op, indent)
     for (var i = 0; i < len(kernels); i = i + 1)
     {
         var kernel = kernels[i]
-        if (contains(kernel[2], "$vm") or contains(kernel[3], "$vm"))
+        if (needsVm(kernel))
         {
             continue
         }
 
-        var expr = substKernel(kernel[2], kernel[0], kernel[1], "vm")
+        var expr = substKernel(kernelExpr(kernel), kernelTypeA(kernel), kernelTypeB(kernel), "vm")
         code += indent + "    if (" + kernelCond(kernel, "vm") + ")\n"
         code += indent + "    {\n"
         code += indent + "        cond = " + expr + ";\n"
@@ -318,19 +350,28 @@ fun renderTryApplyCond(op, indent)
     code += indent + "    return false;\n"
     code += indent + "}\n"
     code += "\n"
+    code += renderApplyCondSlow(op, indent)
+    return code
+}
+
+// What tryApplyCond leaves: the kernels with the VM, then the helper.
+fun renderApplyCondSlow(op, indent)
+{
+    var code = ""
     code += indent + "// What tryApplyCond leaves: the kernels with the VM, then the helper.\n"
     code += indent + "PG_FUSION_INLINE static bool applyCondSlow(VM* vm, const Value& a, const Value& b)\n"
     code += indent + "{\n"
 
+    var kernels = kernelsWhere(op, "inline")
     for (var i = 0; i < len(kernels); i = i + 1)
     {
         var kernel = kernels[i]
-        if (not (contains(kernel[2], "$vm") or contains(kernel[3], "$vm")))
+        if (not needsVm(kernel))
         {
             continue
         }
 
-        var expr = substKernel(kernel[2], kernel[0], kernel[1], "vm")
+        var expr = substKernel(kernelExpr(kernel), kernelTypeA(kernel), kernelTypeB(kernel), "vm")
         code += indent + "    if (" + kernelCond(kernel, "vm") + ")\n"
         code += indent + "        return " + expr + ";\n"
     }
@@ -643,7 +684,7 @@ fun renderValuesHelpersFile(ops)
         for (var k = 0; k < len(kernels); k = k + 1)
         {
             var kernel = kernels[k]
-            var expr = substKernel(kernel[2], kernel[0], kernel[1], "this")
+            var expr = substKernel(kernelExpr(kernel), kernelTypeA(kernel), kernelTypeB(kernel), "this")
             code += "        if (" + kernelCond(kernel, "this") + ")\n"
             code += "            return " + boxResult(op, kernel, expr) + ";\n"
         }
