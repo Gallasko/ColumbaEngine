@@ -81,10 +81,6 @@ namespace pg
         OpCodeInfo() = default;
         OpCodeInfo(OpDecodedHandler dh, uint8_t f = 0) : decodedHandler(dh), flags(f) {}
 
-        bool isPure() const { return (flags & PURE) != 0; }
-        bool isBatchable() const { return (flags & BATCHABLE) != 0; }
-        bool isConstTime() const { return (flags & CONST_TIME) != 0; }
-        bool noBranch() const { return (flags & NO_BRANCH) != 0; }
     };
 
     // Forward declare VM for helper functions

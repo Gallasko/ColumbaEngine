@@ -158,9 +158,11 @@ namespace pg
         int     lineNumber = -1;     // For error reporting
         uint8_t originalOpcode = 0;  // For debugging/profiling (head opcode when fused)
         uint8_t operandBytes = 0;    // Number of operand bytes
-        uint8_t fusedLength = 0;     // 0 = plain decode; N = this instruction
-                                     // replaces N original instructions (decode-
-                                     // time fusion). Resolvers skip fused entries.
+        uint8_t replacedCount = 0;   // Instructions this one stands for: 0 plain, 1 a
+                                     // Set_Local whose Pop went into a PopN, >= 2 a
+                                     // window. Resolvers skip merged entries.
+        bool    rewritten = false;   // The handler is no longer the opcode's own (set by
+                                     // every pass that changes decodedHandler)
 
         // Stack effect of FUSED instructions, recorded at fusion time and
         // consumed by the indexed-access sweep (fuseIndexedAccess). 0xFF =
@@ -174,6 +176,17 @@ namespace pg
         // for plain instructions, which use opcodeToString(originalOpcode).
         const std::string* fusedName = nullptr;
     };
+
+    // A window of two or more instructions merged into one (a lone rewritten instruction is
+    // marked as one too: fuseDeferredOperands does it so later passes leave it alone)
+    inline bool isWindow(const DecodedInstructionMeta& m) { return m.replacedCount >= 2; }
+
+    // Anything merged: a window, or a store whose Pop went into a PopN. A result of
+    // fuseIndexedAccess still reads as not merged here: its handler changed, nothing was merged
+    inline bool isMerged(const DecodedInstructionMeta& m) { return m.replacedCount != 0; }
+
+    // The instruction still runs the handler this opcode decodes to
+    inline bool hasOwnHandler(const DecodedInstruction& i, OpDecodedHandler h) { return i.decodedHandler == h; }
 
     // ============================================================================
     // DECODED CHUNK - Execution-Optimized Representation

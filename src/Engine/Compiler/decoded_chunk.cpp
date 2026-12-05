@@ -109,7 +109,7 @@ namespace pg
             const bool paired = meta.fusedName != nullptr and meta.fusedName->compare(0, 5, "PAIR(") == 0;
 
             out << i << " off=" << meta.bytecodeOffset << " line=" << meta.lineNumber << " " << decodedName(meta)
-                << " len=" << static_cast<unsigned>(meta.fusedLength)
+                << " len=" << static_cast<unsigned>(meta.replacedCount)
                 << " pops=" << static_cast<unsigned>(meta.stackPops)
                 << " pushes=" << static_cast<unsigned>(meta.stackPushes) << " ops=";
 
@@ -133,7 +133,6 @@ namespace pg
             out << " handler=" << (paired ? "paired" : meta.fusedName != nullptr ? *meta.fusedName : std::string("-")) << "\n";
         }
     }
-
 
     // Synthetic terminator appended by ChunkDecoder::decode when a chunk's
     // last instruction is not OP_Return (possible for hand-crafted or
@@ -856,7 +855,8 @@ namespace pg
                     oldToNew[i + k] = newIdx;
 
                 DecodedInstructionMeta m = im[i]; // head's offset/line/opcode
-                m.fusedLength = static_cast<uint8_t>(windowLen);
+                m.replacedCount = static_cast<uint8_t>(windowLen);
+                m.rewritten   = true;
                 m.fusedName   = fusedName;
                 m.stackPops   = winPops;
                 m.stackPushes = winPushes;
@@ -1006,7 +1006,7 @@ namespace pg
                 pops = 0; pushes = 1;
                 return true;
             }
-            if (im[idx].fusedLength >= 2)
+            if (isWindow(im[idx]))
             {
                 if (im[idx].stackPops == 0xFF or im[idx].stackPushes == 0xFF)
                     return false;
@@ -1043,9 +1043,9 @@ namespace pg
         for (size_t i = 0; i + 1 < n; ++i)
         {
             // A plain, un-fused Get_Local producer.
-            if (im[i].fusedLength >= 2)
+            if (isWindow(im[i]))
                 continue;
-            if (ins[i].decodedHandler != &op_get_local_decoded)
+            if (not hasOwnHandler(ins[i], &op_get_local_decoded))
                 continue;
 
             const uint8_t slot = ins[i].operands.byte;
@@ -1056,30 +1056,34 @@ namespace pg
                 if (isTarget(j))
                     break;
 
-                const bool plain = im[j].fusedLength < 2;
+                const bool plain = not isWindow(im[j]);
                 const OpCode op = static_cast<OpCode>(im[j].originalOpcode);
 
                 // Read access: the handle sits just below the index.
                 if (plain and op == OpCode::OP_Get_Index and depth == 1
-                    and ins[j].decodedHandler == &op_get_index_decoded)
+                    and hasOwnHandler(ins[j], &op_get_index_decoded))
                 {
                     // The index is a local right there: neither goes through the stack
-                    if (j == i + 2 and im[i + 1].fusedLength < 2 and ins[i + 1].decodedHandler == &op_get_local_decoded)
+                    if (j == i + 2 and not isWindow(im[i + 1]) and hasOwnHandler(ins[i + 1], &op_get_local_decoded))
                     {
                         ins[j].decodedHandler = &fusedGetIndexLocals;
+                        im[j].rewritten = true;
                         ins[j].operands.indexed.byte2 = ins[i + 1].operands.byte;
                         ins[i + 1].decodedHandler = &fusedElidedProducer;
+                        im[i + 1].rewritten = true;
                         im[i + 1].fusedName = internFusionName("ELIDED_Producer");
                         im[j].fusedName = internFusionName("FUSED_GetIndex(L,L)");
                     }
                     else
                     {
                         ins[j].decodedHandler = &fusedGetIndexLocal;
+                        im[j].rewritten = true;
                         im[j].fusedName = internFusionName("FUSED_GetIndex(L,S)");
                     }
 
                     ins[j].operands.indexed.byte1 = slot;
                     ins[i].decodedHandler = &fusedElidedProducer;
+                    im[i].rewritten = true;
                     im[i].fusedName = internFusionName("ELIDED_Producer");
                     ++rewrites;
                     break;
@@ -1090,15 +1094,15 @@ namespace pg
                 // Pop - both are absorbed by the fused form. A Pop merged with
                 // those of the locals that follow comes off their count.
                 const bool setIndex = plain and op == OpCode::OP_Set_Index and depth == 2
-                    and ins[j].decodedHandler == &op_set_index_decoded
+                    and hasOwnHandler(ins[j], &op_set_index_decoded)
                     and j + 1 < n and not isTarget(j + 1);
 
-                const bool lonePop = setIndex and im[j + 1].fusedLength < 2
+                const bool lonePop = setIndex and not isWindow(im[j + 1])
                     and static_cast<OpCode>(im[j + 1].originalOpcode) == OpCode::OP_Pop;
 
                 uint8_t* popCount = nullptr;
 
-                if (setIndex and ins[j + 1].decodedHandler == &op_pop_n_decoded)
+                if (setIndex and hasOwnHandler(ins[j + 1], &op_pop_n_decoded))
                     popCount = &ins[j + 1].operands.byte;
                 else if (setIndex and (ins[j + 1].decodedHandler == &fusedPopIncrDecrLocal<true>
                                        or ins[j + 1].decodedHandler == &fusedPopIncrDecrLocal<false>))
@@ -1107,18 +1111,21 @@ namespace pg
                 if (lonePop or (popCount != nullptr and *popCount >= 2))
                 {
                     ins[j].decodedHandler = &fusedSetIndexLocal;
+                    im[j].rewritten = true;
                     ins[j].operands.indexed.byte1 = slot;
                     im[j].fusedName = internFusionName("FUSED_SetIndex(L,S,S)");
 
                     if (lonePop)
                     {
                         ins[j + 1].decodedHandler = &fusedElidedProducer;
+                        im[j + 1].rewritten = true;
                         im[j + 1].fusedName = internFusionName("ELIDED_Pop");
                     }
                     else
                         *popCount -= 1;
 
                     ins[i].decodedHandler = &fusedElidedProducer;
+                    im[i].rewritten = true;
                     im[i].fusedName = internFusionName("ELIDED_Producer");
                     ++rewrites;
                     break;
@@ -1139,19 +1146,21 @@ namespace pg
         // may land between the two
         for (size_t i = 0; i + 1 < n; ++i)
         {
-            if (im[i].fusedLength >= 2 or ins[i].decodedHandler != &op_get_local_decoded)
+            if (isWindow(im[i]) or not hasOwnHandler(ins[i], &op_get_local_decoded))
                 continue;
 
             const size_t j = i + 1;
 
-            if (im[j].fusedLength >= 2 or ins[j].decodedHandler != &op_get_index_decoded or isTarget(j))
+            if (isWindow(im[j]) or not hasOwnHandler(ins[j], &op_get_index_decoded) or isTarget(j))
                 continue;
 
             ins[j].decodedHandler = &fusedGetIndexByLocal;
+            im[j].rewritten = true;
             ins[j].operands.indexed.byte1 = ins[i].operands.byte;
             im[j].fusedName = internFusionName("FUSED_GetIndex(S,L)");
 
             ins[i].decodedHandler = &fusedElidedProducer;
+            im[i].rewritten = true;
             im[i].fusedName = internFusionName("ELIDED_Producer");
             ++rewrites;
         }
@@ -1186,7 +1195,7 @@ namespace pg
         std::vector<DecodedInstructionMeta>& im  = decoded->meta;
 
         auto opcodeOf = [&](size_t idx) { return static_cast<OpCode>(im[idx].originalOpcode); };
-        auto plainAt = [&](size_t idx) { return im[idx].fusedLength < 2; };
+        auto plainAt = [&](size_t idx) { return not isWindow(im[idx]); };
 
         // The locals a closure of this function takes: read from each OP_Closure's upvalue pairs in
         // the bytecode (op_closure_decoded reads them there too). One unreadable: all are taken
@@ -1298,6 +1307,7 @@ namespace pg
 
         auto elide = [&](size_t idx, const char* name) {
             ins[idx].decodedHandler = &fusedElidedProducer;
+            im[idx].rewritten = true;
             im[idx].fusedName = internFusionName(name);
         };
 
@@ -1310,7 +1320,7 @@ namespace pg
                 continue;
 
             SrcDesc a;
-            if (ins[i].decodedHandler == &op_get_local_decoded)
+            if (hasOwnHandler(ins[i], &op_get_local_decoded))
             {
                 a.kind = Src::Local;
                 a.byteVal = ins[i].operands.byte;
@@ -1420,7 +1430,9 @@ namespace pg
 
                     if (handler != nullptr)
                     {
-                        im[j].fusedLength = std::max<uint8_t>(im[j].fusedLength, 2);
+                        // A single rewritten instruction counts as a window: later passes must skip it
+                        im[j].replacedCount = std::max<uint8_t>(im[j].replacedCount, 2);
+                        im[j].rewritten = true;
                         im[j].fusedName = name;
                         im[j].stackPops = 1;
                         im[j].stackPushes = pushes;
@@ -1613,6 +1625,7 @@ namespace pg
                     im[i].fusedName = internFusionName("PAIR(" + decodedName(im[i]) + "," + decodedName(im[i + 1])
                                                                + "," + decodedName(im[i + 2]) + ")");
                     ins[i].decodedHandler = triple->second;
+                    im[i].rewritten = true;
                     ++vm->pairedInstructions;
                     continue;
                 }
@@ -1624,6 +1637,7 @@ namespace pg
             {
                 im[i].fusedName = internFusionName("PAIR(" + decodedName(im[i]) + "," + decodedName(im[i + 1]) + ")");
                 ins[i].decodedHandler = it->second;
+                im[i].rewritten = true;
                 ++vm->pairedInstructions;
             }
         }
@@ -1640,10 +1654,10 @@ namespace pg
         // The argument and the call stay behind it: what jumps or falls to them runs them as they were
         for (size_t i = 0; i + 2 < ins.size(); ++i)
         {
-            if (im[i].fusedLength != 0 or ins[i].decodedHandler != &op_get_constant_global_decoded)
+            if (isMerged(im[i]) or not hasOwnHandler(ins[i], &op_get_constant_global_decoded))
                 continue;
 
-            if (ins[i + 2].decodedHandler != &op_call_decoded or ins[i + 2].operands.byte != 1)
+            if (not hasOwnHandler(ins[i + 2], &op_call_decoded) or ins[i + 2].operands.byte != 1)
                 continue;
 
             const std::string name = vm->globalNameForSlot(ins[i].operands.dword);
@@ -1651,14 +1665,16 @@ namespace pg
             if (name != "len" and name != "__len")
                 continue;
 
-            if (ins[i + 1].decodedHandler == &op_get_local_decoded)
+            if (hasOwnHandler(ins[i + 1], &op_get_local_decoded))
             {
                 ins[i].decodedHandler = &fusedLen<false>;
+                im[i].rewritten = true;
                 im[i].fusedName = internFusionName("FUSED_Len(L)");
             }
             else if (ins[i + 1].decodedHandler == &fusedGetIndexLocals)
             {
                 ins[i].decodedHandler = &fusedLen<true>;
+                im[i].rewritten = true;
                 im[i].fusedName = internFusionName("FUSED_Len(L[L])");
             }
             else
@@ -1682,13 +1698,14 @@ namespace pg
         // The read stays behind the global: what jumps or falls to it runs it as it was
         for (size_t i = 0; i + 1 < ins.size(); ++i)
         {
-            if (im[i].fusedLength != 0 or ins[i].decodedHandler != &op_get_constant_global_decoded)
+            if (isMerged(im[i]) or not hasOwnHandler(ins[i], &op_get_constant_global_decoded))
                 continue;
 
             if (ins[i + 1].decodedHandler != &fusedGetIndexByLocal)
                 continue;
 
             ins[i].decodedHandler = &fusedGetIndexGlobal;
+            im[i].rewritten = true;
             im[i].fusedName = internFusionName("FUSED_GetIndex(G,L)");
             ++rewrites;
         }
@@ -1710,10 +1727,10 @@ namespace pg
         // Only the head changes: the step and what jumps to it run as they were
         for (size_t k = 0; k + 1 < ins.size(); ++k)
         {
-            if (im[k].fusedLength != 0 or ins[k].decodedHandler != &op_get_local_decoded)
+            if (isMerged(im[k]) or not hasOwnHandler(ins[k], &op_get_local_decoded))
                 continue;
 
-            if (im[k + 1].fusedLength != 0 or ins[k + 1].decodedHandler != &op_jump_if_false_popping_decoded)
+            if (isMerged(im[k + 1]) or not hasOwnHandler(ins[k + 1], &op_jump_if_false_popping_decoded))
                 continue;
 
             const DecodedInstruction* stepPtr = ins[k + 1].jumpTargetPtr;
@@ -1727,9 +1744,9 @@ namespace pg
                 continue;
 
             if (ins[step].decodedHandler != counterTest
-                or ins[step + 1].decodedHandler != &op_get_local_decoded
-                or ins[step + 2].decodedHandler != &op_get_local_decoded
-                or ins[step + 3].decodedHandler != &op_table_at_decoded
+                or not hasOwnHandler(ins[step + 1], &op_get_local_decoded)
+                or not hasOwnHandler(ins[step + 2], &op_get_local_decoded)
+                or not hasOwnHandler(ins[step + 3], &op_table_at_decoded)
                 or ins[step + 4].decodedHandler != &fusedIncrDecrLocal<true>)
                 continue;
 
@@ -1743,6 +1760,7 @@ namespace pg
             ins[k].operands.indexed.byte3 = ins[step].operands.indexed.byte2;
             ins[k].operands.indexed.byte4 = ins[step + 1].operands.byte;
             ins[k].decodedHandler = &fusedForInList;
+            im[k].rewritten = true;
             im[k].fusedName = internFusionName("FUSED_ForInList");
             ++rewrites;
         }
@@ -1840,7 +1858,7 @@ namespace pg
 
             // Fused instructions resolved their constant pointers (if any)
             // during fusion; their head opcode no longer describes them.
-            if (decoded->meta[i].fusedLength != 0)
+            if (isMerged(decoded->meta[i]))
                 continue;
 
             const uint8_t opcode = decoded->meta[i].originalOpcode;
@@ -1879,7 +1897,7 @@ namespace pg
         for (size_t i = 0; i < decoded->instructions.size(); ++i)
         {
             // Constant-global ops are never part of a fusion window.
-            if (decoded->meta[i].fusedLength != 0)
+            if (isMerged(decoded->meta[i]))
                 continue;
 
             DecodedInstruction& instr  = decoded->instructions[i];
@@ -1936,7 +1954,7 @@ namespace pg
 
             // Fused instructions resolved their branch targets (if any)
             // during fusion.
-            if (meta.fusedLength != 0)
+            if (isMerged(meta))
                 continue;
 
             size_t targetBytecodeOffset = 0;
