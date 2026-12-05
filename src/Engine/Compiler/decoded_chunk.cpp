@@ -143,7 +143,7 @@ namespace pg
         }
     }
 
-    // Synthetic terminator appended by ChunkDecoder::decode when a chunk's
+    // Synthetic terminator appended by appendHaltIfNeeded when a chunk's
     // last instruction is not OP_Return (possible for hand-crafted or
     // corrupted bytecode files). The dispatch loop has no bounds check -
     // it relies on every chunk ending in an instruction that never falls
@@ -158,6 +158,8 @@ namespace pg
     // The passes decode() runs, in its order. Each is described where it is defined
     static void decodeInstruction(const Chunk& chunk, size_t offset, VM* vm, DecodedInstruction& instr,
                                   DecodedInstructionMeta& meta, size_t& nextOffset);
+    static void attachInlineCaches(DecodedChunk* decoded);
+    static void appendHaltIfNeeded(DecodedChunk* decoded, const Chunk& chunk);
     static void fuseInstructions(DecodedChunk* decoded, const Chunk& chunk);
     static void fuseIndexedAccess(DecodedChunk* decoded);
     static void fuseLeftOperandsInPlace(DecodedChunk* decoded, const Chunk& chunk, VM* vm);
@@ -175,11 +177,11 @@ namespace pg
         // The passes, in order. Each needs what the ones above it produced:
         //  1. decodeInstruction per bytecode instruction: handler, operands,
         //     meta, and the jumpTargets offset -> index map.
-        //  2. caches: a property, invoke, call or table-literal cache per
-        //     instruction; needs propertyNamePtr from step 1.
-        //  3. halt: a terminator appended when the chunk does not end in
-        //     OP_Return. Before any pointer into the instructions is stored,
-        //     since push_back can reallocate the vector.
+        //  2. attachInlineCaches: a property, invoke, call or table-literal
+        //     cache per instruction; needs propertyNamePtr from step 1.
+        //  3. appendHaltIfNeeded: a terminator appended when the chunk does
+        //     not end in OP_Return. Before any pointer into the instructions
+        //     is stored, since push_back can reallocate the vector.
         //  4. fuseInstructions, fuseIndexedAccess, fuseLeftOperandsInPlace,
         //     compactElided (only with enableDecodeFusion): fuse windows,
         //     then drop the elided no-ops and remap jumpTargets. All come
@@ -231,60 +233,12 @@ namespace pg
             instructionIndex++;
         }
 
-        // Each field access and table literal its own cache, pointed at by the instruction (the name
-        // the decoder resolved moves into the field access's)
-        for (size_t i = 0; i < decoded->instructions.size(); ++i)
-        {
-            const auto op = static_cast<OpCode>(decoded->meta[i].originalOpcode);
-            DecodedInstruction& at = decoded->instructions[i];
+        attachInlineCaches(decoded);
+        appendHaltIfNeeded(decoded, chunk);
 
-            if (op == OpCode::OP_Get_Property or op == OpCode::OP_Set_Property)
-            {
-                decoded->propertyCaches.emplace_back();
-                decoded->propertyCaches.back().name = at.propertyNamePtr;
-                at.propertyCache = &decoded->propertyCaches.back();
-            }
-            else if (op == OpCode::OP_Build_Table)
-            {
-                decoded->literalCaches.emplace_back();
-                at.literalCache = &decoded->literalCaches.back();
-            }
-            else if (op == OpCode::OP_Invoke)
-            {
-                decoded->invokeCaches.emplace_back();
-                decoded->invokeCaches.back().name = at.propertyNamePtr;
-                at.invokeCache = &decoded->invokeCaches.back();
-            }
-            else if (op == OpCode::OP_Call)
-            {
-                decoded->callCaches.emplace_back();
-                at.callCache = &decoded->callCaches.back();
-            }
-        }
+        const bool fuse = vm != nullptr and vm->enableDecodeFusion;
 
-        // Guarantee the no-fall-through terminator the dispatch loop relies
-        // on. It is appended before fusion and the resolvers store any pointer
-        // into the instructions: push_back can reallocate the vector, which
-        // would dangle them.
-        if (decoded->meta.back().originalOpcode != static_cast<uint8_t>(OpCode::OP_Return))
-        {
-            DecodedInstruction halt{};
-            halt.decodedHandler = op_halt_decoded;
-            decoded->instructions.push_back(halt);
-
-            DecodedInstructionMeta haltMeta{};
-            haltMeta.originalOpcode = static_cast<uint8_t>(OpCode::OP_Return); // skipped by resolveConstantPointers
-            haltMeta.lineNumber     = chunk.lines.empty() ? -1 : chunk.lines.back();
-            haltMeta.bytecodeOffset = chunk.code.size();
-            decoded->meta.push_back(haltMeta);
-
-            // A forward jump targeting end-of-code resolves to the halt.
-            decoded->jumpTargets.set(chunk.code.size(), decoded->instructions.size() - 1);
-        }
-
-        // Decode-time superinstruction fusion (must run before the pointer
-        // resolvers: it compacts the arrays and remaps jumpTargets).
-        if (vm != nullptr and vm->enableDecodeFusion)
+        if (fuse)
         {
             fuseInstructions(decoded, chunk);
             fuseIndexedAccess(decoded);
@@ -292,22 +246,18 @@ namespace pg
             compactElided(decoded);
         }
 
-        // Optimize: pre-resolve constant pointers
         resolveConstantPointers(decoded, chunk);
-
         resolveJumpTargets(decoded);
-
-        // Optimize: pre-resolve constant-global ops to dense VM global slots.
         resolveGlobalSlots(decoded, chunk, vm);
 
-        if (vm != nullptr and vm->enableDecodeFusion)
+        if (fuse)
         {
             fuseLenCalls(decoded, vm);
             fuseGlobalIndexReads(decoded);
             fuseForInHeads(decoded);
         }
 
-        if (vm != nullptr and vm->enableDecodeFusion and not vm->profiler.isEnabled())
+        if (fuse and not vm->profiler.isEnabled())
             pairInstructions(decoded, vm);
 
         if (decodedDumpStream != nullptr)
@@ -401,6 +351,62 @@ namespace pg
                 }
             }
         }
+    }
+
+    // Each field access and table literal its own cache, pointed at by the instruction (the name
+    // the decoder resolved moves into the field access's)
+    static void attachInlineCaches(DecodedChunk* decoded)
+    {
+        for (size_t i = 0; i < decoded->instructions.size(); ++i)
+        {
+            const auto op = static_cast<OpCode>(decoded->meta[i].originalOpcode);
+            DecodedInstruction& at = decoded->instructions[i];
+
+            if (op == OpCode::OP_Get_Property or op == OpCode::OP_Set_Property)
+            {
+                decoded->propertyCaches.emplace_back();
+                decoded->propertyCaches.back().name = at.propertyNamePtr;
+                at.propertyCache = &decoded->propertyCaches.back();
+            }
+            else if (op == OpCode::OP_Build_Table)
+            {
+                decoded->literalCaches.emplace_back();
+                at.literalCache = &decoded->literalCaches.back();
+            }
+            else if (op == OpCode::OP_Invoke)
+            {
+                decoded->invokeCaches.emplace_back();
+                decoded->invokeCaches.back().name = at.propertyNamePtr;
+                at.invokeCache = &decoded->invokeCaches.back();
+            }
+            else if (op == OpCode::OP_Call)
+            {
+                decoded->callCaches.emplace_back();
+                at.callCache = &decoded->callCaches.back();
+            }
+        }
+    }
+
+    // Guarantees the no-fall-through terminator the dispatch loop relies on (op_halt_decoded). It
+    // is appended before fusion and the resolvers store any pointer into the instructions:
+    // push_back can reallocate the vector, which would dangle them.
+    static void appendHaltIfNeeded(DecodedChunk* decoded, const Chunk& chunk)
+    {
+        if (decoded->meta.back().originalOpcode == static_cast<uint8_t>(OpCode::OP_Return))
+            return;
+
+        DecodedInstruction halt{};
+        halt.decodedHandler = op_halt_decoded;
+        decoded->instructions.push_back(halt);
+
+        DecodedInstructionMeta haltMeta{};
+        haltMeta.originalOpcode = static_cast<uint8_t>(OpCode::OP_Return); // skipped by resolveConstantPointers
+        haltMeta.lineNumber     = chunk.lines.empty() ? -1 : chunk.lines.back();
+        haltMeta.bytecodeOffset = chunk.code.size();
+        decoded->meta.push_back(haltMeta);
+
+        // A forward jump targeting end-of-code resolves to the halt.
+        decoded->jumpTargets.set(chunk.code.size(), decoded->instructions.size() - 1);
     }
 
     // ======================================================================
