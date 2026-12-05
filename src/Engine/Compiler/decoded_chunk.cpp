@@ -1075,8 +1075,10 @@ namespace pg
 
         // The first window shape that matches at i, `out` then holding the instruction the window
         // becomes. The shapes are tried longest head first. One that does not match may leave
-        // out.instruction written; the one that matches writes it whole. They are called one after
-        // the other, not from a table of pointers, so the compiler inlines them: decoding is part of
+        // out.instruction written; the one that matches writes it whole. A shape writes pops, pushes,
+        // reducedPopN and branch only when it matches (shapes H and I rely on the kUnknownStackEffect
+        // defaults). They are called one after the other, not from a table of pointers, so the
+        // compiler inlines them: decoding is part of
         // every script's run
         bool matchWindow(const FusionInput& in, size_t i, FusedWindow& out)
         {
