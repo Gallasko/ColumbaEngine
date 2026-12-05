@@ -522,15 +522,15 @@ namespace pg
             std::unordered_set<size_t> indices;  // instruction indices of the fused branches' targets
         };
 
-        // Which whitelist stackEffect answers from. The indexed-access sweep and the deferred-operand
-        // sweep each have their own: the first lets through no call and no property read; the second
+        // Which whitelist stackEffect answers from. fuseIndexedAccess and fuseLeftOperandsInPlace each
+        // have their own: the first lets through no call and no property read; the second
         // also lets through unary ops, upvalue and global reads, compares and, in its WithCalls form,
         // calls and property reads
         enum class CallPolicy
         {
-            IndexExpression,        // the indexed-access sweep's whitelist
-            RightHandSide,          // the deferred-operand sweep's whitelist, without calls and property reads
-            RightHandSideWithCalls  // the deferred-operand sweep's whitelist, with calls and property reads
+            IndexExpression,        // fuseIndexedAccess's whitelist
+            RightHandSide,          // fuseLeftOperandsInPlace's whitelist, without calls and property reads
+            RightHandSideWithCalls  // fuseLeftOperandsInPlace's whitelist, with calls and property reads
         };
 
         struct StackEffect { uint8_t pops = 0, pushes = 0; bool known = false; };
@@ -544,21 +544,21 @@ namespace pg
             const DecodedInstruction& instr = decoded.instructions[i];
             const DecodedInstructionMeta& meta = decoded.meta[i];
             const OpDecodedHandler handler = instr.decodedHandler;
-            const bool deferred = policy != CallPolicy::IndexExpression;
+            const bool rightHandSide = policy != CallPolicy::IndexExpression;
             const bool callsSafe = policy == CallPolicy::RightHandSideWithCalls;
 
             if (handler == &elidedInstruction)
                 return {0, 0, true};
-            if (handler == &fusedGetIndexLocal<Src::Stack> or (deferred and handler == &fusedGetIndexByLocal))
+            if (handler == &fusedGetIndexLocal<Src::Stack> or (rightHandSide and handler == &fusedGetIndexByLocal))
                 return {1, 1, true};
             if (handler == &fusedGetIndexLocal<Src::Local>)
                 return {0, 1, true};
-            if (deferred and handler == &fusedGetPropertyLocal)
+            if (rightHandSide and handler == &fusedGetPropertyLocal)
                 return {0, 1, callsSafe};
 
             if (isWindow(meta))
             {
-                if (not deferred)
+                if (not rightHandSide)
                 {
                     // Whatever effect the fusion recorded
                     if (meta.stackPops == kUnknownStackEffect or meta.stackPushes == kUnknownStackEffect)
@@ -585,10 +585,10 @@ namespace pg
                 case OpCode::OP_Get_Upvalue:
                 case OpCode::OP_Get_Constant_Global:
                 case OpCode::OP_Get_Long_Constant_Global:
-                    return {0, 1, deferred};
+                    return {0, 1, rightHandSide};
                 case OpCode::OP_Not:
                 case OpCode::OP_Negate:
-                    return {1, 1, deferred};
+                    return {1, 1, rightHandSide};
                 case OpCode::OP_Add:
                 case OpCode::OP_Subtract:
                 case OpCode::OP_Multiply:
@@ -605,7 +605,7 @@ namespace pg
                     return {static_cast<uint8_t>(instr.operands.indexed.byte2 + 1), 1,
                             callsSafe and instr.operands.indexed.byte2 < 0xFF};
                 default:
-                    if (deferred and classifyBinary(meta.originalOpcode) != BinOp::None)
+                    if (rightHandSide and classifyBinary(meta.originalOpcode) != BinOp::None)
                         return {2, 1, true};
                     return {};
             }
@@ -1449,6 +1449,154 @@ namespace pg
             LOG_INFO("ChunkDecoder", "Fused " << rewrites << " local indexed accesses");
     }
 
+    namespace
+    {
+        // The locals a closure of this function takes: read from each OP_Closure's upvalue pairs in
+        // the bytecode (op_closure_decoded reads them there too). One unreadable: all are taken
+        std::vector<bool> capturedLocals(const DecodedChunk& decoded, const Chunk& chunk, VM* vm)
+        {
+            std::vector<bool> captured(kMaxLocals, false);
+
+            for (size_t k = 0; k < decoded.instructions.size(); ++k)
+            {
+                if (isWindow(decoded.meta[k]) or static_cast<OpCode>(decoded.meta[k].originalOpcode) != OpCode::OP_Closure)
+                    continue;
+
+                const uint8_t constantIndex = decoded.instructions[k].operands.byte;
+                const bool readable = constantIndex < chunk.constants.size() and IS_FUNC(chunk.constants[constantIndex]);
+                ObjFunction* function = readable ? vm->asFunction(chunk.constants[constantIndex]) : nullptr;
+                const size_t offset = decoded.meta[k].bytecodeOffset;
+
+                if (function == nullptr or offset + 2 + upvalueBytesOf(*function) > chunk.code.size())
+                {
+                    std::fill(captured.begin(), captured.end(), true);
+                    break;
+                }
+
+                for (int u = 0; u < function->upvalueCount; ++u)
+                {
+                    const size_t at = offset + 2 + kUpvalueEntryBytes * u;
+                    if (chunk.code[at] != 0)
+                        captured[chunk.code[at + 1]] = true;
+                }
+            }
+
+            return captured;
+        }
+
+        // The operand a plain instruction at i pushes, when it is one the op can read where it is: a
+        // local, a short int or one of the chunk's constants
+        bool leftOperandAt(const DecodedChunk& decoded, const Chunk& chunk, size_t i, SrcDesc& out)
+        {
+            using fusion::Src;
+
+            const DecodedInstruction& instr = decoded.instructions[i];
+            const OpCode op = static_cast<OpCode>(decoded.meta[i].originalOpcode);
+
+            if (isWindow(decoded.meta[i]))
+                return false;
+
+            if (hasOwnHandler(instr, &op_get_local_decoded))
+            {
+                out.kind = Src::Local;
+                out.slotOrLiteral = instr.operands.byte;
+            }
+            else if (op == OpCode::OP_Short_Int)
+            {
+                out.kind = Src::ShortInt;
+                out.slotOrLiteral = instr.operands.byte;
+            }
+            else if (op == OpCode::OP_Constant and instr.operands.byte < chunk.constants.size())
+            {
+                out.kind = Src::Const;
+                out.constIndex = instr.operands.byte;
+            }
+            else
+                return false;
+
+            return true;
+        }
+
+        // The op at j that takes the operand in place of its left value
+        struct Rewrite
+        {
+            OpDecodedHandler handler;
+            const std::string* name;                           // The profiler's name for it
+            uint8_t pushes;                                    // 1: its result, or the value a field
+                                                               // write leaves for its Pop; 0: stored or branched on
+            void (*setOperand)(DecodedInstruction&, uint8_t);  // Where the operand's slot or literal goes
+                                                               // (a constant's is constantPtr)
+        };
+
+        // How the op at j reads operand `a` where it stands, if it can: a binary op pushing its
+        // result, a fused (S,S) store (in place when it stores to `a`), a fused (S,S) compare and
+        // branch, or `o.f = expr;`
+        std::optional<Rewrite> rewriteAt(const DecodedChunk& decoded, size_t j, const SrcDesc& a)
+        {
+            using namespace fusion;
+
+            const DecodedInstruction& instr = decoded.instructions[j];
+            const DecodedInstructionMeta& meta = decoded.meta[j];
+            const bool plain = not isWindow(meta);
+
+            // The base op of a fused (S,S) instruction with this sink, BinOp::None if not one
+            auto stackStackOp = [&](Sink sink) -> BinOp {
+                const BinOp op = classifyBinary(meta.originalOpcode);
+                if (op == BinOp::None or plain)
+                    return BinOp::None;
+                return instr.decodedHandler == selectFusedBinary(op, Src::Stack, Src::Stack, sink) ? op : BinOp::None;
+            };
+
+            if (const BinOp op = plain ? classifyBinary(meta.originalOpcode) : BinOp::None; op != BinOp::None)
+            {
+                const OpDecodedHandler handler = selectFusedBinary(op, a.kind, Src::Stack, Sink::Push);
+                if (handler == nullptr)
+                    return std::nullopt;
+                return Rewrite{handler, fusionName(op, a.kind, Src::Stack, Sink::Push), 1, &BinaryOperands::setA};
+            }
+
+            if (const BinOp op = stackStackOp(Sink::StoreAndPop); op != BinOp::None)
+            {
+                // `x = x <op> expr`: the slot read and written in place
+                if (a.kind == Src::Local and a.slotOrLiteral == BinaryOperands::destination(instr))
+                {
+                    const OpDecodedHandler handler = selectFusedLocalCompound(op, Src::Stack);
+                    if (handler == nullptr)
+                        return std::nullopt;
+                    return Rewrite{handler, compoundFusionName(op, Src::Stack), 0, &LocalCompoundOperands::setSlot};
+                }
+
+                const OpDecodedHandler handler = selectFusedBinary(op, a.kind, Src::Stack, Sink::StoreAndPop);
+                if (handler == nullptr)
+                    return std::nullopt;
+                return Rewrite{handler, fusionName(op, a.kind, Src::Stack, Sink::StoreAndPop), 0, &BinaryOperands::setA};
+            }
+
+            if (a.kind == Src::Const)
+                return std::nullopt;
+
+            // A compare and branch: its target pointer stays (no constant takes it)
+            for (Sink sink : {Sink::BranchIfFalse, Sink::BranchIfTrue})
+            {
+                if (const BinOp op = stackStackOp(sink); op != BinOp::None)
+                {
+                    const OpDecodedHandler handler = selectFusedBinary(op, a.kind, Src::Stack, sink);
+                    if (handler == nullptr)
+                        return std::nullopt;
+                    return Rewrite{handler, fusionName(op, a.kind, Src::Stack, sink), 0, &BinaryOperands::setA};
+                }
+            }
+
+            // `o.f = expr;`: the Pop after stays, the value is still left for it
+            if (a.kind == Src::Local and plain and static_cast<OpCode>(meta.originalOpcode) == OpCode::OP_Set_Property
+                and j + 1 < decoded.instructions.size() and not isWindow(decoded.meta[j + 1])
+                and static_cast<OpCode>(decoded.meta[j + 1].originalOpcode) == OpCode::OP_Pop)
+                return Rewrite{&fusedSetPropertyLocal, internFusionName("FUSED_SetProperty(L,S)"), 1, &SetPropertyLocalOperands::setSlot};
+
+            return std::nullopt;
+        }
+    }
+
     // Third sweep, after fuseIndexedAccess: a local, a constant or a short int pushed before the
     // right-hand side of the op that takes it, the deeper of its two operands.
     //
@@ -1461,8 +1609,9 @@ namespace pg
     // when nothing in the expression writes it: a constant never changes; a local only by a store
     // (none passes the scan) or by a closure that took it, so a call (or what may run script code:
     // a property read) is let through only for a constant or a local no closure of this function
-    // takes. Like fuseIndexedAccess, the scan follows the stack depth above the operand and stops at
-    // anything of unknown effect, anything digging below it and a branch target inside.
+    // takes. Like fuseIndexedAccess, the scan (scanAboveOperand) follows the stack depth above the
+    // operand and stops at anything of unknown effect, anything digging below it and a branch
+    // target inside.
     static void fuseLeftOperandsInPlace(DecodedChunk* decoded, const Chunk& chunk, VM* vm)
     {
         using namespace fusion;
@@ -1472,194 +1621,50 @@ namespace pg
             return;
 
         std::vector<DecodedInstruction>&     instructions = decoded->instructions;
-        std::vector<DecodedInstructionMeta>& metas = decoded->meta;
+        std::vector<DecodedInstructionMeta>& metas        = decoded->meta;
 
-        auto opcodeOf = [&](size_t idx) { return static_cast<OpCode>(metas[idx].originalOpcode); };
-        auto plainAt = [&](size_t idx) { return not isWindow(metas[idx]); };
-
-        // The locals a closure of this function takes: read from each OP_Closure's upvalue pairs in
-        // the bytecode (op_closure_decoded reads them there too). One unreadable: all are taken
-        std::vector<bool> captured(kMaxLocals, false);
-        for (size_t k = 0; k < instructionCount; ++k)
-        {
-            if (not plainAt(k) or opcodeOf(k) != OpCode::OP_Closure)
-                continue;
-
-            const uint8_t constantIndex = instructions[k].operands.byte;
-            const bool readable = constantIndex < chunk.constants.size() and IS_FUNC(chunk.constants[constantIndex]);
-            ObjFunction* function = readable ? vm->asFunction(chunk.constants[constantIndex]) : nullptr;
-
-            if (function == nullptr or metas[k].bytecodeOffset + 2 + upvalueBytesOf(*function) > chunk.code.size())
-            {
-                std::fill(captured.begin(), captured.end(), true);
-                break;
-            }
-
-            for (int u = 0; u < function->upvalueCount; ++u)
-            {
-                const size_t at = metas[k].bytecodeOffset + 2 + kUpvalueEntryBytes * u;
-                if (chunk.code[at] != 0)
-                    captured[chunk.code[at + 1]] = true;
-            }
-        }
-
+        const std::vector<bool> captured = capturedLocals(*decoded, chunk, vm);
         const BranchTargets branchTargets(*decoded);
-        auto isTarget = [&](size_t idx) { return branchTargets.contains(idx); };
-
-        // The base op of a fused (S,S) instruction with this handler and sink, BinOp::None if not one
-        auto stackStackOp = [&](size_t idx, Sink sink) -> BinOp {
-            const BinOp op = classifyBinary(metas[idx].originalOpcode);
-            if (op == BinOp::None or plainAt(idx))
-                return BinOp::None;
-            return instructions[idx].decodedHandler == selectFusedBinary(op, Src::Stack, Src::Stack, sink) ? op : BinOp::None;
-        };
-
-        auto elide = [&](size_t idx, const char* name) {
-            instructions[idx].decodedHandler = &elidedInstruction;
-            metas[idx].rewritten = true;
-            metas[idx].fusedName = internFusionName(name);
-        };
-
         size_t rewrites = 0;
 
         for (size_t i = 0; i + 2 < instructionCount; ++i)
         {
-            if (not plainAt(i))
-                continue;
-
             SrcDesc a;
-            if (hasOwnHandler(instructions[i], &op_get_local_decoded))
-            {
-                a.kind = Src::Local;
-                a.slotOrLiteral = instructions[i].operands.byte;
-            }
-            else if (opcodeOf(i) == OpCode::OP_Short_Int)
-            {
-                a.kind = Src::ShortInt;
-                a.slotOrLiteral = instructions[i].operands.byte;
-            }
-            else if (opcodeOf(i) == OpCode::OP_Constant and instructions[i].operands.byte < chunk.constants.size())
-            {
-                a.kind = Src::Const;
-                a.constIndex = instructions[i].operands.byte;
-            }
-            else
+            if (not leftOperandAt(*decoded, chunk, i, a))
                 continue;
 
             const bool callsSafe = a.kind != Src::Local or not captured[a.slotOrLiteral];
             const Value* constantPtr = nullptr;
             if (a.kind == Src::Const)
-                resolveConstSource(a, chunk, constantPtr); // cannot fail: the constant index was bounds-checked above
+                resolveConstSource(a, chunk, constantPtr); // cannot fail: leftOperandAt bounds-checked the constant index
 
-            int depth = 0; // values above the operand's place
+            // What may stand between the operand and its op
+            const CallPolicy policy = callsSafe ? CallPolicy::RightHandSideWithCalls : CallPolicy::RightHandSide;
 
-            for (size_t j = i + 1; j < instructionCount and (j - i) <= kLeftOperandScanLimit; ++j)
-            {
-                if (isTarget(j))
-                    break;
-
+            scanAboveOperand(*decoded, branchTargets, i, kLeftOperandScanLimit, policy, [&](size_t j, int depth) {
                 // The op that takes the operand: the value under the one just made
-                if (depth == 1)
-                {
-                    const BinOp plainOp = plainAt(j) ? classifyBinary(metas[j].originalOpcode) : BinOp::None;
-                    OpDecodedHandler handler = nullptr;
-                    const std::string* name = nullptr;
-                    uint8_t pushes = 1;
+                if (depth != 1)
+                    return false;
 
-                    if (plainOp != BinOp::None)
-                    {
-                        handler = selectFusedBinary(plainOp, a.kind, Src::Stack, Sink::Push);
-                        name = fusionName(plainOp, a.kind, Src::Stack, Sink::Push);
-                        if (handler != nullptr)
-                        {
-                            instructions[j].decodedHandler = handler;
-                            BinaryOperands::setA(instructions[j], a.slotOrLiteral);
-                            if (constantPtr != nullptr)
-                                instructions[j].constantPtr = constantPtr;
-                        }
-                    }
-                    else if (BinOp op = stackStackOp(j, Sink::StoreAndPop); op != BinOp::None)
-                    {
-                        const uint8_t dst = BinaryOperands::destination(instructions[j]);
-                        pushes = 0;
+                const std::optional<Rewrite> rewrite = rewriteAt(*decoded, j, a);
+                if (not rewrite)
+                    return false;
 
-                        if (a.kind == Src::Local and a.slotOrLiteral == dst)
-                        {
-                            // `x = x <op> expr`: the slot read and written in place
-                            handler = selectFusedLocalCompound(op, Src::Stack);
-                            name = compoundFusionName(op, Src::Stack);
-                            if (handler != nullptr)
-                            {
-                                instructions[j].decodedHandler = handler;
-                                LocalCompoundOperands::setSlot(instructions[j], dst);
-                            }
-                        }
-                        else
-                        {
-                            handler = selectFusedBinary(op, a.kind, Src::Stack, Sink::StoreAndPop);
-                            name = fusionName(op, a.kind, Src::Stack, Sink::StoreAndPop);
-                            if (handler != nullptr)
-                            {
-                                instructions[j].decodedHandler = handler;
-                                BinaryOperands::setA(instructions[j], a.slotOrLiteral);
-                                if (constantPtr != nullptr)
-                                    instructions[j].constantPtr = constantPtr;
-                            }
-                        }
-                    }
-                    else if (a.kind != Src::Const)
-                    {
-                        // A compare and branch: its target pointer stays (no constant takes it)
-                        for (Sink sink : {Sink::BranchIfFalse, Sink::BranchIfTrue})
-                        {
-                            if (BinOp op = stackStackOp(j, sink); op != BinOp::None)
-                            {
-                                handler = selectFusedBinary(op, a.kind, Src::Stack, sink);
-                                name = fusionName(op, a.kind, Src::Stack, sink);
-                                pushes = 0;
-                                if (handler != nullptr)
-                                {
-                                    instructions[j].decodedHandler = handler;
-                                    BinaryOperands::setA(instructions[j], a.slotOrLiteral);
-                                }
-                                break;
-                            }
-                        }
+                instructions[j].decodedHandler = rewrite->handler;
+                rewrite->setOperand(instructions[j], a.slotOrLiteral);
+                if (constantPtr != nullptr)
+                    instructions[j].constantPtr = constantPtr;
 
-                        // `o.f = expr;`: the Pop after stays, the value is still left for it
-                        if (handler == nullptr and a.kind == Src::Local and plainAt(j)
-                            and opcodeOf(j) == OpCode::OP_Set_Property
-                            and j + 1 < instructionCount and plainAt(j + 1) and opcodeOf(j + 1) == OpCode::OP_Pop)
-                        {
-                            handler = &fusedSetPropertyLocal;
-                            name = internFusionName("FUSED_SetProperty(L,S)");
-                            instructions[j].decodedHandler = handler;
-                            SetPropertyLocalOperands::setSlot(instructions[j], a.slotOrLiteral);
-                        }
-                    }
-
-                    if (handler != nullptr)
-                    {
-                        // A single rewritten instruction counts as a window: later passes must skip it
-                        metas[j].replacedCount = std::max<uint8_t>(metas[j].replacedCount, 2);
-                        metas[j].rewritten = true;
-                        metas[j].fusedName = name;
-                        metas[j].stackPops = 1;
-                        metas[j].stackPushes = pushes;
-                        elide(i, kElidedProducerName);
-                        ++rewrites;
-                        break;
-                    }
-                }
-
-                // What may stand between the operand and its op
-                const StackEffect effect = stackEffect(*decoded, j, callsSafe ? CallPolicy::RightHandSideWithCalls : CallPolicy::RightHandSide);
-                if (not effect.known)
-                    break;
-                if (depth < static_cast<int>(effect.pops))
-                    break; // would take the operand (or dig below it)
-                depth += static_cast<int>(effect.pushes) - static_cast<int>(effect.pops);
-            }
+                // A single rewritten instruction counts as a window: later passes must skip it
+                metas[j].replacedCount = std::max<uint8_t>(metas[j].replacedCount, 2);
+                metas[j].rewritten = true;
+                metas[j].fusedName = rewrite->name;
+                metas[j].stackPops = 1;
+                metas[j].stackPushes = rewrite->pushes;
+                elide(decoded, i, kElidedProducerName);
+                ++rewrites;
+                return true;
+            });
         }
 
         if (rewrites > 0)
