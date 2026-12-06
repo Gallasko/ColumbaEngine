@@ -428,6 +428,19 @@ namespace pg
             // The heap: each edge held at every object its location may name
             void resolveEdges(const std::vector<analysis::Edge>& edges);
 
+            // The edges of a location, an edge group: a location has thousands of them
+            struct EdgesAt
+            {
+                analysis::LocId at;
+                bool all;                           // It stands for all that is reachable
+                std::vector<analysis::LocId> values;
+                size_t read;                        // How much it read when last made: what it reads only grows
+            };
+
+            // One edge group added to every object its location names, from what the heap holds now. Read
+            // the same as when it was last made, it has nothing to add. True when the heap grew
+            bool spread(EdgesAt& group);
+
             // What each global may reach (`heap.regions`, `heap.reachedBy`)
             void findRegions();
 

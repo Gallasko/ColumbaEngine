@@ -486,15 +486,6 @@ namespace pg
 
         namespace
         {
-            // The edges of a location
-            struct EdgesAt
-            {
-                LocId at;
-                bool all;                   // It stands for all that is reachable
-                std::vector<LocId> values;
-                size_t read;                // How much it read when last made: what it reads only grows
-            };
-
             // The objects that reach each other through the heap, as one
             struct Components
             {
@@ -629,76 +620,91 @@ namespace pg
                 caches.fieldOfSet.clear();
 
                 for (auto& group : edgeGroups)
+                    grew = spread(group) or grew;
+            }
+        }
+
+        bool ProgramEffects::spread(EdgesAt& group)
+        {
+            const bool all = group.all;
+            const LocId at = group.at;
+
+            auto given = [&](LocId value) -> const ObjectSet& { return all ? reachableAt(value) : objectsAt(value); };
+
+            size_t read = 0;
+
+            for (auto value : group.values)
+                read += given(value).size();
+
+            const bool slot = locs.depth(at) > 0 and locs.rootKind(at) != RootKind::Unknown;
+
+            if (slot)
+                read += all ? reachableAt(locs.parent(at)).size() : objectsAt(locs.parent(at)).size();
+
+            if (read == group.read)
+                return false;
+
+            group.read = read;
+
+            // All read above: nothing below reads anew
+            std::vector<LocId> everyValue;
+
+            {
+                const Caches::Round round(caches);
+
+                for (auto value : group.values)
                 {
-                    const bool all = group.all;
-                    const LocId at = group.at;
-
-                    auto given = [&](LocId value) -> const ObjectSet& { return all ? reachableAt(value) : objectsAt(value); };
-
-                    size_t read = 0;
-
-                    for (auto value : group.values)
-                        read += given(value).size();
-
-                    const bool slot = locs.depth(at) > 0 and locs.rootKind(at) != RootKind::Unknown;
-
-                    if (slot)
-                        read += all ? reachableAt(locs.parent(at)).size() : objectsAt(locs.parent(at)).size();
-
-                    if (read == group.read)
-                        continue;
-
-                    group.read = read;
-
-                    // All read above: nothing below reads anew
-                    std::vector<LocId> everyValue;
-
+                    for (auto o : given(value))
                     {
-                        const Caches::Round round(caches);
-
-                        for (auto value : group.values)
-                        {
-                            for (auto o : given(value))
-                            {
-                                if (addedNow(o))
-                                    everyValue.push_back(o);
-                            }
-                        }
-                    }
-
-                    const ObjectSet values(std::move(everyValue));
-
-                    if (values.empty())
-                        continue;
-
-                    if (locs.rootKind(at) == RootKind::Unknown)
-                        grew = heap.anywhere.insert(values) or grew;
-                    else if (locs.depth(at) == 0)
-                        grew = heap.holds[at].insert(values) or grew;
-                    else
-                    {
-                        const ObjectSet& parents = objectsAt(locs.parent(at));
-
-                        // A field named by a parameter may be any field
-                        const KeyId key = all or locs.isParamKey(locs.keyOf(at)) ? Locations::AnyKey : locs.keyOf(at);
-
-                        // No object known: it is in the global the path starts from
-                        const ObjectSet root = parents.empty() ? ObjectSet{locs.rootOf(at)} : ObjectSet();
-                        const ObjectSet& held = parents.empty() ? root : all ? reachableAt(locs.parent(at)) : parents;
-
-                        for (auto o : held)
-                        {
-                            if (locs.rootKind(o) == RootKind::Unknown)
-                                grew = heap.anywhere.insert(values) or grew;
-                            else if (heap.fields[o][key].insert(values))
-                            {
-                                heap.successors[o].insert(values);
-                                grew = true;
-                            }
-                        }
+                        if (addedNow(o))
+                            everyValue.push_back(o);
                     }
                 }
             }
+
+            const ObjectSet values(std::move(everyValue));
+
+            if (values.empty())
+                return false;
+
+            if (locs.rootKind(at) == RootKind::Unknown)
+                return heap.anywhere.insert(values);
+
+            if (locs.depth(at) == 0)
+                return heap.holds[at].insert(values);
+
+            const ObjectSet& parents = objectsAt(locs.parent(at));
+
+            // A field named by a parameter may be any field
+            const KeyId key = all or locs.isParamKey(locs.keyOf(at)) ? Locations::AnyKey : locs.keyOf(at);
+
+            // The objects the location is a field of: what its parent may hold, all that is reachable from
+            // it for a location that stands for all. No object known: it is in the global the path starts from
+            ObjectSet root;
+            const ObjectSet* held = &parents;
+
+            if (parents.empty())
+            {
+                root.insert(locs.rootOf(at));
+                held = &root;
+            }
+            else if (all)
+                held = &reachableAt(locs.parent(at));
+
+            bool grew = false;
+
+            for (auto o : *held)
+            {
+                if (locs.rootKind(o) == RootKind::Unknown)
+                    grew = heap.anywhere.insert(values) or grew;
+                else if (heap.fields[o][key].insert(values))
+                {
+                    heap.successors[o].insert(values);
+                    grew = true;
+                }
+            }
+
+            return grew;
         }
 
         void ProgramEffects::findRegions()
