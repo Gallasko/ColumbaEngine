@@ -53,10 +53,14 @@ namespace pg
 
         using ExprVisit = std::function<void(const ExprPtr&)>;
 
+        // Whether a walk goes into the statements a top-level var keeps with it (VariableStatement::keptFills):
+        // they run with its initializer, and only the passes that read what runs look in them
+        enum class KeptFills { Skip, Walk };
+
         // An expression or a statement and every expression below it, each before those it holds; in
         // the bodies of the functions and classes it defines only with `intoFunctions`
-        void eachExpr(const ExprPtr& e, const ExprVisit& visit, bool intoFunctions = false);
-        void eachExpr(const StatementPtr& s, const ExprVisit& visit, bool intoFunctions = false);
+        void eachExpr(const ExprPtr& e, const ExprVisit& visit, bool intoFunctions = false, KeptFills fills = KeptFills::Skip);
+        void eachExpr(const StatementPtr& s, const ExprVisit& visit, bool intoFunctions = false, KeptFills fills = KeptFills::Skip);
 
         // The first line written of an expression or a statement, 0 when its tokens say none. What a
         // pass makes in their place takes it: a runtime error and the profile then name the line

@@ -205,7 +205,7 @@ namespace pg
             // Break / Continue / Import: nothing to record
         }
 
-        void eachExpr(const ExprPtr& e, const ExprVisit& visit, bool intoFunctions)
+        void eachExpr(const ExprPtr& e, const ExprVisit& visit, bool intoFunctions, KeptFills fills)
         {
             if (not e)
                 return;
@@ -217,55 +217,55 @@ namespace pg
             if (type == AstKind::CallExpression)
             {
                 auto c = std::static_pointer_cast<CallExpression>(e);
-                eachExpr(c->caller, visit, intoFunctions);
+                eachExpr(c->caller, visit, intoFunctions, fills);
 
                 auto args = c->args;
 
                 while (not args.empty())
                 {
-                    eachExpr(args.front(), visit, intoFunctions);
+                    eachExpr(args.front(), visit, intoFunctions, fills);
                     args.pop();
                 }
             }
             else if (type == AstKind::IndexSet)
             {
                 auto g = std::static_pointer_cast<IndexSet>(e);
-                eachExpr(g->object, visit, intoFunctions);
-                eachExpr(g->index, visit, intoFunctions);
-                eachExpr(g->value, visit, intoFunctions);
+                eachExpr(g->object, visit, intoFunctions, fills);
+                eachExpr(g->index, visit, intoFunctions, fills);
+                eachExpr(g->value, visit, intoFunctions, fills);
             }
             else if (type == AstKind::IndexGet)
             {
                 auto g = std::static_pointer_cast<IndexGet>(e);
-                eachExpr(g->object, visit, intoFunctions);
-                eachExpr(g->index, visit, intoFunctions);
+                eachExpr(g->object, visit, intoFunctions, fills);
+                eachExpr(g->index, visit, intoFunctions, fills);
             }
             else if (type == AstKind::Get)
-                eachExpr(std::static_pointer_cast<Get>(e)->object, visit, intoFunctions);
+                eachExpr(std::static_pointer_cast<Get>(e)->object, visit, intoFunctions, fills);
             else if (type == AstKind::Set)
             {
                 auto g = std::static_pointer_cast<Set>(e);
-                eachExpr(g->object, visit, intoFunctions);
-                eachExpr(g->value, visit, intoFunctions);
+                eachExpr(g->object, visit, intoFunctions, fills);
+                eachExpr(g->value, visit, intoFunctions, fills);
             }
             else if (type == AstKind::BinaryExpression)
             {
                 auto b = std::static_pointer_cast<BinaryExpression>(e);
-                eachExpr(b->leftExpr, visit, intoFunctions);
-                eachExpr(b->rightExpr, visit, intoFunctions);
+                eachExpr(b->leftExpr, visit, intoFunctions, fills);
+                eachExpr(b->rightExpr, visit, intoFunctions, fills);
             }
             else if (type == AstKind::LogicExpression)
             {
                 auto l = std::static_pointer_cast<LogicExpression>(e);
-                eachExpr(l->leftExpr, visit, intoFunctions);
-                eachExpr(l->rightExpr, visit, intoFunctions);
+                eachExpr(l->leftExpr, visit, intoFunctions, fills);
+                eachExpr(l->rightExpr, visit, intoFunctions, fills);
             }
             else if (type == AstKind::UnaryExpression)
-                eachExpr(std::static_pointer_cast<UnaryExpression>(e)->expr, visit, intoFunctions);
+                eachExpr(std::static_pointer_cast<UnaryExpression>(e)->expr, visit, intoFunctions, fills);
             else if (type == AstKind::CompoundAtom)
-                eachExpr(std::static_pointer_cast<CompoundAtom>(e)->expr, visit, intoFunctions);
+                eachExpr(std::static_pointer_cast<CompoundAtom>(e)->expr, visit, intoFunctions, fills);
             else if (type == AstKind::Assign)
-                eachExpr(std::static_pointer_cast<Assign>(e)->expr, visit, intoFunctions);
+                eachExpr(std::static_pointer_cast<Assign>(e)->expr, visit, intoFunctions, fills);
             else if (type == AstKind::List)
             {
                 auto entries = std::static_pointer_cast<List>(e)->entries;
@@ -273,17 +273,17 @@ namespace pg
                 while (not entries.empty())
                 {
                     if (not entries.front().explicitKey)
-                        eachExpr(entries.front().key, visit, intoFunctions);
+                        eachExpr(entries.front().key, visit, intoFunctions, fills);
 
-                    eachExpr(entries.front().value, visit, intoFunctions);
+                    eachExpr(entries.front().value, visit, intoFunctions, fills);
                     entries.pop();
                 }
             }
             else if (type == AstKind::AnonymousFunction and intoFunctions)
-                eachExpr(std::static_pointer_cast<AnonymousFunction>(e)->body, visit, intoFunctions);
+                eachExpr(std::static_pointer_cast<AnonymousFunction>(e)->body, visit, intoFunctions, fills);
         }
 
-        void eachExpr(const StatementPtr& s, const ExprVisit& visit, bool intoFunctions)
+        void eachExpr(const StatementPtr& s, const ExprVisit& visit, bool intoFunctions, KeptFills fills)
         {
             if (not s)
                 return;
@@ -291,59 +291,68 @@ namespace pg
             const AstKind type = s->kind();
 
             if (type == AstKind::ExpressionStatement)
-                eachExpr(std::static_pointer_cast<ExpressionStatement>(s)->expr, visit, intoFunctions);
+                eachExpr(std::static_pointer_cast<ExpressionStatement>(s)->expr, visit, intoFunctions, fills);
             else if (type == AstKind::VariableStatement)
-                eachExpr(std::static_pointer_cast<VariableStatement>(s)->expr, visit, intoFunctions);
+            {
+                auto v = std::static_pointer_cast<VariableStatement>(s);
+                eachExpr(v->expr, visit, intoFunctions, fills);
+
+                if (fills == KeptFills::Walk)
+                {
+                    for (const auto& fill : v->keptFills)
+                        eachExpr(fill, visit, intoFunctions, fills);
+                }
+            }
             else if (type == AstKind::ReturnStatement)
-                eachExpr(std::static_pointer_cast<ReturnStatement>(s)->value, visit, intoFunctions);
+                eachExpr(std::static_pointer_cast<ReturnStatement>(s)->value, visit, intoFunctions, fills);
             else if (type == AstKind::DPrintStatement)
-                eachExpr(std::static_pointer_cast<DPrintStatement>(s)->expr, visit, intoFunctions);
+                eachExpr(std::static_pointer_cast<DPrintStatement>(s)->expr, visit, intoFunctions, fills);
             else if (type == AstKind::BlockStatement)
             {
                 auto statements = std::static_pointer_cast<BlockStatement>(s)->statements;
 
                 while (not statements.empty())
                 {
-                    eachExpr(statements.front(), visit, intoFunctions);
+                    eachExpr(statements.front(), visit, intoFunctions, fills);
                     statements.pop();
                 }
             }
             else if (type == AstKind::IfStatement)
             {
                 auto i = std::static_pointer_cast<IfStatement>(s);
-                eachExpr(i->condition, visit, intoFunctions);
-                eachExpr(i->thenBranch, visit, intoFunctions);
-                eachExpr(i->elseBranch, visit, intoFunctions);
+                eachExpr(i->condition, visit, intoFunctions, fills);
+                eachExpr(i->thenBranch, visit, intoFunctions, fills);
+                eachExpr(i->elseBranch, visit, intoFunctions, fills);
             }
             else if (type == AstKind::WhileStatement)
             {
                 auto w = std::static_pointer_cast<WhileStatement>(s);
-                eachExpr(w->condition, visit, intoFunctions);
-                eachExpr(w->body, visit, intoFunctions);
+                eachExpr(w->condition, visit, intoFunctions, fills);
+                eachExpr(w->body, visit, intoFunctions, fills);
             }
             else if (type == AstKind::ForStatement)
             {
                 auto f = std::static_pointer_cast<ForStatement>(s);
-                eachExpr(f->initializer, visit, intoFunctions);
-                eachExpr(f->condition, visit, intoFunctions);
-                eachExpr(f->increment, visit, intoFunctions);
-                eachExpr(f->body, visit, intoFunctions);
+                eachExpr(f->initializer, visit, intoFunctions, fills);
+                eachExpr(f->condition, visit, intoFunctions, fills);
+                eachExpr(f->increment, visit, intoFunctions, fills);
+                eachExpr(f->body, visit, intoFunctions, fills);
             }
             else if (type == AstKind::ForInStatement)
             {
                 auto f = std::static_pointer_cast<ForInStatement>(s);
-                eachExpr(f->iterable, visit, intoFunctions);
-                eachExpr(f->body, visit, intoFunctions);
+                eachExpr(f->iterable, visit, intoFunctions, fills);
+                eachExpr(f->body, visit, intoFunctions, fills);
             }
             else if (type == AstKind::FunctionStatement and intoFunctions)
-                eachExpr(std::static_pointer_cast<FunctionStatement>(s)->body, visit, intoFunctions);
+                eachExpr(std::static_pointer_cast<FunctionStatement>(s)->body, visit, intoFunctions, fills);
             else if (type == AstKind::ClassStatement and intoFunctions)
             {
                 auto methods = std::static_pointer_cast<ClassStatement>(s)->methods;
 
                 while (not methods.empty())
                 {
-                    eachExpr(methods.front()->body, visit, intoFunctions);
+                    eachExpr(methods.front()->body, visit, intoFunctions, fills);
                     methods.pop();
                 }
             }

@@ -121,189 +121,20 @@ namespace pg
 
             namespace
             {
-                void assignedIn(const StatementPtr& s, std::set<std::string>& out);
-
-                // The names an expression assigns (a closure's body is not looked in)
-                void assignedIn(const ExprPtr& e, std::set<std::string>& out)
+                // The names an expression or a statement assigns, in the statements a top-level var keeps
+                // with it too. A closure's, a nested fun's or a class's body is not looked in
+                template <typename Tree>
+                void assignedIn(const Tree& tree, std::set<std::string>& out)
                 {
-                    if (not e)
-                        return;
-
-                    switch (e->kind())
-                    {
-                        case AstKind::Assign:
+                    eachExpr(tree, [&out](const ExprPtr& e) {
+                        switch (e->kind())
                         {
-                            auto a = std::static_pointer_cast<Assign>(e);
-                            out.insert(a->name.text);
-                            assignedIn(a->expr, out);
-                            return;
+                            case AstKind::Assign: out.insert(std::static_pointer_cast<Assign>(e)->name.text); break;
+                            case AstKind::PreFixExpression: out.insert(std::static_pointer_cast<PreFixExpression>(e)->name.text); break;
+                            case AstKind::PostFixExpression: out.insert(std::static_pointer_cast<PostFixExpression>(e)->name.text); break;
+                            default: break;
                         }
-
-                        case AstKind::PreFixExpression:
-                            out.insert(std::static_pointer_cast<PreFixExpression>(e)->name.text);
-                            return;
-
-                        case AstKind::PostFixExpression:
-                            out.insert(std::static_pointer_cast<PostFixExpression>(e)->name.text);
-                            return;
-
-                        case AstKind::BinaryExpression:
-                        {
-                            auto b = std::static_pointer_cast<BinaryExpression>(e);
-                            assignedIn(b->leftExpr, out);
-                            assignedIn(b->rightExpr, out);
-                            return;
-                        }
-
-                        case AstKind::LogicExpression:
-                        {
-                            auto l = std::static_pointer_cast<LogicExpression>(e);
-                            assignedIn(l->leftExpr, out);
-                            assignedIn(l->rightExpr, out);
-                            return;
-                        }
-
-                        case AstKind::UnaryExpression:
-                            assignedIn(std::static_pointer_cast<UnaryExpression>(e)->expr, out);
-                            return;
-
-                        case AstKind::CompoundAtom:
-                            assignedIn(std::static_pointer_cast<CompoundAtom>(e)->expr, out);
-                            return;
-
-                        case AstKind::CallExpression:
-                        {
-                            auto c = std::static_pointer_cast<CallExpression>(e);
-                            assignedIn(c->caller, out);
-
-                            for (const auto& a : listOf(c->args))
-                                assignedIn(a, out);
-
-                            return;
-                        }
-
-                        case AstKind::Get:
-                            assignedIn(std::static_pointer_cast<Get>(e)->object, out);
-                            return;
-
-                        case AstKind::Set:
-                        {
-                            auto s = std::static_pointer_cast<Set>(e);
-                            assignedIn(s->object, out);
-                            assignedIn(s->value, out);
-                            return;
-                        }
-
-                        case AstKind::IndexGet:
-                        {
-                            auto g = std::static_pointer_cast<IndexGet>(e);
-                            assignedIn(g->object, out);
-                            assignedIn(g->index, out);
-                            return;
-                        }
-
-                        case AstKind::IndexSet:
-                        {
-                            auto s = std::static_pointer_cast<IndexSet>(e);
-                            assignedIn(s->object, out);
-                            assignedIn(s->index, out);
-                            assignedIn(s->value, out);
-                            return;
-                        }
-
-                        case AstKind::List:
-                        {
-                            for (const auto& entry : listOf(std::static_pointer_cast<List>(e)->entries))
-                            {
-                                assignedIn(entry.key, out);
-                                assignedIn(entry.value, out);
-                            }
-
-                            return;
-                        }
-
-                        default:
-                            return;
-                    }
-                }
-
-                // The names a statement assigns (a nested fun's or a class's body is not looked in)
-                void assignedIn(const StatementPtr& s, std::set<std::string>& out)
-                {
-                    if (not s)
-                        return;
-
-                    switch (s->kind())
-                    {
-                        case AstKind::ExpressionStatement:
-                            assignedIn(std::static_pointer_cast<ExpressionStatement>(s)->expr, out);
-                            return;
-
-                        case AstKind::VariableStatement:
-                        {
-                            auto v = std::static_pointer_cast<VariableStatement>(s);
-                            assignedIn(v->expr, out);
-
-                            for (const auto& fill : v->keptFills)
-                                assignedIn(fill, out);
-
-                            return;
-                        }
-
-                        case AstKind::BlockStatement:
-                        {
-                            for (const auto& b : listOf(std::static_pointer_cast<BlockStatement>(s)->statements))
-                                assignedIn(b, out);
-
-                            return;
-                        }
-
-                        case AstKind::IfStatement:
-                        {
-                            auto i = std::static_pointer_cast<IfStatement>(s);
-                            assignedIn(i->condition, out);
-                            assignedIn(i->thenBranch, out);
-                            assignedIn(i->elseBranch, out);
-                            return;
-                        }
-
-                        case AstKind::WhileStatement:
-                        {
-                            auto w = std::static_pointer_cast<WhileStatement>(s);
-                            assignedIn(w->condition, out);
-                            assignedIn(w->body, out);
-                            return;
-                        }
-
-                        case AstKind::ForStatement:
-                        {
-                            auto f = std::static_pointer_cast<ForStatement>(s);
-                            assignedIn(f->initializer, out);
-                            assignedIn(f->condition, out);
-                            assignedIn(f->increment, out);
-                            assignedIn(f->body, out);
-                            return;
-                        }
-
-                        case AstKind::ForInStatement:
-                        {
-                            auto f = std::static_pointer_cast<ForInStatement>(s);
-                            assignedIn(f->iterable, out);
-                            assignedIn(f->body, out);
-                            return;
-                        }
-
-                        case AstKind::ReturnStatement:
-                            assignedIn(std::static_pointer_cast<ReturnStatement>(s)->value, out);
-                            return;
-
-                        case AstKind::DPrintStatement:
-                            assignedIn(std::static_pointer_cast<DPrintStatement>(s)->expr, out);
-                            return;
-
-                        default:
-                            return;
-                    }
+                    }, false, KeptFills::Walk);
                 }
 
                 // What the locals hold at a point of the body
