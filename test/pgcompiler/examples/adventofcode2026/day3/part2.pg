@@ -1,0 +1,279 @@
+import "file"
+import "string"
+import "algorithm"
+import "math"
+
+var path = "test/pgcompiler/examples/adventofcode2026/day3/"
+
+// var files = ["t15"]
+var files = []
+
+for (var i = 1; i < 16; i++)
+{
+    files.push("t" + toString(i))
+}
+
+files.push("full")
+
+var res = 0
+
+class Point
+{
+    // Todo define the field like
+    // var x
+    // or const x and for a const value it should be initialized in the constructor(init method)
+    init(x1, y1)
+    {
+        this.x = x1
+        this.y = y1
+    }
+
+    less(other)
+    {
+        if (this.x < other.x)
+            return true
+        else if (this.x == other.x and this.y < other.y)
+            return true
+
+        return false
+    }
+
+    equal(other)
+    {
+        return this.x == other.x and this.y == other.y
+    }
+}
+
+class Square
+{
+    init(p1, p2, p3, p4)
+    {
+        var points = [p1, p2, p3, p4]
+
+        sort(points, fun(a, b)
+        {
+            return a.less(b)
+        })
+
+        this.p1 = points[0]
+        this.p2 = points[1]
+        this.p3 = points[2]
+        this.p4 = points[3]
+    }
+
+    equal(other)
+    {
+        return this.p1.equal(other.p1) and this.p2.equal(other.p2) and this.p3.equal(other.p3) and this.p4.equal(other.p4)
+    }
+}
+
+fun lineAngle(p1, p2)
+{
+    const dx = p2.x - p1.x
+    const dy = p2.y - p1.y
+
+    return atan2(dy, dx)
+}
+
+fun lineDist(p1, p2)
+{
+    const dx = p2.x - p1.x
+    const dy = p2.y - p1.y
+
+    return sqrt(dx * dx + dy * dy)
+}
+
+fun pointAt(p1, angle, dist)
+{
+    const x = p1.x + cos(angle) * dist
+    const y = p1.y + sin(angle) * dist
+
+    return Point(x, y)
+}
+
+fun toDegrees(rad)
+{
+    return rad * 180.0 / PI
+}
+
+fun toRad(deg)
+{
+    return deg * PI / 180.0
+}
+
+fun isInt(value)
+{
+    return value == toInt(value)
+}
+
+native fun createTable(lines: [string])
+{
+    var board = []
+
+    for (var line : lines)
+    {
+        var row = []
+        // for (var c : line) <- This should work
+        for (var i = 0; i < len(line); i++)
+        {
+            const c = line[i]
+            if (c == "#")
+            {
+                row.push(1)
+            }
+            else
+            {
+                row.push(0)
+            }
+        }
+
+        board.push(row)
+    }
+
+    return board
+}
+
+fun createPoints(table)
+{
+    var points = []
+
+    for (var i = 0; i < len(table); i++)
+    {
+        for (var j = 0; j < len(table[i]); j++)
+        {
+            if (table[i][j] == 1)
+            {
+                points.push(Point(i, j))
+            }
+        }
+    }
+
+    return points
+}
+
+fun printTable(board: [[int]])
+{
+    for (var i = 0; i < len(board); i++)
+    {
+        var row = ""
+
+        for (var j = 0; j < len(board[i]); j++)
+        {
+            row += toString(board[i][j])
+        }
+
+        print(row)
+    }
+}
+
+var cache = {}
+
+// todo p1: Point should work
+// todo reenter = false should work as a default value
+fun checkPoint(board: [[int]], p1, p2, reenter, oldP1, deg)
+{
+    // todo this should work
+    // if (cache[p1] != none and cache[p1][p2] != none)
+
+    var a = lineDist(p1, p2)
+    var b = lineAngle(p1, p2)
+
+    var p3 = pointAt(p2, b + toRad(deg), a)
+
+    if (p3.x < 0 or p3.y < 0 or p3.x >= len(board) or p3.y >= len(board[0]))
+    {
+        return none
+    }
+
+    if (isInt(p3.x) and isInt(p3.y))
+    {
+        if (board[toInt(p3.x)][toInt(p3.y)] == 1)
+        {
+            // print(toDegrees(b))
+            // print("found square: " + toString(p1.x) + " " + toString(p1.y) + " " + toString(p2.x) + " " + toString(p2.y) + " " + toString(toInt(p3.x)) + " " + toString(toInt(p3.y)))
+
+            if (not reenter)
+            {
+                return checkPoint(board, p2, p3, true, p1, deg)
+            }
+            else
+            {
+                // print(toDegrees(b))
+                return Square(oldP1, p1, p2, p3)
+            }
+        }
+    }
+
+    return none
+}
+
+
+for (var file : files)
+{
+    // Todo make the readFile function also look up the script dir
+    var data = readFile(path + file)
+
+    var lines = splitLines(data)
+
+    var board = createTable(lines)
+    var points = createPoints(board)
+
+    res = []
+
+    const degs = [-90, 90]
+
+    for (var i = 0; i < len(points); i++)
+    {
+        for (var j = 0; j < len(points); j++)
+        {
+            if (i == j)
+                continue
+
+            for (var deg : degs)
+            {
+                var val = checkPoint(board, points[i], points[j], false, none, deg)
+
+                if (val)
+                {
+                    // Todo this should work
+                    // if (not res.has(val))
+                    //     res.push(val)
+
+                    for (var r : res)
+                    {
+                        if (r.equal(val))
+                        {
+                            val = none
+                            break
+                        }
+                    }
+
+                    if (val)
+                    {
+                        res.push(val)
+                    }
+                }
+            }
+        }
+    }
+
+    print(len(res))
+
+
+    // var res = 0
+
+    // for (var i = 0; i < len(board); i++)
+    // {
+    //     for (var j = 0; j < len(board[i]); j++)
+    //     {
+    //         if (board[i][j] == 1)
+    //         {
+    //             // print("start: " + toString(i)  + " " + toString(j))
+
+    //             res += checkSquare(board, i, j)
+    //         }
+    //     }
+    // }
+
+    // print(res)
+}
