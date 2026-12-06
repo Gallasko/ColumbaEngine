@@ -29,3 +29,18 @@ Before: `regionsOf("c")` holds `g:t.*`, and `f()` writes `g:t.*.v` and `g:t.x.1.
 - `/src/Engine/Compiler/ast/analysis/locations.h`, `locations.cpp`: `isIndexKey`.
 - `/src/Engine/Compiler/ast/pass/effects.cpp`: `objectNamed` uses it; `isIndex` removed.
 - `/test/pgcompiler/unit/test_effects.cc`: the test.
+
+## 2. Natives flagged NoRaise can raise, so their errors are unordered (NOT FIXED)
+
+**The bug.** In compiled natives, `toInt`, `toFloat`, `len` and `abs(int)` carry `NativeFlag::NoRaise` (`/src/Engine/Compiler/native_spec.h:33-40`). The generator treats a NoRaise call as unable to fail and leaves it unordered against the other operands of an expression. Yet each can raise: `toInt` and `toFloat` of a string that is no number, `len` of a value that is no container, `abs` of INT64_MIN through `checkedInt`.
+
+**The symptom.** In a native `fun`, `f(a) + toInt(s)` may report the error of `toInt(s)` before the error of `f(a)` (or the reverse of the interpreter's order) when both raise. The program fails either way, but the message and the effects that ran before the failure can differ from the interpreter's.
+
+**How it was found.** The review of Task 13 of the readability cleanup, when the `.sz` `pure` field was first derived from `readOnly`. The flag keeps the old `isPureNative` list exactly, so it was named after what the list was used for (reordering) and not after what the natives do.
+
+**The fix (not fixed yet).** Split the flag: a native that cannot raise keeps NoRaise; `toInt`, `toFloat`, `len` and `abs(int)` lose it and stay pure (no write, no read of mutable state) but are ordered against other raising operands. The generator then keeps their evaluation order. The cost is a few lost reorderings in compiled natives, to measure with the AOT benchmarks before the flag changes.
+
+**Files involved.**
+- `/src/Engine/Compiler/native_spec.h`: `NativeFlag::NoRaise`.
+- `/tools/gen_natives.pg`: where operands are ordered.
+- the `.sz` native specs that set the flag.
