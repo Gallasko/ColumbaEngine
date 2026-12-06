@@ -39,46 +39,12 @@ namespace pg
         };
 
         // Closures, nested funs, classes: the statements of a body that cannot be compiled
-        void findNested(const StatementPtr& s, Reporter& report)
+        void findNested(const StatementPtr& body, Reporter& report)
         {
-            if (not s)
-                return;
-
-            switch (s->kind())
-            {
-                case AstKind::FunctionStatement:
-                case AstKind::ClassStatement:
+            ast::eachStatement(body, [&report](const StatementPtr& s) {
+                if (s->kind() == AstKind::FunctionStatement or s->kind() == AstKind::ClassStatement)
                     report.tell(ast::lineOf(s), "a closure or nested fun cannot be compiled");
-                    return;
-
-                case AstKind::BlockStatement:
-                    for (auto statements = std::static_pointer_cast<BlockStatement>(s)->statements; not statements.empty(); statements.pop())
-                        findNested(statements.front(), report);
-                    return;
-
-                case AstKind::IfStatement:
-                {
-                    auto i = std::static_pointer_cast<IfStatement>(s);
-                    findNested(i->thenBranch, report);
-                    findNested(i->elseBranch, report);
-                    return;
-                }
-
-                case AstKind::WhileStatement:
-                    findNested(std::static_pointer_cast<WhileStatement>(s)->body, report);
-                    return;
-
-                case AstKind::ForStatement:
-                    findNested(std::static_pointer_cast<ForStatement>(s)->body, report);
-                    return;
-
-                case AstKind::ForInStatement:
-                    findNested(std::static_pointer_cast<ForInStatement>(s)->body, report);
-                    return;
-
-                default:
-                    return;
-            }
+            });
         }
 
         // The direct operands of an expression: a problem made from one of them is told where it was made
