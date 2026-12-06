@@ -78,25 +78,17 @@ namespace pg
                 return nullptr;
             }
 
-            // A local whose every value is a list literal of its function: it cannot be a list made elsewhere
-            bool isFresh(const FunctionTypes& in, const std::string& key)
+            // Every value the local takes is a list literal: declared by a var holding one, never by a for-in,
+            // and assigned only list literals
+            bool holdsOnlyLiterals(const FunctionTypes& in, const std::string& key)
             {
                 const FunctionStatement& f = *in.function;
 
-                for (auto params = f.parameters; not params.empty(); params.pop())
-                {
-                    const auto it = in.localKeys.find(params.front().get());
-
-                    if (it != in.localKeys.end() and it->second == key)
-                        return false;
-                }
-
                 bool declared = false;
-                bool fresh = true;
+                bool literals = true;
 
                 auto isLiteral = [](const ExprPtr& e) { return e and e->kind() == AstKind::List; };
 
-                // Declared by a var holding a list literal, never by a for-in
                 ast::eachStatement(f.body, [&](const StatementPtr& s) {
                     const auto it = in.localKeys.find(s.get());
 
@@ -106,15 +98,32 @@ namespace pg
                     if (s->kind() == AstKind::VariableStatement)
                     {
                         declared = true;
-                        fresh = fresh and isLiteral(std::static_pointer_cast<VariableStatement>(s)->expr);
+                        literals = literals and isLiteral(std::static_pointer_cast<VariableStatement>(s)->expr);
                     }
                     else if (s->kind() == AstKind::ForInStatement)
-                        fresh = false;
+                        literals = false;
                 });
 
-                // Where the local may be read without handing the list on: an element read or write, a
-                // list method's list, a walk. Read anywhere else (`var zs = ys`, `t.l = ys`, `g(ys)`), the
-                // list has another name, which may be the one walked
+                ast::eachExpr(f.body, [&](const ExprPtr& e) {
+                    const auto it = in.localKeys.find(e.get());
+
+                    if (it == in.localKeys.end() or it->second != key)
+                        return;
+
+                    if (e->kind() == AstKind::Assign and not isLiteral(std::static_pointer_cast<Assign>(e)->expr))
+                        literals = false;
+                });
+
+                return declared and literals;
+            }
+
+            // Every read of the local uses the list where it is: an element read or write, a list method's
+            // list, a walk. Read anywhere else (`var zs = ys`, `t.l = ys`, `g(ys)`), the list has another
+            // name, which may be the one walked
+            bool readOnlyInPlace(const FunctionTypes& in, const std::string& key)
+            {
+                const FunctionStatement& f = *in.function;
+
                 std::set<const Expression*> keptHere;
 
                 auto keep = [&](const ExprPtr& e) {
@@ -148,19 +157,33 @@ namespace pg
                         keep(std::static_pointer_cast<ForInStatement>(s)->iterable);
                 });
 
+                bool inPlace = true;
+
                 ast::eachExpr(f.body, [&](const ExprPtr& e) {
                     const auto it = in.localKeys.find(e.get());
 
                     if (it == in.localKeys.end() or it->second != key)
                         return;
 
-                    if (e->kind() == AstKind::Assign and not isLiteral(std::static_pointer_cast<Assign>(e)->expr))
-                        fresh = false;
-                    else if (e->kind() == AstKind::Var and not keptHere.count(e.get()))
-                        fresh = false;
+                    if (e->kind() == AstKind::Var and not keptHere.count(e.get()))
+                        inPlace = false;
                 });
 
-                return declared and fresh;
+                return inPlace;
+            }
+
+            // A local whose every value is a list literal of its function: it cannot be a list made elsewhere
+            bool isFresh(const FunctionTypes& in, const std::string& key)
+            {
+                for (auto params = in.function->parameters; not params.empty(); params.pop())
+                {
+                    const auto it = in.localKeys.find(params.front().get());
+
+                    if (it != in.localKeys.end() and it->second == key)
+                        return false;
+                }
+
+                return holdsOnlyLiterals(in, key) and readOnlyInPlace(in, key);
             }
 
             // Whether `list` may be the walked list (`walked`: the walked local's key, empty in a callee)
