@@ -138,7 +138,8 @@ namespace pg
         TEST(ExportPayload, ListsOnlyTheCompiledNatives)
         {
             const std::string text = exporter::payloadSource({'P'}, "s.pg", VmOptimizationLevel::O3,
-                {{"fast", "0123456789abcdef", "", 1, "s.pg"}, {"slow", "", "has no typed AST form", 2, "s.pg"}});
+                {NativeOutcome::compiledAs("fast", "0123456789abcdef", 1, "s.pg"),
+                 NativeOutcome::interpreted("slow", "has no typed AST form", 2, "s.pg")});
 
             EXPECT_NE(text.find("\"fast\", \"0123456789abcdef\""), std::string::npos) << text;
             EXPECT_EQ(text.find("\"slow\""), std::string::npos) << text;
@@ -269,6 +270,34 @@ namespace pg
             EXPECT_NE(run.out.find("2\n4\n"), std::string::npos) << run.out;
         }
 
+        // substring and charAt may raise: their C++ keeps PgScript's left-to-right order, so the error is
+        // the interpreter's (substring's), not the one C++ would reach first
+        TEST(Export, NativesThatMayRaiseKeepTheirOrder)
+        {
+            Scratch scratch;
+            const std::string source = "import \"string\"\n"
+                                       "native fun both(s: string): string\n"
+                                       "{\n"
+                                       "    return substring(s, 99) + charAt(s, 99)\n"
+                                       "}\n"
+                                       "print(both(\"abc\"))\n";
+
+            write(scratch.dir / "s.pg", source);
+            write(scratch.dir / "copy" / "s.pg", source);
+
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {});
+            ASSERT_EQ(exported.code, 0) << exported.out << exported.err;
+            EXPECT_EQ(exported.out.find("stays interpreted"), std::string::npos) << exported.out;
+
+            const auto cli = runCli(scratch.dir / "copy" / "s.pg", {});
+            const auto run = runExe(scratch.dir / "prog", {}, scratch.dir, {});
+
+            EXPECT_EQ(run.code, 1) << run.out << run.err;
+            EXPECT_NE((cli.out + cli.err).find("substring"), std::string::npos) << cli.out << cli.err;
+            EXPECT_NE((run.out + run.err).find("substring"), std::string::npos) << run.out << run.err;
+            EXPECT_EQ((run.out + run.err).find("charAt"), std::string::npos) << run.out << run.err;
+        }
+
         TEST(Export, InterpretedNativeIsExportedWithAWarning)
         {
             Scratch scratch;
@@ -305,7 +334,8 @@ namespace pg
             const std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
             ASSERT_FALSE(bytes.empty());
 
-            write(scratch.dir / "payload.cpp", exporter::payloadSource(bytes, "s.pg", VmOptimizationLevel::O3, {{"ghost", "0123456789abcdef", "", 1, "s.pg"}}));
+            const std::vector<NativeOutcome> ghost = {NativeOutcome::compiledAs("ghost", "0123456789abcdef", 1, "s.pg")};
+            write(scratch.dir / "payload.cpp", exporter::payloadSource(bytes, "s.pg", VmOptimizationLevel::O3, ghost));
 
             const auto object = process::run(exporter::compileCommand(scratch.dir / "payload.cpp", scratch.dir / "payload.o", scratch.dir / "payload.d"), {});
             ASSERT_EQ(object.code, 0) << object.out << object.err;

@@ -35,13 +35,13 @@ namespace pg
             "{any}",
             {Param("{any}", Reads | AddsFields | WritesFields | WritesElements | Returned), Param("{any}", Reads, EntriesStoredIn(0))},
         };
-        static inline const NativeSpec toIntSpec{"int", {Param("any")}, Pure};
-        static inline const NativeSpec toFloatSpec{"float", {Param("any")}, Pure};
-        static inline const NativeSpec typeOfSpec{"string", {Param("any")}, Pure};
+        static inline const NativeSpec toIntSpec{"int", {Param("any")}, Pure | NoRaise};
+        static inline const NativeSpec toFloatSpec{"float", {Param("any")}, Pure | NoRaise};
+        static inline const NativeSpec typeOfSpec{"string", {Param("any")}, Pure | NoRaise};
 
         // A list's shape first: a list's method (`xs.len()`) is the list one
-        static inline const NativeSpec lenList{"int", {Param("[any]")}, Measures | Pure};
-        static inline const NativeSpec lenAny{"int", {Param("any")}, Measures | Pure};
+        static inline const NativeSpec lenList{"int", {Param("[any]")}, Measures | Pure | NoRaise};
+        static inline const NativeSpec lenAny{"int", {Param("any")}, Measures | Pure | NoRaise};
         static inline const NativeSpec pushSpec{"<T> [T]", {Param("[T]", Reads | WritesElements | Returned), Param("any", Reads, StoredIn(0))}};
         // pop throws on an empty list
         static inline const NativeSpec popSpec{"<T> T?", {Param("[T]", Reads | WritesElements)}, NoFlag, entryOf(0)};

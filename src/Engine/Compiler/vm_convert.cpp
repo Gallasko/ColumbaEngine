@@ -2,7 +2,7 @@
 
 #include "vm.h"
 #include "decoded_chunk.h"
-#include "aot/aot_runtime.h"
+#include "vm_messages.h"
 #include "Interpreter/typespec.h"
 
 #include <cmath>
@@ -52,7 +52,7 @@ namespace pg
             if (type.optional)
                 return true;
 
-            error = aot::cannotConvertNone(type.text());
+            error = cannotConvertNone(type.text());
             return false;
         }
 

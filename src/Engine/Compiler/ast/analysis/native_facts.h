@@ -162,6 +162,10 @@ namespace pg
                 // Each argument read only, no function called, no script run (Outside allowed)
                 bool readOnly(const std::string& name) const;
 
+                // readOnly, nothing outside (no Outside), Pure and NoRaise by every spec: a call the C++ of a
+                // native fun may run in any order with the other operands
+                bool reorderable(const std::string& name) const;
+
                 // Its first argument a list whose entries it writes, no script run
                 bool listWriter(const std::string& name) const;
 

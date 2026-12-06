@@ -275,11 +275,12 @@ namespace pg
         }
 
         // A native's call names it in full and says whether it may run in any order: one that writes its
-        // list, or writes outside the program (print), may not
+        // list, writes outside the program (print) or may raise (substring, charAt) may not
         TEST(TypedSz, CallsNameTheirNativeAndWhetherItIsPure)
         {
-            const Compiled c = compile("native fun f(xs: [float]): float\n{\n    xs.push(1.0)\n    print(len(xs))\n"
-                                       "    return sqrt(toFloat(len(xs)))\n}\nf([2.0])\n");
+            const Compiled c = compile("import \"string\"\nnative fun f(xs: [float], s: string): float\n{\n    xs.push(1.0)\n"
+                                       "    print(len(xs))\n    print(substring(s, 1) + charAt(s, 0))\n"
+                                       "    return sqrt(toFloat(len(xs)))\n}\nf([2.0], \"abc\")\n");
             ASSERT_EQ(c.natives.size(), 1u);
 
             const std::string& text = c.natives[0];
@@ -295,6 +296,8 @@ namespace pg
             EXPECT_NE(called("print").find("pure: __PGSA bool {false}"), std::string::npos) << text;
             EXPECT_NE(called("sqrt").find("native: __PGSA string {sqrt},"), std::string::npos) << text;
             EXPECT_NE(called("sqrt").find("pure: __PGSA bool {true}"), std::string::npos) << text;
+            EXPECT_NE(called("substring").find("pure: __PGSA bool {false}"), std::string::npos) << text;
+            EXPECT_NE(called("charAt").find("pure: __PGSA bool {false}"), std::string::npos) << text;
         }
 
         TEST(TypedSz, ReachedFunctionsAreIncluded)

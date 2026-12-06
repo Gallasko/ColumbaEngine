@@ -38,14 +38,14 @@ namespace pg
 
         // What each function takes and gives (native_spec.h): all Pure. sqrt and the trigonometric
         // ones take an int too, but are declared on floats, the types the inference pass knew them by
-        static inline const NativeSpec floatOfFloat{"float", {Param("float")}, Pure};
-        static inline const NativeSpec absInt{"int", {Param("int")}, Pure};
-        static inline const NativeSpec absFloat{"float", {Param("float")}, Pure};
+        static inline const NativeSpec floatOfFloat{"float", {Param("float")}, Pure | NoRaise};
+        static inline const NativeSpec absInt{"int", {Param("int")}, Pure | NoRaise};
+        static inline const NativeSpec absFloat{"float", {Param("float")}, Pure | NoRaise};
         static inline const NativeSpec powSpec{"float", {Param("int|float"), Param("int|float")}, Pure};
         // floor and ceil
         static inline const NativeSpec roundedSpec{"int", {Param("int|float")}, Pure};
         static inline const NativeSpec log10Spec{"float", {Param("int|float")}, Pure};
-        static inline const NativeSpec atan2Spec{"float", {Param("float"), Param("float")}, Pure};
+        static inline const NativeSpec atan2Spec{"float", {Param("float"), Param("float")}, Pure | NoRaise};
 
     private:
         // Base-10 logarithm, a float

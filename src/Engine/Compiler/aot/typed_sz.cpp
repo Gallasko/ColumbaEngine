@@ -244,23 +244,6 @@ namespace pg
                 return found;
             }
 
-            // A native the generated code may run in any order with the other operands: it reads its
-            // arguments only (NativeFacts::readOnly) and changes nothing outside the program (print's
-            // output, the random state)
-            bool isPure(const NativeFacts& natives, const std::string& name)
-            {
-                if (not natives.readOnly(name))
-                    return false;
-
-                for (const NativeShape& shape : natives.shapes(name))
-                {
-                    if (shape.spec->flags & Outside)
-                        return false;
-                }
-
-                return true;
-            }
-
             // ---- The typed AST
 
             class Writer
@@ -349,11 +332,13 @@ namespace pg
                 void close() { archive.endSerialization(); }
 
                 // What a Call node runs: the native by its full name (a list's `push` is "__push"), and
-                // whether it is pure
+                // `pure`: NativeFacts::reorderable, whether the generated code may run it in any order with
+                // the other operands. Not NativeFlag::Pure (same arguments, same result): a Pure native
+                // that may raise (substring, charAt) is not `pure` here
                 void nativeRun(const std::string& native)
                 {
                     text("native", native);
-                    boolean("pure", isPure(natives, native));
+                    boolean("pure", natives.reorderable(native));
                 }
 
                 // ---- Functions

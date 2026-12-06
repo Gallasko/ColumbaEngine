@@ -19,7 +19,7 @@ namespace pg
     public:
         // What each function takes, gives and does to its arguments (native_spec.h). None calls script
         // code. A new list is not Pure: two calls give two lists, each its caller's to write
-        static inline const NativeSpec toStringSpec{"string", {Param("any")}, Pure};
+        static inline const NativeSpec toStringSpec{"string", {Param("any")}, Pure | NoRaise};
         static inline const NativeSpec formatNumberSpec{"string", {Param("int|float"), Param("int")}, Pure};
         static inline const NativeSpec strlenSpec{"int", {Param("string")}, Measures | Pure};
         static inline const NativeSpec splitSpec{"[string]", {Param("string"), Param("string")}};

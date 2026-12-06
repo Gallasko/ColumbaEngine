@@ -30,7 +30,13 @@ namespace pg
         RunsScripts = 4,
         // The result is argument 0's length, and argument 0 a list, a string or a plain table: row
         // hoisting reads a native that measures so
-        Measures = 8
+        Measures = 8,
+        // Given arguments of its spec's types, it does not raise: with Pure, the C++ a native fun is
+        // compiled to may run it in any order with the other operands (NativeFacts::reorderable).
+        // toInt, toFloat and len are marked although their `any` lets through what makes them raise
+        // (a string that is no number, a float past the int range, a value with no length): their error
+        // keeps no order against another operand's
+        NoRaise = 16
     };
 
     // Where a result comes from, when it is not new

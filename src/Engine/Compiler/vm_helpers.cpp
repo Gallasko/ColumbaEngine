@@ -2,7 +2,7 @@
 
 #include "vm.h"
 #include "decoded_chunk.h"
-#include "aot/aot_runtime.h"
+#include "vm_messages.h"
 #include "componentproxy.h"
 #include "Helpers/algorithmmodule.h"
 
@@ -232,7 +232,7 @@ namespace pg
 
     void VM::arityError(int arity, int argCount)
     {
-        runtimeError(aot::arityMessage(arity, argCount));
+        runtimeError(arityMessage(arity, argCount));
     }
 
     bool VM::call(Closure* closure, int argCount)

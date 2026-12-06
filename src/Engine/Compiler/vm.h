@@ -859,7 +859,7 @@ namespace pg
         }
 
         // A function called with another count of arguments than it takes (VM::call, callBound, a class
-        // with no initializer): aot::arityMessage
+        // with no initializer): arityMessage (vm_messages.h)
         [[gnu::cold, gnu::noinline]] void arityError(int arity, int argCount);
 
         // The global of a slot read or written before it is defined. Its message is built here, so

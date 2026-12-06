@@ -304,7 +304,7 @@ of a `Return`, `init`/`cond`/`step` of a `For`. A list is a `Vector`.
 | `Index` / `SetIndex` | `obj`, `idx` / and `value`, `compound` and `postfix` (bool, written only when true: `xs[i] += v`, `xs[i]++`; `value` is then `xs[i] op v`) |
 | `Field` / `SetField` | `obj`, `name` / and `value`, `compound` and `postfix` as `SetIndex` |
 | `List` | `table` (bool), `items` (Vector of `Item` {`key`?, `value`}) |
-| `Call` | `to` (`script`, `native`, `list`), then `fn` (a function `id`, for script) or `name`, and `args` (Vector); for `list`, the method form normalized: the list first. A `native` or `list` call also has `native` (the native run, in full: `__push` for a list's `push`) and `pure` (bool: it reads its arguments only and changes nothing outside the program, so it may run in any order with the other operands) |
+| `Call` | `to` (`script`, `native`, `list`), then `fn` (a function `id`, for script) or `name`, and `args` (Vector); for `list`, the method form normalized: the list first. A `native` or `list` call also has `native` (the native run, in full: `__push` for a list's `push`) and `pure` (bool, NativeFacts::reorderable: it reads its arguments only, changes nothing outside the program and does not raise once typed, so it may run in any order with the other operands) |
 
 - `id` is `name + "__" + <index of the specialization in ProgramTypes::all() order among those
   reached>`.

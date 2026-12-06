@@ -362,7 +362,8 @@ fun hasEffects(node)
     {
         return true
     }
-    // A native's call says whether it is pure (the typed AST's `pure`); a script function's may do anything
+    // A native's call says whether it may run in any order (the typed AST's `pure`: it reads its arguments
+    // only, changes nothing outside and cannot raise once typed); a script function's may do anything
     if (c == "Call" and not node.pure)
     {
         return true

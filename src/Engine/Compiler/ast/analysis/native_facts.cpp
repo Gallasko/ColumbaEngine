@@ -533,6 +533,14 @@ namespace pg
                 });
             }
 
+            bool NativeFacts::reorderable(const std::string& name) const
+            {
+                return readOnly(name) and everyShape(shapes(name), [](const NativeShape& shape) {
+                    const uint32_t flags = shape.spec->flags;
+                    return (flags & Pure) and (flags & NoRaise) and not (flags & Outside);
+                });
+            }
+
             bool NativeFacts::listWriter(const std::string& name) const
             {
                 return everyShape(shapes(name), [](const NativeShape& shape) {
