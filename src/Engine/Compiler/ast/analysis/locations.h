@@ -55,6 +55,7 @@ namespace pg
                 uint8_t depth(LocId l) const;
                 RootKind rootKind(LocId l) const;
                 LocId rootOf(LocId l) const;
+                const std::string& nameOfRoot(LocId l) const;  // Of a global's or an input's location: the name of its root
                 bool deep(LocId l) const;
 
                 bool overlaps(LocId a, LocId b) const;       // may name a common object or one inside the other

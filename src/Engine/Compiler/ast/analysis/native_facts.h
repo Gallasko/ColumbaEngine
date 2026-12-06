@@ -171,7 +171,7 @@ namespace pg
                 // Every name declared that is a listWriter, or measures a list: a list's methods. Made once
                 const std::set<std::string>& listMethodNatives() const;
 
-                // `"__" + m` declared, a list its first argument by one of its specs: `xs.m(...)` may run it
+                // listMethodGlobal(m) declared, a list its first argument by one of its specs: `xs.m(...)` may run it
                 bool isListMethod(const std::string& m) const;
 
                 // The parameter count of its first shape, nullopt when it has none

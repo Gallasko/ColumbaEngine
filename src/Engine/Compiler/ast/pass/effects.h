@@ -258,6 +258,10 @@ namespace pg
 
             bool isInput(analysis::LocId l) const;
 
+            // A name the program does not define (`defined`): an engine native, which sees only what it is
+            // handed, or a name no code defines
+            bool isEngineNative(const std::string& name) const { return defined.count(name) == 0; }
+
             void findHolders(const std::vector<analysis::Edge>& edges);
             analysis::LocId objectNamed(analysis::LocId site) const;
 

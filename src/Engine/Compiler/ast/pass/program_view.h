@@ -73,6 +73,12 @@ namespace pg
 
         ProgramFiles readProgramFiles(VM* vm, const std::queue<StatementPtr>& statements);
 
+        // A file's origin, as ProgramFiles::origins holds it: its path and a digest of its source, "path#size.hash"
+        std::string originOf(const std::string& path, const std::string& source);
+
+        // The path an origin names: all before its last `#`, the whole text when it holds none
+        std::string pathOfOrigin(const std::string& origin);
+
         // A statement of that kind in `s` or anywhere in the statements below it; in the bodies of
         // functions and classes only with `intoFunctions`
         bool holdsStatement(const StatementPtr& s, AstKind kind, bool intoFunctions);

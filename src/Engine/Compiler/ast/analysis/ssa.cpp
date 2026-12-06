@@ -268,6 +268,28 @@ namespace pg
 
                     ValueId constant(const std::string& text, const void* origin) { return make(Op::Const, {}, origin, text); }
 
+                    // A new table made at `origin` (a literal, a class called): its own allocation site
+                    ValueId newSite(const void* origin)
+                    {
+                        Node n;
+                        n.op = Op::Literal;
+                        n.site = locs.site(origin);
+                        n.name = locs.text(n.site);
+                        n.origin = origin;
+                        return add(std::move(n));
+                    }
+
+                    // The value of each argument, in order
+                    std::vector<ValueId> argumentsOf(const std::vector<ExprPtr>& args)
+                    {
+                        std::vector<ValueId> in;
+
+                        for (const auto& a : args)
+                            in.push_back(expr(a));
+
+                        return in;
+                    }
+
                     KeyId nameKey(const std::string& name)
                     {
                         const KeyId k = locs.key(name);
@@ -631,13 +653,7 @@ namespace pg
 
                     ValueId literal(const std::shared_ptr<List>& list)
                     {
-                        Node n;
-                        n.op = Op::Literal;
-                        n.site = locs.site(list.get());
-                        n.name = locs.text(n.site);
-                        n.origin = list.get();
-
-                        const ValueId made = add(std::move(n));
+                        const ValueId made = newSite(list.get());
 
                         // Followed when every entry has a name for a key, outside any loop
                         bool named = following and loops.empty();
@@ -725,11 +741,7 @@ namespace pg
                             handed = callee;
                         }
 
-                        std::vector<ValueId> in;
-
-                        for (const auto& a : args)
-                            in.push_back(expr(a));
-
+                        std::vector<ValueId> in = argumentsOf(args);
                         in.push_back(handed);
 
                         for (auto v : in)
@@ -742,10 +754,8 @@ namespace pg
                     ValueId methodCall(const std::shared_ptr<CallExpression>& c, ValueId receiver, const std::vector<std::string>& functions,
                                        const std::vector<ExprPtr>& args)
                     {
-                        std::vector<ValueId> in = {receiver};
-
-                        for (const auto& a : args)
-                            in.push_back(expr(a));
+                        std::vector<ValueId> in = argumentsOf(args);
+                        in.insert(in.begin(), receiver);
 
                         for (auto v : in)
                             use(v);
@@ -761,19 +771,8 @@ namespace pg
                     // A new table, handed to `init` when the class has one
                     ValueId construct(const std::shared_ptr<CallExpression>& c, const std::string& name, const std::vector<ExprPtr>& args)
                     {
-                        std::vector<ValueId> in;
-
-                        for (const auto& a : args)
-                            in.push_back(expr(a));
-
-                        Node n;
-                        n.op = Op::Literal;
-                        n.site = locs.site(c.get());
-                        n.name = locs.text(n.site);
-                        n.origin = c.get();
-
-                        const ValueId made = add(std::move(n));
-
+                        std::vector<ValueId> in = argumentsOf(args);
+                        const ValueId made = newSite(c.get());
                         in.insert(in.begin(), made);
 
                         for (auto v : in)
@@ -815,10 +814,7 @@ namespace pg
                             return rest.empty() ? field : phi({field, rest[0]}, c.get());
                         }
 
-                        std::vector<ValueId> in;
-
-                        for (const auto& a : args)
-                            in.push_back(expr(a));
+                        std::vector<ValueId> in = argumentsOf(args);
 
                         // A native returning a value of its own keeps none of what it is handed: a table
                         // handed to it stays followed

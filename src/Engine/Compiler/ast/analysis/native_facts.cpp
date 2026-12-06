@@ -2,6 +2,8 @@
 
 #include "native_facts.h"
 
+#include "../pass/ast_analysis.h"
+
 #include "Compiler/vm.h"
 #include "Helpers/base_native_specs.h"
 #include "Interpreter/typespec.h"
@@ -643,7 +645,7 @@ namespace pg
             bool NativeFacts::isListMethod(const std::string& m) const
             {
                 // `__len` takes any value too: one list shape is enough
-                for (const NativeShape& shape : shapes("__" + m))
+                for (const NativeShape& shape : shapes(listMethodGlobal(m)))
                 {
                     if (not shape.parameters.empty() and (shape.parameters[0].kinds & Type::List))
                         return true;

@@ -25,6 +25,20 @@ namespace pg
             // it writes no global, so it marks no function of the program
             using Scopes = std::vector<std::set<std::string>>;
 
+            // The file an import names, beside the script: its name, `.pg` added when it holds none
+            std::string modulePath(const std::string& name)
+            {
+                return name.find(".pg") == std::string::npos ? name + ".pg" : name;
+            }
+
+            // The directory of the script being compiled, its trailing slash kept: where its imports are
+            // found. "" when its path names none
+            std::string baseDirOf(const std::string& mainFile)
+            {
+                const size_t slash = mainFile.find_last_of("/\\");
+                return slash == std::string::npos ? std::string() : mainFile.substr(0, slash + 1);
+            }
+
             bool isLocal(const Scopes& scopes, const std::string& name)
             {
                 for (const auto& scope : scopes)
@@ -371,12 +385,7 @@ namespace pg
             // source); with neither, it is a native module and defines no function of the program
             void readFile(const std::string& baseDir, const std::string& name, ProgramView& p)
             {
-                std::string fileName = name;
-
-                if (fileName.find(".pg") == std::string::npos)
-                    fileName += ".pg";
-
-                const std::string fullPath = baseDir + fileName;
+                const std::string fullPath = baseDir + modulePath(name);
 
                 if (p.visited.count(fullPath))
                     return;
@@ -414,13 +423,18 @@ namespace pg
             }
         }
 
+        std::string originOf(const std::string& path, const std::string& source)
+        {
+            return path + "#" + std::to_string(source.size()) + "." + std::to_string(std::hash<std::string>{}(source));
+        }
+
+        std::string pathOfOrigin(const std::string& origin)
+        {
+            return origin.substr(0, origin.rfind('#'));
+        }
+
         namespace
         {
-            std::string originOf(const std::string& path, const std::string& source)
-            {
-                return path + "#" + std::to_string(source.size()) + "." + std::to_string(std::hash<std::string>{}(source));
-            }
-
             struct Visited
             {
                 std::map<std::string, int> files;  // By path: the index it has in `out`, negative when it is none of them
@@ -436,11 +450,7 @@ namespace pg
             // before (a module imported twice runs twice), negative when none
             int filesOf(const std::string& baseDir, const std::string& name, Visited& visited, ProgramFiles& out)
             {
-                std::string fileName = name;
-
-                if (fileName.find(".pg") == std::string::npos)
-                    fileName += ".pg";
-
+                const std::string fileName = modulePath(name);
                 const std::string fullPath = baseDir + fileName;
 
                 const auto seen = visited.files.find(fullPath);
@@ -584,11 +594,7 @@ namespace pg
             {
                 visited.files[mainFile] = 0;
                 visited.reading.insert(mainFile);
-
-                const size_t slash = mainFile.find_last_of("/\\");
-
-                if (slash != std::string::npos)
-                    baseDir = mainFile.substr(0, slash + 1);
+                baseDir = baseDirOf(mainFile);
             }
 
             const auto main = listOf(statements);
@@ -658,11 +664,7 @@ namespace pg
             if (not mainFile.empty())
             {
                 program.visited.insert(mainFile);
-
-                const size_t slash = mainFile.find_last_of("/\\");
-
-                if (slash != std::string::npos)
-                    baseDir = mainFile.substr(0, slash + 1);
+                baseDir = baseDirOf(mainFile);
             }
 
             readStatements(baseDir, listOf(statements), program);

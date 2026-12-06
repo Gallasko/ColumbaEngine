@@ -184,7 +184,7 @@ namespace pg
         Summary ProgramEffects::evaluate(const BodyIR& body, size_t& collapsed) const
         {
             auto isFollowed = [this](const std::string& name) { return followed.count(name) > 0; };
-            auto isDefined = [this](const std::string& name) { return defined.count(name) > 0; };
+            auto isDefined = [this](const std::string& name) { return not isEngineNative(name); };
 
             Evaluator evaluator(locs, summaries, isFollowed, isDefined, natives);
             Summary out = evaluator.evaluate(body);
@@ -721,7 +721,7 @@ namespace pg
             for (const auto& [object, fields] : heap)
             {
                 if (locs.rootKind(object) == RootKind::Global)
-                    globals.insert(locs.text(locs.rootOf(object)).substr(2));
+                    globals.insert(locs.nameOfRoot(object));
             }
 
             // The heap is whole now: objects that reach each other are one component, and a region is
@@ -828,7 +828,7 @@ namespace pg
                     if (s.get() != statement)
                         continue;
 
-                    const std::string origin = f < origins.size() ? origins[f].substr(0, origins[f].rfind('#')) : "";
+                    const std::string origin = f < origins.size() ? pathOfOrigin(origins[f]) : "";
 
                     return (origin.empty() ? "line " : origin + ":") + std::to_string(line);
                 }
@@ -1450,8 +1450,8 @@ namespace pg
 
             findRunOrder(imports);
 
-            auto isNative = [this](const std::string& name) { return defined.count(name) == 0; };
-            auto isDefined = [this](const std::string& name) { return defined.count(name) > 0; };
+            auto isNative = [this](const std::string& name) { return isEngineNative(name); };
+            auto isDefined = [this](const std::string& name) { return not isEngineNative(name); };
 
             // Every body and every statement: what they assign decides which functions are followed
             std::vector<std::pair<std::string, BodyIR>> functionBodies;
@@ -1525,7 +1525,7 @@ namespace pg
 
             for (const auto& name : rebinds)
             {
-                if (natives.declaration(name) != nullptr and defined.count(name) == 0)
+                if (natives.declaration(name) != nullptr and isEngineNative(name))
                 {
                     ++defined[name];
                     nativeRebound = true;

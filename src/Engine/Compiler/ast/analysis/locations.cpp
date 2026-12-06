@@ -132,6 +132,13 @@ namespace pg
             LocId Locations::rootOf(LocId l) const { return nodes[l].root; }
             bool Locations::deep(LocId l) const { return nodes[l].depth == MaxDepth; }
 
+            const std::string& Locations::nameOfRoot(LocId l) const
+            {
+                const Node& root = nodes[nodes[l].root];
+                assert(root.kind == RootKind::Global or root.kind == RootKind::Input);
+                return keyNames[root.key];
+            }
+
             // A parameter key may be any field at a call, so for overlap it agrees with every key
             bool Locations::keysAgree(KeyId a, KeyId b)
             {
