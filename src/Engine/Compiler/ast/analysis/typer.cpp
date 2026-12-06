@@ -1270,41 +1270,8 @@ namespace pg
                         for (auto queue = c->args; not queue.empty(); queue.pop())
                             args.push_back(queue.front());
 
-                        // The method form `xs.push(v)`: a list's, else a call of what the field holds
                         if (c->caller and c->caller->kind() == AstKind::Get)
-                        {
-                            auto get = std::static_pointer_cast<Get>(c->caller);
-                            const Type object = expression(get->object);
-
-                            std::vector<Type> rest;
-
-                            for (const auto& a : args)
-                                rest.push_back(expression(a));
-
-                            record(c->caller.get(), Type::of(Type::Function));
-
-                            const bool aList = object.isListOrNone();
-
-                            // A list's method runs its `__` native, the list first
-                            if (aList and program.natives().isListMethod(get->name.text))
-                            {
-                                std::vector<Type> all{object};
-                                all.insert(all.end(), rest.begin(), rest.end());
-
-                                if (auto given = native(program.natives().shapes(listNativeName(get->name.text)), all, c.get()))
-                                {
-                                    callFact(c.get(), CallFact::What::ListNative, get->name.text);
-                                    return *given;
-                                }
-                            }
-
-                            callFact(c.get(), CallFact::What::Value, get->name.text);
-
-                            for (const auto& r : rest)
-                                escape(r);
-
-                            return Type::unknown();
-                        }
+                            return methodCall(c.get(), *std::static_pointer_cast<Get>(c->caller), args);
 
                         const bool named = c->caller and c->caller->kind() == AstKind::Var;
                         const std::string name = named ? std::static_pointer_cast<Var>(c->caller)->name.text : "";
@@ -1320,77 +1287,15 @@ namespace pg
                             if (c->caller)
                                 expression(c->caller);
 
-                            callFact(c.get(), CallFact::What::Value, name);
-
-                            for (const auto& g : given)
-                                escape(g);
-
-                            return Type::unknown();
+                            return unknownCall(c.get(), CallFact::What::Value, name, "", given);
                         }
 
                         record(c->caller.get(), Type::of(Type::Function));
 
                         const auto& view = program.program();
 
-                        // A script function: compiled along when defined once and never written
                         if (view.defined.count(name))
-                        {
-                            const auto fn = view.functions.find(name);
-
-                            if (view.defined.at(name) != 1 or view.poisoned.count(name) or fn == view.functions.end())
-                            {
-                                callFact(c.get(), CallFact::What::Unknown, name, "is not a function it can compile");
-
-                                for (const auto& g : given)
-                                    escape(g);
-
-                                return Type::unknown();
-                            }
-
-                            std::vector<Type> parameters;
-
-                            for (const auto& g : given)
-                            {
-                                // What it is given is not known yet (a loop's first round): wait for it
-                                if (g.kinds == 0)
-                                {
-                                    callFact(c.get(), CallFact::What::Script, name);
-                                    return Type::nothingYet();
-                                }
-
-                                parameters.push_back(passed(g));
-                            }
-
-                            const FunctionStatement& callee = *fn->second;
-
-                            // A list of this function given away: the callee may keep it, or convert it in
-                            // place (a `[T]` parameter), so what it holds is not known here from then on
-                            for (const auto& g : given)
-                                escape(g);
-
-                            if (FunctionTypes* running = program.typing(callee, parameters))
-                            {
-                                callFact(c.get(), CallFact::What::Script, name, "", running);
-
-                                if (callee.returnType)
-                                    return returnedBy(Type::fromSpec(*callee.returnType), c.get(), 0);
-
-                                running->recursive = true;
-                                return Type::unknown();
-                            }
-
-                            const FunctionTypes& typed = program.typeOf(callee, parameters);
-                            callFact(c.get(), CallFact::What::Script, name, "", &typed);
-
-                            // It read entries of a list not its own: a value it gives back, a scalar as much
-                            // as a list, may be anything, and so may what this function makes of it (a return
-                            // type converts what it gives, so its word holds). The types stay the callee's word
-                            // for the typed-natives compiler; this function is marked as reading one itself
-                            if (typed.readsForeign and not callee.returnType)
-                                facts.readsForeign = true;
-
-                            return returnedBy(typed.returns, c.get(), typed.ownReturnLevels);
-                        }
+                            return scriptCall(c.get(), name, given);
 
                         // A native's name given something else somewhere: what it calls is not known. A
                         // class says so, since nothing else in the message would tell
@@ -1404,25 +1309,120 @@ namespace pg
                             return Type::unknown();
                         }
 
-                        // A native, by the first of its shapes that takes these arguments
-                        const std::vector<NativeShape>& shapes = program.natives().shapes(name);
+                        return nativeCall(c.get(), name, given);
+                    }
 
-                        if (shapes.empty())
+                    // A call whose result is not known: what it is given may be kept by what it runs
+                    Type unknownCall(const CallExpression* c, CallFact::What target, const std::string& name, const std::string& reason,
+                                     const std::vector<Type>& given)
+                    {
+                        callFact(c, target, name, reason);
+
+                        for (const auto& g : given)
+                            escape(g);
+
+                        return Type::unknown();
+                    }
+
+                    // The method form `xs.push(v)`: a list's, else a call of what the field holds
+                    Type methodCall(const CallExpression* c, const Get& get, const std::vector<ExprPtr>& args)
+                    {
+                        const Type object = expression(get.object);
+
+                        std::vector<Type> rest;
+
+                        for (const auto& a : args)
+                            rest.push_back(expression(a));
+
+                        record(c->caller.get(), Type::of(Type::Function));
+
+                        const bool aList = object.isListOrNone();
+
+                        // A list's method runs its `__` native, the list first
+                        if (aList and program.natives().isListMethod(get.name.text))
                         {
-                            for (const auto& g : given)
-                                escape(g);
+                            std::vector<Type> all{object};
+                            all.insert(all.end(), rest.begin(), rest.end());
 
-                            callFact(c.get(), CallFact::What::Unknown, name, "has no signature");
+                            if (auto given = native(program.natives().shapes(listNativeName(get.name.text)), all, c))
+                            {
+                                callFact(c, CallFact::What::ListNative, get.name.text);
+                                return *given;
+                            }
+                        }
+
+                        return unknownCall(c, CallFact::What::Value, get.name.text, "", rest);
+                    }
+
+                    // A script function: compiled along when defined once and never written
+                    Type scriptCall(const CallExpression* c, const std::string& name, const std::vector<Type>& given)
+                    {
+                        const auto& view = program.program();
+                        const auto fn = view.functions.find(name);
+
+                        if (view.defined.at(name) != 1 or view.poisoned.count(name) or fn == view.functions.end())
+                            return unknownCall(c, CallFact::What::Unknown, name, "is not a function it can compile", given);
+
+                        std::vector<Type> parameters;
+
+                        for (const auto& g : given)
+                        {
+                            // What it is given is not known yet (a loop's first round): wait for it
+                            if (g.kinds == 0)
+                            {
+                                callFact(c, CallFact::What::Script, name);
+                                return Type::nothingYet();
+                            }
+
+                            parameters.push_back(passed(g));
+                        }
+
+                        const FunctionStatement& callee = *fn->second;
+
+                        // A list of this function given away: the callee may keep it, or convert it in
+                        // place (a `[T]` parameter), so what it holds is not known here from then on
+                        for (const auto& g : given)
+                            escape(g);
+
+                        if (FunctionTypes* running = program.typing(callee, parameters))
+                        {
+                            callFact(c, CallFact::What::Script, name, "", running);
+
+                            if (callee.returnType)
+                                return returnedBy(Type::fromSpec(*callee.returnType), c, 0);
+
+                            running->recursive = true;
                             return Type::unknown();
                         }
 
-                        if (auto result = native(shapes, given, c.get()))
+                        const FunctionTypes& typed = program.typeOf(callee, parameters);
+                        callFact(c, CallFact::What::Script, name, "", &typed);
+
+                        // It read entries of a list not its own: a value it gives back, a scalar as much
+                        // as a list, may be anything, and so may what this function makes of it (a return
+                        // type converts what it gives, so its word holds). The types stay the callee's word
+                        // for the typed-natives compiler; this function is marked as reading one itself
+                        if (typed.readsForeign and not callee.returnType)
+                            facts.readsForeign = true;
+
+                        return returnedBy(typed.returns, c, typed.ownReturnLevels);
+                    }
+
+                    // A native, by the first of its shapes that takes these arguments
+                    Type nativeCall(const CallExpression* c, const std::string& name, const std::vector<Type>& given)
+                    {
+                        const std::vector<NativeShape>& shapes = program.natives().shapes(name);
+
+                        if (shapes.empty())
+                            return unknownCall(c, CallFact::What::Unknown, name, "has no signature", given);
+
+                        if (auto result = native(shapes, given, c))
                         {
                             // push(xs, v), __push(xs, v) and a list's other methods on a list: a list's call
                             const bool onAList = not given.empty() and given.front().isListOrNone();
                             const bool aListMethod = onAList and program.natives().isListMethod(methodName(name));
 
-                            callFact(c.get(), aListMethod ? CallFact::What::ListNative : CallFact::What::Native, name);
+                            callFact(c, aListMethod ? CallFact::What::ListNative : CallFact::What::Native, name);
                             return *result;
                         }
 
@@ -1434,7 +1434,7 @@ namespace pg
                         for (const auto& g : given)
                             types += (types.empty() ? "" : ", ") + g.text();
 
-                        callFact(c.get(), CallFact::What::Native, name, "does not take (" + types + ")");
+                        callFact(c, CallFact::What::Native, name, "does not take (" + types + ")");
 
                         // Still a call to compile through the VM, but what it gives when it returns is known
                         if (auto returning = resultWhenReturning(shapes, given))
