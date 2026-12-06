@@ -156,6 +156,14 @@ namespace pg
                     std::vector<Env> continues;
                 };
 
+                // A phi at a loop's header: the local it stands for, in the scope that binds it
+                struct HeaderPhi
+                {
+                    size_t scope;
+                    std::string name;
+                    ValueId phi;
+                };
+
                 // Whether a body takes `this` as its first parameter (a method) or only its own
                 enum class Receiver { None, This };
 
@@ -469,8 +477,16 @@ namespace pg
                         Env out = *live[0];
                         out.scopes.resize(std::min(depth, out.scopes.size()));
 
-                        // Every name bound in any env: one that lacks it gives an unknown value
-                        for (size_t s = 0; s < out.scopes.size(); ++s)
+                        joinLocals(live, out.scopes);
+                        out.fields = joinTrackedTables(live);
+                        return out;
+                    }
+
+                    // Every name bound in any live env, in `scopes` (the first env's, cut to the depth): a phi
+                    // where they disagree, an env that lacks it gives an unknown value
+                    void joinLocals(const std::vector<const Env*>& live, std::vector<std::map<std::string, ValueId>>& scopes)
+                    {
+                        for (size_t s = 0; s < scopes.size(); ++s)
                         {
                             std::set<std::string> names;
 
@@ -502,11 +518,14 @@ namespace pg
                                     values.push_back(bound ? *bound : make(Op::Unknown, {}, nullptr));
                                 }
 
-                                out.scopes[s][name] = phi(values, nullptr);
+                                scopes[s][name] = phi(values, nullptr);
                             }
                         }
+                    }
 
-                        // A table is still tracked when every env tracks it; a field kept when every env knows it
+                    // A table is still tracked when every live env tracks it; a field kept when every env knows it
+                    std::map<ValueId, std::map<KeyId, ValueId>> joinTrackedTables(const std::vector<const Env*>& live)
+                    {
                         std::map<ValueId, std::map<KeyId, ValueId>> fields;
 
                         for (const auto* e : live)
@@ -552,8 +571,7 @@ namespace pg
                         for (auto it = fields.begin(); it != fields.end();)
                             it = escaped.count(it->first) ? fields.erase(it) : std::next(it);
 
-                        out.fields = std::move(fields);
-                        return out;
+                        return fields;
                     }
 
                     // A loop: phis at its header for the locals it assigns, fed by the end of the body and
@@ -569,33 +587,7 @@ namespace pg
                         assignedIn(increment, assigned);
 
                         const size_t depth = env.scopes.size();
-
-                        struct Header
-                        {
-                            size_t scope;
-                            std::string name;
-                            ValueId phi;
-                        };
-
-                        std::vector<Header> headers;
-
-                        for (const auto& name : assigned)
-                        {
-                            for (size_t s = depth; s-- > 0;)
-                            {
-                                auto it = env.scopes[s].find(name);
-
-                                if (it == env.scopes[s].end())
-                                    continue;
-
-                                escape(it->second);
-
-                                const ValueId p = make(Op::Phi, {it->second}, nullptr);
-                                it->second = p;
-                                headers.push_back({s, name, p});
-                                break;
-                            }
-                        }
+                        const std::vector<HeaderPhi> headers = openHeaderPhis(assigned, depth);
 
                         if (condition)
                             expr(condition);
@@ -624,6 +616,45 @@ namespace pg
                             back.insert(back.end(), done.continues.begin(), done.continues.end());
                         }
 
+                        closeHeaderPhis(headers, back);
+
+                        std::vector<Env> outs{exit};
+                        outs.insert(outs.end(), done.breaks.begin(), done.breaks.end());
+                        env = join(outs, depth);
+                    }
+
+                    // A phi at the loop's header for each local of the scopes open at it (`depth`) that the
+                    // loop assigns, in the innermost scope that binds it. Fed for now by what the local held
+                    // before the loop
+                    std::vector<HeaderPhi> openHeaderPhis(const std::set<std::string>& assigned, size_t depth)
+                    {
+                        std::vector<HeaderPhi> headers;
+
+                        for (const auto& name : assigned)
+                        {
+                            for (size_t s = depth; s-- > 0;)
+                            {
+                                auto it = env.scopes[s].find(name);
+
+                                if (it == env.scopes[s].end())
+                                    continue;
+
+                                escape(it->second);
+
+                                const ValueId p = make(Op::Phi, {it->second}, nullptr);
+                                it->second = p;
+                                headers.push_back({s, name, p});
+                                break;
+                            }
+                        }
+
+                        return headers;
+                    }
+
+                    // Each header phi fed by what its local holds where the loop goes back to its header
+                    // (`back`: the end of the body, each continue), each value once
+                    void closeHeaderPhis(const std::vector<HeaderPhi>& headers, const std::vector<Env>& back)
+                    {
                         for (const auto& h : headers)
                         {
                             for (const auto& b : back)
@@ -645,10 +676,6 @@ namespace pg
                                 ir.nodes[h.phi].in.push_back(it->second);
                             }
                         }
-
-                        std::vector<Env> outs{exit};
-                        outs.insert(outs.end(), done.breaks.begin(), done.breaks.end());
-                        env = join(outs, depth);
                     }
 
                     ValueId literal(const std::shared_ptr<List>& list)
