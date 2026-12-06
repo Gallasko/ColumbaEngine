@@ -26,7 +26,7 @@ var STATE = {
     typeTexts: [],     // the specifier texts in the order met; pushed by typeName
     functions: {},     // id -> Function node, of the native being written; reset by writeNative
     prefix: "",        // n<i>_: a function reached by two natives is written once for each; set by writeNative
-    nativeName: "",   // the native fun being written, for problems; set by writeNative
+    nativeName: "",    // the native fun being written, for problems; set by writeNative
     current: none,     // the Function being written; set by defineFunction
     sequences: 0,      // numbers the tuples `sequenced` binds; counts up across natives
     loops: 0           // numbers the for-in walks; counts up across natives

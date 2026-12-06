@@ -486,7 +486,6 @@ namespace pg
             EXPECT_EQ(output, "100\n");
         }
 
-        // Nothing registered: the bytecode, as before phase 3
         // Final review, Important 6: C++ built from another version of the script (an import edited
         // since the build, say) is said loudly, not only at info level
         TEST(AotSwap, StaleCxxWarns)

@@ -36,7 +36,7 @@ private:
 
 #ifdef PG_MINIMAL_BUILD
     // --export: the script compiled into a temporary directory, then written as an executable
-    // (exporter::exportProgram). m_exitCode stays 1 unless the executable was written
+    // (exporter::exportProgram). runFile sets m_exitCode to 1 before the call; it stays 1 unless the executable was written
     void runExport(pg::VM& vm, const std::queue<pg::Token>& tokens, pg::exporter::Steps& steps);
 #endif
 

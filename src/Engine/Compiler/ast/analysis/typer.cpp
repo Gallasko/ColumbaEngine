@@ -1192,6 +1192,8 @@ namespace pg
                     Type resultOf(const NativeShape& shape, const Type& instantiated, const std::vector<Type>& given, const CallExpression* at)
                     {
                         const NativeSpec& spec = *shape.spec;
+
+                        // A variadic last parameter takes every argument past it
                         const size_t last = shape.parameters.size() - 1;
 
                         if (spec.from.kind == ResultFrom::EntryOf)
@@ -1217,6 +1219,7 @@ namespace pg
                         }
 
                         // The argument itself, after the writes
+                        // A variadic last parameter takes every argument past it
                         for (size_t i = 0; i < given.size(); ++i)
                         {
                             if (spec.params[std::min(i, last)].effects & Returned)

@@ -956,7 +956,9 @@ namespace pg
             {
                 return makes(writer, name) or std::any_of(defs.constexprs.begin(), defs.constexprs.end(), [&](const std::string& earlier)
                 {
-                    return earlier != name and bodies.ranAt.at(defs.definitionOf.at(earlier)) < bodies.ranAt.at(defs.definitionOf.at(name)) and makes(writer, earlier);
+                    return earlier != name
+                        and bodies.ranAt.at(defs.definitionOf.at(earlier)) < bodies.ranAt.at(defs.definitionOf.at(name))
+                        and makes(writer, earlier);
                 });
             };
 
@@ -1465,7 +1467,8 @@ namespace pg
             return out;
         }
 
-        void ProgramEffects::buildBodies(const ClassModel& classes, const TypedNames& typed, std::vector<std::pair<std::string, BodyIR>>& functionBodies)
+        void ProgramEffects::buildBodies(const ClassModel& classes, const TypedNames& typed,
+                                         std::vector<std::pair<std::string, BodyIR>>& functionBodies)
         {
             functionBodies.clear();
             bodies.statementBodies.clear();

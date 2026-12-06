@@ -1771,8 +1771,10 @@ namespace pg
                 r[{&fusedGetIndexLocal<Src::Local>, &fusedGetIndexByLocal}] = &fusedGetIndex2Locals;
 
                 // `line[i] == " "`: the element is compared where it stands
-                r[{&fusedGetIndexLocal<Src::Local>, &fusedCmpBranchIfFalse<FEqual, Src::Stack, Src::Const, true>}] = &fusedGetIndexLocalsCmpConst<FEqual>;
-                r[{&fusedGetIndexLocal<Src::Local>, &fusedCmpBranchIfFalse<FNotEqual, Src::Stack, Src::Const, true>}] = &fusedGetIndexLocalsCmpConst<FNotEqual>;
+                r[{&fusedGetIndexLocal<Src::Local>, &fusedCmpBranchIfFalse<FEqual, Src::Stack, Src::Const, true>}]
+                    = &fusedGetIndexLocalsCmpConst<FEqual>;
+                r[{&fusedGetIndexLocal<Src::Local>, &fusedCmpBranchIfFalse<FNotEqual, Src::Stack, Src::Const, true>}]
+                    = &fusedGetIndexLocalsCmpConst<FNotEqual>;
 
                 // `t[i].f`: the field of the element read where it stands
                 r[{&fusedGetIndexLocal<Src::Local>, &op_get_property_decoded}] = &fusedGetIndexLocalsProperty;
