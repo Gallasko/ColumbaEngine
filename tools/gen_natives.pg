@@ -1429,6 +1429,24 @@ fun defineEntry(marked, entry, out)
     push(out, "")
     push(out, "            pg::aot::line = " + toString(entry.line) + ";")
 
+    entryConversions(entry, out)
+    entryResult(kindOf(entry.returns), functionName(entry.id) + "(vm" + entryArguments(entry) + ")", out)
+
+    push(out, "        }")
+    push(out, "        catch (const std::exception& e)")
+    push(out, "        {")
+    push(out, "            pg::aot::fail(std::string(e.what()) + \"\\n[line \" + std::to_string(pg::aot::line) + \"] in native fun '" +
+            marked.name + "'\");")
+    push(out, "        }")
+    push(out, "    }")
+    push(out, "")
+    return name
+}
+
+// Each argument converted in place by its parameter's specifier, after the check that a list or table
+// given twice is not given under two types
+fun entryConversions(entry, out)
+{
     var i = 0
     var earlier = []
     for (var p : entry.params)
@@ -1461,34 +1479,41 @@ fun defineEntry(marked, entry, out)
         push(earlier, seen)
         i++
     }
+}
 
-    var call = functionName(entry.id) + "(vm"
-    i = 0
+// The arguments of the entry function's call, after vm: each unboxed to its parameter's kind
+fun entryArguments(entry)
+{
+    var listed = ""
+    var i = 0
     for (var p : entry.params)
     {
         var kind = kindOf(p["type"])
         var arg = "args[" + toString(i) + "]"
         if (kind == "int")
         {
-            call = call + ", pg::AS_INT(" + arg + ")"
+            listed = listed + ", pg::AS_INT(" + arg + ")"
         }
         if (kind == "float")
         {
-            call = call + ", pg::AS_DOUBLE(" + arg + ")"
+            listed = listed + ", pg::AS_DOUBLE(" + arg + ")"
         }
         if (kind == "bool")
         {
-            call = call + ", pg::AS_BOOL(" + arg + ")"
+            listed = listed + ", pg::AS_BOOL(" + arg + ")"
         }
         if (kind == "ref")
         {
-            call = call + ", pg::aot::Ref(vm, " + arg + ")"
+            listed = listed + ", pg::aot::Ref(vm, " + arg + ")"
         }
         i++
     }
-    call = call + ")"
+    return listed
+}
 
-    var kind = kindOf(entry.returns)
+// The call, its result boxed as a VM value of its kind
+fun entryResult(kind, call, out)
+{
     if (kind == "none")
     {
         push(out, "            " + call + ";")
@@ -1511,15 +1536,6 @@ fun defineEntry(marked, entry, out)
         push(out, "            const pg::aot::Ref result = " + call + ";")
         push(out, "            return vm->retainValue(result.get());")
     }
-    push(out, "        }")
-    push(out, "        catch (const std::exception& e)")
-    push(out, "        {")
-    push(out, "            pg::aot::fail(std::string(e.what()) + \"\\n[line \" + std::to_string(pg::aot::line) + \"] in native fun '" +
-            marked.name + "'\");")
-    push(out, "        }")
-    push(out, "    }")
-    push(out, "")
-    return name
 }
 
 fun writeNative(marked, index, out, registrations)
