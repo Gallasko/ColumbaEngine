@@ -292,6 +292,13 @@ namespace pg
                     return out;
                 }
 
+                // The argument a spec's index names (a placement's `into`, a source's `arg`; -1 for none),
+                // nullptr when the call gave fewer
+                const Type* argumentAt(const std::vector<Type>& given, int8_t i)
+                {
+                    return i >= 0 and static_cast<size_t>(i) < given.size() ? &given[static_cast<size_t>(i)] : nullptr;
+                }
+
                 class FunctionTyper
                 {
                 public:
@@ -1125,19 +1132,21 @@ namespace pg
                         }
                     }
 
-                    // A call by its shape: each argument put somewhere is written there, and only what the
-                    // spec says may be kept or handed to a function escapes; then its result
+                    // A call by its shape: what it does to its arguments, then its result
                     Type applied(const NativeShape& shape, const Type& instantiated, const std::vector<Type>& given, const CallExpression* at)
                     {
+                        writeArguments(shape, given, at);
+                        return resultOf(shape, instantiated, given, at);
+                    }
+
+                    // Each argument put somewhere is written there, and only what the spec says may be kept or
+                    // handed to a function escapes
+                    void writeArguments(const NativeShape& shape, const std::vector<Type>& given, const CallExpression* at)
+                    {
                         const NativeSpec& spec = *shape.spec;
-                        const size_t count = shape.parameters.size();
 
                         // A variadic last parameter takes every argument past it
-                        auto parameterOf = [count](size_t i) { return std::min(i, count - 1); };
-
-                        auto argument = [&given](int8_t i) -> const Type* {
-                            return i >= 0 and static_cast<size_t>(i) < given.size() ? &given[static_cast<size_t>(i)] : nullptr;
-                        };
+                        const size_t last = shape.parameters.size() - 1;
 
                         // A script run, or a function given that is called with what the spec does not say:
                         // anything given may be kept by what runs
@@ -1145,7 +1154,7 @@ namespace pg
 
                         for (size_t i = 0; i < given.size(); ++i)
                         {
-                            const size_t p = parameterOf(i);
+                            const size_t p = std::min(i, last);
 
                             if ((shape.parameters[p].kinds & Type::Function) and spec.params[p].calls.with.kind == Source::Unsaid)
                                 unknown = true;
@@ -1153,12 +1162,12 @@ namespace pg
 
                         for (size_t i = 0; i < given.size(); ++i)
                         {
-                            const Param& param = spec.params[parameterOf(i)];
+                            const Param& param = spec.params[std::min(i, last)];
 
                             if (unknown or (param.effects & Keeps))
                                 escape(given[i]);
 
-                            if (const Type* into = argument(param.placement.into))
+                            if (const Type* into = argumentAt(given, param.placement.into))
                             {
                                 if (param.placement.kind == Placement::StoredIn)
                                     writeInto(*into, given[i], at);
@@ -1170,16 +1179,24 @@ namespace pg
                             // is not followed (its keys are ints and strings, nothing to follow)
                             if (param.calls.with.kind == Source::ElementsOf)
                             {
-                                if (const Type* of = argument(param.calls.with.arg))
+                                if (const Type* of = argumentAt(given, param.calls.with.arg))
                                     escape(entriesOf(*of));
                             }
                         }
 
                         writtenWithNoPlacement(shape, given, at);
+                    }
+
+                    // What the call gives, its arguments written: an entry or a field of one, an argument
+                    // itself, a new list or table of its own, or the shape's result
+                    Type resultOf(const NativeShape& shape, const Type& instantiated, const std::vector<Type>& given, const CallExpression* at)
+                    {
+                        const NativeSpec& spec = *shape.spec;
+                        const size_t last = shape.parameters.size() - 1;
 
                         if (spec.from.kind == ResultFrom::EntryOf)
                         {
-                            if (const Type* of = argument(spec.from.arg))
+                            if (const Type* of = argumentAt(given, spec.from.arg))
                                 return entriesOf(*of).join(Type::of(Type::None));
                         }
 
@@ -1187,9 +1204,9 @@ namespace pg
                         // write through the result reaches where they are
                         if (spec.from.kind == ResultFrom::FieldOf)
                         {
-                            if (const Type* of = argument(spec.from.arg))
+                            if (const Type* of = argumentAt(given, spec.from.arg))
                             {
-                                const Type* fallback = argument(spec.from.fallback);
+                                const Type* fallback = argumentAt(given, spec.from.fallback);
                                 return entriesOf(*of).join(fallback ? *fallback : Type::of(Type::None));
                             }
 
@@ -1202,7 +1219,7 @@ namespace pg
                         // The argument itself, after the writes
                         for (size_t i = 0; i < given.size(); ++i)
                         {
-                            if (spec.params[parameterOf(i)].effects & Returned)
+                            if (spec.params[std::min(i, last)].effects & Returned)
                                 return given[i];
                         }
 
