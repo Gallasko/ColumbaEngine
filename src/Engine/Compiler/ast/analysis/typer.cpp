@@ -24,6 +24,10 @@ namespace pg
                 // changes is unknown
                 constexpr int MaxRounds = 8;
 
+                // How deep an element chain is followed: the value itself (depth 0) and MaxNesting element
+                // levels below it, plus one more, the unknown a deeper element was cut to
+                constexpr int MaxSiteDepth = MaxNesting + 1;
+
                 struct Local
                 {
                     Type type;
@@ -207,12 +211,12 @@ namespace pg
                         out.variable.clear();
 
                         const auto it = bindings.find(t.variable);
-                        Type bound = Type::of(Type::Unknown);
+                        Type bound = Type::unknown();
 
                         if (it != bindings.end() and it->second.type)
                             bound = *it->second.type;
                         else if (it != bindings.end() and it->second.nothingYet)
-                            bound = Type();
+                            bound = Type::nothingYet();
 
                         out = out.join(bound);
                     }
@@ -316,7 +320,12 @@ namespace pg
                                 const std::string name = std::static_pointer_cast<Var>(p)->name.text;
                                 const TypeSpecPtr spec = index < f.parameterTypes.size() ? f.parameterTypes[index] : nullptr;
 
-                                const Type type = spec ? Type::fromSpec(*spec) : (index < out.parameters.size() ? out.parameters[index] : Type::of(Type::Unknown));
+                                Type type = Type::unknown();
+
+                                if (spec)
+                                    type = Type::fromSpec(*spec);
+                                else if (index < out.parameters.size())
+                                    type = out.parameters[index];
 
                                 if (index >= out.parameters.size())
                                     out.parameters.push_back(type);
@@ -343,7 +352,7 @@ namespace pg
                                 for (uint32_t site = 0; site < out.sites.size(); ++site)
                                     escaped.insert(site);
 
-                                returns = Type::of(Type::Unknown);
+                                returns = Type::unknown();
                             }
                         }
 
@@ -362,7 +371,9 @@ namespace pg
 
                     std::map<std::pair<const void*, int>, uint32_t> siteOf;  // A literal's (or a call's, by level) site id, the same each round
                     std::set<uint32_t> escaped;
-                    std::set<uint32_t> tainted;  // Sites made from a list this function does not hold as its own (a return type's word, a callee's parameter, a copy of a specifier's list): foreign whatever is written into them
+                    // Sites made from a list this function does not hold as its own (a return type's word, a callee's
+                    // parameter, a copy of a specifier's list): foreign whatever is written into them
+                    std::set<uint32_t> tainted;
 
                     std::set<std::string> captured;         // Locals (by key) a lambda or nested fun names: what they hold escapes
                     std::set<std::string> capturedWritten;  // Those it assigns: unknown
@@ -389,10 +400,10 @@ namespace pg
                     // What an element of a list or table is, its sites' elements and its own
                     Type elementOf(const Type& container)
                     {
-                        Type element = container.element ? *container.element : Type();
+                        Type element = container.element ? *container.element : Type::nothingYet();
 
                         for (uint32_t site : container.sites)
-                            element = element.join(escaped.count(site) ? Type::of(Type::Unknown) : out.sites[site]);
+                            element = element.join(escaped.count(site) ? Type::unknown() : out.sites[site]);
 
                         return element;
                     }
@@ -430,7 +441,8 @@ namespace pg
                     }
 
                     // The last round's word wins: a call seen first before what it is given was known
-                    void callFact(const CallExpression* c, CallFact::What what, const std::string& name, const std::string& why = "", const FunctionTypes* callee = nullptr)
+                    void callFact(const CallExpression* c, CallFact::What what, const std::string& name, const std::string& why = "",
+                                  const FunctionTypes* callee = nullptr)
                     {
                         for (auto& f : out.calls)
                         {
@@ -459,8 +471,8 @@ namespace pg
                     // A type with its sites' elements written in, for the facts kept
                     Type resolved(const Type& t, int depth = 0)
                     {
-                        if (depth > 3)
-                            return Type::of(Type::Unknown);
+                        if (depth > MaxSiteDepth)
+                            return Type::unknown();
 
                         Type out_ = t;
 
@@ -482,7 +494,7 @@ namespace pg
                         if (not (t.kinds & (Type::List | Type::Table)))
                             return false;
 
-                        if (depth > 3 or t.element or t.sites.empty())
+                        if (depth > MaxSiteDepth or t.element or t.sites.empty())
                             return true;
 
                         for (uint32_t site : t.sites)
@@ -532,7 +544,7 @@ namespace pg
                         if (not (t.kinds & (Type::List | Type::Table)))
                             return false;
 
-                        if (depth > 3 or t.element or t.sites.empty())
+                        if (depth > MaxSiteDepth or t.element or t.sites.empty())
                             return true;
 
                         for (uint32_t site : t.sites)
@@ -575,7 +587,7 @@ namespace pg
                         out.returns = resolved(out.returns);
 
                         for (uint32_t site = 0; site < out.sites.size(); ++site)
-                            out.sites[site] = escaped.count(site) ? Type::of(Type::Unknown) : resolved(out.sites[site]);
+                            out.sites[site] = escaped.count(site) ? Type::unknown() : resolved(out.sites[site]);
                     }
 
                     // ---- Locals
@@ -626,7 +638,7 @@ namespace pg
                             if (written)
                             {
                                 capturedWritten.insert(local->key);
-                                local->type = Type::of(Type::Unknown);
+                                local->type = Type::unknown();
                                 note(local->key, local->type);
                             }
                         }, true);
@@ -646,9 +658,9 @@ namespace pg
                         }
 
                         Local local;
-                        local.type = capturedWritten.count(known->second) ? Type::of(Type::Unknown) : t;
+                        local.type = capturedWritten.count(known->second) ? Type::unknown() : t;
                         local.specified = specified;
-                        local.declared = specified ? t : Type();
+                        local.declared = specified ? t : Type::nothingYet();
                         local.key = known->second;
 
                         if (captured.count(local.key))
@@ -682,7 +694,7 @@ namespace pg
                                 escape(local->type);
 
                             if (capturedWritten.count(local->key))
-                                local->type = Type::of(Type::Unknown);
+                                local->type = Type::unknown();
 
                             note(local->key, local->type);
                             return local->type;
@@ -708,7 +720,7 @@ namespace pg
                             case UnionType::STRING: return Type::of(Type::String);
                         }
 
-                        return Type::of(Type::Unknown);
+                        return Type::unknown();
                     }
 
                     Type arithmetic(TokenType op, const Type& left, const Type& right)
@@ -718,10 +730,10 @@ namespace pg
 
                         // The first round of a loop: what is not known yet adds nothing
                         if (a.kinds == 0 or b.kinds == 0)
-                            return Type();
+                            return Type::nothingYet();
 
                         if ((a.kinds | b.kinds) & Type::Unknown)
-                            return Type::of(Type::Unknown);
+                            return Type::unknown();
 
                         uint16_t kinds = 0;
 
@@ -737,7 +749,10 @@ namespace pg
                         // Anything else (a string and a number, a list...) is what the VM's helper makes of it
                         const uint16_t covered = Type::Int | Type::Float | (op == TokenType::PLUS ? Type::String : 0);
 
-                        if ((a.kinds & ~covered) or (b.kinds & ~covered) or (op == TokenType::PLUS and ((a.kinds & Type::String) != (b.kinds & Type::String))))
+                        const bool outsideCovered = (a.kinds & ~covered) or (b.kinds & ~covered);
+                        const bool stringAndNumber = op == TokenType::PLUS and ((a.kinds & Type::String) != (b.kinds & Type::String));
+
+                        if (outsideCovered or stringAndNumber)
                             kinds |= Type::Unknown;
 
                         return Type::of(kinds);
@@ -827,17 +842,19 @@ namespace pg
                                 const Type value = operand.withoutNone();
 
                                 if (value.kinds == 0)
-                                    return Type();
+                                    return Type::nothingYet();
 
-                                return (value.kinds & ~(Type::Int | Type::Float)) ? Type::of(Type::Unknown) : Type::of(numeric(value));
+                                return (value.kinds & ~(Type::Int | Type::Float)) ? Type::unknown() : Type::of(numeric(value));
                             }
 
                             case AstKind::PreFixExpression:
                             case AstKind::PostFixExpression:
                             {
                                 const bool pre = e->kind() == AstKind::PreFixExpression;
-                                const ExprPtr target = pre ? std::static_pointer_cast<PreFixExpression>(e)->expr : std::static_pointer_cast<PostFixExpression>(e)->expr;
-                                const Token& name = pre ? std::static_pointer_cast<PreFixExpression>(e)->name : std::static_pointer_cast<PostFixExpression>(e)->name;
+                                const ExprPtr target = pre ? std::static_pointer_cast<PreFixExpression>(e)->expr
+                                                           : std::static_pointer_cast<PostFixExpression>(e)->expr;
+                                const Token& name = pre ? std::static_pointer_cast<PreFixExpression>(e)->name
+                                                        : std::static_pointer_cast<PostFixExpression>(e)->name;
 
                                 if (target)
                                     return expression(target);
@@ -878,7 +895,12 @@ namespace pg
                                 readFrom(object);
 
                                 // A field of a table: one of its values
-                                return (object.kinds & Type::Table) and not (object.kinds & ~(Type::Table | Type::None)) ? elementOf(object).join(Type::of(Type::None)) : Type::of(Type::Unknown);
+                                const bool aTable = (object.kinds & Type::Table) and not (object.kinds & ~(Type::Table | Type::None));
+
+                                if (aTable)
+                                    return elementOf(object).join(Type::of(Type::None));
+
+                                return Type::unknown();
                             }
 
                             case AstKind::Set:
@@ -898,7 +920,7 @@ namespace pg
                                 return Type::of(Type::Function);
 
                             default:
-                                return Type::of(Type::Unknown);  // this
+                                return Type::unknown();  // this
                         }
                     }
 
@@ -908,7 +930,7 @@ namespace pg
                         const Type value = object.withoutNone();
 
                         if (value.kinds == 0)
-                            return Type();
+                            return Type::nothingYet();
 
                         Type out_;
 
@@ -919,7 +941,7 @@ namespace pg
                             out_ = out_.join(Type::of(Type::String | Type::None));
 
                         if (value.kinds & ~(Type::List | Type::Table | Type::String))
-                            out_ = out_.join(Type::of(Type::Unknown));
+                            out_ = out_.join(Type::unknown());
 
                         return out_;
                     }
@@ -998,7 +1020,7 @@ namespace pg
                         const auto& view = program.program();
 
                         if (view.poisoned.count(name) or view.defined.count(name) or not program.vm())
-                            return Type::of(Type::Unknown);
+                            return Type::unknown();
 
                         for (const auto& [module, data] : program.vm()->nativeModules)
                         {
@@ -1009,7 +1031,7 @@ namespace pg
                         }
 
                         // A global the host defined may be written by any script: unknown
-                        return Type::of(Type::Unknown);
+                        return Type::unknown();
                     }
 
                     // A list given to a script function: a list of its elements (the callee does not see the site)
@@ -1024,7 +1046,7 @@ namespace pg
                         readFrom(t);
 
                         if ((t.kinds & Type::Unknown) or (not t.element and t.sites.empty()))
-                            return Type::of(Type::Unknown);
+                            return Type::unknown();
 
                         return elementOf(t);
                     }
@@ -1034,7 +1056,7 @@ namespace pg
                     // entries of its list, so a write through it reaches them)
                     Type opened(const Type& t, int depth = 0)
                     {
-                        if (depth > 3 or (t.sites.empty() and not t.element))
+                        if (depth > MaxSiteDepth or (t.sites.empty() and not t.element))
                             return t;
 
                         Type out_ = t;
@@ -1093,13 +1115,14 @@ namespace pg
                             const Type& parameter = shape.parameters[p];
                             const uint32_t effects = spec.params[p].effects;
 
-                            const bool entries = (effects & WritesElements) and (parameter.kinds & (Type::List | Type::Unknown | Type::Variable));
-                            const bool fields = (effects & (WritesFields | AddsFields)) and (parameter.kinds & (Type::Table | Type::Unknown | Type::Variable));
+                            const uint16_t maybeAny = Type::Unknown | Type::Variable;
+                            const bool entries = (effects & WritesElements) and (parameter.kinds & (Type::List | maybeAny));
+                            const bool fields = (effects & (WritesFields | AddsFields)) and (parameter.kinds & (Type::Table | maybeAny));
 
                             if (placed.count(i) or not (entries or fields))
                                 continue;
 
-                            writeInto(given[i], parameter.element ? substitute(*parameter.element, bindings) : Type::of(Type::Unknown), at);
+                            writeInto(given[i], parameter.element ? substitute(*parameter.element, bindings) : Type::unknown(), at);
                         }
                     }
 
@@ -1174,7 +1197,7 @@ namespace pg
                             for (const auto& g : given)
                                 escape(g);
 
-                            return Type::of(Type::Unknown);
+                            return Type::unknown();
                         }
 
                         // The argument itself, after the writes
@@ -1264,7 +1287,7 @@ namespace pg
                             for (const auto& r : rest)
                                 escape(r);
 
-                            return Type::of(Type::Unknown);
+                            return Type::unknown();
                         }
 
                         const bool named = c->caller and c->caller->kind() == AstKind::Var;
@@ -1286,7 +1309,7 @@ namespace pg
                             for (const auto& g : given)
                                 escape(g);
 
-                            return Type::of(Type::Unknown);
+                            return Type::unknown();
                         }
 
                         record(c->caller.get(), Type::of(Type::Function));
@@ -1305,7 +1328,7 @@ namespace pg
                                 for (const auto& g : given)
                                     escape(g);
 
-                                return Type::of(Type::Unknown);
+                                return Type::unknown();
                             }
 
                             std::vector<Type> parameters;
@@ -1316,7 +1339,7 @@ namespace pg
                                 if (g.kinds == 0)
                                 {
                                     callFact(c.get(), CallFact::What::Script, name);
-                                    return Type();
+                                    return Type::nothingYet();
                                 }
 
                                 parameters.push_back(passed(g));
@@ -1337,7 +1360,7 @@ namespace pg
                                     return returnedBy(Type::fromSpec(*callee.returnType), c.get(), 0);
 
                                 running->recursive = true;
-                                return Type::of(Type::Unknown);
+                                return Type::unknown();
                             }
 
                             const FunctionTypes& typed = program.typeOf(callee, parameters);
@@ -1353,7 +1376,8 @@ namespace pg
                             return returnedBy(typed.returns, c.get(), typed.ownReturnLevels);
                         }
 
-                        // A native's name given something else somewhere: what it calls is not known
+                        // A native's name given something else somewhere: what it calls is not known. A
+                        // class says so, since nothing else in the message would tell
                         if (view.poisoned.count(name))
                         {
                             callFact(c.get(), CallFact::What::Unknown, name, "is not a function it can compile");
@@ -1361,7 +1385,7 @@ namespace pg
                             for (const auto& g : given)
                                 escape(g);
 
-                            return Type::of(Type::Unknown);
+                            return Type::unknown();
                         }
 
                         // A native, by the first of its shapes that takes these arguments
@@ -1373,16 +1397,18 @@ namespace pg
                                 escape(g);
 
                             callFact(c.get(), CallFact::What::Unknown, name, "has no signature");
-                            return Type::of(Type::Unknown);
+                            return Type::unknown();
                         }
 
                         if (auto result = native(shapes, given, c.get()))
                         {
                             // push(xs, v), __push(xs, v) and a list's other methods on a list: a list's call
                             const std::string plain = name.rfind("__", 0) == 0 ? name.substr(2) : name;
-                            const bool onAList = not given.empty() and (given.front().kinds & Type::List) and not (given.front().kinds & ~(Type::List | Type::None));
+                            const bool onAList = not given.empty() and (given.front().kinds & Type::List)
+                                                 and not (given.front().kinds & ~(Type::List | Type::None));
+                            const bool aListMethod = onAList and program.natives().isListMethod(plain);
 
-                            callFact(c.get(), onAList and program.natives().isListMethod(plain) ? CallFact::What::ListNative : CallFact::What::Native, name);
+                            callFact(c.get(), aListMethod ? CallFact::What::ListNative : CallFact::What::Native, name);
                             return *result;
                         }
 
@@ -1400,7 +1426,7 @@ namespace pg
                         if (auto returning = resultWhenReturning(shapes, given))
                             return *returning;
 
-                        return Type::of(Type::Unknown);
+                        return Type::unknown();
                     }
 
                     // ---- Statements
@@ -1444,7 +1470,8 @@ namespace pg
                             {
                                 env.scopes.emplace_back();
 
-                                for (auto statements = std::static_pointer_cast<BlockStatement>(s)->statements; not statements.empty(); statements.pop())
+                                for (auto statements = std::static_pointer_cast<BlockStatement>(s)->statements;
+                                     not statements.empty(); statements.pop())
                                     statement(statements.front());
 
                                 if (not env.scopes.empty())
@@ -1589,7 +1616,7 @@ namespace pg
                                     element = element.join(Type::of(Type::String));
 
                                 if (iterable.kinds & ~(Type::List | Type::Table | Type::String))
-                                    element = Type::of(Type::Unknown);
+                                    element = Type::unknown();
 
                                 env.scopes.emplace_back();
                                 declare(forIn->varName.text, element, false, forIn, static_cast<int>(forIn->varName.line));
@@ -1653,7 +1680,7 @@ namespace pg
 
                                 if (it != previous.scopes[i].end() and it->second.type != local.type)
                                 {
-                                    local.type = Type::of(Type::Unknown);
+                                    local.type = Type::unknown();
                                     note(name, local.type);
                                 }
                             }
@@ -1671,7 +1698,7 @@ namespace pg
                     {
                         const TypeSpecPtr spec = index < f.parameterTypes.size() ? f.parameterTypes[index] : nullptr;
 
-                        out.push_back(spec ? Type::fromSpec(*spec) : index < given.size() ? given[index] : Type::of(Type::Unknown));
+                        out.push_back(spec ? Type::fromSpec(*spec) : index < given.size() ? given[index] : Type::unknown());
                     }
 
                     return out;
@@ -1726,9 +1753,11 @@ namespace pg
 
                     auto v = std::static_pointer_cast<VariableStatement>(s);
 
-                    // Written `const`, or a `var` ProgramConstsPass proved one (at O3 only: an optimization
-                    // only O3 has is fine as long as it is sound, user 2026-12-01)
-                    if (v->isConst and v->expr and v->expr->kind() == AstKind::Atom and declarations[v->name.text] == 1 and not written.count(v->name.text))
+                    // Written `const`, or a `var` ProgramConstsPass proved one (at O3 only, where the
+                    // proof is sound)
+                    const bool aLiteral = v->isConst and v->expr and v->expr->kind() == AstKind::Atom;
+
+                    if (aLiteral and declarations[v->name.text] == 1 and not written.count(v->name.text))
                     {
                         Type t;
 

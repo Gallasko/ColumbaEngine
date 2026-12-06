@@ -292,7 +292,7 @@ namespace pg
                         case CallFact::What::ListNative:
                         {
                             // A list's method that writes its entries, under its `__` name
-                            if (not natives.listWriter("__" + plainName(fact->name)))
+                            if (not natives.listWriter(ast::listMethodGlobal(plainName(fact->name))))
                                 return;
 
                             ExprPtr list;
@@ -332,7 +332,7 @@ namespace pg
             class Writer
             {
             public:
-                Writer(ProgramTypes& program, const std::vector<const FunctionTypes*>& reached) : reached(reached), natives(program.vm())
+                Writer(ProgramTypes& program, const std::vector<const FunctionTypes*>& reached) : reached(reached), natives(program.natives())
                 {
                     // Ids by ProgramTypes::all() order among the reached ones
                     std::vector<const FunctionTypes*> ordered;
@@ -379,7 +379,7 @@ namespace pg
 
             private:
                 const std::vector<const FunctionTypes*>& reached;
-                const NativeFacts natives;
+                const NativeFacts& natives;  // the typer's own: it outlives the writer
                 std::map<const FunctionTypes*, std::string> ids;
                 Archive archive;
                 const FunctionTypes* in = nullptr;
@@ -790,9 +790,12 @@ namespace pg
                         case AstKind::PostFixExpression:
                         {
                             const bool post = e->kind() == AstKind::PostFixExpression;
-                            const Token& op = post ? std::static_pointer_cast<PostFixExpression>(e)->op : std::static_pointer_cast<PreFixExpression>(e)->op;
-                            const ExprPtr target = post ? std::static_pointer_cast<PostFixExpression>(e)->expr : std::static_pointer_cast<PreFixExpression>(e)->expr;
-                            const Token& name = post ? std::static_pointer_cast<PostFixExpression>(e)->name : std::static_pointer_cast<PreFixExpression>(e)->name;
+                            const Token& op = post ? std::static_pointer_cast<PostFixExpression>(e)->op
+                                                   : std::static_pointer_cast<PreFixExpression>(e)->op;
+                            const ExprPtr target = post ? std::static_pointer_cast<PostFixExpression>(e)->expr
+                                                        : std::static_pointer_cast<PreFixExpression>(e)->expr;
+                            const Token& name = post ? std::static_pointer_cast<PostFixExpression>(e)->name
+                                                     : std::static_pointer_cast<PreFixExpression>(e)->name;
 
                             head("Incr");
                             text("op", op.type == TokenType::INCREMENT ? "++" : "--");

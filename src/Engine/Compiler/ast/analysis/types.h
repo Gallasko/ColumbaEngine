@@ -9,12 +9,11 @@
  * be: every variable holding one shares that literal's element type, so a write through any of them
  * is seen by all (typer.h keeps the sites' elements).
  *
- * Lists and tables nest at most two levels: deeper elements are unknown.
+ * Lists and tables nest at most MaxNesting levels: deeper elements are unknown.
  */
 
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -29,10 +28,15 @@ namespace pg
         {
             struct FunctionShape;
 
+            // Levels of lists and tables a type keeps: the elements below are unknown
+            constexpr int MaxNesting = 2;
+
             struct Type
             {
                 // Variable: a native spec's type variable (`T`), named in `variable`; the typer never makes one
-                enum Kind : uint16_t { Int = 1, Float = 2, Bool = 4, String = 8, None = 16, List = 32, Table = 64, Function = 128, Unknown = 256, Variable = 512 };
+                enum Kind : uint16_t {
+                    Int = 1, Float = 2, Bool = 4, String = 8, None = 16, List = 32, Table = 64, Function = 128, Unknown = 256, Variable = 512
+                };
 
                 uint16_t kinds = 0;                   // 0: nothing yet (a loop's first round)
                 std::shared_ptr<const Type> element;  // List/Table: an element's type (nullptr: nothing yet)
@@ -41,6 +45,8 @@ namespace pg
                 std::shared_ptr<const FunctionShape> function;  // Function: its parameters and result, when a spec said them
 
                 static Type of(uint16_t kinds);
+                static Type unknown();     // Any value: a type nothing is known about
+                static Type nothingYet();  // No kinds: what a loop's first round has not seen yet
                 static Type listOf(const Type& element);
                 static Type tableOf(const Type& element);
 

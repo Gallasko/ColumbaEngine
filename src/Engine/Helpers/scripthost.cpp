@@ -26,15 +26,15 @@ namespace pg
                     throw std::runtime_error("logInfo expects exactly one argument");
 
                 if (IS_STRING(args[0]))
-                    LOG_INFO("DOM", vm->asString(args[0]));
+                    LOG_INFO(DOM, vm->asString(args[0]));
                 else if (IS_INT(args[0]))
-                    LOG_INFO("DOM", AS_INT(args[0]));
+                    LOG_INFO(DOM, AS_INT(args[0]));
                 else if (IS_BOOL(args[0]))
-                    LOG_INFO("DOM", AS_BOOL(args[0]));
+                    LOG_INFO(DOM, AS_BOOL(args[0]));
                 else if (IS_DOUBLE(args[0]))
-                    LOG_INFO("DOM", AS_DOUBLE(args[0]));
+                    LOG_INFO(DOM, AS_DOUBLE(args[0]));
                 else
-                    LOG_INFO("DOM", "Unsupported type for logInfo");
+                    LOG_INFO(DOM, "Unsupported type for logInfo");
 
                 return makeBoolValue(true);
             }
@@ -150,7 +150,7 @@ namespace pg
 
             EntitySystem ecs;
 
-            std::unique_ptr<VM> vm(new VM());
+            auto vm = std::make_unique<VM>();
 
             setupVm(ecs, *vm, options);
 

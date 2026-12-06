@@ -50,7 +50,8 @@ namespace pg
                     }
                     else if (byte < 0x20 or byte > 0x7e)
                     {
-                        const char digits[] = {'\\', static_cast<char>('0' + (byte >> 6)), static_cast<char>('0' + ((byte >> 3) & 7)), static_cast<char>('0' + (byte & 7))};
+                        const char digits[] = {'\\', static_cast<char>('0' + (byte >> 6)), static_cast<char>('0' + ((byte >> 3) & 7)),
+                                               static_cast<char>('0' + (byte & 7))};
                         literal.append(digits, 4);
                     }
                     else
@@ -394,7 +395,8 @@ namespace pg
                     return failed(request.dir, "could not find the running executable: " + self.message());
 
                 const auto natives = request.dir / "natives.cpp";
-                const std::vector<std::string> generator = {exe.string(), toolchain::genNatives, (request.dir / "natives.sz").string(), natives.string(), "export"};
+                const std::vector<std::string> generator = {exe.string(), toolchain::genNatives, (request.dir / "natives.sz").string(),
+                                                            natives.string(), "export"};
                 const auto generated = process::run(generator, {});
 
                 if (generated.code != 0 or not std::filesystem::exists(natives))
@@ -507,7 +509,8 @@ namespace pg
 
             for (const auto& [name, file] : request.modulesFromBytecode)
                 if (named.insert(file).second)
-                    std::cout << "module '" << name << "' was loaded from " << file << ": its native funs stay interpreted (delete the .pgc to compile them)" << std::endl;
+                    std::cout << "module '" << name << "' was loaded from " << file
+                              << ": its native funs stay interpreted (delete the .pgc to compile them)" << std::endl;
 
             return 0;
         }

@@ -148,6 +148,8 @@ namespace pg
         inline bool boolOf(VM* vm, Value v) { return IS_BOOL(v) ? AS_BOOL(v) : boolOfSlow(vm, v); }
 
         inline bool equalV(VM* vm, Value a, Value b) { return isValueTrue(vm->equalsValues(a, b)); }
+        // The VM's truthiness of a value (if, and, or, not). The VM* is unused: the generated code passes `vm` to every
+        // helper alike, as boolOf and equalV take it
         inline bool truthy(VM*, Value v) { return isValueTrue(v); }
 
         // ---- Lists, by the VM's rules

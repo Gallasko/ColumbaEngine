@@ -28,6 +28,13 @@ var PREFIX = ""         // n<i>_: a function reached by two natives is written o
 var NATIVE = ""         // the native fun being written, for problems
 var CURRENT = none      // the Function being written
 
+// The .sz version this generator reads: AotVersion in /src/Engine/Compiler/aot/typed_sz.h writes it
+var AOT_VERSION = 1
+
+// The operation asKind names when a conversion has no operation of its own. It only picks the VM error
+// a boxed none raises (the error of `+`)
+var ERROR_AS_PLUS = "Add"
+
 fun problem(line, what)
 {
     push(PROBLEMS, "native fun '" + NATIVE + "', line " + toString(line) + ": " + what)
@@ -335,7 +342,8 @@ fun orderOp(op)
 // A native that changes nothing its caller can read
 fun isPureNative(name)
 {
-    return name == "sqrt" or name == "sin" or name == "cos" or name == "tan" or name == "asin" or name == "acos" or name == "atan" or name == "atan2" or name == "abs" or name == "toFloat" or name == "toInt" or name == "toString" or name == "typeOf" or name == "len"
+    return name == "sqrt" or name == "sin" or name == "cos" or name == "tan" or name == "asin" or name == "acos" or name == "atan" or
+            name == "atan2" or name == "abs" or name == "toFloat" or name == "toInt" or name == "toString" or name == "typeOf" or name == "len"
 }
 
 // Whether running a node may change what another operand reads (or raise before it)
@@ -524,7 +532,8 @@ fun binaryOf(e, l, r)
     {
         if (ints or (lt == "bool" and rt == "bool"))
         {
-            return val("(" + asKind(l, kindOf(lt), "Add", e.line) + " " + op + " " + asKind(r, kindOf(rt), "Add", e.line) + ")", "bool")
+            return val("(" + asKind(l, kindOf(lt), ERROR_AS_PLUS, e.line) + " " + op + " " + asKind(r, kindOf(rt), ERROR_AS_PLUS, e.line) +
+                    ")", "bool")
         }
         if (numbers)
         {
@@ -533,7 +542,7 @@ fun binaryOf(e, l, r)
             {
                 f = "pg::aot::neF("
             }
-            return val(f + asKind(l, "float", "Add", e.line) + ", " + asKind(r, "float", "Add", e.line) + ")", "bool")
+            return val(f + asKind(l, "float", ERROR_AS_PLUS, e.line) + ", " + asKind(r, "float", ERROR_AS_PLUS, e.line) + ")", "bool")
         }
         var test = "pg::aot::equalV(vm, " + boxed(l) + ", " + boxed(r) + ")"
         if (op == "!=")
@@ -577,8 +586,9 @@ fun logic(e)
     {
         keep = "pg::aot::truthy(vm, a.get())"
     }
-    var chosen = val("([&]() -> pg::aot::Ref { pg::aot::Ref a = " + asKind(l, "ref", "Add", e.line) + "; if (" + keep + ") return a; return " + asKind(r, "ref", "Add", e.line) + "; }())", "ref")
-    return val(asKind(chosen, t, "Add", e.line), t)
+    var chosen = val("([&]() -> pg::aot::Ref { pg::aot::Ref a = " + asKind(l, "ref", ERROR_AS_PLUS, e.line) + "; if (" + keep +
+            ") return a; return " + asKind(r, "ref", ERROR_AS_PLUS, e.line) + "; }())", "ref")
+    return val(asKind(chosen, t, ERROR_AS_PLUS, e.line), t)
 }
 
 fun unary(e)
@@ -588,7 +598,7 @@ fun unary(e)
 
     if (e.op == "!")
     {
-        return val("(not " + asKind(operand, "bool", "Add", e.line) + ")", "bool")
+        return val("(not " + asKind(operand, "bool", ERROR_AS_PLUS, e.line) + ")", "bool")
     }
     if (t == "int")
     {
@@ -641,11 +651,12 @@ fun inlineNative(e, args)
     var name = e.name
     if (name == "sqrt" or name == "sin" or name == "cos" or name == "tan" or name == "asin" or name == "acos" or name == "atan")
     {
-        return val("std::" + name + "(" + asKind(args[0], "float", "Add", e.line) + ")", "float")
+        return val("std::" + name + "(" + asKind(args[0], "float", ERROR_AS_PLUS, e.line) + ")", "float")
     }
     if (name == "atan2")
     {
-        return val("std::atan2(" + asKind(args[0], "float", "Add", e.line) + ", " + asKind(args[1], "float", "Add", e.line) + ")", "float")
+        return val("std::atan2(" + asKind(args[0], "float", ERROR_AS_PLUS, e.line) + ", " + asKind(args[1], "float", ERROR_AS_PLUS, e.line) +
+                ")", "float")
     }
     if (name == "abs" and args[0].kind == "int")
     {
@@ -698,9 +709,10 @@ fun callOf(e, args)
             var kind = kindOf(p["type"])
             if (kind == "ref" and typeOf(p.spec) == "string" and e.args[i].t != p.spec)
             {
-                problem(e.line, "an argument of type " + e.args[i].t + " for '" + p.key + ": " + p.spec + "' (a conversion in place is not written yet)")
+                problem(e.line, "an argument of type " + e.args[i].t + " for '" + p.key + ": " + p.spec +
+                        "' (a conversion in place is not written yet)")
             }
-            push(given, asKind(args[i], kind, "Add", e.line))
+            push(given, asKind(args[i], kind, ERROR_AS_PLUS, e.line))
             i++
         }
         var code = functionName(e.fn) + "(vm"
@@ -716,7 +728,7 @@ fun callOf(e, args)
         var inlined = inlineNative(e, args)
         if (inlined != none)
         {
-            return val(asKind(inlined, t, "Add", e.line), t)
+            return val(asKind(inlined, t, ERROR_AS_PLUS, e.line), t)
         }
         var code = "pg::aot::callNative(vm, \"" + e.name + "\", {"
         var first = true
@@ -734,7 +746,7 @@ fun callOf(e, args)
         {
             return val(result.code, "ref")
         }
-        return val(asKind(result, t, "Add", e.line), t)
+        return val(asKind(result, t, ERROR_AS_PLUS, e.line), t)
     }
 
     var listed = listCall(e, args)
@@ -742,7 +754,7 @@ fun callOf(e, args)
     {
         return listed
     }
-    return val(asKind(listed, t, "Add", e.line), t)
+    return val(asKind(listed, t, ERROR_AS_PLUS, e.line), t)
 }
 
 fun expression(e)
@@ -782,13 +794,13 @@ fun expression(e)
         {
             return held
         }
-        return val(asKind(held, t, "Add", e.line), t)
+        return val(asKind(held, t, ERROR_AS_PLUS, e.line), t)
     }
     if (c == "Assign")
     {
         var kind = kindOf(localType(e.key))
         var value = expression(e.value)
-        return val("(" + localName(e.key) + " = " + asKind(value, kind, "Add", e.line) + ")", kind)
+        return val("(" + localName(e.key) + " = " + asKind(value, kind, ERROR_AS_PLUS, e.line) + ")", kind)
     }
     if (c == "Binary")
     {
@@ -832,14 +844,15 @@ fun expression(e)
         if (c == "Field")
         {
             var table = boxed(expression(e.obj))
-            return val(asKind(val("pg::aot::fieldGet(vm, " + table + ", \"" + e.name + "\")", "val"), t, "Add", e.line), t)
+            return val(asKind(val("pg::aot::fieldGet(vm, " + table + ", \"" + e.name + "\")", "val"), t, ERROR_AS_PLUS, e.line), t)
         }
         var s = sequenced([e.obj, e.value], [expression(e.obj), expression(e.value)])
         var table = boxed(s.vals[0])
         var stored = s.vals[1]
         if (e.postfix)
         {
-            return wrapped(s, val("([&]() -> pg::Value { const pg::Value old = pg::aot::fieldGet(vm, " + table + ", \"" + e.name + "\"); pg::aot::fieldSet(vm, " + table + ", \"" + e.name + "\", " + boxed(stored) + "); return old; }())", "val"))
+            return wrapped(s, val("([&]() -> pg::Value { const pg::Value old = pg::aot::fieldGet(vm, " + table + ", \"" + e.name +
+                    "\"); pg::aot::fieldSet(vm, " + table + ", \"" + e.name + "\", " + boxed(stored) + "); return old; }())", "val"))
         }
         return wrapped(s, val("pg::aot::fieldSet(vm, " + table + ", \"" + e.name + "\", " + boxed(stored) + ")", "val"))
     }
@@ -851,7 +864,7 @@ fun expression(e)
         {
             return read
         }
-        return val(asKind(read, t, "Add", e.line), t)
+        return val(asKind(read, t, ERROR_AS_PLUS, e.line), t)
     }
     problem(e.line, "a " + c + " is not written yet")
     return val("{}", t)
@@ -912,7 +925,7 @@ fun indexRead(e)
     {
         return wrapped(s, val("pg::aot::tableGet(vm, " + boxed(s.vals[0]) + ", " + boxed(s.vals[1]) + ")", "val"))
     }
-    return wrapped(s, val("pg::aot::elem(vm, " + boxed(s.vals[0]) + ", " + asKind(s.vals[1], "int", "Add", e.line) + ")", "val"))
+    return wrapped(s, val("pg::aot::elem(vm, " + boxed(s.vals[0]) + ", " + asKind(s.vals[1], "int", ERROR_AS_PLUS, e.line) + ")", "val"))
 }
 
 // What can be evaluated twice: a compound write reads its target in its value too
@@ -942,18 +955,20 @@ fun indexWrite(e)
         var stored = s.vals[2]
         if (e.postfix)
         {
-            return wrapped(s, val("([&]() -> pg::Value { const pg::Value old = pg::aot::tableGet(vm, " + table + ", " + key + "); pg::aot::tableSet(vm, " + table + ", " + key + ", " + boxed(stored) + "); return old; }())", "val"))
+            return wrapped(s, val("([&]() -> pg::Value { const pg::Value old = pg::aot::tableGet(vm, " + table + ", " + key +
+                    "); pg::aot::tableSet(vm, " + table + ", " + key + ", " + boxed(stored) + "); return old; }())", "val"))
         }
         return wrapped(s, val("pg::aot::tableSet(vm, " + table + ", " + key + ", " + boxed(stored) + ")", "val"))
     }
     var list = boxed(s.vals[0])
-    var index = asKind(s.vals[1], "int", "Add", e.line)
+    var index = asKind(s.vals[1], "int", ERROR_AS_PLUS, e.line)
     var value = s.vals[2]
 
     if (e.postfix)
     {
         // xs[i]++ gives the element read before the write
-        return wrapped(s, val("([&]() -> pg::Value { const pg::Value old = pg::aot::elem(vm, " + list + ", " + index + "); pg::aot::setIndexed(vm, " + list + ", " + index + ", " + boxed(value) + "); return old; }())", "val"))
+        return wrapped(s, val("([&]() -> pg::Value { const pg::Value old = pg::aot::elem(vm, " + list + ", " + index +
+                "); pg::aot::setIndexed(vm, " + list + ", " + index + ", " + boxed(value) + "); return old; }())", "val"))
     }
     return wrapped(s, val("pg::aot::setIndexed(vm, " + list + ", " + index + ", " + boxed(value) + ")", "val"))
 }
@@ -1023,7 +1038,7 @@ fun body(s, depth, out)
 
 fun condition(e)
 {
-    return asKind(expression(e), "bool", "Add", e.line)
+    return asKind(expression(e), "bool", ERROR_AS_PLUS, e.line)
 }
 
 fun statement(s, depth, out)
@@ -1049,18 +1064,20 @@ fun statement(s, depth, out)
         var init = ""
         if (s.value == none)
         {
-            // phase 1: a var without a value is the int 0, converted by its specifier
-            init = asKind(val("int64_t{0}", "int"), kind, "Add", s.line)
+            // a var without a value is the int 0, converted by its specifier
+            init = asKind(val("int64_t{0}", "int"), kind, ERROR_AS_PLUS, s.line)
         }
         else
         {
-            init = asKind(expression(s.value), kind, "Add", s.line)
+            init = asKind(expression(s.value), kind, ERROR_AS_PLUS, s.line)
         }
         push(out, pad + cxxType(kind) + " " + localName(s.key) + " = " + init + ";")
-        // A list or table specifier converts in place where it is declared (phase 1)
-        if (kind == "ref" and typeOf(s.spec) == "string" and (startsWith(s.spec, "[") or startsWith(s.spec, "{")) and s.value != none and s.value.t != s.spec)
+        // A list or table specifier converts in place where it is declared
+        var listOrTableSpec = typeOf(s.spec) == "string" and (startsWith(s.spec, "[") or startsWith(s.spec, "{"))
+        if (kind == "ref" and listOrTableSpec and s.value != none and s.value.t != s.spec)
         {
-            push(out, pad + "{ pg::Value converted = " + localName(s.key) + ".get(); pg::aot::convertArg(vm, converted, *" + typeName(s.spec) + "); }")
+            push(out, pad + "{ pg::Value converted = " + localName(s.key) + ".get(); pg::aot::convertArg(vm, converted, *" + typeName(s.spec) +
+                    "); }")
         }
         return none
     }
@@ -1127,7 +1144,7 @@ fun statement(s, depth, out)
             }
             else
             {
-                push(out, pad + "return " + asKind(val("pg::aot::Ref()", "ref"), kind, "Add", s.line) + ";")
+                push(out, pad + "return " + asKind(val("pg::aot::Ref()", "ref"), kind, ERROR_AS_PLUS, s.line) + ";")
             }
             return none
         }
@@ -1138,7 +1155,7 @@ fun statement(s, depth, out)
             push(out, pad + "return;")
             return none
         }
-        push(out, pad + "return " + asKind(value, kind, "Add", s.line) + ";")
+        push(out, pad + "return " + asKind(value, kind, ERROR_AS_PLUS, s.line) + ";")
         return none
     }
     if (c == "Break")
@@ -1157,7 +1174,7 @@ fun statement(s, depth, out)
 
 var LOOPS = 0
 
-// for (var x : xs) over a list, by its walk (Task 2's walkOf): the size read once, as emitForIn does;
+// for (var x : xs) over a list, by its walk (typed_sz.cpp's walkOf): the size read once, as the VM's for-in does;
 // a stable walk also keeps where the elements are, a resized one reads each through walkAt
 fun forIn(s, depth, out)
 {
@@ -1176,7 +1193,7 @@ fun forIn(s, depth, out)
     push(out, pad + "{")
     lineOf(s.iter, depth + 1, out)
 
-    // Who holds the list: the local walked, unless the body assigns it (emitForIn's hidden __table)
+    // Who holds the list: the local walked, unless the body assigns it (the VM's for-in holds it in a hidden __table)
     var list = ""
     if (s.iter.__className == "Local" and not assigns(s.body, s.iter.key))
     {
@@ -1184,7 +1201,7 @@ fun forIn(s, depth, out)
     }
     else
     {
-        push(out, inner + "const pg::aot::Ref walked" + n + " = " + asKind(expression(s.iter), "ref", "Add", s.line) + ";")
+        push(out, inner + "const pg::aot::Ref walked" + n + " = " + asKind(expression(s.iter), "ref", ERROR_AS_PLUS, s.line) + ";")
         list = "walked" + n + ".get()"
     }
 
@@ -1378,7 +1395,8 @@ fun defineEntry(marked, entry, out)
     push(out, "        try")
     push(out, "        {")
     push(out, "            if (argCount != " + toString(len(entry.params)) + ")")
-    push(out, "                pg::aot::fail(\"Expected " + toString(len(entry.params)) + " arguments but got: \" + std::to_string(argCount) + \".\");")
+    push(out, "                pg::aot::fail(\"Expected " + toString(len(entry.params)) +
+            " arguments but got: \" + std::to_string(argCount) + \".\");")
     push(out, "")
     push(out, "            pg::aot::line = " + toString(entry.line) + ";")
 
@@ -1389,17 +1407,20 @@ fun defineEntry(marked, entry, out)
         var spec = p.spec
         if (startsWith(spec, "[") or startsWith(spec, "{"))
         {
-            // The same list or table given twice under two types: phase 1's error
+            // The same list or table given twice under two types: the VM's OP_Check_Distinct error
             for (var before : earlier)
             {
-                if (before.spec != spec and (startsWith(before.spec, "[") == startsWith(spec, "[")) and (startsWith(before.spec, "[") or startsWith(before.spec, "{")))
+                var sameBracket = startsWith(before.spec, "[") == startsWith(spec, "[")
+                var aListOrTable = startsWith(before.spec, "[") or startsWith(before.spec, "{")
+                if (before.spec != spec and sameBracket and aListOrTable)
                 {
                     var what = "table"
                     if (startsWith(spec, "["))
                     {
                         what = "list"
                     }
-                    push(out, "            pg::aot::checkDistinct(args[" + toString(before.index) + "], args[" + toString(i) + "], \"the same " + what + " is '" + before.key + ": " + before.spec + "' and '" + p.key + ": " + spec + "'\");")
+                    push(out, "            pg::aot::checkDistinct(args[" + toString(before.index) + "], args[" + toString(i) + "], \"the same " +
+                            what + " is '" + before.key + ": " + before.spec + "' and '" + p.key + ": " + spec + "'\");")
                 }
             }
         }
@@ -1464,7 +1485,8 @@ fun defineEntry(marked, entry, out)
     push(out, "        }")
     push(out, "        catch (const std::exception& e)")
     push(out, "        {")
-    push(out, "            pg::aot::fail(std::string(e.what()) + \"\\n[line \" + std::to_string(pg::aot::line) + \"] in native fun '" + marked.name + "'\");")
+    push(out, "            pg::aot::fail(std::string(e.what()) + \"\\n[line \" + std::to_string(pg::aot::line) + \"] in native fun '" +
+            marked.name + "'\");")
     push(out, "        }")
     push(out, "    }")
     push(out, "")
@@ -1495,7 +1517,6 @@ fun writeNative(marked, index, out, registrations)
     push(out, "    // native fun '" + marked.name + "' (" + marked.hash + ")")
     for (var f : marked.functions)
     {
-        CURRENT = f
         push(out, "    " + signature(f) + ";")
     }
     push(out, "")
@@ -1538,9 +1559,9 @@ fun main()
     }
 
     var typed = file.typednatives
-    if (typed.version != 1)
+    if (typed.version != AOT_VERSION)
     {
-        print("gen_natives: " + inPath + " is of version " + toString(typed.version) + ", this generator writes version 1")
+        print("gen_natives: " + inPath + " is of version " + toString(typed.version) + ", this generator writes version " + toString(AOT_VERSION))
         os.exit(1)
     }
 

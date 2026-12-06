@@ -12,7 +12,7 @@ namespace pg
         {
             namespace
             {
-                // At most two levels of lists and tables: past them, an element is unknown
+                // At most MaxNesting levels of lists and tables: past them, an element is unknown
                 Type capped(const Type& t, int levels)
                 {
                     if (not t.element)
@@ -23,7 +23,7 @@ namespace pg
                     if (levels <= 1)
                     {
                         if (t.element->kinds & (Type::List | Type::Table))
-                            out.element = std::make_shared<Type>(Type::of(Type::Unknown));
+                            out.element = std::make_shared<Type>(Type::unknown());
                     }
                     else
                         out.element = std::make_shared<Type>(capped(*t.element, levels - 1));
@@ -61,6 +61,16 @@ namespace pg
                 // Unknown is anything, none and every other kind with it
                 t.kinds = (kinds & Unknown) ? static_cast<uint16_t>(Unknown) : kinds;
                 return t;
+            }
+
+            Type Type::unknown()
+            {
+                return of(Unknown);
+            }
+
+            Type Type::nothingYet()
+            {
+                return Type();
             }
 
             Type Type::listOf(const Type& element)
@@ -126,7 +136,7 @@ namespace pg
                     out.function = nullptr;
                 }
 
-                return capped(out, 2);
+                return capped(out, MaxNesting);
             }
 
             Type Type::withoutNone() const

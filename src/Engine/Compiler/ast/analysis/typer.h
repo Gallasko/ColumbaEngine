@@ -68,19 +68,28 @@ namespace pg
             {
                 const FunctionStatement* function = nullptr;
                 std::vector<Type> parameters;                             // as typed for this specialization
-                Type returns;                                             // join of every return (none for falling off); its specifier when it has one
+                // Join of every return (none for falling off); its specifier when it has one
+                Type returns;
                 std::unordered_map<const Expression*, Type> expressions;  // every expression, joined over loop rounds
                 std::map<std::string, Type> locals;                       // each local name: join of every value it held
                 std::vector<Type> sites;                                  // element type of each list/table literal, by site id
                 bool recursive = false;                                   // it reached itself with no return type
                 std::vector<CallFact> calls;                              // each call once, in the order first met
                 std::vector<TypedWrite> typedWrites;                      // each write once, `written` joined over rounds
-                std::set<const Expression*> foreign;                      // those that may hold a list or table not only of this function's own sites, at some level (a specifier's, a parameter's): its type is a word given, its writes not all followed
-                bool readsForeign = false;                                // it reads entries of such a list or table (an escaped one aside: those read as unknown), or calls a function that does and has no return type: a value read may be anything something else wrote there, wherever it is put
-                int ownReturnLevels = 0;                                  // how many levels of what it returns, outermost first, are its own sites that never escaped (none with a return type, or when it reads foreign entries)
+                // Those that may hold a list or table not only of this function's own sites, at some level (a
+                // specifier's, a parameter's): its type is a word given, its writes not all followed
+                std::set<const Expression*> foreign;
+                // It reads entries of such a list or table (an escaped one aside: those read as unknown), or calls a
+                // function that does and has no return type: a value read may be anything something else wrote
+                // there, wherever it is put
+                bool readsForeign = false;
+                // How many levels of what it returns, outermost first, are its own sites that never escaped (none
+                // with a return type, or when it reads foreign entries)
+                int ownReturnLevels = 0;
                 std::map<std::string, int> localLines;                    // each local's line ("name#2": a second declaration of name)
                 std::set<const Expression*> globalReads;                  // the names read that are not locals
-                std::unordered_map<const void*, std::string> localKeys;   // each declaration (its statement, a parameter's Var) and each use of a local (Var, Assign) by its key in `locals`
+                // Each declaration (its statement, a parameter's Var) and each use of a local (Var, Assign) by its key in `locals`
+                std::unordered_map<const void*, std::string> localKeys;
             };
 
             class ProgramTypes

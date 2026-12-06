@@ -139,7 +139,8 @@ namespace {
                 {
                     ast::analysis::Locations locs;
 
-                    print("method " + c->name.text + "." + methods.front()->name.text, ast::analysis::buildMethod(*methods.front(), locs, isNative, natives, nullptr));
+                    print("method " + c->name.text + "." + methods.front()->name.text,
+                          ast::analysis::buildMethod(*methods.front(), locs, isNative, natives, nullptr));
                 }
             }
         }
@@ -424,8 +425,6 @@ void CompilerApp::runFile(bool needCompile)
 
     if (needCompile)
     {
-        // vm->addOptimizationPass(std::make_uniqueh
-
         if (optimizationLevel != VmOptimizationLevel::O0)
         {
             vm->enableBytecodeOptimization();
@@ -433,8 +432,6 @@ void CompilerApp::runFile(bool needCompile)
             if (needGeneratedBytecodeOutput)
                 vm->enableOptimizationDebugging();
         }
-
-        // vm->disableBytecodeOptimization();
 
         std::cout << sizeof(Value) << " bytes per Value on this platform." << std::endl;
 
@@ -520,7 +517,8 @@ void CompilerApp::runFile(bool needCompile)
                 std::error_code noFile;
                 const auto size = std::filesystem::file_size(program, noFile);
 
-                steps.done("compiled at O" + std::to_string(static_cast<int>(optimizationLevel)) + " into " + program.string() + ", " + std::to_string(noFile ? 0 : size) + " bytes");
+                steps.done("compiled at O" + std::to_string(static_cast<int>(optimizationLevel)) + " into " + program.string() + ", "
+                           + std::to_string(noFile ? 0 : size) + " bytes");
 
                 writeTypedNatives(*vm, (dir / "natives.sz").string());
 
@@ -537,7 +535,8 @@ void CompilerApp::runFile(bool needCompile)
                     (vm->nativeOutcomes.empty() ? "no native fun" : "C++ for " + (compiled.empty() ? "none" : compiled) +
                     (interpreted.empty() ? "" : ", interpreted: " + interpreted)));
 
-                m_exitCode = exporter::exportProgram({fileName, exportFile, optimizationLevel, dir, vm->nativeOutcomes, vm->modulesFromBytecode, keepDir, &steps});
+                m_exitCode = exporter::exportProgram({fileName, exportFile, optimizationLevel, dir, vm->nativeOutcomes,
+                                                      vm->modulesFromBytecode, keepDir, &steps});
             }
             catch (const std::exception& e)
             {

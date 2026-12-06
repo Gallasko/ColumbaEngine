@@ -5,7 +5,7 @@
  * @brief A native fun's typed AST in the engine's .sz format, its hash, and how each of its for-ins walks.
  *
  * TypeInferencePass writes, for every native fun that checks clean, the typed AST of it and of every
- * function it reaches (phase 2's FunctionTypes). tools/gen_natives.pg reads it (through the sz module)
+ * function it reaches (the typer's FunctionTypes). tools/gen_natives.pg reads it (through the sz module)
  * and writes the C++. The node names and attributes are the table "The .sz typed AST" of
  * /docs/superpowers/plans/2026-12-01-typed-natives-phase3-cpp.md.
  *

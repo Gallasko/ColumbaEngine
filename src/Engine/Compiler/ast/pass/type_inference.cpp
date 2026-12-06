@@ -81,70 +81,6 @@ namespace pg
             }
         }
 
-        // The line a local is declared on: its `var`, else the function's (a parameter)
-        int lineOfLocal(const FunctionStatement& f, const std::string& name)
-        {
-            int line = static_cast<int>(f.name.line);
-            bool found = false;
-
-            std::function<void(const StatementPtr&)> walk = [&](const StatementPtr& s) {
-                if (not s or found)
-                    return;
-
-                switch (s->kind())
-                {
-                    case AstKind::VariableStatement:
-                        if (std::static_pointer_cast<VariableStatement>(s)->name.text == name)
-                        {
-                            line = ast::lineOf(s);
-                            found = true;
-                        }
-                        return;
-
-                    case AstKind::BlockStatement:
-                        for (auto statements = std::static_pointer_cast<BlockStatement>(s)->statements; not statements.empty(); statements.pop())
-                            walk(statements.front());
-                        return;
-
-                    case AstKind::IfStatement:
-                        walk(std::static_pointer_cast<IfStatement>(s)->thenBranch);
-                        walk(std::static_pointer_cast<IfStatement>(s)->elseBranch);
-                        return;
-
-                    case AstKind::WhileStatement:
-                        walk(std::static_pointer_cast<WhileStatement>(s)->body);
-                        return;
-
-                    case AstKind::ForStatement:
-                        walk(std::static_pointer_cast<ForStatement>(s)->initializer);
-                        walk(std::static_pointer_cast<ForStatement>(s)->body);
-                        return;
-
-                    case AstKind::ForInStatement:
-                    {
-                        auto f = std::static_pointer_cast<ForInStatement>(s);
-
-                        if (f->varName.text == name)
-                        {
-                            line = static_cast<int>(f->varName.line);
-                            found = true;
-                            return;
-                        }
-
-                        walk(f->body);
-                        return;
-                    }
-
-                    default:
-                        return;
-                }
-            };
-
-            walk(f.body);
-
-            return line;
-        }
-
         // The direct operands of an expression: a problem made from one of them is told where it was made
         std::vector<const Expression*> operandsOf(const Expression* e)
         {
@@ -377,7 +313,8 @@ namespace pg
             for (const auto& write : types.typedWrites)
             {
                 if (not fits(write.element, write.written))
-                    report.tell(lineAt(write.at), "'" + describe(valueWritten(write.at)) + "' is " + write.written.withoutNone().text() + " but the list holds " + write.element.withoutNone().text() + ": convert it first");
+                    report.tell(lineAt(write.at), "'" + describe(valueWritten(write.at)) + "' is " + write.written.withoutNone().text()
+                                                  + " but the list holds " + write.element.withoutNone().text() + ": convert it first");
             }
 
             // Values of more than one type, or of none known: the locals first
@@ -390,7 +327,9 @@ namespace pg
 
                 const auto line = types.localLines.find(key);
 
-                report.tell(line != types.localLines.end() ? line->second : static_cast<int>(f.name.line), "'" + nameOf(key) + "' is " + type.text() + ": give it a specifier");
+                const int at = line != types.localLines.end() ? line->second : static_cast<int>(f.name.line);
+
+                report.tell(at, "'" + nameOf(key) + "' is " + type.text() + ": give it a specifier");
                 toldLocals.insert(nameOf(key));
             }
 
@@ -471,7 +410,7 @@ namespace pg
 
             auto f = std::static_pointer_cast<FunctionStatement>(s);
 
-            // A parameter without a type: the compiler refuses it, saying so (phase 1)
+            // A parameter without a type: the compiler refuses it, saying so
             bool everyParameterTyped = f->parameterTypes.size() == f->parameters.size();
 
             for (const auto& type : f->parameterTypes)
