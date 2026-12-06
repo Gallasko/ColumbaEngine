@@ -117,6 +117,10 @@ namespace pg
                     {
                     }
 
+                    // In this order: the points-to sets; then effects(), which finds every write, makes
+                    // `written` of them, and only then the store edges (newLeaves reads `written`); then the
+                    // summary but its writes; decideWrites last, which decides each write by `written` and
+                    // adds it to the summary
                     Summary evaluate(size_t& collapsed)
                     {
                         // The points-to sets: evaluated in id order, again until none grows (the loop phis)
@@ -583,9 +587,16 @@ namespace pg
 
                         sortUnique(written);
 
+                        storeEdges();
+                        globalEdges();
+                    }
+
+                    // What each store of the body puts where, once `written` is whole. The field's own old
+                    // value written back makes no new alias
+                    void storeEdges()
+                    {
                         for (const auto& s : body.stores)
                         {
-                            // The field's own old value written back makes no new alias
                             LocSet stored;
 
                             for (auto leaf : newLeaves(s))
@@ -601,7 +612,11 @@ namespace pg
                                     edge(at, value);
                             }
                         }
+                    }
 
+                    // What the globals the body assigns or defines are given
+                    void globalEdges()
+                    {
                         for (const auto& [name, value] : body.rebinds)
                         {
                             rebinds.insert(name);
