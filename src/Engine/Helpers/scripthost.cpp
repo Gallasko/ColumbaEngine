@@ -132,11 +132,13 @@ namespace pg
             setLogSink(info and std::string(info) == "1");
 
             // A native the payload names but this executable lacks would run as bytecode unnoticed: refused
-            for (const char* const* native = program.natives; native and *native; native += 2)
+            for (size_t i = 0; i < program.nativeCount; ++i)
             {
-                if (not aot::AotRegistry::instance().find(native[0], native[1]))
+                const ExportedNative& native = program.natives[i];
+
+                if (not aot::AotRegistry::instance().find(native.name, native.hash))
                 {
-                    std::cerr << "native fun '" << native[0] << "' (" << native[1] << ") is not in this executable" << std::endl;
+                    std::cerr << "native fun '" << native.name << "' (" << native.hash << ") is not in this executable" << std::endl;
                     return 1;
                 }
             }

@@ -275,6 +275,19 @@ namespace pg
         std::string reason;
         int line = 0;
         std::string file;
+
+        // Its C++ was generated, found by (name, hash)
+        bool compiled() const { return not hash.empty(); }
+
+        static NativeOutcome compiledAs(const std::string& name, const std::string& hash, int line, const std::string& file)
+        {
+            return {name, hash, "", line, file};
+        }
+
+        static NativeOutcome interpreted(const std::string& name, const std::string& reason, int line, const std::string& file)
+        {
+            return {name, "", reason, line, file};
+        }
     };
 
     struct VM

@@ -183,18 +183,29 @@ namespace pg
 
             out << "\n    };\n\n";
 
-            // Only the natives whose C++ was generated: the others run as bytecode and need nothing here
-            out << "    const char* const natives[] = {\n";
+            // Only the natives whose C++ was generated: the others run as bytecode and need nothing here. With
+            // none, no array (a zero-length one is not C++): a null list of 0
+            std::vector<const NativeOutcome*> compiled;
 
             for (const auto& outcome : outcomes)
-                if (not outcome.hash.empty())
-                    out << "        " << cppLiteral(outcome.name) << ", " << cppLiteral(outcome.hash) << ",\n";
+                if (outcome.compiled())
+                    compiled.push_back(&outcome);
 
-            out << "        nullptr\n    };\n}\n\n";
+            if (not compiled.empty())
+            {
+                out << "    const pg::host::ExportedNative natives[] = {\n";
+
+                for (const NativeOutcome* outcome : compiled)
+                    out << "        {" << cppLiteral(outcome->name) << ", " << cppLiteral(outcome->hash) << "},\n";
+
+                out << "    };\n";
+            }
+
+            out << "}\n\n";
 
             out << "int main(int argc, char** argv)\n{\n";
             out << "    const pg::host::ExportedProgram program = {bytecode, " << bytecode.size() << ", " << cppLiteral(script) << ", "
-                << static_cast<int>(level) << ", natives};\n\n";
+                << static_cast<int>(level) << ", " << (compiled.empty() ? "nullptr" : "natives") << ", " << compiled.size() << "};\n\n";
             out << "    return pg::host::runExported(argc, argv, program);\n}\n";
 
             return out.str();
@@ -362,7 +373,7 @@ namespace pg
             std::vector<std::filesystem::path> sources = {payload};
 
             const bool hasCompiledNatives = std::any_of(request.outcomes.begin(), request.outcomes.end(),
-                [](const NativeOutcome& outcome) { return not outcome.hash.empty(); });
+                [](const NativeOutcome& outcome) { return outcome.compiled(); });
 
             if (hasCompiledNatives)
             {
@@ -479,7 +490,7 @@ namespace pg
 
             // Last, where they are seen: each is a native running as bytecode
             for (const auto& outcome : request.outcomes)
-                if (outcome.hash.empty())
+                if (not outcome.compiled())
                     std::cout << "native fun '" << outcome.name << "' stays interpreted (" << (outcome.file.empty() ? request.script : outcome.file)
                               << ":" << outcome.line << ": " << outcome.reason << ")" << std::endl;
 

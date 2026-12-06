@@ -527,7 +527,7 @@ void CompilerApp::runFile(bool needCompile)
 
                 for (const auto& outcome : vm->nativeOutcomes)
                 {
-                    auto& names = outcome.hash.empty() ? interpreted : compiled;
+                    auto& names = outcome.compiled() ? compiled : interpreted;
                     names += (names.empty() ? "" : ", ") + outcome.name;
                 }
 

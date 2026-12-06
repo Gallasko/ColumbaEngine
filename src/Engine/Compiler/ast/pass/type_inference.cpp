@@ -450,7 +450,7 @@ namespace pg
                 if (vm)
                 {
                     vm->typedNatives.push_back(aot::typedNative(*programTypes, *f, f->nativeHash));
-                    vm->nativeOutcomes.push_back({f->name.text, f->nativeHash, "", static_cast<int>(f->name.line), file});
+                    vm->nativeOutcomes.push_back(NativeOutcome::compiledAs(f->name.text, f->nativeHash, static_cast<int>(f->name.line), file));
                 }
             }
             catch (const aot::Unwritable& e)
@@ -458,7 +458,7 @@ namespace pg
                 f->nativeHash.clear();
 
                 if (vm)
-                    vm->nativeOutcomes.push_back({f->name.text, "", e.what(), e.line, file});
+                    vm->nativeOutcomes.push_back(NativeOutcome::interpreted(f->name.text, e.what(), e.line, file));
 
                 LOG_WARNING("TypeInferencePass", file << ":" << e.line << ": native fun '" << f->name.text << "' stays interpreted: " << e.what());
             }

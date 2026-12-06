@@ -60,8 +60,8 @@ namespace pg
         // A command line as a shell would take it back: an argument with a space or a quote is single-quoted
         std::string commandText(const std::vector<std::string>& command);
 
-        // payload.cpp's text: the bytes as an array, the script as an escaped C++ literal, the outcomes with a hash
-        // as the natives list, and a main that returns pg::host::runExported(...)
+        // payload.cpp's text: the bytes as an array, the script as an escaped C++ literal, the compiled outcomes
+        // as its ExportedNative list, and a main that returns pg::host::runExported(...)
         std::string payloadSource(const std::vector<char>& bytecode, const std::string& script,
                                   VmOptimizationLevel level, const std::vector<NativeOutcome>& outcomes);
 
