@@ -1669,6 +1669,8 @@ namespace pg
             if (refuseReboundClasses(found.classes))
                 return false;
 
+            // The roots of every name the program defines, a rebound native included: isInput tells an
+            // input by them
             for (const auto& [name, count] : defs.defined)
                 defs.definedRoots.insert(locs.global(name));
 
@@ -1689,6 +1691,7 @@ namespace pg
 
             dropWritesInOwnTables(writers);
 
+            // The objects each writer writes into, the heap whole
             std::vector<ObjectSet> writtenBy;
 
             for (const auto& writes : writers.ownWrites)
