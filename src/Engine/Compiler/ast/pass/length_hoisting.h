@@ -70,7 +70,7 @@ namespace pg
         std::set<std::string> scriptNames;
         bool programComplete = false;
 
-        // The natives taken for a list's (NativeFacts::listWriters), of the last run
+        // The natives taken for a list's (NativeFacts::listMethodNatives), of the last run
         std::set<std::string> listNatives;
     };
 }

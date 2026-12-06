@@ -56,7 +56,9 @@ namespace pg
                 KeyId key = Locations::AnyKey;  // Field: the key (AnyKey, a name, or a param key)
                 LocId site = 0;                 // Literal: its site
                 uint32_t param = 0;             // Param: its index
-                std::string name;               // Global: the name; Call/Native: the callee ("" for a call of a value); Const: its text ("1", "\"a\"", "none"); Literal: its site's text ("@0")
+                // Global: the name; Call/Native: the callee ("" for a call of a value); Const: its text ("1", "\"a\"",
+                // "none"); Literal: its site's text ("@0")
+                std::string name;
                 const void* origin = nullptr;   // The expression that made it
             };
 
@@ -101,9 +103,12 @@ namespace pg
             // checks locals). `natives`: what such a name does, by its specs.
             // `classes`: nullptr when a class is not to be followed. `typedGlobals`: an assignment to one
             // of them with a list or table type converts what it is given in place
-            BodyIR buildFunction(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative, const NativeFacts& natives, const ClassModel* classes = nullptr, const TypedNames* typedGlobals = nullptr);
-            BodyIR buildMethod(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative, const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals = nullptr);
-            BodyIR buildTopLevel(const std::shared_ptr<Statement>& s, Locations& locs, const std::function<bool(const std::string&)>& isNative, const NativeFacts& natives, const ClassModel* classes = nullptr, const TypedNames* typedGlobals = nullptr);
+            BodyIR buildFunction(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative,
+                                 const NativeFacts& natives, const ClassModel* classes = nullptr, const TypedNames* typedGlobals = nullptr);
+            BodyIR buildMethod(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative,
+                               const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals = nullptr);
+            BodyIR buildTopLevel(const std::shared_ptr<Statement>& s, Locations& locs, const std::function<bool(const std::string&)>& isNative,
+                                 const NativeFacts& natives, const ClassModel* classes = nullptr, const TypedNames* typedGlobals = nullptr);
         }
     }
 }

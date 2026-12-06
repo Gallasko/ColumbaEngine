@@ -615,7 +615,7 @@ namespace pg
         }
 
         const analysis::NativeFacts natives(vm);
-        listNatives = natives.listWriters();
+        listNatives = natives.listMethodNatives();
 
         // A module read as bytecode only could define `len` or `push`. A read may run code
         if (not programComplete or metamethods)

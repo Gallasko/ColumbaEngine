@@ -52,7 +52,7 @@ namespace pg
         // The names a function body declares
         void declsOf(const StatementPtr& s, std::set<std::string>& out);
 
-        // What a pass that took the list natives (`listNatives`, NativeFacts::listWriters) for the
+        // What a pass that took the list natives (`listNatives`, NativeFacts::listMethodNatives) for the
         // natives decided rests on, as text (AstPass::factsAbout): whether the program could be read,
         // and which of the names, and of those natives, may be script code
         std::string listNativeFacts(const std::set<std::string>& listNatives, const std::set<std::string>& names, const std::set<std::string>& scriptNames, bool programComplete);
@@ -186,7 +186,7 @@ namespace pg
                 if (not inFunction and not scriptRead)
                     return false;
 
-                for (const auto& native : natives->listWriters())
+                for (const auto& native : natives->listMethodNatives())
                 {
                     if (not isNative(native))
                         return false;

@@ -38,9 +38,8 @@ namespace pg
 
             // A function of a cycle of calls whose summary has more writes and edges than this is wide. Each round
             // of the cycle can add paths one key deeper, under every key the bodies name: bounded, but past what a
-            // compile can walk (DeltaBlue's addConstraint / addToGraph went past 200 000 and kept growing). The
-            // biggest in a cycle of a real program, the Chronicle rules' giveGift, is 447; DeltaBlue's planner
-            // cycle ends at about 3 800. A function out of a cycle is evaluated once and has no limit
+            // compile can walk. A function out of a cycle is evaluated once and has no limit. The sizes measured
+            // are in docs/superpowers/specs/2026-10-30-pgscript-ssa-effects-design.md, under Measured
             constexpr size_t MaxCycleSummaryEntries = 8192;
 
             // Of the values stored only, so it says nothing alone: nothing may be decided on it until both of

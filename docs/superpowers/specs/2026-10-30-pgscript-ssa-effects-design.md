@@ -315,3 +315,12 @@ so with the switch on the later runs skipped the failure, where the off build fa
 - **Fills behind a folded loop:** `StaticLoopEvaluation` removes an empty loop before the off
   `RunOncePass`, so the fill behind it joins off. The analysis reads the source, where the loop
   still stands, so that fill stays apart on and runs on every run. First runs agree.
+
+## Measured
+
+Summary sizes of the functions in a cycle of calls, against `MaxCycleSummaryEntries` (8192 writes
+and edges):
+
+- DeltaBlue's `addConstraint` / `addToGraph` went past 200 000 entries and kept growing.
+- The biggest in a cycle of a real program, the Chronicle rules' `giveGift`, is 447.
+- DeltaBlue's planner cycle ends at about 3 800.

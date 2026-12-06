@@ -427,7 +427,8 @@ namespace pg
                 std::set<std::string> reading;     // By path: those whose imports are being followed
             };
 
-            void filesOfStatements(const std::string& baseDir, const std::vector<StatementPtr>& statements, size_t file, Visited& visited, ProgramFiles& out);
+            void filesOfStatements(const std::string& baseDir, const std::vector<StatementPtr>& statements, size_t file, Visited& visited,
+                                   ProgramFiles& out);
 
             // The modules of a program in the order an import reaches them, each once: their
             // statements as parsed. Native modules (no file) are none of them. What the compiler would
@@ -457,7 +458,8 @@ namespace pg
 
                 // The spellings the compiler takes bytecode from (CParser::parseImportFile): a name
                 // given as one, `m.pgc`, or `m.pg.pgc`
-                if (fileName.find(".pgc") != std::string::npos or UniversalFileAccessor::exists(fullPath + "c") or UniversalFileAccessor::exists(fullPath + ".pgc"))
+                if (fileName.find(".pgc") != std::string::npos or UniversalFileAccessor::exists(fullPath + "c") or
+                    UniversalFileAccessor::exists(fullPath + ".pgc"))
                 {
                     out.complete = false;
                     return -1;
@@ -488,7 +490,8 @@ namespace pg
                 return static_cast<int>(file);
             }
 
-            void filesOfStatements(const std::string& baseDir, const std::vector<StatementPtr>& statements, size_t file, Visited& visited, ProgramFiles& out)
+            void filesOfStatements(const std::string& baseDir, const std::vector<StatementPtr>& statements, size_t file, Visited& visited,
+                                   ProgramFiles& out)
             {
                 size_t index = 0;
 
@@ -590,7 +593,8 @@ namespace pg
 
             const auto main = listOf(statements);
             program.files.push_back(main);
-            program.origins.push_back(UniversalFileAccessor::exists(mainFile) ? originOf(mainFile, UniversalFileAccessor::openTextFile(mainFile).data) : "");
+            program.origins.push_back(UniversalFileAccessor::exists(mainFile) ? originOf(mainFile, UniversalFileAccessor::openTextFile(mainFile).data)
+                                                                              : "");
             program.imports.emplace_back();
 
             filesOfStatements(baseDir, main, 0, visited, program);

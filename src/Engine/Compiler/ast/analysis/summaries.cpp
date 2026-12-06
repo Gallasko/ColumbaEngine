@@ -428,7 +428,6 @@ namespace pg
                                     }
 
                                     case NativeKind::Copy:
-                                    case NativeKind::IndexBy:
                                         out.push_back(siteOf(n));
                                         break;
 
@@ -461,8 +460,9 @@ namespace pg
                         pending.push_back(std::move(p));
                     }
 
-                    // An object stored at a location. One stored in its own location is kept: a path may name
-                    // several objects (entries, or a slot rewritten), and one of them has moved to another
+                    // Records that the object `value` is stored at `at`. An object stored in its own location is
+                    // recorded too: a path may name several objects (entries, or a slot rewritten), and one of
+                    // them may have moved to another
                     void edge(LocId at, LocId value)
                     {
                         edges.push_back(Edge{at, value});
@@ -559,7 +559,6 @@ namespace pg
                                     }
 
                                     case NativeKind::Copy:
-                                    case NativeKind::IndexBy:
                                     {
                                         const LocId inside = childOf(siteOf(n), Locations::AnyKey);
 

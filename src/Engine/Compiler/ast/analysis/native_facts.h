@@ -17,7 +17,7 @@
 
 namespace pg
 {
-    class VM;
+    struct VM;
 
     namespace ast
     {
@@ -30,7 +30,6 @@ namespace pg
                 Fresh,    // Returns a value of its own (a number, a string, a new list of strings)
                 Lookup,   // Returns the field of its first named by its second, or its third (lookup, pick)
                 Entry,    // Returns an entry of its first (findBy)
-                IndexBy,  // Returns a new table of the entries of its first
                 Copy,     // Returns a new table or list holding what its first holds
                 Push,     // Writes its first, puts its second in it
                 Insert,   // Writes its first, puts its third in it
@@ -63,11 +62,11 @@ namespace pg
                 const std::vector<NativeShape>& shapes(const std::string& name) const;
 
                 // What each analysis reads of a native, from its specs. A name with none answers as an
-                // unknown call does: None, false, -1. Where a name's specs disagree, so does the answer
+                // unknown call does: None, false, nullopt. Where a name's specs disagree, so does the answer
 
-                // The old kinds: an effect they have no word for (RunsScripts, Outside, Keeps, Reorders,
-                // a CallContract, a function parameter) is None, an unknown call. IndexBy is never given:
-                // a new table holding the entries of the first is Copy, which every switch handles alike
+                // An effect no kind has a word for (RunsScripts, Outside, Keeps, Reorders, a CallContract,
+                // a function parameter) is None, an unknown call. A new table holding the entries of the
+                // first is Copy
                 NativeKind kindOf(const std::string& name) const;
 
                 // Fresh, and the result may be a list or a table: one of its own that a body may write
@@ -92,17 +91,17 @@ namespace pg
                 // Its result its first argument's length
                 bool measures(const std::string& name) const;
 
-                // The argument it puts into its first, -1 when none
-                int storedFrom(const std::string& name) const;
+                // The index of the argument it puts into its first, nullopt when none
+                std::optional<size_t> storedFrom(const std::string& name) const;
 
                 // Every name declared that is a listWriter, or measures a list: a list's methods. Made once
-                const std::set<std::string>& listWriters() const;
+                const std::set<std::string>& listMethodNatives() const;
 
                 // `"__" + m` declared, a list its first argument by one of its specs: `xs.m(...)` may run it
                 bool isListMethod(const std::string& m) const;
 
-                // The parameter count of its first shape, -1 when it has none
-                int arity(const std::string& name) const;
+                // The parameter count of its first shape, nullopt when it has none
+                std::optional<size_t> arity(const std::string& name) const;
 
             private:
                 const VM* vm;

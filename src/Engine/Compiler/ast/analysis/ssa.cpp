@@ -317,21 +317,26 @@ namespace pg
                     std::vector<Env> continues;
                 };
 
+                // Whether a body takes `this` as its first parameter (a method) or only its own
+                enum class Receiver { None, This };
+
                 class Builder
                 {
                 public:
-                    Builder(Locations& locs, const std::function<bool(const std::string&)>& isNative, const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals) : locs(locs), isNative(isNative), natives(natives), classes(classes), typedGlobals(typedGlobals)
+                    Builder(Locations& locs, const std::function<bool(const std::string&)>& isNative, const NativeFacts& natives,
+                            const ClassModel* classes, const TypedNames* typedGlobals) :
+                        locs(locs), isNative(isNative), natives(natives), classes(classes), typedGlobals(typedGlobals)
                     {
                         ir.keyNames[Locations::AnyKey] = "*";
                     }
 
-                    BodyIR function(const FunctionStatement& f, bool method = false)
+                    BodyIR function(const FunctionStatement& f, Receiver receiver = Receiver::None)
                     {
                         env.scopes.emplace_back();
 
                         uint32_t i = 0;
 
-                        if (method)
+                        if (receiver == Receiver::This)
                         {
                             Node n;
                             n.op = Op::Param;
@@ -895,7 +900,8 @@ namespace pg
                     }
 
                     // The receiver is the first thing every method it may be is handed
-                    ValueId methodCall(const std::shared_ptr<CallExpression>& c, ValueId receiver, const std::vector<std::string>& functions, const std::vector<ExprPtr>& args)
+                    ValueId methodCall(const std::shared_ptr<CallExpression>& c, ValueId receiver, const std::vector<std::string>& functions,
+                                       const std::vector<ExprPtr>& args)
                     {
                         std::vector<ValueId> in = {receiver};
 
@@ -991,7 +997,8 @@ namespace pg
                         else if (kind == NativeKind::Insert and in.size() > 2)
                             writeField(in[0], Locations::AnyKey, in[2]);
                         else if (kind == NativeKind::Merge and in.size() > 1)
-                            writeField(in[0], Locations::AnyKey, readField(in[1], Locations::AnyKey, c.get()));  // what the second holds, put in the first
+                            // What the second holds, put in the first
+                            writeField(in[0], Locations::AnyKey, readField(in[1], Locations::AnyKey, c.get()));
 
                         return made;
                     }
@@ -1148,7 +1155,8 @@ namespace pg
 
                             case AstKind::AnonymousFunction:
                             default:
-                                // Not followed: who calls a closure, and with what, is not known
+                                // Any other expression, an anonymous function among them, is not followed: who
+                                // calls a closure, and with what, is not known
                                 markUnknown();
                                 return make(Op::Unknown, {}, e.get());
                         }
@@ -1305,17 +1313,20 @@ namespace pg
                 };
             }
 
-            BodyIR buildFunction(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative, const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals)
+            BodyIR buildFunction(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative,
+                                 const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals)
             {
                 return Builder(locs, isNative, natives, classes, typedGlobals).function(f);
             }
 
-            BodyIR buildMethod(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative, const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals)
+            BodyIR buildMethod(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative,
+                               const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals)
             {
-                return Builder(locs, isNative, natives, classes, typedGlobals).function(f, true);
+                return Builder(locs, isNative, natives, classes, typedGlobals).function(f, Receiver::This);
             }
 
-            BodyIR buildTopLevel(const std::shared_ptr<Statement>& s, Locations& locs, const std::function<bool(const std::string&)>& isNative, const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals)
+            BodyIR buildTopLevel(const std::shared_ptr<Statement>& s, Locations& locs, const std::function<bool(const std::string&)>& isNative,
+                                 const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals)
             {
                 return Builder(locs, isNative, natives, classes, typedGlobals).topLevel(s);
             }

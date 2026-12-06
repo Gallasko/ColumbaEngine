@@ -489,7 +489,7 @@ namespace pg
             auto c = std::static_pointer_cast<CallExpression>(value);
             const std::string callee = varName(c->caller);
 
-            if (c->args.empty() or not o.natives->listWriters().count(callee) or not o.natives->returnsFirst(callee))
+            if (c->args.empty() or not o.natives->listMethodNatives().count(callee) or not o.natives->returnsFirst(callee))
                 return nullptr;
 
             return c;
@@ -672,7 +672,7 @@ namespace pg
             if (callee.empty())
                 ownExpr(c->caller, o, nested);
 
-            const bool listNative = o.natives->listWriters().count(callee) > 0;
+            const bool listNative = o.natives->listMethodNatives().count(callee) > 0;
             const bool handsOn = kept and listNative and o.natives->returnsFirst(callee);
 
             for (size_t i = 0; i < args.size(); ++i)
@@ -686,14 +686,14 @@ namespace pg
             if (listNative and o.natives->listWriter(callee) and not args.empty())
             {
                 // What comes off a list is a row read, what goes in is given
-                const int stored = o.natives->storedFrom(callee);
+                const std::optional<size_t> stored = o.natives->storedFrom(callee);
 
                 if (o.natives->returnsEntry(callee))
                     o.rowsRead.insert(rootOf(args[0]));
-                else if (stored < 0 or static_cast<size_t>(stored) >= args.size())
+                else if (not stored or *stored >= args.size())
                     o.given.insert(rootOf(args[0]));
                 else
-                    o.gave(rootOf(args[0]), args[stored]);
+                    o.gave(rootOf(args[0]), args[*stored]);
             }
         }
 

@@ -27,15 +27,17 @@ namespace pg
         {
             std::map<std::string, size_t> out;
 
-            for (const auto& global : natives.listWriters())
+            for (const auto& global : natives.listMethodNatives())
             {
                 if (global.rfind("__", 0) != 0)
                     continue;
 
                 const std::string name = global.substr(2);
 
-                if (listMethodGlobal(name) == global and natives.isListMethod(name) and natives.arity(global) >= 1)
-                    out[name] = static_cast<size_t>(natives.arity(global) - 1);
+                const std::optional<size_t> arity = natives.arity(global);
+
+                if (listMethodGlobal(name) == global and natives.isListMethod(name) and arity and *arity >= 1)
+                    out[name] = *arity - 1;
             }
 
             return out;

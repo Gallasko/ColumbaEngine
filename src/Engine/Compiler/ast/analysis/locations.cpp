@@ -202,11 +202,11 @@ namespace pg
 
                 switch (nodes[l].kind)
                 {
-                case RootKind::Global: root = "g:" + keyNames[nodes[l].key]; break;
-                case RootKind::Input: root = "in:" + keyNames[nodes[l].key]; break;
-                case RootKind::Param: root = "#" + std::to_string(nodes[l].key); break;
-                case RootKind::Site: root = "@" + std::to_string(nodes[l].key); break;
-                case RootKind::Unknown: root = "?"; break;
+                    case RootKind::Global: root = "g:" + keyNames[nodes[l].key]; break;
+                    case RootKind::Input: root = "in:" + keyNames[nodes[l].key]; break;
+                    case RootKind::Param: root = "#" + std::to_string(nodes[l].key); break;
+                    case RootKind::Site: root = "@" + std::to_string(nodes[l].key); break;
+                    case RootKind::Unknown: root = "?"; break;
                 }
 
                 return root + path;

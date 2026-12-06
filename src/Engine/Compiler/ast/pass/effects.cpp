@@ -21,7 +21,7 @@ namespace pg
 
         namespace
         {
-            const char* DOM = "Effects";
+            constexpr const char* DOM = "Effects";
 
             void sortUnique(std::vector<LocId>& s)
             {
@@ -44,9 +44,16 @@ namespace pg
                 return false;
             }
 
+            // The refusal for a field named like a method
+            std::string fieldNamedLikeMethod(const std::string& name)
+            {
+                return "a class has a method of the name of a field: `" + name + "`";
+            }
+
             // Why a program's classes are not all that runs behind what they show, "" when they are.
             // `functions`: what the program can call by name
-            std::string whyNotFollowed(const std::vector<std::vector<StatementPtr>>& files, const ClassModel& model, const std::map<std::string, int>& functions)
+            std::string whyNotFollowed(const std::vector<std::vector<StatementPtr>>& files, const ClassModel& model,
+                                       const std::map<std::string, int>& functions)
             {
                 std::string why;
 
@@ -60,13 +67,13 @@ namespace pg
                     if (type == AstKind::CallExpression)
                         called.insert(std::static_pointer_cast<CallExpression>(e)->caller.get());
                     else if (type == AstKind::Set and isMethod(std::static_pointer_cast<Set>(e)->name.text))
-                        why = "a class has a method of the name of a field: `" + std::static_pointer_cast<Set>(e)->name.text + "`";
+                        why = fieldNamedLikeMethod(std::static_pointer_cast<Set>(e)->name.text);
                     else if (type == AstKind::Atom)
                     {
                         const auto& value = std::static_pointer_cast<Atom>(e)->value;
 
                         if (value.type == UnionType::STRING and isMethod(value.toString()))
-                            why = "a class has a method of the name of a field: `" + value.toString() + "`";
+                            why = fieldNamedLikeMethod(value.toString());
                     }
                     else if (type == AstKind::List)
                     {
@@ -77,7 +84,7 @@ namespace pg
                             const auto& entry = entries.front();
 
                             if (entry.explicitKey and entry.key and isMethod(entry.key->getName()))
-                                why = "a class has a method of the name of a field: `" + entry.key->getName() + "`";
+                                why = fieldNamedLikeMethod(entry.key->getName());
                         }
                     }
                     else if (type == AstKind::Var and not called.count(e.get()))
@@ -488,9 +495,7 @@ namespace pg
             Objects out;
 
             for (auto w : writes)
-            {
                 out.insert(objectsOf(w));
-            }
 
             return out;
         }
@@ -882,7 +887,8 @@ namespace pg
             return "line " + std::to_string(line);
         }
 
-        std::string ProgramEffects::madeOfChange(const std::string& name, const std::map<std::string, std::vector<StatementPtr>>& making, std::set<std::string>& seen) const
+        std::string ProgramEffects::madeOfChange(const std::string& name, const std::map<std::string, std::vector<StatementPtr>>& making,
+                                                 std::set<std::string>& seen) const
         {
             if (not seen.insert(name).second)
                 return "";
@@ -1077,7 +1083,8 @@ namespace pg
                 {
                     const auto reaching = writersReaching(*it);
 
-                    const bool madeOnce = std::all_of(reaching.begin(), reaching.end(), [&](size_t writer) { return makesOrCameBefore(writer, *it); });
+                    const bool madeOnce = std::all_of(reaching.begin(), reaching.end(),
+                                                      [&](size_t writer) { return makesOrCameBefore(writer, *it); });
 
                     if (madeOnce)
                         ++it;
@@ -1175,7 +1182,10 @@ namespace pg
 
                     for (const auto& read : effectsOf(statement->second).reads)
                     {
-                        change = change.empty() ? madeOfChange(read, making, seen) : change;
+                        change = madeOfChange(read, making, seen);
+
+                        if (not change.empty())
+                            break;
                     }
 
                     outside += change.empty() ? ", which is not part of making it: making it ends at the first statement that does something else"
@@ -1212,7 +1222,7 @@ namespace pg
             const StatementPtr& s = file[statement];
 
             if (not usable or not s)
-                return -1;
+                return NoJoin;
 
             switch (s->kind())
             {
@@ -1225,7 +1235,7 @@ namespace pg
                     break;
 
                 default:
-                    return -1; // A definition is no part of making another
+                    return NoJoin; // A definition is no part of making another
             }
 
             const StatementEffects e = effectsOf(s);
@@ -1236,7 +1246,7 @@ namespace pg
                 openNames.insert(declaredBy(file[o]));
 
             if (not onlyMakes(e, openNames))
-                return -1;
+                return NoJoin;
 
             // It reads the consts whose data it writes (itself or through what it calls): the last
             // of those it reads is where it joins, after all it uses is made
@@ -1254,13 +1264,13 @@ namespace pg
                     auto defined = definedAt.find(name);
 
                     if (defined != definedAt.end() and defined->second > at)
-                        return -1;
+                        return NoJoin;
                 }
 
                 return static_cast<int>(*it);
             }
 
-            return -1;
+            return NoJoin;
         }
 
         std::vector<Join> ProgramEffects::walkFile(size_t index) const
@@ -1291,7 +1301,7 @@ namespace pg
                             once.push_back(o);
                     }
 
-                    return once.empty() ? -1 : joinTarget(file, statement, once);
+                    return once.empty() ? NoJoin : joinTarget(file, statement, once);
                 }, true);
         }
 
@@ -1384,8 +1394,8 @@ namespace pg
             return found;
         }
 
-        bool ProgramEffects::analyze(const std::vector<std::vector<StatementPtr>>& files, const FileImports& imports, const std::vector<std::string>& fileOrigins,
-                                     const NativeFacts& nativeFacts)
+        bool ProgramEffects::analyze(const std::vector<std::vector<StatementPtr>>& files, const FileImports& imports,
+                                     const std::vector<std::string>& fileOrigins, const NativeFacts& nativeFacts)
         {
             *this = ProgramEffects();
 
@@ -1500,9 +1510,18 @@ namespace pg
             TypedNames typedGlobals;
 
             for (const auto& file : programFiles)
+            {
                 for (const auto& s : file)
-                    if (s->kind() == AstKind::VariableStatement and std::static_pointer_cast<VariableStatement>(s)->type)
-                        typedGlobals[std::static_pointer_cast<VariableStatement>(s)->name.text] = std::static_pointer_cast<VariableStatement>(s)->type;
+                {
+                    if (s->kind() != AstKind::VariableStatement)
+                        continue;
+
+                    const auto variable = std::static_pointer_cast<VariableStatement>(s);
+
+                    if (variable->type)
+                        typedGlobals[variable->name.text] = variable->type;
+                }
+            }
 
             auto buildBodies = [&]()
             {
@@ -1535,7 +1554,8 @@ namespace pg
                                 {
                                     const auto& m = methods.front();
 
-                                    functionBodies.emplace_back(ClassModel::functionOf(c->name.text, m->name.text), buildMethod(*m, locs, isNative, natives, &classes, &typedGlobals));
+                                    functionBodies.emplace_back(ClassModel::functionOf(c->name.text, m->name.text),
+                                                                buildMethod(*m, locs, isNative, natives, &classes, &typedGlobals));
                                     noteRebinds(functionBodies.back().second);
                                 }
                             }
@@ -1598,7 +1618,8 @@ namespace pg
             for (size_t i = 0; i < statementBodies.size(); ++i)
                 statementBodyAt[statementBodies[i].first] = i;
 
-            summaries = summarize(followedBodies, locs, [this](const std::string& name) { return followed.count(name) > 0; }, isDefined, natives, collapsedValues);
+            summaries = summarize(followedBodies, locs, [this](const std::string& name) { return followed.count(name) > 0; }, isDefined, natives,
+                                  collapsedValues);
 
             // Who writes what, each with the edges it adds: the statements, and every function (a host
             // may call one by name, or a statement read as anything may), but for what it does to its
@@ -1743,7 +1764,8 @@ namespace pg
                 // later in a run sees it made, as it did)
                 auto reached = reachedBy.find(object);
 
-                if (reached != reachedBy.end() and std::any_of(targets.begin(), targets.end(), [&](const std::string& t) { return reached->second.count(t) > 0; }))
+                if (reached != reachedBy.end() and
+                    std::any_of(targets.begin(), targets.end(), [&](const std::string& t) { return reached->second.count(t) > 0; }))
                     continue;
 
                 // Else made by itself: reached by no global

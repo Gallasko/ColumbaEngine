@@ -298,7 +298,7 @@ namespace pg
             const std::unordered_map<std::string, NativeKind> oldNativeKind = {
                 // algorithm
                 {"contain", NativeKind::Fresh}, {"lookup", NativeKind::Lookup}, {"pick", NativeKind::Lookup},
-                {"findBy", NativeKind::Entry}, {"indexBy", NativeKind::IndexBy}, {"copy", NativeKind::Copy},
+                {"findBy", NativeKind::Entry}, {"indexBy", NativeKind::Copy}, {"copy", NativeKind::Copy},
                 {"deepCopy", NativeKind::Fresh},
                 {"merge", NativeKind::Merge}, {"toInt", NativeKind::Fresh}, {"toFloat", NativeKind::Fresh},
                 {"typeOf", NativeKind::Fresh}, {"len", NativeKind::Fresh}, {"push", NativeKind::Push},
@@ -418,10 +418,6 @@ namespace pg
                 const auto old = oldNativeKind.find(name);
                 NativeKind expected = old == oldNativeKind.end() ? NativeKind::None : old->second;
 
-                // Every switch on the kind handles both alike
-                if (expected == NativeKind::IndexBy)
-                    expected = NativeKind::Copy;
-
                 const auto gain = kindGains.find(name);
 
                 if (gain != kindGains.end())
@@ -441,12 +437,12 @@ namespace pg
             EXPECT_EQ(differs(joined(oldIsLen, measuresGains), [&](const std::string& n) { return facts.measures(n); }), "") << "measures";
 
             // The list natives and `len`, a list's methods
-            EXPECT_EQ(facts.listWriters(), joined(oldListNatives, oldIsLen));
+            EXPECT_EQ(facts.listMethodNatives(), joined(oldListNatives, oldIsLen));
 
             // Where push and insert put their value, and what pop and removeAt give
             EXPECT_EQ(facts.storedFrom("push"), 1);
             EXPECT_EQ(facts.storedFrom("__insert"), 2);
-            EXPECT_EQ(facts.storedFrom("merge"), -1);
+            EXPECT_FALSE(facts.storedFrom("merge"));
             EXPECT_EQ(differs({"pop", "__pop", "removeAt", "__removeAt", "findBy"}, [&](const std::string& n) { return facts.returnsEntry(n); }), "");
 
             // What gives its first argument back, by one of its specs at least
@@ -633,7 +629,7 @@ namespace pg
             EXPECT_EQ(facts.arity("__insert"), 3);
             EXPECT_EQ(facts.arity("__removeAt"), 2);
             EXPECT_EQ(facts.arity("__len"), 1);
-            EXPECT_EQ(facts.arity("noSuchNative"), -1);
+            EXPECT_FALSE(facts.arity("noSuchNative"));
         }
 
         TEST(NativeFactsUse, AListsMethodsNeedNoModule)

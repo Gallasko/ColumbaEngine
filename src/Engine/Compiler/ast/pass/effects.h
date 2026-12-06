@@ -116,6 +116,9 @@ namespace pg
             static constexpr int NoFile = -1;
             static constexpr int TwinFiles = -2;
 
+            // What a statement among open consts answers when it joins none of them
+            static constexpr int NoJoin = -1;
+
             int fileOf(const std::vector<StatementPtr>& statements) const;
 
             // A name whose value is the same on every run: a const all of whose writers join it, a
@@ -297,7 +300,8 @@ namespace pg
             // The walk of a file with what the program knows now
             std::vector<Join> walkFile(size_t file) const;
 
-            // A statement standing among open consts that is part of making them: the const it joins
+            // A statement standing among open consts that is part of making them: the const it joins,
+            // NoJoin when it joins none
             int joinTarget(const std::vector<StatementPtr>& file, size_t statement, const std::vector<size_t>& open) const;
 
             // What was decided for a file, by its origin (what it declares, with none); "" when it
@@ -314,7 +318,8 @@ namespace pg
 
             // The first name a const or a var was made of that is not the same on every run, "" when
             // none is, all the way down: a const's word is not taken. `making`: its statements, by name
-            std::string madeOfChange(const std::string& name, const std::map<std::string, std::vector<StatementPtr>>& making, std::set<std::string>& seen) const;
+            std::string madeOfChange(const std::string& name, const std::map<std::string, std::vector<StatementPtr>>& making,
+                                     std::set<std::string>& seen) const;
 
             // `writers`: the objects each statement or function writes into, `writerNames` what to call
             // them. The vars found to be consts and the consts found not to be rest on each other: both

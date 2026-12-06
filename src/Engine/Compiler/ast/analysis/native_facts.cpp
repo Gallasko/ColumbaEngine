@@ -39,14 +39,23 @@ namespace pg
                 class SpecParser
                 {
                 public:
+                    // Whether a trailing `...` ends the text
+                    enum class Variadic { Refuse, Allow };
+
+                    // Whether an item may end in `?`
+                    enum class OptionalMark { Refuse, Allow };
+
+                    // Lists and tables may nest this deep; a third level is not a type
+                    static constexpr int MaxSpecNesting = 2;
+
                     SpecParser(const std::string& text, const std::vector<std::string>& variables) : text(text), variables(variables) {}
 
                     // A whole text: a union, then `...` when allowed, then nothing
-                    std::optional<Type> parseWhole(bool allowVariadic, bool* variadic)
+                    std::optional<Type> parseWhole(Variadic allowVariadic, bool* variadic)
                     {
                         auto type = parseUnion(0);
 
-                        if (type and allowVariadic and text.compare(skipped(), 3, "...") == 0)
+                        if (type and allowVariadic == Variadic::Allow and text.compare(skipped(), 3, "...") == 0)
                         {
                             pos = skipped() + 3;
                             *variadic = true;
@@ -98,7 +107,7 @@ namespace pg
                     // item ('|' item)*, `levels` the lists and tables already open
                     std::optional<Type> parseUnion(int levels)
                     {
-                        auto first = parseItem(levels, true);
+                        auto first = parseItem(levels, OptionalMark::Allow);
 
                         if (not first)
                             return std::nullopt;
@@ -107,7 +116,7 @@ namespace pg
 
                         while (eat('|'))
                         {
-                            auto next = parseItem(levels, true);
+                            auto next = parseItem(levels, OptionalMark::Allow);
 
                             if (not next)
                                 return std::nullopt;
@@ -127,14 +136,14 @@ namespace pg
                     }
 
                     // base '?'?; the `?` of a function type is the whole function's, so a result takes none
-                    std::optional<Type> parseItem(int levels, bool allowOptional)
+                    std::optional<Type> parseItem(int levels, OptionalMark allowOptional)
                     {
                         auto base = parseBase(levels);
 
                         if (not base)
                             return std::nullopt;
 
-                        if (allowOptional and eat('?'))
+                        if (allowOptional == OptionalMark::Allow and eat('?'))
                             return base->kinds & Type::Unknown ? *base : withNone(*base);
 
                         return base;
@@ -150,7 +159,7 @@ namespace pg
                     {
                         if (eat('['))
                         {
-                            if (levels >= 2)
+                            if (levels >= MaxSpecNesting)
                                 return std::nullopt;
 
                             auto element = parseUnion(levels + 1);
@@ -163,7 +172,7 @@ namespace pg
 
                         if (eat('{'))
                         {
-                            if (levels >= 2)
+                            if (levels >= MaxSpecNesting)
                                 return std::nullopt;
 
                             auto element = parseUnion(levels + 1);
@@ -207,7 +216,7 @@ namespace pg
                         if (not eat("->"))
                             return std::nullopt;
 
-                        auto result = parseItem(levels, false);
+                        auto result = parseItem(levels, OptionalMark::Refuse);
 
                         if (not result)
                             return std::nullopt;
@@ -313,7 +322,7 @@ namespace pg
                     return std::nullopt;
 
                 bool unused = false;
-                auto result = SpecParser(resultText, shape.variables).parseWhole(false, &unused);
+                auto result = SpecParser(resultText, shape.variables).parseWhole(SpecParser::Variadic::Refuse, &unused);
 
                 if (not result)
                     return std::nullopt;
@@ -324,7 +333,8 @@ namespace pg
                 {
                     bool variadic = false;
                     const bool last = i + 1 == spec.params.size();
-                    auto parameter = SpecParser(spec.params[i].type, shape.variables).parseWhole(last, &variadic);
+                    const auto allowVariadic = last ? SpecParser::Variadic::Allow : SpecParser::Variadic::Refuse;
+                    auto parameter = SpecParser(spec.params[i].type, shape.variables).parseWhole(allowVariadic, &variadic);
 
                     if (not parameter)
                         return std::nullopt;
@@ -397,7 +407,7 @@ namespace pg
                 {
                     const NativeSpec& spec = *shape.spec;
 
-                    // What the old kinds have no word for reads as an unknown call
+                    // What no kind has a word for reads as an unknown call
                     if (spec.flags & (RunsScripts | Outside))
                         return NativeKind::None;
 
@@ -405,7 +415,8 @@ namespace pg
                     {
                         const Param& param = spec.params[i];
 
-                        if ((param.effects & (Keeps | Reorders)) or param.calls.with.kind != Source::Unsaid or (shape.parameters[i].kinds & Type::Function))
+                        if ((param.effects & (Keeps | Reorders)) or param.calls.with.kind != Source::Unsaid or
+                            (shape.parameters[i].kinds & Type::Function))
                             return NativeKind::None;
                     }
 
@@ -562,23 +573,23 @@ namespace pg
                 return everyShape(shapes(name), [](const NativeShape& shape) { return (shape.spec->flags & Measures) != 0; });
             }
 
-            int NativeFacts::storedFrom(const std::string& name) const
+            std::optional<size_t> NativeFacts::storedFrom(const std::string& name) const
             {
-                int found = -1;
+                std::optional<size_t> found;
                 bool first = true;
 
                 for (const NativeShape& shape : shapes(name))
                 {
-                    int at = -1;
+                    std::optional<size_t> at;
 
                     for (size_t i = 0; i < shape.spec->params.size(); ++i)
                     {
                         if (storedInFirst(shape.spec->params[i]))
-                            at = static_cast<int>(i);
+                            at = i;
                     }
 
                     if (not first and at != found)
-                        return -1;
+                        return std::nullopt;
 
                     found = at;
                     first = false;
@@ -587,7 +598,7 @@ namespace pg
                 return found;
             }
 
-            const std::set<std::string>& NativeFacts::listWriters() const
+            const std::set<std::string>& NativeFacts::listMethodNatives() const
             {
                 if (writers)
                     return *writers;
@@ -641,11 +652,14 @@ namespace pg
                 return false;
             }
 
-            int NativeFacts::arity(const std::string& name) const
+            std::optional<size_t> NativeFacts::arity(const std::string& name) const
             {
                 const auto& all = shapes(name);
 
-                return all.empty() ? -1 : static_cast<int>(all.front().parameters.size());
+                if (all.empty())
+                    return std::nullopt;
+
+                return all.front().parameters.size();
             }
         }
     }
