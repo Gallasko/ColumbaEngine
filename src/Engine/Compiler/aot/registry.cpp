@@ -93,8 +93,8 @@ namespace pg
             LOG_INFO("Typed natives", "native fun '" << fun << "': C++");
         }
         else if (aot::AotRegistry::instance().hasName(fun))
-            LOG_WARNING("Typed natives", "native fun '" << fun << "': its C++ was built from another version of the script (or of a file it imports): "
-                                            "interpreted until the natives are built again");
+            LOG_WARNING("Typed natives", "native fun '" << fun << "': its C++ was built from another version of the script "
+                                            "(or of a file it imports): interpreted until the natives are built again");
         else
             LOG_INFO("Typed natives", "native fun '" << fun << "': interpreted (no C++ for it)");
 

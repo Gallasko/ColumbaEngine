@@ -282,7 +282,7 @@ namespace pg
             Value value = makeNoneValue();
         };
 
-        // ---- Conversions (the specifier's): phase 1's VM::convertValue, its error through fail()
+        // ---- Conversions (the specifier's): VM::convertValue, its error through fail()
 
         // In place; the type resolved once by the generated file (internType)
         inline void convertArg(VM* vm, Value& arg, const TypeSpec& type)
@@ -300,7 +300,7 @@ namespace pg
                 fail(message);
         }
 
-        // A specifier's float -> int: truncated, phase 1's range error
+        // A specifier's float -> int: truncated, the VM's range error
         int64_t toIntChecked(double value);
 
         // ---- What the generated code writes for literals, ++ and boxed operations
