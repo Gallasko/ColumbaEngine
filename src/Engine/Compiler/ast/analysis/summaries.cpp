@@ -107,17 +107,17 @@ namespace pg
                 }
 
                 // One evaluation of one body
-                class Run
+                class BodyEvaluation
                 {
                 public:
-                    Run(Locations& locs, const std::map<std::string, Summary>& summaries,
+                    BodyEvaluation(Locations& locs, const std::map<std::string, Summary>& summaries,
                         const std::function<bool(const std::string&)>& followed,
                         const std::function<bool(const std::string&)>& defined, const NativeFacts& natives, const BodyIR& body) :
                         locs(locs), summaries(summaries), followed(followed), defined(defined), natives(natives), body(body), pts(body.nodes.size())
                     {
                     }
 
-                    Summary go(size_t& collapsed)
+                    Summary evaluate(size_t& collapsed)
                     {
                         // The points-to sets: evaluated in id order, again until none grows (the loop phis)
                         bool grew = true;
@@ -157,7 +157,7 @@ namespace pg
                     // A write found, its idempotence decided once every write of the body is known
                     struct Pending
                     {
-                        enum class From : uint8_t { Store, Call, Never };
+                        enum class From : uint8_t { Store, Call, NeverIdempotent };
 
                         LocId at;
                         From from;
@@ -441,14 +441,22 @@ namespace pg
                         return out;
                     }
 
-                    void write(LocId at, Pending::From from, size_t store = 0, ValueId call = 0, const Idempotence* callee = nullptr)
+                    // A write whose idempotence is never decided: the world it writes into is not known
+                    void writeNeverIdempotent(LocId at)
                     {
-                        Pending p{at, from, store, call, {}};
+                        pending.push_back(Pending{at, Pending::From::NeverIdempotent, 0, 0, {}});
+                    }
 
-                        if (callee)
-                            p.callee = *callee;
+                    // A write of store `i` of the body
+                    void writeFromStore(LocId at, size_t i)
+                    {
+                        pending.push_back(Pending{at, Pending::From::Store, i, 0, {}});
+                    }
 
-                        pending.push_back(std::move(p));
+                    // A write made by the call node `call`, whose callee's idempotence is `idempotence`
+                    void writeFromCall(LocId at, ValueId call, const Idempotence& idempotence)
+                    {
+                        pending.push_back(Pending{at, Pending::From::Call, 0, call, idempotence});
                     }
 
                     // Records that the object `value` is stored at `at`. An object stored in its own location is
@@ -466,14 +474,14 @@ namespace pg
                         unknown = true;
 
                         if (runsProgramCode(n))
-                            write(locs.unknown(), Pending::From::Never);
+                            writeNeverIdempotent(locs.unknown());
 
                         const LocSet all = operandLocs(n);
 
                         for (auto a : all)
                         {
                             const LocId inside = childOf(a, Locations::AnyKey);
-                            write(inside, Pending::From::Never);
+                            writeNeverIdempotent(inside);
 
                             for (auto b : all)
                             {
@@ -502,7 +510,7 @@ namespace pg
                         for (const auto& w : callee.writes)
                         {
                             for (auto at : substitute(w.at, n))
-                                write(at, Pending::From::Call, 0, v, &w.idempotence);
+                                writeFromCall(at, v, w.idempotence);
                         }
 
                         for (const auto& e : callee.edges)
@@ -544,7 +552,7 @@ namespace pg
                                 if (facts.writesFirst)
                                 {
                                     for (auto l : argument(n, 0))
-                                        write(childOf(l, Locations::AnyKey), Pending::From::Never);
+                                        writeNeverIdempotent(childOf(l, Locations::AnyKey));
                                 }
 
                                 if (facts.copiesFirst)
@@ -560,13 +568,13 @@ namespace pg
                         for (size_t i = 0; i < body.stores.size(); ++i)
                         {
                             for (auto l : pts[body.stores[i].base])
-                                write(childOf(l, body.stores[i].key), Pending::From::Store, i);
+                                writeFromStore(childOf(l, body.stores[i].key), i);
                         }
 
                         if (body.unknown)
                         {
                             unknown = true;
-                            write(locs.unknown(), Pending::From::Never);
+                            writeNeverIdempotent(locs.unknown());
                         }
 
                         // Every write of the body is known: what depends on them may be decided
@@ -847,7 +855,7 @@ namespace pg
                     {
                         Idempotence out;
 
-                        if (p.from == Pending::From::Never or not mayBeIdempotent(p.at))
+                        if (p.from == Pending::From::NeverIdempotent or not mayBeIdempotent(p.at))
                             return out;
 
                         std::map<ValueId, int> state;
@@ -963,7 +971,7 @@ namespace pg
 
             Summary Evaluator::evaluate(const BodyIR& body)
             {
-                return Run(locs, summaries, followed, defined, natives, body).go(collapsedCount);
+                return BodyEvaluation(locs, summaries, followed, defined, natives, body).evaluate(collapsedCount);
             }
 
             size_t Evaluator::collapsed() const

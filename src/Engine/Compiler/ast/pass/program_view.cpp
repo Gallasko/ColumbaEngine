@@ -277,7 +277,7 @@ namespace pg
                 std::vector<StatementPtr> statements;                       // Its top level, as parsed (shared, never changed)
             };
 
-            std::shared_ptr<const FileSummary> summarize(std::string source)
+            std::shared_ptr<const FileSummary> parseFile(std::string source)
             {
                 auto summary = std::make_shared<FileSummary>();
                 summary->source = std::move(source);
@@ -328,8 +328,8 @@ namespace pg
                 return summary;
             }
 
-            // The file's summary, made again only when its source is not the one it was made from
-            std::shared_ptr<const FileSummary> summaryOf(const std::string& fullPath)
+            // The file parsed, parsed again only when its source is not the one it was parsed from
+            std::shared_ptr<const FileSummary> parsedFile(const std::string& fullPath)
             {
                 static std::mutex mutex;
                 static std::unordered_map<std::string, std::shared_ptr<const FileSummary>> summaries;
@@ -345,7 +345,7 @@ namespace pg
                         return it->second;
                 }
 
-                auto summary = summarize(std::move(source));
+                auto summary = parseFile(std::move(source));
 
                 std::lock_guard<std::mutex> lock(mutex);
                 summaries[fullPath] = summary;
@@ -401,7 +401,7 @@ namespace pg
                     return;
                 }
 
-                const auto summary = summaryOf(fullPath);
+                const auto summary = parsedFile(fullPath);
 
                 if (not summary->read)
                 {
@@ -478,7 +478,7 @@ namespace pg
                 if (not UniversalFileAccessor::exists(fullPath))
                     return -1;
 
-                const auto summary = summaryOf(fullPath);
+                const auto summary = parsedFile(fullPath);
 
                 if (not summary->read)
                 {

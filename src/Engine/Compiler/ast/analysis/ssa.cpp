@@ -162,9 +162,9 @@ namespace pg
                 class Builder
                 {
                 public:
-                    Builder(Locations& locs, const std::function<bool(const std::string&)>& isNative, const NativeFacts& natives,
+                    Builder(Locations& locs, const std::function<bool(const std::string&)>& isNotDefined, const NativeFacts& natives,
                             const ClassModel* classes, const TypedNames* typedGlobals) :
-                        locs(locs), isNative(isNative), natives(natives), classes(classes), typedGlobals(typedGlobals)
+                        locs(locs), isNotDefined(isNotDefined), natives(natives), classes(classes), typedGlobals(typedGlobals)
                     {
                         ir.keyNames[Locations::AnyKey] = "*";
                     }
@@ -226,7 +226,7 @@ namespace pg
 
                 private:
                     Locations& locs;
-                    const std::function<bool(const std::string&)>& isNative;
+                    const std::function<bool(const std::string&)>& isNotDefined;
                     const NativeFacts& natives;
                     const ClassModel* classes;
                     const TypedNames* typedGlobals;
@@ -244,11 +244,11 @@ namespace pg
                     Env env;
                     std::vector<Loop> loops;
 
-                    // The tables no longer followed field by field
+                    // The tables no longer tracked field by field
                     std::set<ValueId> escaped;
 
-                    // False once something not followed is in the body: no table is followed after it
-                    bool following = true;
+                    // False once something not tracked is in the body: no table is tracked after it
+                    bool tracking = true;
 
                     ValueId add(Node n)
                     {
@@ -317,8 +317,8 @@ namespace pg
                         return Locations::AnyKey;
                     }
 
-                    // A table used otherwise than read or written with a constant key: no longer followed
-                    void use(ValueId v)
+                    // A table used otherwise than read or written with a constant key: it escapes, no longer tracked
+                    void escape(ValueId v)
                     {
                         if (ir.nodes[v].op == Op::Literal)
                         {
@@ -338,11 +338,11 @@ namespace pg
                     void markUnknown()
                     {
                         ir.unknown = true;
-                        following = false;
+                        tracking = false;
                         untrackAll();
                     }
 
-                    bool followed(ValueId t) const { return following and not escaped.count(t) and env.fields.count(t); }
+                    bool isTracked(ValueId t) const { return tracking and not escaped.count(t) and env.fields.count(t); }
 
                     ValueId phi(const std::vector<ValueId>& values, const void* origin)
                     {
@@ -361,7 +361,7 @@ namespace pg
                             return in[0];
 
                         for (auto v : in)
-                            use(v);
+                            escape(v);
 
                         return make(Op::Phi, std::move(in), origin);
                     }
@@ -396,7 +396,7 @@ namespace pg
                             return;
                         }
 
-                        use(v);
+                        escape(v);
                         ir.rebinds.emplace_back(name, v);
                     }
 
@@ -404,7 +404,7 @@ namespace pg
                     {
                         if (isNameKey(key))
                         {
-                            if (followed(base))
+                            if (isTracked(base))
                             {
                                 const auto& f = env.fields[base];
                                 auto it = f.find(key);
@@ -414,7 +414,7 @@ namespace pg
                             }
                         }
                         else
-                            use(base);
+                            escape(base);
 
                         Node n;
                         n.op = Op::Field;
@@ -436,14 +436,14 @@ namespace pg
 
                     void writeField(ValueId base, KeyId key, ValueId value)
                     {
-                        use(value);
+                        escape(value);
 
                         if (not isNameKey(key))
-                            use(base);
+                            escape(base);
 
                         ir.stores.push_back(Store{base, key, value});
 
-                        if (isNameKey(key) and followed(base))
+                        if (isNameKey(key) and isTracked(base))
                             env.fields[base][key] = value;
                     }
 
@@ -588,7 +588,7 @@ namespace pg
                                 if (it == env.scopes[s].end())
                                     continue;
 
-                                use(it->second);
+                                escape(it->second);
 
                                 const ValueId p = make(Op::Phi, {it->second}, nullptr);
                                 it->second = p;
@@ -641,7 +641,7 @@ namespace pg
                                 if (std::find(in.begin(), in.end(), it->second) != in.end() or it->second == h.phi)
                                     continue;
 
-                                use(it->second);
+                                escape(it->second);
                                 ir.nodes[h.phi].in.push_back(it->second);
                             }
                         }
@@ -656,7 +656,7 @@ namespace pg
                         const ValueId made = newSite(list.get());
 
                         // Followed when every entry has a name for a key, outside any loop
-                        bool named = following and loops.empty();
+                        bool named = tracking and loops.empty();
                         std::map<KeyId, ValueId> fields;
 
                         for (const auto& entry : listOf(list->entries))
@@ -687,7 +687,7 @@ namespace pg
 
                             if (op != Op::Const and op != Op::Pure)
                             {
-                                use(value);
+                                escape(value);
                                 ir.stores.push_back(Store{made, key, value});
                             }
                         }
@@ -745,7 +745,7 @@ namespace pg
                         in.push_back(handed);
 
                         for (auto v : in)
-                            use(v);
+                            escape(v);
 
                         return make(Op::Call, std::move(in), c.get());
                     }
@@ -758,7 +758,7 @@ namespace pg
                         in.insert(in.begin(), receiver);
 
                         for (auto v : in)
-                            use(v);
+                            escape(v);
 
                         std::vector<ValueId> results;
 
@@ -776,7 +776,7 @@ namespace pg
                         in.insert(in.begin(), made);
 
                         for (auto v : in)
-                            use(v);
+                            escape(v);
 
                         if (classes->withInit.count(name))
                             make(Op::Call, std::move(in), c.get(), ClassModel::functionOf(name, "init"));
@@ -789,7 +789,7 @@ namespace pg
                         if (classes and classes->classes.count(name))
                             return construct(c, name, args);
 
-                        const NativeKindFacts facts = factsOf(isNative(name) ? natives.kindOf(name) : NativeKind::None);
+                        const NativeKindFacts facts = factsOf(isNotDefined(name) ? natives.kindOf(name) : NativeKind::None);
 
                         if (facts.returns == Returns::FieldOrDefault)
                         {
@@ -798,9 +798,9 @@ namespace pg
                             const KeyId key = args.size() > 1 ? keyOf(expr(args[1])) : Locations::AnyKey;
 
                             // The default runs before the field is read: a field followed is read after it
-                            // (it may write the table or end its following); a field not followed cannot
+                            // (it may write the table or end its tracking); a field not followed cannot
                             // become so, its node is made first
-                            const bool after = isNameKey(key) and followed(table);
+                            const bool after = isNameKey(key) and isTracked(table);
                             ValueId field = after ? 0 : readField(table, key, c.get());
 
                             std::vector<ValueId> rest;
@@ -821,7 +821,7 @@ namespace pg
                         if (facts.returns != Returns::Fresh)
                         {
                             for (auto v : in)
-                                use(v);
+                                escape(v);
                         }
 
                         if (facts.returns == Returns::Unknown)
@@ -859,7 +859,7 @@ namespace pg
                     ValueId pure(std::vector<ValueId> in, const void* origin)
                     {
                         for (auto v : in)
-                            use(v);
+                            escape(v);
 
                         return make(Op::Pure, std::move(in), origin);
                     }
@@ -1039,7 +1039,7 @@ namespace pg
                                 // At the top level of a file: a global of the program, then its kept fills
                                 if (env.scopes.empty())
                                 {
-                                    use(value);
+                                    escape(value);
                                     ir.defines.emplace_back(v->name.text, value);
 
                                     for (const auto& fill : v->keptFills)
@@ -1135,7 +1135,7 @@ namespace pg
                                 if (r->value)
                                     convertedBy(v, returnType);
 
-                                use(v);
+                                escape(v);
                                 ir.returns.push_back(v);
                                 env.live = false;
                                 return;
@@ -1166,22 +1166,22 @@ namespace pg
                 };
             }
 
-            BodyIR buildFunction(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative,
+            BodyIR buildFunction(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNotDefined,
                                  const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals)
             {
-                return Builder(locs, isNative, natives, classes, typedGlobals).function(f);
+                return Builder(locs, isNotDefined, natives, classes, typedGlobals).function(f);
             }
 
-            BodyIR buildMethod(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative,
+            BodyIR buildMethod(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNotDefined,
                                const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals)
             {
-                return Builder(locs, isNative, natives, classes, typedGlobals).function(f, Receiver::This);
+                return Builder(locs, isNotDefined, natives, classes, typedGlobals).function(f, Receiver::This);
             }
 
-            BodyIR buildTopLevel(const std::shared_ptr<Statement>& s, Locations& locs, const std::function<bool(const std::string&)>& isNative,
+            BodyIR buildTopLevel(const std::shared_ptr<Statement>& s, Locations& locs, const std::function<bool(const std::string&)>& isNotDefined,
                                  const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals)
             {
-                return Builder(locs, isNative, natives, classes, typedGlobals).topLevel(s);
+                return Builder(locs, isNotDefined, natives, classes, typedGlobals).topLevel(s);
             }
         }
     }

@@ -171,27 +171,27 @@ namespace pg
             return true;
         }
 
-        Summary ProgramEffects::evaluate(const BodyIR& body, size_t& collapsed) const
+        Summary ProgramEffects::evaluate(const BodyIR& body)
         {
-            auto isFollowed = [this](const std::string& name) { return followed.count(name) > 0; };
-            auto isDefined = [this](const std::string& name) { return not isEngineNative(name); };
+            auto isFollowed = [this](const std::string& name) { return bodies.followed.count(name) > 0; };
+            auto isDefined = [this](const std::string& name) { return not isNotDefined(name); };
 
-            Evaluator evaluator(locs, summaries, isFollowed, isDefined, natives);
+            Evaluator evaluator(caches.locs, bodies.summaries, isFollowed, isDefined, natives);
             Summary out = evaluator.evaluate(body);
-            collapsed += evaluator.collapsed();
+            decisions.collapsedValues += evaluator.collapsed();
             return out;
         }
 
         const BodyIR* ProgramEffects::bodyOf(const std::string& function) const
         {
-            const auto it = followedBodies.find(function);
+            const auto it = bodies.followedBodies.find(function);
 
-            if (it != followedBodies.end())
+            if (it != bodies.followedBodies.end())
                 return &it->second;
 
             const BodyIR* found = nullptr;
 
-            for (const auto& [name, body] : otherBodies)
+            for (const auto& [name, body] : bodies.otherBodies)
             {
                 if (name != function)
                     continue;
@@ -208,9 +208,9 @@ namespace pg
 
         const BodyIR* ProgramEffects::bodyOf(const StatementPtr& statement) const
         {
-            const auto it = statementBodyAt.find(statement.get());
+            const auto it = bodies.statementBodyAt.find(statement.get());
 
-            return it == statementBodyAt.end() ? nullptr : &statementBodies[it->second].second;
+            return it == bodies.statementBodyAt.end() ? nullptr : &bodies.statementBodies[it->second].second;
         }
 
         Summary ProgramEffects::summaryOfStatement(const StatementPtr& statement) const
@@ -218,15 +218,15 @@ namespace pg
             if (not statement)
                 return {};
 
-            auto known = topLevel.find(statement.get());
+            auto known = bodies.topLevel.find(statement.get());
 
-            if (known != topLevel.end())
+            if (known != bodies.topLevel.end())
                 return known->second;
 
             // Not one of the program's: it may do anything
             Summary anything;
             anything.unknown = true;
-            anything.writes.push_back(Write{locs.unknown(), {}});
+            anything.writes.push_back(Write{caches.locs.unknown(), {}});
             return anything;
         }
 
@@ -245,8 +245,8 @@ namespace pg
 
         bool ProgramEffects::isInput(LocId l) const
         {
-            const LocId root = locs.rootOf(l);
-            return locs.rootKind(root) == RootKind::Input or (locs.rootKind(root) == RootKind::Global and definedRoots.count(root) == 0);
+            const LocId root = caches.locs.rootOf(l);
+            return caches.locs.rootKind(root) == RootKind::Input or (caches.locs.rootKind(root) == RootKind::Global and defs.definedRoots.count(root) == 0);
         }
 
         void ProgramEffects::findHolders(const std::vector<Edge>& edges)
@@ -255,14 +255,14 @@ namespace pg
 
             for (const auto& e : edges)
             {
-                if (locs.rootKind(e.value) == RootKind::Site and locs.depth(e.value) == 0)
+                if (caches.locs.rootKind(e.value) == RootKind::Site and caches.locs.depth(e.value) == 0)
                     storedAt[e.value].insert(e.at);
             }
 
             for (const auto& [site, places] : storedAt)
             {
-                if (places.size() == 1 and locs.rootKind(*places.begin()) != RootKind::Unknown and locs.rootKind(*places.begin()) != RootKind::Param)
-                    holderOf[site] = *places.begin();
+                if (places.size() == 1 and caches.locs.rootKind(*places.begin()) != RootKind::Unknown and caches.locs.rootKind(*places.begin()) != RootKind::Param)
+                    heap.holderOf[site] = *places.begin();
             }
 
             // A table stored inside itself keeps its own name: a path of holders must end
@@ -271,13 +271,13 @@ namespace pg
                 std::unordered_set<LocId> seen{site};
                 LocId root = site;
 
-                for (auto holder = holderOf.find(root); holder != holderOf.end(); holder = holderOf.find(root))
+                for (auto holder = heap.holderOf.find(root); holder != heap.holderOf.end(); holder = heap.holderOf.find(root))
                 {
-                    root = locs.rootOf(holder->second);
+                    root = caches.locs.rootOf(holder->second);
 
                     if (not seen.insert(root).second)
                     {
-                        holderOf.erase(holder);
+                        heap.holderOf.erase(holder);
                         break;
                     }
                 }
@@ -286,19 +286,19 @@ namespace pg
 
         LocId ProgramEffects::objectNamed(LocId site) const
         {
-            auto memo = namedObjects.find(site);
+            auto memo = caches.namedObjects.find(site);
 
-            if (memo != namedObjects.end())
+            if (memo != caches.namedObjects.end())
                 return memo->second;
 
             // The path of its holders down from a root that is not one, entries as one key
             std::vector<LocId> ups;
             LocId root = site;
 
-            for (auto holder = holderOf.find(root); holder != holderOf.end(); holder = holderOf.find(root))
+            for (auto holder = heap.holderOf.find(root); holder != heap.holderOf.end(); holder = heap.holderOf.find(root))
             {
                 ups.push_back(holder->second);
-                root = locs.rootOf(holder->second);
+                root = caches.locs.rootOf(holder->second);
             }
 
             LocId named = root;
@@ -307,24 +307,24 @@ namespace pg
             {
                 std::vector<LocId> path;
 
-                for (LocId at = *up; locs.depth(at) > 0; at = locs.parent(at))
+                for (LocId at = *up; caches.locs.depth(at) > 0; at = caches.locs.parent(at))
                     path.push_back(at);
 
                 for (auto at = path.rbegin(); at != path.rend(); ++at)
-                    named = locs.child(named, locs.isIndexKey(locs.keyOf(*at)) ? Locations::AnyKey : locs.keyOf(*at));
+                    named = caches.locs.child(named, caches.locs.isIndexKey(caches.locs.keyOf(*at)) ? Locations::AnyKey : caches.locs.keyOf(*at));
             }
 
-            return namedObjects[site] = named;
+            return caches.namedObjects[site] = named;
         }
 
         bool ProgramEffects::reachesAll(LocId l) const
         {
-            return locs.deep(l) or reachingAll.count(l) > 0;
+            return caches.locs.deep(l) or heap.reachingAll.count(l) > 0;
         }
 
         void ProgramEffects::growAdded(LocId object) const
         {
-            addedAt.resize(std::max<size_t>(object + 1, addedAt.size() * 2), 0);
+            caches.addedAt.resize(std::max<size_t>(object + 1, caches.addedAt.size() * 2), 0);
         }
 
         void ProgramEffects::addFieldsOf(LocId object, KeyId key, std::vector<LocId>& out) const
@@ -336,18 +336,18 @@ namespace pg
             };
 
             // Nothing is known of what is inside these
-            if (locs.rootKind(object) == RootKind::Unknown or isInput(object))
+            if (caches.locs.rootKind(object) == RootKind::Unknown or isInput(object))
                 add(object);
 
-            auto fields = heap.find(object);
+            auto fields = heap.fields.find(object);
 
-            if (fields == heap.end())
+            if (fields == heap.fields.end())
                 return;
 
             if (key == Locations::AnyKey)
             {
                 // Every field at once: the same objects are in many of them
-                for (auto o : successors.at(object))
+                for (auto o : heap.successors.at(object))
                     add(o);
 
                 return;
@@ -365,17 +365,17 @@ namespace pg
             }
         }
 
-        ProgramEffects::Objects ProgramEffects::reachableFrom(const Objects& objects) const
+        ObjectSet ProgramEffects::reachableFrom(const ObjectSet& objects) const
         {
             // Many locations hold the same objects
-            auto memo = reachableOfSet.find(objects);
+            auto memo = caches.reachableOfSet.find(objects);
 
-            if (memo != reachableOfSet.end())
+            if (memo != caches.reachableOfSet.end())
                 return memo->second;
 
             std::vector<LocId> reached(objects.begin(), objects.end());
 
-            ++addRound;
+            const Caches::Round round(caches);
 
             for (auto o : reached)
                 addedNow(o);
@@ -383,9 +383,9 @@ namespace pg
             // Each object once, whatever field of it holds it
             for (size_t at = 0; at < reached.size(); ++at)
             {
-                auto held = successors.find(reached[at]);
+                auto held = heap.successors.find(reached[at]);
 
-                if (held == successors.end())
+                if (held == heap.successors.end())
                     continue;
 
                 for (auto o : held->second)
@@ -395,89 +395,88 @@ namespace pg
                 }
             }
 
-            return reachableOfSet[objects] = Objects(std::move(reached));
+            return caches.reachableOfSet[objects] = ObjectSet(std::move(reached));
         }
 
-        const ProgramEffects::Objects& ProgramEffects::objectsAt(LocId l) const
+        const ObjectSet& ProgramEffects::objectsAt(LocId l) const
         {
-            auto memo = objectsMemo.find(l);
+            auto memo = caches.objectsMemo.find(l);
 
-            if (memo != objectsMemo.end())
+            if (memo != caches.objectsMemo.end())
                 return memo->second;
 
-            Objects out;
+            ObjectSet out;
 
-            if (locs.depth(l) == 0)
+            if (caches.locs.depth(l) == 0)
             {
                 // A global is an object of its own besides what it holds: what it is given and what
                 // is stored in it when nothing shows it holds a table
-                if (locs.rootKind(l) == RootKind::Site)
+                if (caches.locs.rootKind(l) == RootKind::Site)
                     out.insert(objectNamed(l));
-                else if (locs.rootKind(l) != RootKind::Param)
+                else if (caches.locs.rootKind(l) != RootKind::Param)
                     out.insert(l);
 
-                auto held = holds.find(l);
+                auto held = heap.holds.find(l);
 
-                if (held != holds.end())
+                if (held != heap.holds.end())
                     out.insert(held->second);
             }
             else
             {
-                const Objects& parents = objectsAt(locs.parent(l));
-                const KeyId key = locs.isParamKey(locs.keyOf(l)) ? Locations::AnyKey : locs.keyOf(l);
+                const ObjectSet& parents = objectsAt(caches.locs.parent(l));
+                const KeyId key = caches.locs.isParamKey(caches.locs.keyOf(l)) ? Locations::AnyKey : caches.locs.keyOf(l);
 
                 // Many locations are the same field of the same objects
-                auto [memoField, added] = fieldOfSet.try_emplace({parents, key});
+                auto [memoField, added] = caches.fieldOfSet.try_emplace({parents, key});
 
                 if (added)
                 {
                     std::vector<LocId> found;
-
-                    ++addRound;
+                    const Caches::Round round(caches);
 
                     for (auto o : parents)
                         addFieldsOf(o, key, found);
 
-                    memoField->second = Objects(std::move(found));
+                    memoField->second = ObjectSet(std::move(found));
                 }
 
                 out = memoField->second;
-                out.insert(anywhere);
+                out.insert(heap.anywhere);
 
-                if (locs.deep(l))
+                if (caches.locs.deep(l))
                     out = reachableFrom(out);
             }
 
-            return objectsMemo[l] = std::move(out);
+            return caches.objectsMemo[l] = std::move(out);
         }
 
-        const ProgramEffects::Objects& ProgramEffects::reachableAt(LocId l) const
+        const ObjectSet& ProgramEffects::reachableAt(LocId l) const
         {
-            auto memo = reachableMemo.find(l);
+            auto memo = caches.reachableMemo.find(l);
 
-            if (memo != reachableMemo.end())
+            if (memo != caches.reachableMemo.end())
                 return memo->second;
 
-            return reachableMemo[l] = reachableFrom(objectsAt(l));
+            return caches.reachableMemo[l] = reachableFrom(objectsAt(l));
         }
 
-        ProgramEffects::Objects ProgramEffects::objectsOf(LocId write) const
+        ObjectSet ProgramEffects::objectsOf(LocId write) const
         {
-            if (locs.depth(write) == 0)
+            if (caches.locs.depth(write) == 0)
                 return {write};
 
-            Objects objects = reachesAll(write) ? reachableAt(locs.parent(write)) : objectsAt(locs.parent(write));
+            ObjectSet objects = reachesAll(write) ? reachableAt(caches.locs.parent(write)) : objectsAt(caches.locs.parent(write));
 
             // A slot of no object known: of a parameter, or of a value no table is seen in
             if (objects.empty())
-                objects.insert(locs.rootOf(write));
+                objects.insert(caches.locs.rootOf(write));
 
             return objects;
         }
 
-        ProgramEffects::Objects ProgramEffects::written(const std::vector<LocId>& writes) const
+        ObjectSet ProgramEffects::written(const std::vector<LocId>& writes) const
         {
-            Objects out;
+            ObjectSet out;
 
             for (auto w : writes)
                 out.insert(objectsOf(w));
@@ -593,105 +592,107 @@ namespace pg
             // together through every summary. It stands for all that is reachable, a store for one slot
             for (const auto& e : edges)
             {
-                if (locs.depth(e.at) == 0 or locs.keyOf(e.at) != Locations::AnyKey or locs.rootKind(e.value) == RootKind::Unknown)
+                if (caches.locs.depth(e.at) == 0 or caches.locs.keyOf(e.at) != Locations::AnyKey or caches.locs.rootKind(e.value) == RootKind::Unknown)
                     continue;
 
-                const LocId inside = locs.child(e.value, Locations::AnyKey);
+                const LocId inside = caches.locs.child(e.value, Locations::AnyKey);
 
                 if (inside != e.value and seen.count(packPair(e.at, inside)))
-                    reachingAll.insert(e.at);
+                    heap.reachingAll.insert(e.at);
             }
 
-            // What each location is given, every edge of it at once: a location has thousands of them
-            std::vector<EdgesAt> stores;
-            std::unordered_map<LocId, size_t> storeAt;
+            // What each location is given, every edge of it at once (an edge group): a location has thousands of them
+            std::vector<EdgesAt> edgeGroups;
+            std::unordered_map<LocId, size_t> edgeGroupAt;
 
             for (const auto& e : edges)
             {
-                auto [it, added] = storeAt.try_emplace(e.at, stores.size());
+                auto [it, added] = edgeGroupAt.try_emplace(e.at, edgeGroups.size());
 
                 if (added)
-                    stores.push_back({e.at, locs.depth(e.at) > 0 and reachesAll(e.at), {}, 0});
+                    edgeGroups.push_back({e.at, caches.locs.depth(e.at) > 0 and reachesAll(e.at), {}, 0});
 
-                stores[it->second].values.push_back(e.value);
+                edgeGroups[it->second].values.push_back(e.value);
             }
 
             // Each edge holds at every object its location may name, itself found through the edges.
-            // All are read as the last round left them. What a store reads only grows: read the same
+            // All are read as the last round left them. What an edge group reads only grows: read the same
             // as when it was last made, it has nothing to add
             bool grew = true;
 
             while (grew)
             {
                 grew = false;
-                objectsMemo.clear();
-                reachableMemo.clear();
-                reachableOfSet.clear();
-                fieldOfSet.clear();
+                caches.objectsMemo.clear();
+                caches.reachableMemo.clear();
+                caches.reachableOfSet.clear();
+                caches.fieldOfSet.clear();
 
-                for (auto& store : stores)
+                for (auto& group : edgeGroups)
                 {
-                    const bool all = store.all;
-                    const LocId at = store.at;
+                    const bool all = group.all;
+                    const LocId at = group.at;
 
-                    auto given = [&](LocId value) -> const Objects& { return all ? reachableAt(value) : objectsAt(value); };
+                    auto given = [&](LocId value) -> const ObjectSet& { return all ? reachableAt(value) : objectsAt(value); };
 
                     size_t read = 0;
 
-                    for (auto value : store.values)
+                    for (auto value : group.values)
                         read += given(value).size();
 
-                    const bool slot = locs.depth(at) > 0 and locs.rootKind(at) != RootKind::Unknown;
+                    const bool slot = caches.locs.depth(at) > 0 and caches.locs.rootKind(at) != RootKind::Unknown;
 
                     if (slot)
-                        read += all ? reachableAt(locs.parent(at)).size() : objectsAt(locs.parent(at)).size();
+                        read += all ? reachableAt(caches.locs.parent(at)).size() : objectsAt(caches.locs.parent(at)).size();
 
-                    if (read == store.read)
+                    if (read == group.read)
                         continue;
 
-                    store.read = read;
+                    group.read = read;
 
                     // All read above: nothing below reads anew
                     std::vector<LocId> everyValue;
 
-                    ++addRound;
-
-                    for (auto value : store.values)
                     {
-                        for (auto o : given(value))
+                        const Caches::Round round(caches);
+
+                        for (auto value : group.values)
                         {
-                            if (addedNow(o))
-                                everyValue.push_back(o);
+                            for (auto o : given(value))
+                            {
+                                if (addedNow(o))
+                                    everyValue.push_back(o);
+                            }
                         }
                     }
 
-                    const Objects values(std::move(everyValue));
+                    const ObjectSet values(std::move(everyValue));
 
                     if (values.empty())
                         continue;
 
-                    if (locs.rootKind(at) == RootKind::Unknown)
-                        grew = anywhere.insert(values) or grew;
-                    else if (locs.depth(at) == 0)
-                        grew = holds[at].insert(values) or grew;
+                    if (caches.locs.rootKind(at) == RootKind::Unknown)
+                        grew = heap.anywhere.insert(values) or grew;
+                    else if (caches.locs.depth(at) == 0)
+                        grew = heap.holds[at].insert(values) or grew;
                     else
                     {
-                        const Objects& parents = objectsAt(locs.parent(at));
+                        const ObjectSet& parents = objectsAt(caches.locs.parent(at));
 
                         // A field named by a parameter may be any field
-                        const KeyId key = all or locs.isParamKey(locs.keyOf(at)) ? Locations::AnyKey : locs.keyOf(at);
+                        const KeyId key = all or caches.locs.isParamKey(caches.locs.keyOf(at)) ? Locations::AnyKey : caches.locs.keyOf(at);
 
                         // No object known: it is in the global the path starts from
-                        const Objects root = parents.empty() ? Objects{locs.rootOf(at)} : Objects();
-                        const Objects& held = parents.empty() ? root : all ? reachableAt(locs.parent(at)) : parents;
+                        const ObjectSet root = parents.empty() ? ObjectSet{caches.locs.rootOf(at)} : ObjectSet();
+                        const ObjectSet& held = parents.empty() ? root : all ? reachableAt(caches.locs.parent(at)) : parents;
 
                         for (auto o : held)
                         {
-                            if (locs.rootKind(o) == RootKind::Unknown)
-                                grew = anywhere.insert(values) or grew;
-                            else if (heap[o][key].insert(values))
+                            if (caches.locs.rootKind(o) == RootKind::Unknown)
+                                grew = heap.anywhere.insert(values) or grew;
+                            else if (heap.fields[o][key].insert(values))
                             {
-                                successors[o].insert(values);
+                                heap.successors[o].insert(values);
                                 grew = true;
                             }
                         }
@@ -703,27 +704,27 @@ namespace pg
         void ProgramEffects::findRegions()
         {
             // Every global: those defined, those assigned, those stored into
-            std::set<std::string> globals = rebinds;
+            std::set<std::string> globals = defs.rebinds;
 
-            for (const auto& [name, count] : defined)
+            for (const auto& [name, count] : defs.defined)
                 globals.insert(name);
 
-            for (const auto& [object, fields] : heap)
+            for (const auto& [object, fields] : heap.fields)
             {
-                if (locs.rootKind(object) == RootKind::Global)
-                    globals.insert(locs.nameOfRoot(object));
+                if (caches.locs.rootKind(object) == RootKind::Global)
+                    globals.insert(caches.locs.nameOfRoot(object));
             }
 
             // The heap is whole now: objects that reach each other are one component, and a region is
             // the components it reaches, each once, not a walk of every object's fields per global
-            const Components components = componentsOf(successors);
+            const Components components = componentsOf(heap.successors);
             std::vector<uint32_t> seenAt(components.members.size(), 0);
             uint32_t round = 0;
 
             for (const auto& name : globals)
             {
-                Objects start = objectsAt(locs.global(name));
-                start.insert(anywhere);
+                ObjectSet start = objectsAt(caches.locs.global(name));
+                start.insert(heap.anywhere);
 
                 std::vector<LocId> found;
                 std::vector<uint32_t> todo;
@@ -761,27 +762,27 @@ namespace pg
                     }
                 }
 
-                Objects reached(std::move(found));
+                ObjectSet reached(std::move(found));
 
                 for (auto o : reached)
-                    reachedBy[o].insert(name);
+                    heap.reachedBy[o].insert(name);
 
-                regions[name] = std::move(reached);
+                heap.regions[name] = std::move(reached);
             }
         }
 
         bool ProgramEffects::staysInOwnTables(LocId write, const std::vector<Edge>& edges) const
         {
-            if (locs.rootKind(write) != RootKind::Site or locs.deep(write))
+            if (caches.locs.rootKind(write) != RootKind::Site or caches.locs.deep(write))
                 return false;
 
             std::vector<KeyId> path;
 
-            for (LocId l = write; locs.depth(l) > 0; l = locs.parent(l))
-                path.push_back(locs.keyOf(l));
+            for (LocId l = write; caches.locs.depth(l) > 0; l = caches.locs.parent(l))
+                path.push_back(caches.locs.keyOf(l));
 
             // A step's holders: the tables it may hold, and the paths that name them
-            std::set<LocId> holders{locs.rootOf(write)};
+            std::set<LocId> holders{caches.locs.rootOf(write)};
 
             for (size_t step = path.size() - 1; step > 0; --step)
             {
@@ -790,13 +791,13 @@ namespace pg
 
                 for (const auto& e : edges)
                 {
-                    if (locs.depth(e.at) == 0 or not holders.count(locs.parent(e.at)))
+                    if (caches.locs.depth(e.at) == 0 or not holders.count(caches.locs.parent(e.at)))
                         continue;
 
-                    if (key != Locations::AnyKey and locs.keyOf(e.at) != Locations::AnyKey and locs.keyOf(e.at) != key)
+                    if (key != Locations::AnyKey and caches.locs.keyOf(e.at) != Locations::AnyKey and caches.locs.keyOf(e.at) != key)
                         continue;
 
-                    if (locs.deep(e.at) or locs.rootKind(e.value) != RootKind::Site or locs.depth(e.value) != 0)
+                    if (caches.locs.deep(e.at) or caches.locs.rootKind(e.value) != RootKind::Site or caches.locs.depth(e.value) != 0)
                         return false;
 
                     next.insert(e.at);
@@ -811,14 +812,14 @@ namespace pg
 
         std::string ProgramEffects::placeOf(const Statement* statement, unsigned line) const
         {
-            for (size_t f = 0; f < programFiles.size(); ++f)
+            for (size_t f = 0; f < bodies.programFiles.size(); ++f)
             {
-                for (const auto& s : programFiles[f])
+                for (const auto& s : bodies.programFiles[f])
                 {
                     if (s.get() != statement)
                         continue;
 
-                    const std::string origin = f < origins.size() ? pathOfOrigin(origins[f]) : "";
+                    const std::string origin = f < bodies.origins.size() ? pathOfOrigin(bodies.origins[f]) : "";
 
                     return (origin.empty() ? "line " : origin + ":") + std::to_string(line);
                 }
@@ -855,7 +856,7 @@ namespace pg
             return "";
         }
 
-        void ProgramEffects::settleConsts(const std::vector<Objects>& writers, const std::unordered_map<const Statement*, size_t>& writerOf,
+        void ProgramEffects::settleConsts(const std::vector<ObjectSet>& writers, const std::unordered_map<const Statement*, size_t>& writerOf,
                                           const std::vector<std::string>& writerNames)
         {
             // Who writes what, by object
@@ -866,7 +867,7 @@ namespace pg
             {
                 for (auto object : writers[writer])
                 {
-                    if (locs.rootKind(object) == RootKind::Unknown)
+                    if (caches.locs.rootKind(object) == RootKind::Unknown)
                         writeAnything.insert(writer);
                     else
                         writersOf[object].push_back(writer);
@@ -878,10 +879,10 @@ namespace pg
             {
                 std::set<size_t> out = writeAnything;
 
-                for (auto object : regions[name])
+                for (auto object : heap.regions[name])
                 {
                     // It may be anything: all that is written may be in it
-                    if (locs.rootKind(object) == RootKind::Unknown)
+                    if (caches.locs.rootKind(object) == RootKind::Unknown)
                     {
                         for (size_t writer = 0; writer < writers.size(); ++writer)
                         {
@@ -904,23 +905,23 @@ namespace pg
             auto writtenElsewhere = [&](const std::string& name)
             {
                 const auto reaching = writersReaching(name);
-                return std::any_of(reaching.begin(), reaching.end(), [&](size_t writer) { return writer != writerOf.at(definitionOf[name]); });
+                return std::any_of(reaching.begin(), reaching.end(), [&](size_t writer) { return writer != writerOf.at(defs.definitionOf[name]); });
             };
 
-            for (const auto& name : consts)
+            for (const auto& name : defs.consts)
             {
-                if (definitions(name) == 1 and not rebinds.count(name))
-                    invariantConsts.insert(name);
+                if (definitions(name) == 1 and not defs.rebinds.count(name))
+                    defs.invariantConsts.insert(name);
             }
 
             // Files that cannot be told apart: a module of them could not be given what was decided
             std::vector<size_t> sameShape;
 
-            for (size_t f = 0; f < programFiles.size(); ++f)
+            for (size_t f = 0; f < bodies.programFiles.size(); ++f)
             {
-                for (size_t other = 0; other < programFiles.size(); ++other)
+                for (size_t other = 0; other < bodies.programFiles.size(); ++other)
                 {
-                    if (f != other and shapeIs(programFiles[f], programFiles[other]))
+                    if (f != other and shapeIs(bodies.programFiles[f], bodies.programFiles[other]))
                     {
                         sameShape.push_back(f);
                         break;
@@ -928,23 +929,23 @@ namespace pg
                 }
             }
 
-            fileJoins.resize(programFiles.size());
-            undecidedFiles.insert(sameShape.begin(), sameShape.end());
+            decisions.fileJoins.resize(bodies.programFiles.size());
+            decisions.undecidedFiles.insert(sameShape.begin(), sameShape.end());
 
             // A var of a file that runs more than once: each run of the file makes it anew, which only
             // shows when it holds an object (its identity). A scalar is as good as a const all the same
             std::set<std::string> newTableEachImport;
 
-            for (size_t f = 0; f < programFiles.size(); ++f)
+            for (size_t f = 0; f < bodies.programFiles.size(); ++f)
             {
-                if (not runTwice[f])
+                if (not bodies.runTwice[f])
                     continue;
 
-                for (const auto& s : programFiles[f])
+                for (const auto& s : bodies.programFiles[f])
                 {
                     const std::string name = s->kind() == AstKind::VariableStatement ? declaredBy(s) : "";
 
-                    if (not name.empty() and holds.count(locs.global(name)))
+                    if (not name.empty() and heap.holds.count(caches.locs.global(name)))
                         newTableEachImport.insert(name);
                 }
             }
@@ -955,16 +956,16 @@ namespace pg
             auto makes = [&](size_t writer, const std::string& name)
             {
                 auto joined = joinedAmong.find(writer);
-                return writer == writerOf.at(definitionOf.at(name)) or (joined != joinedAmong.end() and joined->second.count(name) > 0);
+                return writer == writerOf.at(defs.definitionOf.at(name)) or (joined != joinedAmong.end() and joined->second.count(name) > 0);
             };
 
             // A constexpr is written by nothing else, so what it holds is done by the time anything
             // after it reads it: making it does not write what is made of it
             auto makesOrCameBefore = [&](size_t writer, const std::string& name)
             {
-                return makes(writer, name) or std::any_of(constexprs.begin(), constexprs.end(), [&](const std::string& earlier)
+                return makes(writer, name) or std::any_of(defs.constexprs.begin(), defs.constexprs.end(), [&](const std::string& earlier)
                 {
-                    return earlier != name and ranAt.at(definitionOf.at(earlier)) < ranAt.at(definitionOf.at(name)) and makes(writer, earlier);
+                    return earlier != name and bodies.ranAt.at(defs.definitionOf.at(earlier)) < bodies.ranAt.at(defs.definitionOf.at(name)) and makes(writer, earlier);
                 });
             };
 
@@ -973,7 +974,7 @@ namespace pg
             while (lost)
             {
                 lost = false;
-                inferred.clear();
+                decisions.inferred.clear();
                 joinedAmong.clear();
 
                 // The vars as good as consts: defined once, never rebound, what they reach written by
@@ -986,40 +987,40 @@ namespace pg
                 {
                     found = false;
 
-                    for (const auto& name : vars)
+                    for (const auto& name : defs.vars)
                     {
-                        if (inferred.count(name) or definitions(name) != 1 or rebinds.count(name))
+                        if (decisions.inferred.count(name) or definitions(name) != 1 or defs.rebinds.count(name))
                             continue;
 
-                        auto facts = topLevel.find(definitionOf[name]);
+                        auto facts = bodies.topLevel.find(defs.definitionOf[name]);
 
-                        if (facts == topLevel.end() or not onlyMakes(effectsFrom(facts->second), {name}))
+                        if (facts == bodies.topLevel.end() or not onlyMakes(effectsFrom(facts->second), {name}))
                             continue;
 
                         if (writtenElsewhere(name) or newTableEachImport.count(name))
                             continue;
 
-                        inferred.insert(name);
+                        decisions.inferred.insert(name);
                         found = true;
                     }
                 }
 
-                for (size_t f = 0; f < programFiles.size(); ++f)
+                for (size_t f = 0; f < bodies.programFiles.size(); ++f)
                 {
-                    const auto& file = programFiles[f];
-                    fileJoins[f] = decided(f) ? walkFile(f) : std::vector<Join>(file.size());
+                    const auto& file = bodies.programFiles[f];
+                    decisions.fileJoins[f] = decided(f) ? walkFile(f) : std::vector<Join>(file.size());
 
                     for (size_t i = 0; i < file.size(); ++i)
                     {
-                        if (fileJoins[f][i].joined)
-                            joinedAmong[writerOf.at(file[i].get())] = fileJoins[f][i].open;
+                        if (decisions.fileJoins[f][i].joined)
+                            joinedAmong[writerOf.at(file[i].get())] = decisions.fileJoins[f][i].open;
                     }
                 }
 
                 // A const is made once when what writes it, besides its definition, joins its run. Any
                 // other runs on every run: what reads it was not made of what is the same, and a
                 // statement that took it for so may no longer join
-                for (auto it = invariantConsts.begin(); it != invariantConsts.end();)
+                for (auto it = defs.invariantConsts.begin(); it != defs.invariantConsts.end();)
                 {
                     const auto reaching = writersReaching(*it);
 
@@ -1030,16 +1031,16 @@ namespace pg
                         ++it;
                     else
                     {
-                        it = invariantConsts.erase(it);
+                        it = defs.invariantConsts.erase(it);
                         lost = true;
                     }
                 }
             }
 
-            for (size_t f = 0; f < programFiles.size(); ++f)
-                decidedText.push_back(fileFacts(f));
+            for (size_t f = 0; f < bodies.programFiles.size(); ++f)
+                decisions.decidedText.push_back(fileFacts(f));
 
-            if (constexprOrder.empty())
+            if (defs.constexprOrder.empty())
                 return;
 
             // The statements that make each const or var: its definition, what joined it
@@ -1047,9 +1048,9 @@ namespace pg
             std::unordered_map<const Statement*, size_t> fileOfStatement;
             std::unordered_map<size_t, StatementPtr> statementOfWriter;
 
-            for (size_t f = 0; f < programFiles.size(); ++f)
+            for (size_t f = 0; f < bodies.programFiles.size(); ++f)
             {
-                const auto& file = programFiles[f];
+                const auto& file = bodies.programFiles[f];
 
                 for (size_t i = 0; i < file.size(); ++i)
                 {
@@ -1058,8 +1059,8 @@ namespace pg
                     if (not declared.empty())
                         making[declared].push_back(file[i]);
 
-                    if (i < fileJoins[f].size() and fileJoins[f][i].joined)
-                        making[declaredBy(file[fileJoins[f][i].target])].push_back(file[i]);
+                    if (i < decisions.fileJoins[f].size() and decisions.fileJoins[f][i].joined)
+                        making[declaredBy(file[decisions.fileJoins[f][i].target])].push_back(file[i]);
 
                     fileOfStatement[file[i].get()] = f;
 
@@ -1070,15 +1071,15 @@ namespace pg
                 }
             }
 
-            for (const auto& name : constexprOrder)
+            for (const auto& name : defs.constexprOrder)
             {
-                const Statement* definition = definitionOf.at(name);
+                const Statement* definition = defs.definitionOf.at(name);
                 const auto& token = static_cast<const VariableStatement*>(definition)->name;
                 const std::string place = placeOf(definition, token.line);
 
                 auto refuse = [&](const std::string& why)
                 {
-                    problems.push_back({name, place + ": constexpr `" + name + "` " + why});
+                    decisions.problems.push_back({name, place + ": constexpr `" + name + "` " + why});
                 };
 
                 if (definitions(name) != 1)
@@ -1087,13 +1088,13 @@ namespace pg
                     continue;
                 }
 
-                if (rebinds.count(name))
+                if (defs.rebinds.count(name))
                 {
                     refuse("is assigned besides its definition");
                     continue;
                 }
 
-                if (undecidedFiles.count(fileOfStatement.at(definition)))
+                if (decisions.undecidedFiles.count(fileOfStatement.at(definition)))
                 {
                     refuse("stands in a file the program cannot tell from another with the same statements");
                     continue;
@@ -1161,7 +1162,7 @@ namespace pg
         {
             const StatementPtr& s = file[statement];
 
-            if (not usable or not s)
+            if (not decisions.usable or not s)
                 return NoJoin;
 
             switch (s->kind())
@@ -1197,13 +1198,13 @@ namespace pg
 
                 // It would run there: what the program defines after that (a function in the run, one of
                 // a file that runs later) is not there yet, whatever a pass may have made of its call
-                const size_t at = ranAt.at(file[*it].get());
+                const size_t at = bodies.ranAt.at(file[*it].get());
 
                 for (const auto& name : e.reads)
                 {
-                    auto defined = definedAt.find(name);
+                    auto found = bodies.definedAt.find(name);
 
-                    if (defined != definedAt.end() and defined->second > at)
+                    if (found != bodies.definedAt.end() and found->second > at)
                         return NoJoin;
                 }
 
@@ -1215,18 +1216,18 @@ namespace pg
 
         std::vector<Join> ProgramEffects::walkFile(size_t index) const
         {
-            const std::vector<StatementPtr>& file = programFiles[index];
+            const std::vector<StatementPtr>& file = bodies.programFiles[index];
 
             // A file that runs more than once (a module imported twice, or imported by one) runs its
             // statements at each import: a statement that reads what it writes would give its first value
             // only, joined. Its constant entries are set the same at each import, those join as ever
-            const bool twice = index < runTwice.size() and runTwice[index];
+            const bool twice = index < bodies.runTwice.size() and bodies.runTwice[index];
 
             // A constant entry joins its const on the same terms as any other statement: the const must
             // be one made once, else the fill runs on every run and closes the run like anything else
             return walkConsts(file,
-                [this](const VariableStatement& v) { return v.isConst or inferred.count(v.name.text) > 0; },
-                [this, &file](size_t target) { return invariantConsts.count(declaredBy(file[target])) > 0; },
+                [this](const VariableStatement& v) { return v.isConst or decisions.inferred.count(v.name.text) > 0; },
+                [this, &file](size_t target) { return defs.invariantConsts.count(declaredBy(file[target])) > 0; },
                 [this, &file, twice](size_t statement, const std::vector<size_t>& open)
                 {
                     if (not twice)
@@ -1237,7 +1238,7 @@ namespace pg
 
                     for (auto o : open)
                     {
-                        if (constexprs.count(declaredBy(file[o])))
+                        if (defs.constexprs.count(declaredBy(file[o])))
                             once.push_back(o);
                     }
 
@@ -1247,15 +1248,15 @@ namespace pg
 
         void ProgramEffects::findRunOrder(const FileImports& imports)
         {
-            std::vector<bool> ran(programFiles.size(), false);
-            runTwice.assign(programFiles.size(), false);
+            std::vector<bool> ran(bodies.programFiles.size(), false);
+            bodies.runTwice.assign(bodies.programFiles.size(), false);
             size_t position = 0;
 
             std::function<void(size_t)> run = [&](size_t f)
             {
                 if (ran[f])
                 {
-                    runTwice[f] = true;
+                    bodies.runTwice[f] = true;
                     return;
                 }
 
@@ -1263,26 +1264,26 @@ namespace pg
 
                 size_t next = 0;
 
-                for (size_t i = 0; i < programFiles[f].size(); ++i)
+                for (size_t i = 0; i < bodies.programFiles[f].size(); ++i)
                 {
                     // A module runs at every import of it; its names exist from the first one on, so
                     // that is where what it defines is placed
                     while (f < imports.size() and next < imports[f].size() and imports[f][next].first == i)
                         run(imports[f][next++].second);
 
-                    const StatementPtr& s = programFiles[f][i];
+                    const StatementPtr& s = bodies.programFiles[f][i];
                     const std::string name = declaredBy(s);
 
-                    ranAt[s.get()] = position;
+                    bodies.ranAt[s.get()] = position;
 
                     if (not name.empty())
-                        definedAt[name] = position;
+                        bodies.definedAt[name] = position;
 
                     ++position;
                 }
             };
 
-            for (size_t f = 0; f < programFiles.size(); ++f)
+            for (size_t f = 0; f < bodies.programFiles.size(); ++f)
             {
                 if (not ran[f])
                     run(f);
@@ -1291,9 +1292,9 @@ namespace pg
             // A file that runs again runs all it imports again: only the first reach walks them
             std::vector<size_t> todo;
 
-            for (size_t f = 0; f < programFiles.size(); ++f)
+            for (size_t f = 0; f < bodies.programFiles.size(); ++f)
             {
-                if (runTwice[f])
+                if (bodies.runTwice[f])
                     todo.push_back(f);
             }
 
@@ -1307,9 +1308,9 @@ namespace pg
 
                 for (const auto& [statement, imported] : imports[f])
                 {
-                    if (not runTwice[imported])
+                    if (not bodies.runTwice[imported])
                     {
-                        runTwice[imported] = true;
+                        bodies.runTwice[imported] = true;
                         todo.push_back(imported);
                     }
                 }
@@ -1320,9 +1321,9 @@ namespace pg
         {
             int found = NoFile;
 
-            for (size_t f = 0; f < programFiles.size(); ++f)
+            for (size_t f = 0; f < bodies.programFiles.size(); ++f)
             {
-                if (not shapeIs(programFiles[f], statements))
+                if (not shapeIs(bodies.programFiles[f], statements))
                     continue;
 
                 if (found >= 0)
@@ -1339,7 +1340,7 @@ namespace pg
         {
             *this = ProgramEffects();
 
-            origins = fileOrigins;
+            bodies.origins = fileOrigins;
             natives = nativeFacts;
 
             // What the top levels define
@@ -1351,14 +1352,14 @@ namespace pg
 
             for (const auto& file : files)
             {
-                programFiles.emplace_back();
+                bodies.programFiles.emplace_back();
 
                 for (const auto& s : file)
                 {
                     if (not s)
                         continue;
 
-                    programFiles.back().push_back(s);
+                    bodies.programFiles.back().push_back(s);
                     returnsEarly = returnsEarly or holdsStatement(s, AstKind::ReturnStatement, false);
                     classBelow = classBelow or definesClassBelow(s);
                     hiddenCode = hiddenCode or namesMetamethod(s);
@@ -1366,17 +1367,17 @@ namespace pg
                     if (s->kind() == AstKind::VariableStatement)
                     {
                         auto v = std::static_pointer_cast<VariableStatement>(s);
-                        ++defined[v->name.text];
-                        (v->isConst ? consts : vars).insert(v->name.text);
-                        definitionOf[v->name.text] = v.get();
+                        ++defs.defined[v->name.text];
+                        (v->isConst ? defs.consts : defs.vars).insert(v->name.text);
+                        defs.definitionOf[v->name.text] = v.get();
 
-                        if (v->isConstexpr and constexprs.insert(v->name.text).second)
-                            constexprOrder.push_back(v->name.text);
+                        if (v->isConstexpr and defs.constexprs.insert(v->name.text).second)
+                            defs.constexprOrder.push_back(v->name.text);
                     }
                     else if (s->kind() == AstKind::FunctionStatement)
                     {
                         const std::string& name = std::static_pointer_cast<FunctionStatement>(s)->name.text;
-                        ++defined[name];
+                        ++defs.defined[name];
                         ++functions[name];
                     }
                     else if (s->kind() == AstKind::ClassStatement)
@@ -1384,7 +1385,7 @@ namespace pg
                         auto c = std::static_pointer_cast<ClassStatement>(s);
                         const std::string& className = c->name.text;
 
-                        ++defined[className];
+                        ++defs.defined[className];
                         classes.classes.insert(className);
 
                         for (auto methods = c->methods; not methods.empty(); methods.pop())
@@ -1396,7 +1397,7 @@ namespace pg
                                 classes.withInit.insert(className);
 
                             classes.methods[method].push_back(function);
-                            ++defined[function];
+                            ++defs.defined[function];
                             ++functions[function];
                         }
                     }
@@ -1406,42 +1407,42 @@ namespace pg
             // Code runs behind a field read or a loop, which the IR does not show
             if (hiddenCode)
             {
-                refused = "a metamethod runs behind what the code shows";
-                LOG_INFO(DOM, "Not analyzed: " << refused);
+                decisions.refused = "a metamethod runs behind what the code shows";
+                LOG_INFO(DOM, "Not analyzed: " << decisions.refused);
                 return false;
             }
 
             if (classBelow)
-                refused = "a class is defined below the top level";
+                decisions.refused = "a class is defined below the top level";
             else if (not classes.classes.empty())
-                refused = whyNotFollowed(programFiles, classes, functions);
+                decisions.refused = whyNotFollowed(bodies.programFiles, classes, functions);
 
             for (const auto& name : classes.classes)
             {
-                if (refused.empty() and defined[name] != 1)
-                    refused = "a class is defined twice: `" + name + "`";
+                if (decisions.refused.empty() and defs.defined[name] != 1)
+                    decisions.refused = "a class is defined twice: `" + name + "`";
             }
 
-            if (not refused.empty())
+            if (not decisions.refused.empty())
             {
-                LOG_INFO(DOM, "Not analyzed: " << refused);
+                LOG_INFO(DOM, "Not analyzed: " << decisions.refused);
                 return false;
             }
 
             // What runs after it depends on what the bodies do not show
             if (returnsEarly)
             {
-                refused = "a return at the top level decides what runs after it";
-                LOG_INFO(DOM, "Not analyzed: " << refused);
+                decisions.refused = "a return at the top level decides what runs after it";
+                LOG_INFO(DOM, "Not analyzed: " << decisions.refused);
                 return false;
             }
 
-            usable = true;
+            decisions.usable = true;
 
             findRunOrder(imports);
 
-            auto isNative = [this](const std::string& name) { return isEngineNative(name); };
-            auto isDefined = [this](const std::string& name) { return not isEngineNative(name); };
+            auto notDefined = [this](const std::string& name) { return isNotDefined(name); };
+            auto isDefined = [this](const std::string& name) { return not isNotDefined(name); };
 
             // Every body and every statement: what they assign decides which functions are followed
             std::vector<std::pair<std::string, BodyIR>> functionBodies;
@@ -1449,7 +1450,7 @@ namespace pg
             // The program's typed top-level vars: an assignment to one converts what it is given
             TypedNames typedGlobals;
 
-            for (const auto& file : programFiles)
+            for (const auto& file : bodies.programFiles)
             {
                 for (const auto& s : file)
                 {
@@ -1466,22 +1467,22 @@ namespace pg
             auto buildBodies = [&]()
             {
                 functionBodies.clear();
-                statementBodies.clear();
+                bodies.statementBodies.clear();
 
                 auto noteRebinds = [this](const BodyIR& body)
                 {
                     for (const auto& [name, value] : body.rebinds)
-                        rebinds.insert(name);
+                        defs.rebinds.insert(name);
                 };
 
-                for (const auto& file : programFiles)
+                for (const auto& file : bodies.programFiles)
                 {
                     for (const auto& s : file)
                     {
                         if (s->kind() == AstKind::FunctionStatement)
                         {
                             auto f = std::static_pointer_cast<FunctionStatement>(s);
-                            functionBodies.emplace_back(f->name.text, buildFunction(*f, locs, isNative, natives, &classes, &typedGlobals));
+                            functionBodies.emplace_back(f->name.text, buildFunction(*f, caches.locs, notDefined, natives, &classes, &typedGlobals));
                             noteRebinds(functionBodies.back().second);
                         }
                         else if (s->kind() != AstKind::ImportStatement)
@@ -1495,13 +1496,13 @@ namespace pg
                                     const auto& m = methods.front();
 
                                     functionBodies.emplace_back(ClassModel::functionOf(c->name.text, m->name.text),
-                                                                buildMethod(*m, locs, isNative, natives, &classes, &typedGlobals));
+                                                                buildMethod(*m, caches.locs, notDefined, natives, &classes, &typedGlobals));
                                     noteRebinds(functionBodies.back().second);
                                 }
                             }
 
-                            statementBodies.emplace_back(s.get(), buildTopLevel(s, locs, isNative, natives, &classes, &typedGlobals));
-                            noteRebinds(statementBodies.back().second);
+                            bodies.statementBodies.emplace_back(s.get(), buildTopLevel(s, caches.locs, notDefined, natives, &classes, &typedGlobals));
+                            noteRebinds(bodies.statementBodies.back().second);
                         }
                     }
                 }
@@ -1513,11 +1514,11 @@ namespace pg
             // read again for it, which assigns nothing new
             bool nativeRebound = false;
 
-            for (const auto& name : rebinds)
+            for (const auto& name : defs.rebinds)
             {
-                if (natives.declaration(name) != nullptr and isEngineNative(name))
+                if (natives.declaration(name) != nullptr and isNotDefined(name))
                 {
-                    ++defined[name];
+                    ++defs.defined[name];
                     nativeRebound = true;
                 }
             }
@@ -1528,38 +1529,39 @@ namespace pg
             // A name that may hold something else is no class a call can tell
             for (const auto& name : classes.classes)
             {
-                if (rebinds.count(name))
+                if (defs.rebinds.count(name))
                 {
-                    usable = false;
-                    refused = "a class is assigned: `" + name + "`";
-                    LOG_INFO(DOM, "Not analyzed: " << refused);
+                    decisions.usable = false;
+                    decisions.refused = "a class is assigned: `" + name + "`";
+                    LOG_INFO(DOM, "Not analyzed: " << decisions.refused);
                     return false;
                 }
             }
 
-            for (const auto& [name, count] : defined)
-                definedRoots.insert(locs.global(name));
+            for (const auto& [name, count] : defs.defined)
+                defs.definedRoots.insert(caches.locs.global(name));
 
             // Defined once, as a function, and never assigned: what a call of it runs is known
             for (const auto& [name, count] : functions)
             {
-                if (count == 1 and definitions(name) == 1 and not rebinds.count(name))
-                    followed.insert(name);
+                if (count == 1 and definitions(name) == 1 and not defs.rebinds.count(name))
+                    bodies.followed.insert(name);
             }
 
             for (auto& [name, body] : functionBodies)
             {
-                if (followed.count(name))
-                    followedBodies.emplace(name, std::move(body));
+                if (bodies.followed.count(name))
+                    bodies.followedBodies.emplace(name, std::move(body));
                 else
-                    otherBodies.emplace_back(name, std::move(body));
+                    bodies.otherBodies.emplace_back(name, std::move(body));
             }
 
-            for (size_t i = 0; i < statementBodies.size(); ++i)
-                statementBodyAt[statementBodies[i].first] = i;
+            for (size_t i = 0; i < bodies.statementBodies.size(); ++i)
+                bodies.statementBodyAt[bodies.statementBodies[i].first] = i;
 
-            summaries = summarize(followedBodies, locs, [this](const std::string& name) { return followed.count(name) > 0; }, isDefined, natives,
-                                  collapsedValues);
+            auto isFollowed = [this](const std::string& name) { return bodies.followed.count(name) > 0; };
+
+            bodies.summaries = summarize(bodies.followedBodies, caches.locs, isFollowed, isDefined, natives, decisions.collapsedValues);
 
             // Who writes what, each with the edges it adds: the statements, and every function (a host
             // may call one by name, or a statement read as anything may), but for what it does to its
@@ -1569,11 +1571,11 @@ namespace pg
             std::vector<Edge> edges;
             std::vector<std::string> writerNames;
 
-            auto notAParameter = [this](LocId l) { return locs.rootKind(l) != RootKind::Param; };
+            auto notAParameter = [this](LocId l) { return caches.locs.rootKind(l) != RootKind::Param; };
 
-            for (const auto& [statement, body] : statementBodies)
+            for (const auto& [statement, body] : bodies.statementBodies)
             {
-                Summary summary = evaluate(body, collapsedValues);
+                Summary summary = evaluate(body);
 
                 writerOf[statement] = ownWrites.size();
                 writerNames.push_back(placeOf(statement, statement->line));
@@ -1583,7 +1585,7 @@ namespace pg
                     ownWrites.back().push_back(w.at);
 
                 edges.insert(edges.end(), summary.edges.begin(), summary.edges.end());
-                topLevel.emplace(statement, std::move(summary));
+                bodies.topLevel.emplace(statement, std::move(summary));
             }
 
             const size_t statementsWriting = ownWrites.size();
@@ -1602,7 +1604,7 @@ namespace pg
                     {
                         ownWrites.back().push_back(w.at);
 
-                        if (locs.depth(w.at) > 1 and staysInOwnTables(w.at, summary.edges))
+                        if (caches.locs.depth(w.at) > 1 and staysInOwnTables(w.at, summary.edges))
                             inOwnTables.back().insert(w.at);
                     }
                 }
@@ -1614,15 +1616,15 @@ namespace pg
                 }
             };
 
-            for (const auto& [name, summary] : summaries)
+            for (const auto& [name, summary] : bodies.summaries)
             {
                 addFunction(summary);
                 writerNames.push_back("function `" + name + "`");
             }
 
-            for (const auto& [name, body] : otherBodies)
+            for (const auto& [name, body] : bodies.otherBodies)
             {
-                addFunction(evaluate(body, collapsedValues));
+                addFunction(evaluate(body));
                 writerNames.push_back("function `" + name + "`");
             }
 
@@ -1639,11 +1641,11 @@ namespace pg
 
                 writes.erase(std::remove_if(writes.begin(), writes.end(), [this, &own](LocId w)
                 {
-                    return locs.rootKind(w) == RootKind::Site and (locs.depth(w) == 1 or own.count(w)) and not reachesAll(w);
+                    return caches.locs.rootKind(w) == RootKind::Site and (caches.locs.depth(w) == 1 or own.count(w)) and not reachesAll(w);
                 }), writes.end());
             }
 
-            std::vector<Objects> writers;
+            std::vector<ObjectSet> writers;
 
             for (const auto& writes : ownWrites)
                 writers.push_back(written(writes));
@@ -1655,7 +1657,7 @@ namespace pg
 
         StatementEffects ProgramEffects::effectsOf(const StatementPtr& statement) const
         {
-            if (not usable)
+            if (not decisions.usable)
             {
                 StatementEffects effects;
                 effects.unknown = true;
@@ -1667,34 +1669,34 @@ namespace pg
 
         bool ProgramEffects::invariant(const std::string& name) const
         {
-            if (not usable or rebinds.count(name))
+            if (not decisions.usable or defs.rebinds.count(name))
                 return false;
 
-            if (invariantConsts.count(name) or followed.count(name))
+            if (defs.invariantConsts.count(name) or bodies.followed.count(name))
                 return true;
 
             if (natives.declaration(name) != nullptr and definitions(name) == 0)
                 return true;
 
-            return inferred.count(name) > 0;
+            return decisions.inferred.count(name) > 0;
         }
 
         bool ProgramEffects::onlyMakes(const StatementEffects& effects, const std::set<std::string>& targets) const
         {
-            if (not usable or effects.unknown or not effects.rebinds.empty())
+            if (not decisions.usable or effects.unknown or not effects.rebinds.empty())
                 return false;
 
             // A target says what it may write. What it reads must be the same on every run: a const that
             // is not does not become so by being open, only a var in the making may read itself
             for (const auto& name : effects.reads)
             {
-                if (not invariant(name) and (not targets.count(name) or consts.count(name)))
+                if (not invariant(name) and (not targets.count(name) or defs.consts.count(name)))
                     return false;
             }
 
             for (auto object : written(effects.writes))
             {
-                const RootKind kind = locs.rootKind(object);
+                const RootKind kind = caches.locs.rootKind(object);
 
                 // A global never defined is an input, whoever holds it
                 if (kind == RootKind::Unknown or kind == RootKind::Param or isInput(object))
@@ -1702,14 +1704,14 @@ namespace pg
 
                 // What the targets reach: theirs to make, whoever else reaches it (whatever reaches it
                 // later in a run sees it made, as it did)
-                auto reached = reachedBy.find(object);
+                auto reached = heap.reachedBy.find(object);
 
-                if (reached != reachedBy.end() and
+                if (reached != heap.reachedBy.end() and
                     std::any_of(targets.begin(), targets.end(), [&](const std::string& t) { return reached->second.count(t) > 0; }))
                     continue;
 
                 // Else made by itself: reached by no global
-                if (kind != RootKind::Site or reached != reachedBy.end() or reachedBy.count(locs.unknown()) > 0)
+                if (kind != RootKind::Site or reached != heap.reachedBy.end() or heap.reachedBy.count(caches.locs.unknown()) > 0)
                     return false;
             }
 
@@ -1718,7 +1720,7 @@ namespace pg
 
         bool ProgramEffects::idempotent(const StatementPtr& statement) const
         {
-            if (not usable)
+            if (not decisions.usable)
                 return false;
 
             const Summary summary = summaryOfStatement(statement);
@@ -1744,14 +1746,14 @@ namespace pg
 
         const Summary* ProgramEffects::summaryOf(const std::string& function) const
         {
-            auto it = summaries.find(function);
-            return it == summaries.end() ? nullptr : &it->second;
+            auto it = bodies.summaries.find(function);
+            return it == bodies.summaries.end() ? nullptr : &it->second;
         }
 
         std::vector<std::string> ProgramEffects::writtenTexts(const StatementPtr& statement) const
         {
-            if (not usable)
-                return {locs.text(locs.unknown())};
+            if (not decisions.usable)
+                return {caches.locs.text(caches.locs.unknown())};
 
             const std::vector<LocId> writes = effectsOf(statement).writes;
 
@@ -1760,23 +1762,23 @@ namespace pg
 
             for (auto w : writes)
             {
-                if (locs.depth(w) == 0)
+                if (caches.locs.depth(w) == 0)
                     continue;
 
-                const KeyId key = reachesAll(w) ? Locations::AnyKey : locs.keyOf(w);
+                const KeyId key = reachesAll(w) ? Locations::AnyKey : caches.locs.keyOf(w);
 
                 for (auto object : objectsOf(w))
-                    all.push_back(locs.rootKind(object) == RootKind::Unknown ? object : locs.child(object, key));
+                    all.push_back(caches.locs.rootKind(object) == RootKind::Unknown ? object : caches.locs.child(object, key));
             }
 
             sortUnique(all);
-            return textsOf(locs, all);
+            return textsOf(caches.locs, all);
         }
 
         std::vector<std::string> ProgramEffects::regionsOf(const std::string& global) const
         {
-            auto it = regions.find(global);
-            return it == regions.end() ? std::vector<std::string>{} : textsOf(locs, {it->second.begin(), it->second.end()});
+            auto it = heap.regions.find(global);
+            return it == heap.regions.end() ? std::vector<std::string>{} : textsOf(caches.locs, {it->second.begin(), it->second.end()});
         }
 
         std::string ProgramEffects::fileFacts(size_t f) const
@@ -1784,9 +1786,9 @@ namespace pg
             std::string names;
             std::string told = decided(f) ? "" : "plain;";
 
-            for (size_t i = 0; i < programFiles[f].size(); ++i)
+            for (size_t i = 0; i < bodies.programFiles[f].size(); ++i)
             {
-                const StatementPtr& s = programFiles[f][i];
+                const StatementPtr& s = bodies.programFiles[f][i];
                 const std::string name = declaredBy(s);
 
                 if (not name.empty())
@@ -1795,40 +1797,40 @@ namespace pg
                 if (not decided(f))
                     continue;
 
-                if (s->kind() == AstKind::VariableStatement and inferred.count(name))
+                if (s->kind() == AstKind::VariableStatement and decisions.inferred.count(name))
                     told += "var " + name + ";";
 
-                if (fileJoins[f][i].joined)
-                    told += std::to_string(i) + " joins " + declaredBy(programFiles[f][fileJoins[f][i].target]) + ";";
+                if (decisions.fileJoins[f][i].joined)
+                    told += std::to_string(i) + " joins " + declaredBy(bodies.programFiles[f][decisions.fileJoins[f][i].target]) + ";";
             }
 
             if (names.empty())
                 return "";
 
-            const bool known = f < origins.size() and not origins[f].empty();
-            return (known ? origins[f] : names) + ":" + (told.empty() ? "nothing;" : told);
+            const bool known = f < bodies.origins.size() and not bodies.origins[f].empty();
+            return (known ? bodies.origins[f] : names) + ":" + (told.empty() ? "nothing;" : told);
         }
 
         std::string ProgramEffects::factsOf(const std::set<std::string>& identifiers) const
         {
-            if (not usable)
+            if (not decisions.usable)
                 return "";
 
             std::vector<std::string> told;
 
-            for (size_t f = 0; f < programFiles.size(); ++f)
+            for (size_t f = 0; f < bodies.programFiles.size(); ++f)
             {
-                if (decidedText[f].empty())
+                if (decisions.decidedText[f].empty())
                     continue;
 
-                const bool held = std::all_of(programFiles[f].begin(), programFiles[f].end(), [&](const StatementPtr& s)
+                const bool held = std::all_of(bodies.programFiles[f].begin(), bodies.programFiles[f].end(), [&](const StatementPtr& s)
                 {
                     const std::string name = declaredBy(s);
                     return name.empty() or identifiers.count(name) > 0;
                 });
 
                 if (held)
-                    told.push_back(decidedText[f]);
+                    told.push_back(decisions.decidedText[f]);
             }
 
             std::sort(told.begin(), told.end());
@@ -1843,8 +1845,8 @@ namespace pg
 
         int ProgramEffects::definitions(const std::string& name) const
         {
-            auto it = defined.find(name);
-            return it == defined.end() ? 0 : it->second;
+            auto it = defs.defined.find(name);
+            return it == defs.defined.end() ? 0 : it->second;
         }
     }
 }

@@ -104,15 +104,15 @@ namespace pg
             // The program's top-level vars and consts with a type specifier, by name
             using TypedNames = std::map<std::string, std::shared_ptr<const TypeSpec>>;
 
-            // `isNative(name)`: true when the program defines nothing of that name (the builder still
+            // `isNotDefined(name)`: true when the program defines nothing of that name (the builder still
             // checks locals). `natives`: what such a name does, by its specs.
             // `classes`: nullptr when a class is not to be followed. `typedGlobals`: an assignment to one
             // of them with a list or table type converts what it is given in place
-            BodyIR buildFunction(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative,
+            BodyIR buildFunction(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNotDefined,
                                  const NativeFacts& natives, const ClassModel* classes = nullptr, const TypedNames* typedGlobals = nullptr);
-            BodyIR buildMethod(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNative,
+            BodyIR buildMethod(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNotDefined,
                                const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals = nullptr);
-            BodyIR buildTopLevel(const std::shared_ptr<Statement>& s, Locations& locs, const std::function<bool(const std::string&)>& isNative,
+            BodyIR buildTopLevel(const std::shared_ptr<Statement>& s, Locations& locs, const std::function<bool(const std::string&)>& isNotDefined,
                                  const NativeFacts& natives, const ClassModel* classes = nullptr, const TypedNames* typedGlobals = nullptr);
         }
     }

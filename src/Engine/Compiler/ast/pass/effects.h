@@ -38,6 +38,7 @@
 #include "Compiler/ast/analysis/summaries.h"
 #include "Interpreter/statement.h"
 
+#include <cassert>
 #include <initializer_list>
 #include <map>
 #include <memory>
@@ -60,7 +61,7 @@ namespace pg
             bool unknown = false;
         };
 
-        // Objects are few and looked through far more often than added to: a sorted list of them, what
+        // ObjectSet are few and looked through far more often than added to: a sorted list of them, what
         // the sets of every field of every table cost in nodes otherwise
         class ObjectSet
         {
@@ -133,24 +134,24 @@ namespace pg
             bool onlyMakes(const StatementEffects& effects, const std::set<std::string>& targets) const;
 
             // The constexprs of the program that could not be proved, in the order they are declared
-            const std::vector<ConstexprProblem>& constexprProblems() const { return problems; }
+            const std::vector<ConstexprProblem>& constexprProblems() const { return decisions.problems; }
 
             // Why `analyze` gave up, "" when it did not
-            const std::string& refusal() const { return refused; }
+            const std::string& refusal() const { return decisions.refused; }
 
             // The top-level vars the program defines once and never changes, made of what is the
             // same on every run: as good as consts
-            const std::set<std::string>& inferredConsts() const { return inferred; }
+            const std::set<std::string>& inferredConsts() const { return decisions.inferred; }
 
             // What the program decided for a file: one Join per statement of it (ast::walkConsts, the
             // parser's empty statements left aside). Nothing joins in a file another could be taken for,
             // and only constant fills in a file that runs more than once (a module imported twice, or
             // imported by one)
-            const std::vector<Join>& joinsInFile(size_t file) const { return fileJoins[file]; }
+            const std::vector<Join>& joinsInFile(size_t file) const { return decisions.fileJoins[file]; }
 
             // Whether anything was decided for a file: nothing is for one another file of the program
             // could be taken for (its joins are all empty), the plain walk is what it gets
-            bool decided(size_t file) const { return undecidedFiles.count(file) == 0; }
+            bool decided(size_t file) const { return decisions.undecidedFiles.count(file) == 0; }
 
             // Every write of the statement stores what it stored last run, by the values stored only
             // (analysis::Idempotence says what that leaves unchecked: nothing is decided on it)
@@ -174,7 +175,7 @@ namespace pg
             std::vector<std::string> regionsOf(const std::string& global) const;
 
             // Values that hit their guard, now the unknown: sound, reported only
-            size_t collapsed() const { return collapsedValues; }
+            size_t collapsed() const { return decisions.collapsedValues; }
 
             // What was decided for the files a module may be made of, as text (a module cache's key):
             // those whose every name it holds (`identifiers`, its own and its imports'), one line a
@@ -186,71 +187,131 @@ namespace pg
             int definitions(const std::string& name) const;
 
         private:
-            using Objects = ObjectSet;  // Each named by a location: a root, or a path of holders
+            // What the program defines at its top level
+            struct Definitions
+            {
+                std::map<std::string, int> defined;  // Top-level definitions by name (var, const, fun, class)
+                std::set<std::string> consts;
+                std::set<std::string> constexprs;
+                std::vector<std::string> constexprOrder;
+                std::set<std::string> vars;
+                std::set<std::string> rebinds;       // Globals assigned besides their definition
+                std::map<std::string, const Statement*> definitionOf;  // A top-level var's statement
 
-            bool usable = false;
+                std::set<std::string> invariantConsts;  // The consts all of whose writers join them
+                std::unordered_set<analysis::LocId> definedRoots;
+            };
 
-            std::map<std::string, int> defined;  // Top-level definitions by name (var, const, fun, class)
-            std::set<std::string> consts;
-            std::set<std::string> constexprs;
-            std::vector<std::string> constexprOrder;
-            std::set<std::string> vars;
-            std::set<std::string> rebinds;       // Globals assigned besides their definition
-            std::map<std::string, const Statement*> definitionOf;  // A top-level var's statement
+            // The program as it was read: its files and the order they run in, the IR of every body and
+            // what each sums up to
+            struct Bodies
+            {
+                std::vector<std::vector<StatementPtr>> programFiles;  // What the sites and `topLevel` are keyed by, kept alive
+                std::vector<bool> runTwice;                           // By file: runs more than once in a run of the program
 
-            std::set<std::string> invariantConsts;  // The consts all of whose writers join them
-            std::unordered_set<analysis::LocId> definedRoots;
+                // The order the program runs in, an import where it stands
+                std::unordered_map<const Statement*, size_t> ranAt;
+                std::unordered_map<std::string, size_t> definedAt;    // The last definition of a name
+                std::vector<std::string> origins;                     // By file, what the program was given
 
-            std::vector<std::vector<StatementPtr>> programFiles;  // What the sites and `topLevel` are keyed by, kept alive
-            std::vector<std::vector<Join>> fileJoins;             // By file, by statement
-            std::set<size_t> undecidedFiles;                      // Files another could be taken for
-            std::vector<bool> runTwice;                           // By file: runs more than once in a run of the program
+                std::set<std::string> followed;      // The functions summed up
+                std::map<std::string, analysis::BodyIR> followedBodies;
+                std::vector<std::pair<std::string, analysis::BodyIR>> otherBodies;         // Of the functions not followed
+                std::vector<std::pair<const Statement*, analysis::BodyIR>> statementBodies;
+                std::unordered_map<const Statement*, size_t> statementBodyAt;              // Where in statementBodies
+                std::map<std::string, analysis::Summary> summaries;
+                std::unordered_map<const Statement*, analysis::Summary> topLevel;
+            };
 
-            // The order the program runs in, an import where it stands
-            std::unordered_map<const Statement*, size_t> ranAt;
-            std::unordered_map<std::string, size_t> definedAt;    // The last definition of a name
-            std::vector<std::string> origins;                     // By file, what the program was given
-            std::vector<std::string> decidedText;                 // By file: fileFacts
+            // What the edges come to. Each object is named by a location: a root, or a path of holders
+            struct Heap
+            {
+                // Object -> field -> objects it may hold
+                std::unordered_map<analysis::LocId, std::unordered_map<analysis::KeyId, ObjectSet>> fields;
+                std::unordered_map<analysis::LocId, ObjectSet> successors;  // Object -> what any of its fields may hold
+                std::unordered_map<analysis::LocId, ObjectSet> holds;  // Global -> objects it may hold
+                std::unordered_map<analysis::LocId, analysis::LocId> holderOf;  // A site stored in one place: that place
+                ObjectSet anywhere;                                    // Stored in `?`: any field may hold them
+                std::unordered_set<analysis::LocId> reachingAll;       // Locations that stand for all that is reachable
 
-            std::set<std::string> followed;      // The functions summed up
-            std::map<std::string, analysis::BodyIR> followedBodies;
-            std::vector<std::pair<std::string, analysis::BodyIR>> otherBodies;         // Of the functions not followed
-            std::vector<std::pair<const Statement*, analysis::BodyIR>> statementBodies;
-            std::unordered_map<const Statement*, size_t> statementBodyAt;              // Where in statementBodies
-            std::map<std::string, analysis::Summary> summaries;
-            std::unordered_map<const Statement*, analysis::Summary> topLevel;
+                std::map<std::string, ObjectSet> regions;              // Global -> objects it may reach
+                std::unordered_map<analysis::LocId, std::set<std::string>> reachedBy;
+            };
 
-            // What the edges come to: object -> field -> objects it may hold
-            std::unordered_map<analysis::LocId, std::unordered_map<analysis::KeyId, Objects>> heap;
-            std::unordered_map<analysis::LocId, Objects> successors;  // Object -> what any of its fields may hold
-            std::unordered_map<analysis::LocId, Objects> holds;  // Global -> objects it may hold
-            std::unordered_map<analysis::LocId, analysis::LocId> holderOf;  // A site stored in one place: that place
-            Objects anywhere;                                    // Stored in `?`: any field may hold them
-            std::unordered_set<analysis::LocId> reachingAll;     // Locations that stand for all that is reachable
+            // What the analysis settled, and why it gave up when it did
+            struct Decisions
+            {
+                bool usable = false;
 
-            std::map<std::string, Objects> regions;              // Global -> objects it may reach
-            std::unordered_map<analysis::LocId, std::set<std::string>> reachedBy;
+                std::vector<std::vector<Join>> fileJoins;  // By file, by statement
+                std::set<size_t> undecidedFiles;           // Files another could be taken for
+                std::vector<std::string> decidedText;      // By file: fileFacts
 
-            std::set<std::string> inferred;
-            size_t collapsedValues = 0;
+                std::set<std::string> inferred;
+                size_t collapsedValues = 0;
 
-            std::vector<ConstexprProblem> problems;
-            std::string refused;
+                std::vector<ConstexprProblem> problems;
+                std::string refused;
+            };
+
+            // Made where first needed, questions included, and only ever read back
+            struct Caches
+            {
+                analysis::Locations locs;
+                std::unordered_map<analysis::LocId, ObjectSet> objectsMemo;
+                std::unordered_map<analysis::LocId, ObjectSet> reachableMemo;
+                std::map<ObjectSet, ObjectSet> reachableOfSet;                              // Many locations hold the same objects
+                std::map<std::pair<ObjectSet, analysis::KeyId>, ObjectSet> fieldOfSet;      // And are the same field of them
+                std::unordered_map<analysis::LocId, analysis::LocId> namedObjects;
+                std::vector<uint32_t> addedAt;  // By location: the last round that added it
+                uint32_t addRound = 0;
+
+#ifndef NDEBUG
+                bool roundOpen = false;
+#endif
+
+                // A round of adding objects: each location is added once in it (`addedNow`). Rounds
+                // do not nest: a second one would forget what the first added
+                class Round
+                {
+                public:
+                    explicit Round(Caches& caches) : caches(caches)
+                    {
+#ifndef NDEBUG
+                        assert(not caches.roundOpen);
+                        caches.roundOpen = true;
+#endif
+                        ++caches.addRound;
+                    }
+
+                    ~Round()
+                    {
+#ifndef NDEBUG
+                        caches.roundOpen = false;
+#endif
+                    }
+
+                    Round(const Round&) = delete;
+                    Round& operator=(const Round&) = delete;
+
+                private:
+                    Caches& caches;
+                };
+            };
+
+            Definitions defs;
+            Bodies bodies;
+            Heap heap;
+            Decisions decisions;
 
             // What the natives do, by their specs: a copy, the questions come after analyze returns
             analysis::NativeFacts natives{nullptr};
 
-            // Every location is made where it is first needed, questions included
-            mutable analysis::Locations locs;
-            mutable std::unordered_map<analysis::LocId, Objects> objectsMemo;
-            mutable std::unordered_map<analysis::LocId, Objects> reachableMemo;
-            mutable std::map<Objects, Objects> reachableOfSet;                              // Many locations hold the same objects
-            mutable std::map<std::pair<Objects, analysis::KeyId>, Objects> fieldOfSet;      // And are the same field of them
-            mutable std::unordered_map<analysis::LocId, analysis::LocId> namedObjects;
-            mutable std::vector<uint32_t> addedAt;  // By location: the last round that added it
-            mutable uint32_t addRound = 0;
+            mutable Caches caches;
 
-            analysis::Summary evaluate(const analysis::BodyIR& body, size_t& collapsed) const;
+            // The summary of a body; the values of it that hit their guard are added to the count of the
+            // decisions
+            analysis::Summary evaluate(const analysis::BodyIR& body);
 
             // What a statement does: from the analysis when it is of the program, else read now
             analysis::Summary summaryOfStatement(const StatementPtr& statement) const;
@@ -258,9 +319,9 @@ namespace pg
 
             bool isInput(analysis::LocId l) const;
 
-            // A name the program does not define (`defined`): an engine native, which sees only what it is
-            // handed, or a name no code defines
-            bool isEngineNative(const std::string& name) const { return defined.count(name) == 0; }
+            // True for any name the program does not define (`defined`): an engine native, which sees only
+            // what it is handed, or a name no code defines
+            bool isNotDefined(const std::string& name) const { return defs.defined.count(name) == 0; }
 
             void findHolders(const std::vector<analysis::Edge>& edges);
             analysis::LocId objectNamed(analysis::LocId site) const;
@@ -271,30 +332,30 @@ namespace pg
             // same few objects, each is only added once
             bool addedNow(analysis::LocId object) const
             {
-                if (object >= addedAt.size())
+                if (object >= caches.addedAt.size())
                     growAdded(object);
 
-                if (addedAt[object] == addRound)
+                if (caches.addedAt[object] == caches.addRound)
                     return false;
 
-                addedAt[object] = addRound;
+                caches.addedAt[object] = caches.addRound;
                 return true;
             }
 
             void growAdded(analysis::LocId object) const;
 
             void addFieldsOf(analysis::LocId object, analysis::KeyId key, std::vector<analysis::LocId>& out) const;
-            Objects reachableFrom(const Objects& objects) const;
+            ObjectSet reachableFrom(const ObjectSet& objects) const;
 
             // The objects a location may hold
-            const Objects& objectsAt(analysis::LocId l) const;
+            const ObjectSet& objectsAt(analysis::LocId l) const;
 
             // All that is reachable from what a location may hold
-            const Objects& reachableAt(analysis::LocId l) const;
+            const ObjectSet& reachableAt(analysis::LocId l) const;
 
             // The objects a write writes into, and those of every write
-            Objects objectsOf(analysis::LocId write) const;
-            Objects written(const std::vector<analysis::LocId>& writes) const;
+            ObjectSet objectsOf(analysis::LocId write) const;
+            ObjectSet written(const std::vector<analysis::LocId>& writes) const;
 
             void resolveEdges(const std::vector<analysis::Edge>& edges);
             void findRegions();
@@ -328,7 +389,7 @@ namespace pg
             // `writers`: the objects each statement or function writes into, `writerNames` what to call
             // them. The vars found to be consts and the consts found not to be rest on each other: both
             // found again until none is lost
-            void settleConsts(const std::vector<Objects>& writers, const std::unordered_map<const Statement*, size_t>& writerOf,
+            void settleConsts(const std::vector<ObjectSet>& writers, const std::unordered_map<const Statement*, size_t>& writerOf,
                               const std::vector<std::string>& writerNames);
         };
     }
