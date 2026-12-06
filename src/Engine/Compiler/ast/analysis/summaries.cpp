@@ -614,7 +614,7 @@ namespace pg
                         }
                     }
 
-                    // What the globals the body assigns or defines are given
+                    // What the globals the body assigns or defines are given; it also notes the globals it assigns
                     void globalEdges()
                     {
                         for (const auto& [name, value] : body.rebinds)

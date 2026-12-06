@@ -445,7 +445,9 @@ namespace pg
             void findRegions();
 
             // A slot of a table a call makes is written in that table, no table of the program: stored in
-            // one, that is the store's write. A function's writes into what it made itself are dropped
+            // one, that is the store's write. A function's writes into what it made itself are dropped. Only a
+            // site's own slots (depth 1) are known to be its own: anything deeper may be below what that table
+            // holds, unless all it holds on the way was made by the call too
             void dropWritesInOwnTables(Writers& writers) const;
 
             // `writers`: the objects each statement or function writes into, `writerNames` what to call
