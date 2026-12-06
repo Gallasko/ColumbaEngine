@@ -4,6 +4,19 @@
 #include "ECS/entitysystem.h"
 #include "Helpers/scripthost.h"
 
+#include <queue>
+#include <string>
+
+#ifdef PG_MINIMAL_BUILD
+namespace pg
+{
+    namespace exporter
+    {
+        class Steps;
+    }
+}
+#endif
+
 class CompilerApp
 {
 public:
@@ -18,8 +31,14 @@ public:
     void runFile(bool needCompile = true);
 
 private:
-    // True, after printing why, when the --export arguments can't be an export
-    bool exportRefused(bool fromSource);
+    // Why the --export arguments can't be an export; "" when they can, or when none was given
+    std::string exportRefused(bool fromSource) const;
+
+#ifdef PG_MINIMAL_BUILD
+    // --export: the script compiled into a temporary directory, then written as an executable
+    // (exporter::exportProgram). m_exitCode stays 1 unless the executable was written
+    void runExport(pg::VM& vm, const std::queue<pg::Token>& tokens, pg::exporter::Steps& steps);
+#endif
 
     pg::host::Options hostOptions() const;
 

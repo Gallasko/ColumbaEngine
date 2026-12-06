@@ -281,8 +281,12 @@ void CompilerApp::runREPL()
 
     setLoggerSink();
 
-    if (exportRefused(false))
+    if (const auto refusal = exportRefused(false); not refusal.empty())
+    {
+        std::cout << refusal << std::endl;
+        m_exitCode = 1;
         return;
+    }
 
     std::unique_ptr<VM> vm(new VM());
 
@@ -346,65 +350,139 @@ void CompilerApp::runREPL()
     std::cout << "Goodbye!\n";
 }
 
-bool CompilerApp::exportRefused([[maybe_unused]] bool fromSource)
+std::string CompilerApp::exportRefused([[maybe_unused]] bool fromSource) const
 {
     if (exportFile.empty() and not exportWithoutFile)
     {
-        if (tempDir.empty() and not tempWithoutDir and not needVerbose)
-            return false;
-
         // Alone they would do nothing: a run with no trace of the flags given
-        m_exitCode = 1;
-        std::cout << "--temp and --verbose go with --export: PgCompilerBootstrap --export <file> --temp <dir> --verbose script.pg" << std::endl;
-        return true;
-    }
+        if (not tempDir.empty() or tempWithoutDir or needVerbose)
+            return "--temp and --verbose go with --export: PgCompilerBootstrap --export <file> --temp <dir> --verbose script.pg";
 
-    m_exitCode = 1;
+        return "";
+    }
 
 #ifndef PG_MINIMAL_BUILD
     // This VM has the full engine's modules (random, ui...): a script could compile here and fail in the executable
-    std::cout << "--export is PgCompilerBootstrap's: its VM is the one an exported program has" << std::endl;
-    return true;
+    return "--export is PgCompilerBootstrap's: its VM is the one an exported program has";
 #else
     std::error_code ignored;
 
     if (exportWithoutFile)
-        std::cout << "--export needs an output file: PgCompilerBootstrap --export <file> script.pg" << std::endl;
-    else if (fileName.empty())
-        std::cout << "--export needs a script: PgCompilerBootstrap --export <file> script.pg" << std::endl;
-    else if (not fromSource)
-        std::cout << "--export takes a .pg script, not the compiled " << fileName << std::endl;
-    else if (needCompileOnly and typedNativesFile.empty())
-        std::cout << "--export writes an executable: it can't be combined with --compile-only (-c)" << std::endl;
-    else if (not outputFile.empty())
-        std::cout << "--export writes an executable: it can't be combined with --output (-o)" << std::endl;
-    else if (not typedNativesFile.empty())
-        std::cout << "--export writes an executable: it can't be combined with --typed-natives" << std::endl;
-    else if (not std::filesystem::is_regular_file(fileName, ignored) or not std::ifstream(fileName))
-        std::cout << "cannot read " << fileName << std::endl;
-    else if (std::filesystem::exists(exportFile, ignored) and std::filesystem::equivalent(exportFile, fileName, ignored))
-        std::cout << "--export " << exportFile << " is the script: it would be overwritten" << std::endl;
-    else if (auto parent = std::filesystem::path(exportFile).parent_path(); not parent.empty() and not std::filesystem::is_directory(parent, ignored))
-        std::cout << "--export " << exportFile << ": the directory " << parent.string() << " does not exist" << std::endl;
-    else if (tempWithoutDir)
-        std::cout << "--temp needs a directory: PgCompilerBootstrap --export <file> --temp <dir> script.pg" << std::endl;
-    else if (auto reason = tempDir.empty() ? std::string() : exporter::tempDirRefusal(tempDir); not reason.empty())
-        std::cout << reason << std::endl;
-    else
-    {
-        // Last: the libraries must be the ones this executable was linked with (the headers the payload
-        // reads are checked once it is compiled)
-        const auto stale = exporter::staleReason();
+        return "--export needs an output file: PgCompilerBootstrap --export <file> script.pg";
 
-        if (stale.empty())
-            return false;
+    if (fileName.empty())
+        return "--export needs a script: PgCompilerBootstrap --export <file> script.pg";
 
-        std::cout << stale << std::endl;
-    }
+    if (not fromSource)
+        return "--export takes a .pg script, not the compiled " + fileName;
 
-    return true;
+    if (needCompileOnly and typedNativesFile.empty())
+        return "--export writes an executable: it can't be combined with --compile-only (-c)";
+
+    if (not outputFile.empty())
+        return "--export writes an executable: it can't be combined with --output (-o)";
+
+    if (not typedNativesFile.empty())
+        return "--export writes an executable: it can't be combined with --typed-natives";
+
+    if (not std::filesystem::is_regular_file(fileName, ignored) or not std::ifstream(fileName))
+        return "cannot read " + fileName;
+
+    if (std::filesystem::exists(exportFile, ignored) and std::filesystem::equivalent(exportFile, fileName, ignored))
+        return "--export " + exportFile + " is the script: it would be overwritten";
+
+    if (auto parent = std::filesystem::path(exportFile).parent_path(); not parent.empty() and not std::filesystem::is_directory(parent, ignored))
+        return "--export " + exportFile + ": the directory " + parent.string() + " does not exist";
+
+    if (tempWithoutDir)
+        return "--temp needs a directory: PgCompilerBootstrap --export <file> --temp <dir> script.pg";
+
+    if (auto reason = tempDir.empty() ? std::string() : exporter::tempDirRefusal(tempDir); not reason.empty())
+        return reason;
+
+    // Last: the libraries must be the ones this executable was linked with (the headers the payload
+    // reads are checked once it is compiled)
+    return exporter::staleReason();
 #endif
 }
+
+#ifdef PG_MINIMAL_BUILD
+void CompilerApp::runExport(VM& vm, const std::queue<Token>& tokens, exporter::Steps& steps)
+{
+    // --temp: the user's directory, kept whatever happens
+    const bool keepDir = not tempDir.empty();
+
+    steps.done("read " + fileName + ", " + std::to_string(tokens.size()) + " tokens");
+
+    std::filesystem::path dir;
+
+    try
+    {
+        if (keepDir)
+        {
+            dir = tempDir;
+            exporter::prepareTempDir(dir);
+        }
+        else
+            dir = exporter::makeTempDir();
+    }
+    catch (const std::exception& e)
+    {
+        std::cout << "Export failed: no temporary directory (" << e.what() << ")" << std::endl;
+        return;
+    }
+
+    try
+    {
+        const auto program = dir / "program.pgc";
+
+        const InterpretResult result = vm.interpret(tokens, true, program.string());
+
+        if (result == InterpretResult::COMPILE_ERROR)
+        {
+            if (not keepDir)
+                std::filesystem::remove_all(dir);
+
+            host::report(vm, result);
+            return;
+        }
+
+        std::error_code noFile;
+        const auto size = std::filesystem::file_size(program, noFile);
+
+        steps.done("compiled at O" + std::to_string(static_cast<int>(optimizationLevel)) + " into " + program.string() + ", "
+                   + std::to_string(noFile ? 0 : size) + " bytes");
+
+        writeTypedNatives(vm, (dir / "natives.sz").string());
+
+        // Which natives get C++ and which stay bytecode, by name
+        std::string compiled, interpreted;
+
+        for (const auto& outcome : vm.nativeOutcomes)
+        {
+            auto& names = outcome.compiled() ? compiled : interpreted;
+            names += (names.empty() ? "" : ", ") + outcome.name;
+        }
+
+        steps.done("wrote the typed natives into " + (dir / "natives.sz").string() + ": " +
+            (vm.nativeOutcomes.empty() ? "no native fun" : "C++ for " + (compiled.empty() ? "none" : compiled) +
+            (interpreted.empty() ? "" : ", interpreted: " + interpreted)));
+
+        m_exitCode = exporter::exportProgram({fileName, exportFile, optimizationLevel, dir, vm.nativeOutcomes,
+                                              vm.modulesFromBytecode, keepDir, &steps});
+    }
+    catch (const std::exception& e)
+    {
+        // Nothing leaves the temporary directory unnamed: a throw before the exporter took it over removes it
+        std::error_code ignored;
+
+        if (not keepDir)
+            std::filesystem::remove_all(dir, ignored);
+        std::cout << "Export failed: " << e.what() << std::endl;
+        m_exitCode = 1;
+    }
+}
+#endif
 
 void CompilerApp::runFile(bool needCompile)
 {
@@ -412,8 +490,16 @@ void CompilerApp::runFile(bool needCompile)
 
     setLoggerSink();
 
-    if (exportRefused(needCompile))
+    if (const auto refusal = exportRefused(needCompile); not refusal.empty())
+    {
+        std::cout << refusal << std::endl;
+        m_exitCode = 1;
         return;
+    }
+
+    // An export exits 1 until it wrote its executable
+    if (not exportFile.empty())
+        m_exitCode = 1;
 
     EntitySystem ecs;
 
@@ -474,81 +560,7 @@ void CompilerApp::runFile(bool needCompile)
 #ifdef PG_MINIMAL_BUILD
         if (not exportFile.empty())
         {
-            m_exitCode = 1;
-
-            // --temp: the user's directory, kept whatever happens
-            const bool keepDir = not tempDir.empty();
-
-            steps.done("read " + fileName + ", " + std::to_string(tokens.size()) + " tokens");
-
-            std::filesystem::path dir;
-
-            try
-            {
-                if (keepDir)
-                {
-                    dir = tempDir;
-                    exporter::prepareTempDir(dir);
-                }
-                else
-                    dir = exporter::makeTempDir();
-            }
-            catch (const std::exception& e)
-            {
-                std::cout << "Export failed: no temporary directory (" << e.what() << ")" << std::endl;
-                return;
-            }
-
-            try
-            {
-                const auto program = dir / "program.pgc";
-
-                result = vm->interpret(tokens, true, program.string());
-
-                if (result == InterpretResult::COMPILE_ERROR)
-                {
-                    if (not keepDir)
-                        std::filesystem::remove_all(dir);
-
-                    host::report(*vm, result);
-                    return;
-                }
-
-                std::error_code noFile;
-                const auto size = std::filesystem::file_size(program, noFile);
-
-                steps.done("compiled at O" + std::to_string(static_cast<int>(optimizationLevel)) + " into " + program.string() + ", "
-                           + std::to_string(noFile ? 0 : size) + " bytes");
-
-                writeTypedNatives(*vm, (dir / "natives.sz").string());
-
-                // Which natives get C++ and which stay bytecode, by name
-                std::string compiled, interpreted;
-
-                for (const auto& outcome : vm->nativeOutcomes)
-                {
-                    auto& names = outcome.compiled() ? compiled : interpreted;
-                    names += (names.empty() ? "" : ", ") + outcome.name;
-                }
-
-                steps.done("wrote the typed natives into " + (dir / "natives.sz").string() + ": " +
-                    (vm->nativeOutcomes.empty() ? "no native fun" : "C++ for " + (compiled.empty() ? "none" : compiled) +
-                    (interpreted.empty() ? "" : ", interpreted: " + interpreted)));
-
-                m_exitCode = exporter::exportProgram({fileName, exportFile, optimizationLevel, dir, vm->nativeOutcomes,
-                                                      vm->modulesFromBytecode, keepDir, &steps});
-            }
-            catch (const std::exception& e)
-            {
-                // Nothing leaves the temporary directory unnamed: a throw before the exporter took it over removes it
-                std::error_code ignored;
-
-                if (not keepDir)
-                    std::filesystem::remove_all(dir, ignored);
-                std::cout << "Export failed: " << e.what() << std::endl;
-                m_exitCode = 1;
-            }
-
+            runExport(*vm, tokens, steps);
             return;
         }
 #endif
