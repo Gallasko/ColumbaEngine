@@ -495,7 +495,7 @@ namespace pg
                     //   foreign                   true (not followed)      true
                     //   readsUnfollowedEntries    skipped (reads unknown)  true
                     //   ownLevels                 stops the count          stops the count
-                    //
+
                     // A list or table that is, at some level, not only sites of this function that never
                     // escaped: an element type no site holds (a specifier's, a parameter's, a native's
                     // word), so what is written into it elsewhere is not followed
