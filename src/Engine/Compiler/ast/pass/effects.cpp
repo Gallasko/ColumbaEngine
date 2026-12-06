@@ -1335,21 +1335,16 @@ namespace pg
             return found;
         }
 
-        bool ProgramEffects::analyze(const std::vector<std::vector<StatementPtr>>& files, const FileImports& imports,
-                                     const std::vector<std::string>& fileOrigins, const NativeFacts& nativeFacts)
+        bool ProgramEffects::refuse(std::string why)
         {
-            *this = ProgramEffects();
+            decisions.usable = false;
+            decisions.refused = std::move(why);
+            LOG_INFO(DOM, "Not analyzed: " << decisions.refused);
+            return false;
+        }
 
-            bodies.origins = fileOrigins;
-            natives = nativeFacts;
-
-            // What the top levels define
-            std::map<std::string, int> functions;
-            ClassModel classes;
-            bool hiddenCode = false;
-            bool classBelow = false;
-            bool returnsEarly = false;
-
+        void ProgramEffects::collectDefinitions(const std::vector<std::vector<StatementPtr>>& files, TopLevels& found)
+        {
             for (const auto& file : files)
             {
                 bodies.programFiles.emplace_back();
@@ -1360,9 +1355,9 @@ namespace pg
                         continue;
 
                     bodies.programFiles.back().push_back(s);
-                    returnsEarly = returnsEarly or holdsStatement(s, AstKind::ReturnStatement, false);
-                    classBelow = classBelow or definesClassBelow(s);
-                    hiddenCode = hiddenCode or namesMetamethod(s);
+                    found.returnsEarly = found.returnsEarly or holdsStatement(s, AstKind::ReturnStatement, false);
+                    found.classBelow = found.classBelow or definesClassBelow(s);
+                    found.hiddenCode = found.hiddenCode or namesMetamethod(s);
 
                     if (s->kind() == AstKind::VariableStatement)
                     {
@@ -1378,7 +1373,7 @@ namespace pg
                     {
                         const std::string& name = std::static_pointer_cast<FunctionStatement>(s)->name.text;
                         ++defs.defined[name];
-                        ++functions[name];
+                        ++found.functions[name];
                     }
                     else if (s->kind() == AstKind::ClassStatement)
                     {
@@ -1386,7 +1381,7 @@ namespace pg
                         const std::string& className = c->name.text;
 
                         ++defs.defined[className];
-                        classes.classes.insert(className);
+                        found.classes.classes.insert(className);
 
                         for (auto methods = c->methods; not methods.empty(); methods.pop())
                         {
@@ -1394,61 +1389,50 @@ namespace pg
                             const std::string function = ClassModel::functionOf(className, method);
 
                             if (method == "init")
-                                classes.withInit.insert(className);
+                                found.classes.withInit.insert(className);
 
-                            classes.methods[method].push_back(function);
+                            found.classes.methods[method].push_back(function);
                             ++defs.defined[function];
-                            ++functions[function];
+                            ++found.functions[function];
                         }
                     }
                 }
             }
+        }
 
+        std::string ProgramEffects::refusalBeforeBodies(const TopLevels& found) const
+        {
             // Code runs behind a field read or a loop, which the IR does not show
-            if (hiddenCode)
+            if (found.hiddenCode)
+                return "a metamethod runs behind what the code shows";
+
+            if (found.classBelow)
+                return "a class is defined below the top level";
+
+            if (not found.classes.classes.empty())
             {
-                decisions.refused = "a metamethod runs behind what the code shows";
-                LOG_INFO(DOM, "Not analyzed: " << decisions.refused);
-                return false;
+                const std::string why = whyNotFollowed(bodies.programFiles, found.classes, found.functions);
+
+                if (not why.empty())
+                    return why;
             }
 
-            if (classBelow)
-                decisions.refused = "a class is defined below the top level";
-            else if (not classes.classes.empty())
-                decisions.refused = whyNotFollowed(bodies.programFiles, classes, functions);
-
-            for (const auto& name : classes.classes)
+            for (const auto& name : found.classes.classes)
             {
-                if (decisions.refused.empty() and defs.defined[name] != 1)
-                    decisions.refused = "a class is defined twice: `" + name + "`";
-            }
-
-            if (not decisions.refused.empty())
-            {
-                LOG_INFO(DOM, "Not analyzed: " << decisions.refused);
-                return false;
+                if (definitions(name) != 1)
+                    return "a class is defined twice: `" + name + "`";
             }
 
             // What runs after it depends on what the bodies do not show
-            if (returnsEarly)
-            {
-                decisions.refused = "a return at the top level decides what runs after it";
-                LOG_INFO(DOM, "Not analyzed: " << decisions.refused);
-                return false;
-            }
+            if (found.returnsEarly)
+                return "a return at the top level decides what runs after it";
 
-            decisions.usable = true;
+            return "";
+        }
 
-            findRunOrder(imports);
-
-            auto notDefined = [this](const std::string& name) { return isNotDefined(name); };
-            auto isDefined = [this](const std::string& name) { return not isNotDefined(name); };
-
-            // Every body and every statement: what they assign decides which functions are followed
-            std::vector<std::pair<std::string, BodyIR>> functionBodies;
-
-            // The program's typed top-level vars: an assignment to one converts what it is given
-            TypedNames typedGlobals;
+        TypedNames ProgramEffects::typedGlobals() const
+        {
+            TypedNames out;
 
             for (const auto& file : bodies.programFiles)
             {
@@ -1460,55 +1444,197 @@ namespace pg
                     const auto variable = std::static_pointer_cast<VariableStatement>(s);
 
                     if (variable->type)
-                        typedGlobals[variable->name.text] = variable->type;
+                        out[variable->name.text] = variable->type;
                 }
             }
 
-            auto buildBodies = [&]()
+            return out;
+        }
+
+        void ProgramEffects::buildBodies(const ClassModel& classes, const TypedNames& typed, std::vector<std::pair<std::string, BodyIR>>& functionBodies)
+        {
+            functionBodies.clear();
+            bodies.statementBodies.clear();
+
+            auto notDefined = [this](const std::string& name) { return isNotDefined(name); };
+
+            auto noteRebinds = [this](const BodyIR& body)
             {
-                functionBodies.clear();
-                bodies.statementBodies.clear();
+                for (const auto& [name, value] : body.rebinds)
+                    defs.rebinds.insert(name);
+            };
 
-                auto noteRebinds = [this](const BodyIR& body)
+            for (const auto& file : bodies.programFiles)
+            {
+                for (const auto& s : file)
                 {
-                    for (const auto& [name, value] : body.rebinds)
-                        defs.rebinds.insert(name);
-                };
-
-                for (const auto& file : bodies.programFiles)
-                {
-                    for (const auto& s : file)
+                    if (s->kind() == AstKind::FunctionStatement)
                     {
-                        if (s->kind() == AstKind::FunctionStatement)
-                        {
-                            auto f = std::static_pointer_cast<FunctionStatement>(s);
-                            functionBodies.emplace_back(f->name.text, buildFunction(*f, locs, notDefined, natives, &classes, &typedGlobals));
-                            noteRebinds(functionBodies.back().second);
-                        }
-                        else if (s->kind() != AstKind::ImportStatement)
-                        {
-                            if (s->kind() == AstKind::ClassStatement)
-                            {
-                                auto c = std::static_pointer_cast<ClassStatement>(s);
-
-                                for (auto methods = c->methods; not methods.empty(); methods.pop())
-                                {
-                                    const auto& m = methods.front();
-
-                                    functionBodies.emplace_back(ClassModel::functionOf(c->name.text, m->name.text),
-                                                                buildMethod(*m, locs, notDefined, natives, &classes, &typedGlobals));
-                                    noteRebinds(functionBodies.back().second);
-                                }
-                            }
-
-                            bodies.statementBodies.emplace_back(s.get(), buildTopLevel(s, locs, notDefined, natives, &classes, &typedGlobals));
-                            noteRebinds(bodies.statementBodies.back().second);
-                        }
+                        auto f = std::static_pointer_cast<FunctionStatement>(s);
+                        functionBodies.emplace_back(f->name.text, buildFunction(*f, locs, notDefined, natives, &classes, &typed));
+                        noteRebinds(functionBodies.back().second);
                     }
+                    else if (s->kind() != AstKind::ImportStatement)
+                    {
+                        if (s->kind() == AstKind::ClassStatement)
+                        {
+                            auto c = std::static_pointer_cast<ClassStatement>(s);
+
+                            for (auto methods = c->methods; not methods.empty(); methods.pop())
+                            {
+                                const auto& m = methods.front();
+
+                                functionBodies.emplace_back(ClassModel::functionOf(c->name.text, m->name.text),
+                                                            buildMethod(*m, locs, notDefined, natives, &classes, &typed));
+                                noteRebinds(functionBodies.back().second);
+                            }
+                        }
+
+                        bodies.statementBodies.emplace_back(s.get(), buildTopLevel(s, locs, notDefined, natives, &classes, &typed));
+                        noteRebinds(bodies.statementBodies.back().second);
+                    }
+                }
+            }
+        }
+
+        bool ProgramEffects::refuseReboundClasses(const ClassModel& classes)
+        {
+            for (const auto& name : classes.classes)
+            {
+                if (defs.rebinds.count(name))
+                {
+                    refuse("a class is assigned: `" + name + "`");
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        void ProgramEffects::chooseFollowed(const std::map<std::string, int>& functions, std::vector<std::pair<std::string, BodyIR>>& functionBodies)
+        {
+            for (const auto& [name, count] : functions)
+            {
+                if (count == 1 and definitions(name) == 1 and not defs.rebinds.count(name))
+                    bodies.followed.insert(name);
+            }
+
+            for (auto& [name, body] : functionBodies)
+            {
+                if (bodies.followed.count(name))
+                    bodies.followedBodies.emplace(name, std::move(body));
+                else
+                    bodies.otherBodies.emplace_back(name, std::move(body));
+            }
+        }
+
+        void ProgramEffects::summarize()
+        {
+            auto isFollowed = [this](const std::string& name) { return bodies.followed.count(name) > 0; };
+            auto isDefined = [this](const std::string& name) { return not isNotDefined(name); };
+
+            bodies.summaries = analysis::summarize(bodies.followedBodies, locs, isFollowed, isDefined, natives, decisions.collapsedValues);
+        }
+
+        void ProgramEffects::evaluateStatements(Writers& writers)
+        {
+            for (const auto& [statement, body] : bodies.statementBodies)
+            {
+                Summary summary = evaluate(body);
+
+                writers.writerOf[statement] = writers.ownWrites.size();
+                writers.names.push_back(placeOf(statement, statement->line));
+                writers.ownWrites.emplace_back();
+
+                for (const auto& w : summary.writes)
+                    writers.ownWrites.back().push_back(w.at);
+
+                writers.edges.insert(writers.edges.end(), summary.edges.begin(), summary.edges.end());
+                bodies.topLevel.emplace(statement, std::move(summary));
+            }
+
+            writers.statements = writers.ownWrites.size();
+        }
+
+        void ProgramEffects::evaluateFunctions(Writers& writers)
+        {
+            auto notAParameter = [this](LocId l) { return locs.rootKind(l) != RootKind::Param; };
+
+            auto addFunction = [&](const Summary& summary)
+            {
+                writers.ownWrites.emplace_back();
+                writers.inOwnTables.emplace_back();
+
+                for (const auto& w : summary.writes)
+                {
+                    if (notAParameter(w.at))
+                    {
+                        writers.ownWrites.back().push_back(w.at);
+
+                        if (locs.depth(w.at) > 1 and staysInOwnTables(w.at, summary.edges))
+                            writers.inOwnTables.back().insert(w.at);
+                    }
+                }
+
+                for (const auto& e : summary.edges)
+                {
+                    if (notAParameter(e.at) and notAParameter(e.value))
+                        writers.edges.push_back(e);
                 }
             };
 
-            buildBodies();
+            for (const auto& [name, summary] : bodies.summaries)
+            {
+                addFunction(summary);
+                writers.names.push_back("function `" + name + "`");
+            }
+
+            for (const auto& [name, body] : bodies.otherBodies)
+            {
+                addFunction(evaluate(body));
+                writers.names.push_back("function `" + name + "`");
+            }
+        }
+
+        void ProgramEffects::dropWritesInOwnTables(Writers& writers) const
+        {
+            for (size_t i = writers.statements; i < writers.ownWrites.size(); ++i)
+            {
+                auto& writes = writers.ownWrites[i];
+                const auto& own = writers.inOwnTables[i - writers.statements];
+
+                writes.erase(std::remove_if(writes.begin(), writes.end(), [this, &own](LocId w)
+                {
+                    return locs.rootKind(w) == RootKind::Site and (locs.depth(w) == 1 or own.count(w)) and not reachesAll(w);
+                }), writes.end());
+            }
+        }
+
+        bool ProgramEffects::analyze(const std::vector<std::vector<StatementPtr>>& files, const FileImports& imports,
+                                     const std::vector<std::string>& fileOrigins, const NativeFacts& nativeFacts)
+        {
+            *this = ProgramEffects();
+
+            bodies.origins = fileOrigins;
+            natives = nativeFacts;
+
+            TopLevels found;
+            collectDefinitions(files, found);
+
+            const std::string why = refusalBeforeBodies(found);
+
+            if (not why.empty())
+                return refuse(why);
+
+            decisions.usable = true;
+
+            findRunOrder(imports);
+
+            // Every body and every statement: what they assign decides which functions are followed
+            const TypedNames typed = typedGlobals();
+            std::vector<std::pair<std::string, BodyIR>> functionBodies;
+
+            buildBodies(found.classes, typed, functionBodies);
 
             // A native the program assigns is what it is given: a name of the program. The bodies are
             // read again for it, which assigns nothing new
@@ -1524,133 +1650,37 @@ namespace pg
             }
 
             if (nativeRebound)
-                buildBodies();
+                buildBodies(found.classes, typed, functionBodies);
 
-            // A name that may hold something else is no class a call can tell
-            for (const auto& name : classes.classes)
-            {
-                if (defs.rebinds.count(name))
-                {
-                    decisions.usable = false;
-                    decisions.refused = "a class is assigned: `" + name + "`";
-                    LOG_INFO(DOM, "Not analyzed: " << decisions.refused);
-                    return false;
-                }
-            }
+            if (refuseReboundClasses(found.classes))
+                return false;
 
             for (const auto& [name, count] : defs.defined)
                 defs.definedRoots.insert(locs.global(name));
 
-            // Defined once, as a function, and never assigned: what a call of it runs is known
-            for (const auto& [name, count] : functions)
-            {
-                if (count == 1 and definitions(name) == 1 and not defs.rebinds.count(name))
-                    bodies.followed.insert(name);
-            }
+            chooseFollowed(found.functions, functionBodies);
 
-            for (auto& [name, body] : functionBodies)
-            {
-                if (bodies.followed.count(name))
-                    bodies.followedBodies.emplace(name, std::move(body));
-                else
-                    bodies.otherBodies.emplace_back(name, std::move(body));
-            }
-
+            // bodyOf finds a statement's body from here on: a program refused gives none
             for (size_t i = 0; i < bodies.statementBodies.size(); ++i)
                 bodies.statementBodyAt[bodies.statementBodies[i].first] = i;
 
-            auto isFollowed = [this](const std::string& name) { return bodies.followed.count(name) > 0; };
+            summarize();
 
-            bodies.summaries = summarize(bodies.followedBodies, locs, isFollowed, isDefined, natives, decisions.collapsedValues);
+            Writers writers;
+            evaluateStatements(writers);
+            evaluateFunctions(writers);
 
-            // Who writes what, each with the edges it adds: the statements, and every function (a host
-            // may call one by name, or a statement read as anything may), but for what it does to its
-            // parameters, which is only known at a call
-            std::vector<std::vector<LocId>> ownWrites;
-            std::unordered_map<const Statement*, size_t> writerOf;
-            std::vector<Edge> edges;
-            std::vector<std::string> writerNames;
-
-            auto notAParameter = [this](LocId l) { return locs.rootKind(l) != RootKind::Param; };
-
-            for (const auto& [statement, body] : bodies.statementBodies)
-            {
-                Summary summary = evaluate(body);
-
-                writerOf[statement] = ownWrites.size();
-                writerNames.push_back(placeOf(statement, statement->line));
-                ownWrites.emplace_back();
-
-                for (const auto& w : summary.writes)
-                    ownWrites.back().push_back(w.at);
-
-                edges.insert(edges.end(), summary.edges.begin(), summary.edges.end());
-                bodies.topLevel.emplace(statement, std::move(summary));
-            }
-
-            const size_t statementsWriting = ownWrites.size();
-
-            // By function: the writes that stay in what it made
-            std::vector<std::set<LocId>> inOwnTables;
-
-            auto addFunction = [&](const Summary& summary)
-            {
-                ownWrites.emplace_back();
-                inOwnTables.emplace_back();
-
-                for (const auto& w : summary.writes)
-                {
-                    if (notAParameter(w.at))
-                    {
-                        ownWrites.back().push_back(w.at);
-
-                        if (locs.depth(w.at) > 1 and staysInOwnTables(w.at, summary.edges))
-                            inOwnTables.back().insert(w.at);
-                    }
-                }
-
-                for (const auto& e : summary.edges)
-                {
-                    if (notAParameter(e.at) and notAParameter(e.value))
-                        edges.push_back(e);
-                }
-            };
-
-            for (const auto& [name, summary] : bodies.summaries)
-            {
-                addFunction(summary);
-                writerNames.push_back("function `" + name + "`");
-            }
-
-            for (const auto& [name, body] : bodies.otherBodies)
-            {
-                addFunction(evaluate(body));
-                writerNames.push_back("function `" + name + "`");
-            }
-
-            resolveEdges(edges);
+            resolveEdges(writers.edges);
             findRegions();
 
-            // A slot of a table a call makes is written in that table, no table of the program: stored in
-            // one, that is the store's write. Anything deeper may be below what that table holds, unless
-            // all it holds on the way was made by the call too
-            for (size_t i = statementsWriting; i < ownWrites.size(); ++i)
-            {
-                auto& writes = ownWrites[i];
-                const auto& own = inOwnTables[i - statementsWriting];
+            dropWritesInOwnTables(writers);
 
-                writes.erase(std::remove_if(writes.begin(), writes.end(), [this, &own](LocId w)
-                {
-                    return locs.rootKind(w) == RootKind::Site and (locs.depth(w) == 1 or own.count(w)) and not reachesAll(w);
-                }), writes.end());
-            }
+            std::vector<ObjectSet> writtenBy;
 
-            std::vector<ObjectSet> writers;
+            for (const auto& writes : writers.ownWrites)
+                writtenBy.push_back(written(writes));
 
-            for (const auto& writes : ownWrites)
-                writers.push_back(written(writes));
-
-            settleConsts(writers, writerOf, writerNames);
+            settleConsts(writtenBy, writers.writerOf, writers.names);
 
             return true;
         }

@@ -357,10 +357,88 @@ namespace pg
             ObjectSet objectsOf(analysis::LocId write) const;
             ObjectSet written(const std::vector<analysis::LocId>& writes) const;
 
+            // What collectDefinitions reads off the top levels besides `defs`: the functions and the
+            // classes, and what refuses the program before a body is built
+            struct TopLevels
+            {
+                std::map<std::string, int> functions;  // Methods included: how many times each is defined
+                analysis::ClassModel classes;
+                bool hiddenCode = false;               // A metamethod is named
+                bool classBelow = false;               // A class is defined below the top level
+                bool returnsEarly = false;             // A top-level statement holds a return
+            };
+
+            // Who writes what, each with the edges it adds: the top-level statements first, then every
+            // function
+            struct Writers
+            {
+                std::vector<std::vector<analysis::LocId>> ownWrites;    // By writer
+                std::vector<std::string> names;                         // By writer: what to call it
+                std::unordered_map<const Statement*, size_t> writerOf;  // A statement's writer
+                std::vector<analysis::Edge> edges;
+                size_t statements = 0;                                  // How many writers are statements
+                std::vector<std::set<analysis::LocId>> inOwnTables;     // By function: the writes that stay in what it made
+            };
+
+            // Gives the analysis up for `why`: nothing it found may be used. False, what analyze returns then
+            bool refuse(std::string why);
+
+            // The phases of analyze, in the order it runs them. A wrong fact comes from one of them: each
+            // one's output can be looked at before the next runs
+
+            // The files' statements, what the top levels define (`defs`), and what `found` says of them
+            void collectDefinitions(const std::vector<std::vector<StatementPtr>>& files, TopLevels& found);
+
+            // Why the program is refused before a body is built, "" when it is not: code runs behind what
+            // the bodies show, a class runs what they do not, or a top-level return decides what runs
+            std::string refusalBeforeBodies(const TopLevels& found) const;
+
+            // Where each statement runs (`bodies.ranAt`, `bodies.definedAt`), and the files that run more
+            // than once (`bodies.runTwice`)
+            void findRunOrder(const FileImports& imports);
+
+            // The program's typed top-level vars: an assignment to one converts what it is given
+            analysis::TypedNames typedGlobals() const;
+
+            // The IR of every function, method and top-level statement but an import, and the globals they
+            // assign (`defs.rebinds`). The functions' and methods' go to `functionBodies`
+            void buildBodies(const analysis::ClassModel& classes, const analysis::TypedNames& typed,
+                             std::vector<std::pair<std::string, analysis::BodyIR>>& functionBodies);
+
+            // A name that may hold something else is no class a call can tell: refuses the program when it
+            // assigns one of its classes. True when it did
+            bool refuseReboundClasses(const analysis::ClassModel& classes);
+
+            // The functions followed: defined once, as a function, and never assigned, so what a call of
+            // one runs is known. Their bodies go to `bodies.followedBodies`, the others' to `bodies.otherBodies`
+            void chooseFollowed(const std::map<std::string, int>& functions,
+                                std::vector<std::pair<std::string, analysis::BodyIR>>& functionBodies);
+
+            // The summary of every function followed (`bodies.summaries`), callees before their callers
+            void summarize();
+
+            // The summary of every top-level statement (`bodies.topLevel`), a writer each
+            void evaluateStatements(Writers& writers);
+
+            // Every function as a writer: a host may call one by name, or a statement read as anything may.
+            // What it does to its parameters is left out, it is only known at a call
+            void evaluateFunctions(Writers& writers);
+
+            // The heap: each edge held at every object its location may name
             void resolveEdges(const std::vector<analysis::Edge>& edges);
+
+            // What each global may reach (`heap.regions`, `heap.reachedBy`)
             void findRegions();
 
-            void findRunOrder(const FileImports& imports);
+            // A slot of a table a call makes is written in that table, no table of the program: stored in
+            // one, that is the store's write. A function's writes into what it made itself are dropped
+            void dropWritesInOwnTables(Writers& writers) const;
+
+            // `writers`: the objects each statement or function writes into, `writerNames` what to call
+            // them. The vars found to be consts and the consts found not to be rest on each other: both
+            // found again until none is lost
+            void settleConsts(const std::vector<ObjectSet>& writers, const std::unordered_map<const Statement*, size_t>& writerOf,
+                              const std::vector<std::string>& writerNames);
 
             // The walk of a file with what the program knows now
             std::vector<Join> walkFile(size_t file) const;
@@ -385,12 +463,6 @@ namespace pg
             // none is, all the way down: a const's word is not taken. `making`: its statements, by name
             std::string madeOfChange(const std::string& name, const std::map<std::string, std::vector<StatementPtr>>& making,
                                      std::set<std::string>& seen) const;
-
-            // `writers`: the objects each statement or function writes into, `writerNames` what to call
-            // them. The vars found to be consts and the consts found not to be rest on each other: both
-            // found again until none is lost
-            void settleConsts(const std::vector<ObjectSet>& writers, const std::unordered_map<const Statement*, size_t>& writerOf,
-                              const std::vector<std::string>& writerNames);
         };
     }
 }
