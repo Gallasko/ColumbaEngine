@@ -176,7 +176,7 @@ namespace pg
             auto isFollowed = [this](const std::string& name) { return bodies.followed.count(name) > 0; };
             auto isDefined = [this](const std::string& name) { return not isNotDefined(name); };
 
-            Evaluator evaluator(caches.locs, bodies.summaries, isFollowed, isDefined, natives);
+            Evaluator evaluator(locs, bodies.summaries, isFollowed, isDefined, natives);
             Summary out = evaluator.evaluate(body);
             decisions.collapsedValues += evaluator.collapsed();
             return out;
@@ -226,7 +226,7 @@ namespace pg
             // Not one of the program's: it may do anything
             Summary anything;
             anything.unknown = true;
-            anything.writes.push_back(Write{caches.locs.unknown(), {}});
+            anything.writes.push_back(Write{locs.unknown(), {}});
             return anything;
         }
 
@@ -245,8 +245,8 @@ namespace pg
 
         bool ProgramEffects::isInput(LocId l) const
         {
-            const LocId root = caches.locs.rootOf(l);
-            return caches.locs.rootKind(root) == RootKind::Input or (caches.locs.rootKind(root) == RootKind::Global and defs.definedRoots.count(root) == 0);
+            const LocId root = locs.rootOf(l);
+            return locs.rootKind(root) == RootKind::Input or (locs.rootKind(root) == RootKind::Global and defs.definedRoots.count(root) == 0);
         }
 
         void ProgramEffects::findHolders(const std::vector<Edge>& edges)
@@ -255,13 +255,13 @@ namespace pg
 
             for (const auto& e : edges)
             {
-                if (caches.locs.rootKind(e.value) == RootKind::Site and caches.locs.depth(e.value) == 0)
+                if (locs.rootKind(e.value) == RootKind::Site and locs.depth(e.value) == 0)
                     storedAt[e.value].insert(e.at);
             }
 
             for (const auto& [site, places] : storedAt)
             {
-                if (places.size() == 1 and caches.locs.rootKind(*places.begin()) != RootKind::Unknown and caches.locs.rootKind(*places.begin()) != RootKind::Param)
+                if (places.size() == 1 and locs.rootKind(*places.begin()) != RootKind::Unknown and locs.rootKind(*places.begin()) != RootKind::Param)
                     heap.holderOf[site] = *places.begin();
             }
 
@@ -273,7 +273,7 @@ namespace pg
 
                 for (auto holder = heap.holderOf.find(root); holder != heap.holderOf.end(); holder = heap.holderOf.find(root))
                 {
-                    root = caches.locs.rootOf(holder->second);
+                    root = locs.rootOf(holder->second);
 
                     if (not seen.insert(root).second)
                     {
@@ -298,7 +298,7 @@ namespace pg
             for (auto holder = heap.holderOf.find(root); holder != heap.holderOf.end(); holder = heap.holderOf.find(root))
             {
                 ups.push_back(holder->second);
-                root = caches.locs.rootOf(holder->second);
+                root = locs.rootOf(holder->second);
             }
 
             LocId named = root;
@@ -307,11 +307,11 @@ namespace pg
             {
                 std::vector<LocId> path;
 
-                for (LocId at = *up; caches.locs.depth(at) > 0; at = caches.locs.parent(at))
+                for (LocId at = *up; locs.depth(at) > 0; at = locs.parent(at))
                     path.push_back(at);
 
                 for (auto at = path.rbegin(); at != path.rend(); ++at)
-                    named = caches.locs.child(named, caches.locs.isIndexKey(caches.locs.keyOf(*at)) ? Locations::AnyKey : caches.locs.keyOf(*at));
+                    named = locs.child(named, locs.isIndexKey(locs.keyOf(*at)) ? Locations::AnyKey : locs.keyOf(*at));
             }
 
             return caches.namedObjects[site] = named;
@@ -319,7 +319,7 @@ namespace pg
 
         bool ProgramEffects::reachesAll(LocId l) const
         {
-            return caches.locs.deep(l) or heap.reachingAll.count(l) > 0;
+            return locs.deep(l) or heap.reachingAll.count(l) > 0;
         }
 
         void ProgramEffects::growAdded(LocId object) const
@@ -336,7 +336,7 @@ namespace pg
             };
 
             // Nothing is known of what is inside these
-            if (caches.locs.rootKind(object) == RootKind::Unknown or isInput(object))
+            if (locs.rootKind(object) == RootKind::Unknown or isInput(object))
                 add(object);
 
             auto fields = heap.fields.find(object);
@@ -407,13 +407,13 @@ namespace pg
 
             ObjectSet out;
 
-            if (caches.locs.depth(l) == 0)
+            if (locs.depth(l) == 0)
             {
                 // A global is an object of its own besides what it holds: what it is given and what
                 // is stored in it when nothing shows it holds a table
-                if (caches.locs.rootKind(l) == RootKind::Site)
+                if (locs.rootKind(l) == RootKind::Site)
                     out.insert(objectNamed(l));
-                else if (caches.locs.rootKind(l) != RootKind::Param)
+                else if (locs.rootKind(l) != RootKind::Param)
                     out.insert(l);
 
                 auto held = heap.holds.find(l);
@@ -423,8 +423,8 @@ namespace pg
             }
             else
             {
-                const ObjectSet& parents = objectsAt(caches.locs.parent(l));
-                const KeyId key = caches.locs.isParamKey(caches.locs.keyOf(l)) ? Locations::AnyKey : caches.locs.keyOf(l);
+                const ObjectSet& parents = objectsAt(locs.parent(l));
+                const KeyId key = locs.isParamKey(locs.keyOf(l)) ? Locations::AnyKey : locs.keyOf(l);
 
                 // Many locations are the same field of the same objects
                 auto [memoField, added] = caches.fieldOfSet.try_emplace({parents, key});
@@ -443,7 +443,7 @@ namespace pg
                 out = memoField->second;
                 out.insert(heap.anywhere);
 
-                if (caches.locs.deep(l))
+                if (locs.deep(l))
                     out = reachableFrom(out);
             }
 
@@ -462,14 +462,14 @@ namespace pg
 
         ObjectSet ProgramEffects::objectsOf(LocId write) const
         {
-            if (caches.locs.depth(write) == 0)
+            if (locs.depth(write) == 0)
                 return {write};
 
-            ObjectSet objects = reachesAll(write) ? reachableAt(caches.locs.parent(write)) : objectsAt(caches.locs.parent(write));
+            ObjectSet objects = reachesAll(write) ? reachableAt(locs.parent(write)) : objectsAt(locs.parent(write));
 
             // A slot of no object known: of a parameter, or of a value no table is seen in
             if (objects.empty())
-                objects.insert(caches.locs.rootOf(write));
+                objects.insert(locs.rootOf(write));
 
             return objects;
         }
@@ -592,10 +592,10 @@ namespace pg
             // together through every summary. It stands for all that is reachable, a store for one slot
             for (const auto& e : edges)
             {
-                if (caches.locs.depth(e.at) == 0 or caches.locs.keyOf(e.at) != Locations::AnyKey or caches.locs.rootKind(e.value) == RootKind::Unknown)
+                if (locs.depth(e.at) == 0 or locs.keyOf(e.at) != Locations::AnyKey or locs.rootKind(e.value) == RootKind::Unknown)
                     continue;
 
-                const LocId inside = caches.locs.child(e.value, Locations::AnyKey);
+                const LocId inside = locs.child(e.value, Locations::AnyKey);
 
                 if (inside != e.value and seen.count(packPair(e.at, inside)))
                     heap.reachingAll.insert(e.at);
@@ -610,7 +610,7 @@ namespace pg
                 auto [it, added] = edgeGroupAt.try_emplace(e.at, edgeGroups.size());
 
                 if (added)
-                    edgeGroups.push_back({e.at, caches.locs.depth(e.at) > 0 and reachesAll(e.at), {}, 0});
+                    edgeGroups.push_back({e.at, locs.depth(e.at) > 0 and reachesAll(e.at), {}, 0});
 
                 edgeGroups[it->second].values.push_back(e.value);
             }
@@ -640,10 +640,10 @@ namespace pg
                     for (auto value : group.values)
                         read += given(value).size();
 
-                    const bool slot = caches.locs.depth(at) > 0 and caches.locs.rootKind(at) != RootKind::Unknown;
+                    const bool slot = locs.depth(at) > 0 and locs.rootKind(at) != RootKind::Unknown;
 
                     if (slot)
-                        read += all ? reachableAt(caches.locs.parent(at)).size() : objectsAt(caches.locs.parent(at)).size();
+                        read += all ? reachableAt(locs.parent(at)).size() : objectsAt(locs.parent(at)).size();
 
                     if (read == group.read)
                         continue;
@@ -671,24 +671,24 @@ namespace pg
                     if (values.empty())
                         continue;
 
-                    if (caches.locs.rootKind(at) == RootKind::Unknown)
+                    if (locs.rootKind(at) == RootKind::Unknown)
                         grew = heap.anywhere.insert(values) or grew;
-                    else if (caches.locs.depth(at) == 0)
+                    else if (locs.depth(at) == 0)
                         grew = heap.holds[at].insert(values) or grew;
                     else
                     {
-                        const ObjectSet& parents = objectsAt(caches.locs.parent(at));
+                        const ObjectSet& parents = objectsAt(locs.parent(at));
 
                         // A field named by a parameter may be any field
-                        const KeyId key = all or caches.locs.isParamKey(caches.locs.keyOf(at)) ? Locations::AnyKey : caches.locs.keyOf(at);
+                        const KeyId key = all or locs.isParamKey(locs.keyOf(at)) ? Locations::AnyKey : locs.keyOf(at);
 
                         // No object known: it is in the global the path starts from
-                        const ObjectSet root = parents.empty() ? ObjectSet{caches.locs.rootOf(at)} : ObjectSet();
-                        const ObjectSet& held = parents.empty() ? root : all ? reachableAt(caches.locs.parent(at)) : parents;
+                        const ObjectSet root = parents.empty() ? ObjectSet{locs.rootOf(at)} : ObjectSet();
+                        const ObjectSet& held = parents.empty() ? root : all ? reachableAt(locs.parent(at)) : parents;
 
                         for (auto o : held)
                         {
-                            if (caches.locs.rootKind(o) == RootKind::Unknown)
+                            if (locs.rootKind(o) == RootKind::Unknown)
                                 grew = heap.anywhere.insert(values) or grew;
                             else if (heap.fields[o][key].insert(values))
                             {
@@ -711,8 +711,8 @@ namespace pg
 
             for (const auto& [object, fields] : heap.fields)
             {
-                if (caches.locs.rootKind(object) == RootKind::Global)
-                    globals.insert(caches.locs.nameOfRoot(object));
+                if (locs.rootKind(object) == RootKind::Global)
+                    globals.insert(locs.nameOfRoot(object));
             }
 
             // The heap is whole now: objects that reach each other are one component, and a region is
@@ -723,7 +723,7 @@ namespace pg
 
             for (const auto& name : globals)
             {
-                ObjectSet start = objectsAt(caches.locs.global(name));
+                ObjectSet start = objectsAt(locs.global(name));
                 start.insert(heap.anywhere);
 
                 std::vector<LocId> found;
@@ -773,16 +773,16 @@ namespace pg
 
         bool ProgramEffects::staysInOwnTables(LocId write, const std::vector<Edge>& edges) const
         {
-            if (caches.locs.rootKind(write) != RootKind::Site or caches.locs.deep(write))
+            if (locs.rootKind(write) != RootKind::Site or locs.deep(write))
                 return false;
 
             std::vector<KeyId> path;
 
-            for (LocId l = write; caches.locs.depth(l) > 0; l = caches.locs.parent(l))
-                path.push_back(caches.locs.keyOf(l));
+            for (LocId l = write; locs.depth(l) > 0; l = locs.parent(l))
+                path.push_back(locs.keyOf(l));
 
             // A step's holders: the tables it may hold, and the paths that name them
-            std::set<LocId> holders{caches.locs.rootOf(write)};
+            std::set<LocId> holders{locs.rootOf(write)};
 
             for (size_t step = path.size() - 1; step > 0; --step)
             {
@@ -791,13 +791,13 @@ namespace pg
 
                 for (const auto& e : edges)
                 {
-                    if (caches.locs.depth(e.at) == 0 or not holders.count(caches.locs.parent(e.at)))
+                    if (locs.depth(e.at) == 0 or not holders.count(locs.parent(e.at)))
                         continue;
 
-                    if (key != Locations::AnyKey and caches.locs.keyOf(e.at) != Locations::AnyKey and caches.locs.keyOf(e.at) != key)
+                    if (key != Locations::AnyKey and locs.keyOf(e.at) != Locations::AnyKey and locs.keyOf(e.at) != key)
                         continue;
 
-                    if (caches.locs.deep(e.at) or caches.locs.rootKind(e.value) != RootKind::Site or caches.locs.depth(e.value) != 0)
+                    if (locs.deep(e.at) or locs.rootKind(e.value) != RootKind::Site or locs.depth(e.value) != 0)
                         return false;
 
                     next.insert(e.at);
@@ -867,7 +867,7 @@ namespace pg
             {
                 for (auto object : writers[writer])
                 {
-                    if (caches.locs.rootKind(object) == RootKind::Unknown)
+                    if (locs.rootKind(object) == RootKind::Unknown)
                         writeAnything.insert(writer);
                     else
                         writersOf[object].push_back(writer);
@@ -882,7 +882,7 @@ namespace pg
                 for (auto object : heap.regions[name])
                 {
                     // It may be anything: all that is written may be in it
-                    if (caches.locs.rootKind(object) == RootKind::Unknown)
+                    if (locs.rootKind(object) == RootKind::Unknown)
                     {
                         for (size_t writer = 0; writer < writers.size(); ++writer)
                         {
@@ -945,7 +945,7 @@ namespace pg
                 {
                     const std::string name = s->kind() == AstKind::VariableStatement ? declaredBy(s) : "";
 
-                    if (not name.empty() and heap.holds.count(caches.locs.global(name)))
+                    if (not name.empty() and heap.holds.count(locs.global(name)))
                         newTableEachImport.insert(name);
                 }
             }
@@ -1482,7 +1482,7 @@ namespace pg
                         if (s->kind() == AstKind::FunctionStatement)
                         {
                             auto f = std::static_pointer_cast<FunctionStatement>(s);
-                            functionBodies.emplace_back(f->name.text, buildFunction(*f, caches.locs, notDefined, natives, &classes, &typedGlobals));
+                            functionBodies.emplace_back(f->name.text, buildFunction(*f, locs, notDefined, natives, &classes, &typedGlobals));
                             noteRebinds(functionBodies.back().second);
                         }
                         else if (s->kind() != AstKind::ImportStatement)
@@ -1496,12 +1496,12 @@ namespace pg
                                     const auto& m = methods.front();
 
                                     functionBodies.emplace_back(ClassModel::functionOf(c->name.text, m->name.text),
-                                                                buildMethod(*m, caches.locs, notDefined, natives, &classes, &typedGlobals));
+                                                                buildMethod(*m, locs, notDefined, natives, &classes, &typedGlobals));
                                     noteRebinds(functionBodies.back().second);
                                 }
                             }
 
-                            bodies.statementBodies.emplace_back(s.get(), buildTopLevel(s, caches.locs, notDefined, natives, &classes, &typedGlobals));
+                            bodies.statementBodies.emplace_back(s.get(), buildTopLevel(s, locs, notDefined, natives, &classes, &typedGlobals));
                             noteRebinds(bodies.statementBodies.back().second);
                         }
                     }
@@ -1539,7 +1539,7 @@ namespace pg
             }
 
             for (const auto& [name, count] : defs.defined)
-                defs.definedRoots.insert(caches.locs.global(name));
+                defs.definedRoots.insert(locs.global(name));
 
             // Defined once, as a function, and never assigned: what a call of it runs is known
             for (const auto& [name, count] : functions)
@@ -1561,7 +1561,7 @@ namespace pg
 
             auto isFollowed = [this](const std::string& name) { return bodies.followed.count(name) > 0; };
 
-            bodies.summaries = summarize(bodies.followedBodies, caches.locs, isFollowed, isDefined, natives, decisions.collapsedValues);
+            bodies.summaries = summarize(bodies.followedBodies, locs, isFollowed, isDefined, natives, decisions.collapsedValues);
 
             // Who writes what, each with the edges it adds: the statements, and every function (a host
             // may call one by name, or a statement read as anything may), but for what it does to its
@@ -1571,7 +1571,7 @@ namespace pg
             std::vector<Edge> edges;
             std::vector<std::string> writerNames;
 
-            auto notAParameter = [this](LocId l) { return caches.locs.rootKind(l) != RootKind::Param; };
+            auto notAParameter = [this](LocId l) { return locs.rootKind(l) != RootKind::Param; };
 
             for (const auto& [statement, body] : bodies.statementBodies)
             {
@@ -1604,7 +1604,7 @@ namespace pg
                     {
                         ownWrites.back().push_back(w.at);
 
-                        if (caches.locs.depth(w.at) > 1 and staysInOwnTables(w.at, summary.edges))
+                        if (locs.depth(w.at) > 1 and staysInOwnTables(w.at, summary.edges))
                             inOwnTables.back().insert(w.at);
                     }
                 }
@@ -1641,7 +1641,7 @@ namespace pg
 
                 writes.erase(std::remove_if(writes.begin(), writes.end(), [this, &own](LocId w)
                 {
-                    return caches.locs.rootKind(w) == RootKind::Site and (caches.locs.depth(w) == 1 or own.count(w)) and not reachesAll(w);
+                    return locs.rootKind(w) == RootKind::Site and (locs.depth(w) == 1 or own.count(w)) and not reachesAll(w);
                 }), writes.end());
             }
 
@@ -1696,7 +1696,7 @@ namespace pg
 
             for (auto object : written(effects.writes))
             {
-                const RootKind kind = caches.locs.rootKind(object);
+                const RootKind kind = locs.rootKind(object);
 
                 // A global never defined is an input, whoever holds it
                 if (kind == RootKind::Unknown or kind == RootKind::Param or isInput(object))
@@ -1711,7 +1711,7 @@ namespace pg
                     continue;
 
                 // Else made by itself: reached by no global
-                if (kind != RootKind::Site or reached != heap.reachedBy.end() or heap.reachedBy.count(caches.locs.unknown()) > 0)
+                if (kind != RootKind::Site or reached != heap.reachedBy.end() or heap.reachedBy.count(locs.unknown()) > 0)
                     return false;
             }
 
@@ -1753,7 +1753,7 @@ namespace pg
         std::vector<std::string> ProgramEffects::writtenTexts(const StatementPtr& statement) const
         {
             if (not decisions.usable)
-                return {caches.locs.text(caches.locs.unknown())};
+                return {locs.text(locs.unknown())};
 
             const std::vector<LocId> writes = effectsOf(statement).writes;
 
@@ -1762,23 +1762,23 @@ namespace pg
 
             for (auto w : writes)
             {
-                if (caches.locs.depth(w) == 0)
+                if (locs.depth(w) == 0)
                     continue;
 
-                const KeyId key = reachesAll(w) ? Locations::AnyKey : caches.locs.keyOf(w);
+                const KeyId key = reachesAll(w) ? Locations::AnyKey : locs.keyOf(w);
 
                 for (auto object : objectsOf(w))
-                    all.push_back(caches.locs.rootKind(object) == RootKind::Unknown ? object : caches.locs.child(object, key));
+                    all.push_back(locs.rootKind(object) == RootKind::Unknown ? object : locs.child(object, key));
             }
 
             sortUnique(all);
-            return textsOf(caches.locs, all);
+            return textsOf(locs, all);
         }
 
         std::vector<std::string> ProgramEffects::regionsOf(const std::string& global) const
         {
             auto it = heap.regions.find(global);
-            return it == heap.regions.end() ? std::vector<std::string>{} : textsOf(caches.locs, {it->second.begin(), it->second.end()});
+            return it == heap.regions.end() ? std::vector<std::string>{} : textsOf(locs, {it->second.begin(), it->second.end()});
         }
 
         std::string ProgramEffects::fileFacts(size_t f) const

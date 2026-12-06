@@ -58,7 +58,7 @@ namespace pg
                 Nothing,
                 Argument1,            // Its argument at index 1 (its second)
                 Argument2,            // Its argument at index 2 (its third)
-                HoldingsOfArgument1  // What its argument at index 1 holds
+                HoldingsOfArgument1   // What its argument at index 1 holds
             };
 
             // What a native call of a kind means to the effects analysis: the builder (ssa.cpp) reads

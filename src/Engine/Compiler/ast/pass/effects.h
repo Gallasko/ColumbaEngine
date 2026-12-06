@@ -61,7 +61,7 @@ namespace pg
             bool unknown = false;
         };
 
-        // ObjectSet are few and looked through far more often than added to: a sorted list of them, what
+        // Objects are few and looked through far more often than added to: a sorted list of them, what
         // the sets of every field of every table cost in nodes otherwise
         class ObjectSet
         {
@@ -257,7 +257,6 @@ namespace pg
             // Made where first needed, questions included, and only ever read back
             struct Caches
             {
-                analysis::Locations locs;
                 std::unordered_map<analysis::LocId, ObjectSet> objectsMemo;
                 std::unordered_map<analysis::LocId, ObjectSet> reachableMemo;
                 std::map<ObjectSet, ObjectSet> reachableOfSet;                              // Many locations hold the same objects
@@ -265,10 +264,7 @@ namespace pg
                 std::unordered_map<analysis::LocId, analysis::LocId> namedObjects;
                 std::vector<uint32_t> addedAt;  // By location: the last round that added it
                 uint32_t addRound = 0;
-
-#ifndef NDEBUG
-                bool roundOpen = false;
-#endif
+                bool roundOpen = false;  // Set and checked in debug builds only
 
                 // A round of adding objects: each location is added once in it (`addedNow`). Rounds
                 // do not nest: a second one would forget what the first added
@@ -306,6 +302,10 @@ namespace pg
 
             // What the natives do, by their specs: a copy, the questions come after analyze returns
             analysis::NativeFacts natives{nullptr};
+
+            // The locations every LocId and KeyId indexes into: made all through analyze, and by the
+            // questions after it
+            mutable analysis::Locations locs;
 
             mutable Caches caches;
 

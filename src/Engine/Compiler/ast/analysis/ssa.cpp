@@ -142,7 +142,7 @@ namespace pg
                 {
                     std::vector<std::map<std::string, ValueId>> scopes;  // innermost last
 
-                    // The tables of the body followed field by field: what each field holds
+                    // The tables of the body tracked field by field: what each field holds
                     std::map<ValueId, std::map<KeyId, ValueId>> fields;
 
                     bool live = true;  // false after a return, a break or a continue
@@ -506,7 +506,7 @@ namespace pg
                             }
                         }
 
-                        // A table is still followed when every env follows it; a field kept when every env knows it
+                        // A table is still tracked when every env tracks it; a field kept when every env knows it
                         std::map<ValueId, std::map<KeyId, ValueId>> fields;
 
                         for (const auto* e : live)
@@ -560,7 +560,7 @@ namespace pg
                     // each continue; after it, its exit and each break joined
                     void loop(const ExprPtr& condition, const StatementPtr& body, const ExprPtr& increment)
                     {
-                        // A table followed until now may be written by a later turn before an earlier read
+                        // A table tracked until now may be written by a later turn before an earlier read
                         untrackAll();
 
                         std::set<std::string> assigned;
@@ -655,7 +655,7 @@ namespace pg
                     {
                         const ValueId made = newSite(list.get());
 
-                        // Followed when every entry has a name for a key, outside any loop
+                        // Tracked when every entry has a name for a key, outside any loop
                         bool named = tracking and loops.empty();
                         std::map<KeyId, ValueId> fields;
 
@@ -797,8 +797,8 @@ namespace pg
                             const ValueId table = args.size() > 0 ? expr(args[0]) : constant("none", nullptr);
                             const KeyId key = args.size() > 1 ? keyOf(expr(args[1])) : Locations::AnyKey;
 
-                            // The default runs before the field is read: a field followed is read after it
-                            // (it may write the table or end its tracking); a field not followed cannot
+                            // The default runs before the field is read: a field tracked is read after it
+                            // (it may write the table or end its tracking); a field not tracked cannot
                             // become so, its node is made first
                             const bool after = isNameKey(key) and isTracked(table);
                             ValueId field = after ? 0 : readField(table, key, c.get());
@@ -817,7 +817,7 @@ namespace pg
                         std::vector<ValueId> in = argumentsOf(args);
 
                         // A native returning a value of its own keeps none of what it is handed: a table
-                        // handed to it stays followed
+                        // handed to it stays tracked
                         if (facts.returns != Returns::Fresh)
                         {
                             for (auto v : in)

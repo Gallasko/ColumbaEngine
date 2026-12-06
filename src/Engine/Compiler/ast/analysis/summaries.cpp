@@ -111,8 +111,8 @@ namespace pg
                 {
                 public:
                     BodyEvaluation(Locations& locs, const std::map<std::string, Summary>& summaries,
-                        const std::function<bool(const std::string&)>& followed,
-                        const std::function<bool(const std::string&)>& defined, const NativeFacts& natives, const BodyIR& body) :
+                                   const std::function<bool(const std::string&)>& followed,
+                                   const std::function<bool(const std::string&)>& defined, const NativeFacts& natives, const BodyIR& body) :
                         locs(locs), summaries(summaries), followed(followed), defined(defined), natives(natives), body(body), pts(body.nodes.size())
                     {
                     }
