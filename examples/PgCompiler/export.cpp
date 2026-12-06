@@ -2,7 +2,7 @@
 
 #include "pg_export_toolchain.h"
 
-#include "Compiler/aot/typed_sz.h"
+#include "Compiler/aot/cxx_literal.h"
 #include "Helpers/process.h"
 
 #include <unistd.h>

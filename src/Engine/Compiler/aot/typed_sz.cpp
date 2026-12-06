@@ -2,6 +2,7 @@
 
 #include "typed_sz.h"
 
+#include "Compiler/aot/cxx_literal.h"
 #include "Compiler/ast/analysis/native_facts.h"
 #include "Compiler/ast/analysis/typer.h"
 #include "Compiler/ast/pass/ast_analysis.h"
@@ -23,35 +24,6 @@ namespace pg
     namespace aot
     {
         using namespace ast::analysis;
-
-        std::string cxxLiteralBody(const std::string& text)
-        {
-            std::string out;
-
-            for (unsigned char ch : text)
-            {
-                switch (ch)
-                {
-                    case '\\': out += "\\\\"; break;
-                    case '"':  out += "\\\""; break;
-                    case '\n': out += "\\n"; break;
-                    case '\t': out += "\\t"; break;
-                    case '\r': out += "\\r"; break;
-
-                    default:
-                        if (ch < 0x20 or ch >= 0x7f)
-                        {
-                            char octal[5];
-                            std::snprintf(octal, sizeof(octal), "\\%03o", ch);
-                            out += octal;
-                        }
-                        else
-                            out += static_cast<char>(ch);
-                }
-            }
-
-            return out;
-        }
 
         namespace
         {
