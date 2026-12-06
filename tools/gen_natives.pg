@@ -835,27 +835,13 @@ fun expression(e)
     {
         return indexWrite(e)
     }
-    if (c == "Field" or c == "SetField")
+    if (c == "Field")
     {
-        if (not isTable(e.obj.t))
-        {
-            problem(e.line, "a field of a " + e.obj.t + " is not written yet")
-            return val("{}", "val")
-        }
-        if (c == "Field")
-        {
-            var table = boxed(expression(e.obj))
-            return val(asKind(val("pg::aot::fieldGet(vm, " + table + ", \"" + e.name + "\")", "val"), t, ERROR_AS_PLUS, e.line), t)
-        }
-        var s = sequenced([e.obj, e.value], [expression(e.obj), expression(e.value)])
-        var table = boxed(s.vals[0])
-        var stored = s.vals[1]
-        if (e.postfix)
-        {
-            return wrapped(s, val("([&]() -> pg::Value { const pg::Value old = pg::aot::fieldGet(vm, " + table + ", \"" + e.name +
-                    "\"); pg::aot::fieldSet(vm, " + table + ", \"" + e.name + "\", " + boxed(stored) + "); return old; }())", "val"))
-        }
-        return wrapped(s, val("pg::aot::fieldSet(vm, " + table + ", \"" + e.name + "\", " + boxed(stored) + ")", "val"))
+        return fieldRead(e)
+    }
+    if (c == "SetField")
+    {
+        return fieldWrite(e)
     }
     if (c == "Global")
     {
@@ -961,6 +947,36 @@ fun indexWrite(e)
                 "); pg::aot::setIndexed(vm, " + list + ", " + index + ", " + boxed(value) + "); return old; }())", "val"))
     }
     return wrapped(s, val("pg::aot::setIndexed(vm, " + list + ", " + index + ", " + boxed(value) + ")", "val"))
+}
+
+fun fieldRead(e)
+{
+    if (not isTable(e.obj.t))
+    {
+        problem(e.line, "a field of a " + e.obj.t + " is not written yet")
+        return val("{}", "val")
+    }
+    var t = kindOf(e.t)
+    var table = boxed(expression(e.obj))
+    return val(asKind(val("pg::aot::fieldGet(vm, " + table + ", \"" + e.name + "\")", "val"), t, ERROR_AS_PLUS, e.line), t)
+}
+
+fun fieldWrite(e)
+{
+    if (not isTable(e.obj.t))
+    {
+        problem(e.line, "a field of a " + e.obj.t + " is not written yet")
+        return val("{}", "val")
+    }
+    var s = sequenced([e.obj, e.value], [expression(e.obj), expression(e.value)])
+    var table = boxed(s.vals[0])
+    var stored = s.vals[1]
+    if (e.postfix)
+    {
+        return wrapped(s, val("([&]() -> pg::Value { const pg::Value old = pg::aot::fieldGet(vm, " + table + ", \"" + e.name +
+                "\"); pg::aot::fieldSet(vm, " + table + ", \"" + e.name + "\", " + boxed(stored) + "); return old; }())", "val"))
+    }
+    return wrapped(s, val("pg::aot::fieldSet(vm, " + table + ", \"" + e.name + "\", " + boxed(stored) + ")", "val"))
 }
 
 fun listCall(e, args)
