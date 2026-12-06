@@ -277,8 +277,8 @@ namespace pg
                         {
                             const Node& n = body.nodes[leaf];
 
-                            if (n.op == Op::Const and n.name.size() >= 2 and n.name.front() == '"' and n.name.back() == '"')
-                                out.push_back(locs.key(n.name.substr(1, n.name.size() - 2)));
+                            if (const auto text = stringConstKey(n))
+                                out.push_back(locs.key(*text));
                             else if (n.op == Op::Param)
                                 out.push_back(locs.paramKey(n.param));
                             else

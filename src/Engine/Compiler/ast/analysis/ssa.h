@@ -28,6 +28,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -61,6 +62,10 @@ namespace pg
                 std::string name;
                 const void* origin = nullptr;   // The expression that made it
             };
+
+            // The text of a string constant (`"a"` -> `a`), nullopt for any other node: the one reader of
+            // a constant's text, which keeps a string's quotes
+            std::optional<std::string> stringConstKey(const Node& n);
 
             struct Store
             {

@@ -111,6 +111,14 @@ namespace pg
                 return out.str();
             }
 
+            std::optional<std::string> stringConstKey(const Node& n)
+            {
+                if (n.op != Op::Const or n.name.size() < 2 or n.name.front() != '"' or n.name.back() != '"')
+                    return std::nullopt;
+
+                return n.name.substr(1, n.name.size() - 2);
+            }
+
             namespace
             {
                 void assignedIn(const StatementPtr& s, std::set<std::string>& out);
@@ -443,8 +451,8 @@ namespace pg
                     {
                         const Node& n = ir.nodes[v];
 
-                        if (n.op == Op::Const and n.name.size() >= 2 and n.name.front() == '"')
-                            return nameKey(n.name.substr(1, n.name.size() - 2));
+                        if (const auto text = stringConstKey(n))
+                            return nameKey(*text);
 
                         if (n.op == Op::Param)
                         {
