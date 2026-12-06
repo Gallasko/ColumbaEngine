@@ -1304,7 +1304,9 @@ namespace pg
                         // class says so, since nothing else in the message would tell
                         if (view.poisoned.count(name))
                         {
-                            callFact(c.get(), CallFact::What::Unknown, name, "is not a function it can compile");
+                            const char* why = view.classes.count(name) ? "is a class: a native fun can't make class instances yet"
+                                                                       : "is not a function it can compile";
+                            callFact(c.get(), CallFact::What::Unknown, name, why);
 
                             for (const auto& g : given)
                                 escape(g);

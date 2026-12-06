@@ -29,6 +29,7 @@ namespace pg
             std::map<std::string, int> defined;                                // Top-level `fun` definitions by name
             std::map<std::string, std::shared_ptr<FunctionStatement>> functions;
             std::set<std::string> poisoned;                                    // Assigned, declared or a class somewhere
+            std::set<std::string> classes;                                     // Top-level classes by name (poisoned too)
             std::set<std::string> visited;                                     // Files read
             bool complete = true;
             bool namesMetamethod = false;                                      // namesMetamethod below, of any statement

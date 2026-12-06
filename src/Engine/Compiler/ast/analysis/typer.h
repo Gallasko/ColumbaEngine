@@ -52,7 +52,7 @@ namespace pg
                 const CallExpression* call = nullptr;
                 What what = What::Unknown;
                 std::string name;  // the function called, or the method's name
-                std::string why;   // Unknown: "is not a function it can compile", "has no signature"; Native: "does not take (int, string)"
+                std::string why;   // Unknown: "is not a function it can compile", "is a class: ...", "has no signature"; Native: "does not take (int, string)"
                 const FunctionTypes* callee = nullptr;  // Script: the specialization the last round called
             };
 

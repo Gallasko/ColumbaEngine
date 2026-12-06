@@ -171,6 +171,7 @@ namespace pg
 
             view.complete = view.complete and whole.complete;
             view.poisoned.insert(whole.poisoned.begin(), whole.poisoned.end());
+            view.classes.insert(whole.classes.begin(), whole.classes.end());
 
             for (const auto& [name, count] : whole.defined)
             {

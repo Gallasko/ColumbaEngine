@@ -755,6 +755,12 @@ namespace pg
             expectRefused("fun g(x) { return x }\ng = 5\nnative fun f(n: int) { return g(n) }\n", "'g' is not a function it can compile");
         }
 
+        TEST(TypeInferencePass, AClassInstanceIsRefused)
+        {
+            expectRefused("class P { init(x) { this.x = x } }\nnative fun f(n: int) { return P(n) }\n",
+                          "'P' is a class: a native fun can't make class instances yet");
+        }
+
         TEST(TypeInferencePass, ANativeWithoutSignatureIsRefused)
         {
             expectRefused("native fun f(n: int) { return nosig(n) }\n", "'nosig' has no signature", [](VM& vm) {

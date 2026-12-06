@@ -189,7 +189,10 @@ namespace pg
                     auto c = std::static_pointer_cast<ClassStatement>(s);
 
                     if (scopes.empty())
+                    {
                         p.poisoned.insert(c->name.text);
+                        p.classes.insert(c->name.text);
+                    }
                     else
                         scopes.back().insert(c->name.text);
 
@@ -273,6 +276,7 @@ namespace pg
                 bool read = true;                                           // Lexed and parsed
                 std::vector<std::shared_ptr<FunctionStatement>> functions;  // Its top-level `fun`s
                 std::set<std::string> poisoned;
+                std::set<std::string> classes;
                 std::vector<std::string> imports;                           // In the order it imports them
                 std::vector<StatementPtr> statements;                       // Its top level, as parsed (shared, never changed)
             };
@@ -319,6 +323,7 @@ namespace pg
                     }
 
                     summary->poisoned = std::move(own.poisoned);
+                    summary->classes = std::move(own.classes);
                 }
                 catch (const std::exception&)
                 {
@@ -417,6 +422,7 @@ namespace pg
                 }
 
                 p.poisoned.insert(summary->poisoned.begin(), summary->poisoned.end());
+                p.classes.insert(summary->classes.begin(), summary->classes.end());
 
                 for (const auto& import : summary->imports)
                     readFile(baseDir, import, p);
