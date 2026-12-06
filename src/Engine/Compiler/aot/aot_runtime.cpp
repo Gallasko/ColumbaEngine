@@ -107,6 +107,11 @@ namespace pg
             fail("Vector index out of bounds");
         }
 
+        void notIndexable()
+        {
+            fail("Can only index vectors, strings, or tables/instances");
+        }
+
         void setElemSlow(VM* vm, Value list, int64_t index, Value value)
         {
             auto& fields = vm->asVector(list)->fields;

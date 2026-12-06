@@ -547,6 +547,15 @@ fun binaryOf(e, l, r)
             return val(f + asKind(l, "float", ERROR_AS_PLUS, e.line) + ", " + asKind(r, "float", ERROR_AS_PLUS, e.line) + ")", "bool")
         }
         var test = "pg::aot::equalV(vm, " + boxed(l) + ", " + boxed(r) + ")"
+        // Against a string literal: a short one compares as bits, made once by the C++ compiler
+        if (e.r.__className == "String")
+        {
+            test = "pg::aot::equalsLiteral(vm, " + boxed(l) + ", \"" + e.r.c + "\", sizeof(\"" + e.r.c + "\") - 1)"
+        }
+        else if (e.l.__className == "String")
+        {
+            test = "pg::aot::equalsLiteral(vm, " + boxed(r) + ", \"" + e.l.c + "\", sizeof(\"" + e.l.c + "\") - 1)"
+        }
         if (op == "!=")
         {
             test = "(not " + test + ")"
@@ -671,6 +680,10 @@ fun inlineNative(e, args)
     if (name == "abs" and args[0].kind == "float")
     {
         return val("std::fabs(" + args[0].code + ")", "float")
+    }
+    if (name == "len" and e.args[0].t == "string")
+    {
+        return val("pg::aot::stringLength(vm, " + boxed(args[0]) + ")", "int")
     }
     return none
 }
@@ -891,12 +904,17 @@ fun isTable(t)
 
 fun indexRead(e)
 {
-    if (not isTable(e.obj.t) and not isList(e.obj.t))
+    var isString = baseOf(e.obj.t) == "string"
+    if (not isTable(e.obj.t) and not isList(e.obj.t) and not isString)
     {
         problem(e.line, "an index read of a " + e.obj.t + " is not written yet")
         return val("{}", "val")
     }
     var s = sequenced([e.obj, e.idx], [expression(e.obj), expression(e.idx)])
+    if (isString)
+    {
+        return wrapped(s, val("pg::aot::charAt(vm, " + boxed(s.vals[0]) + ", " + asKind(s.vals[1], "int", "Add", e.line) + ")", "val"))
+    }
     if (isTable(e.obj.t))
     {
         return wrapped(s, val("pg::aot::tableGet(vm, " + boxed(s.vals[0]) + ", " + boxed(s.vals[1]) + ")", "val"))

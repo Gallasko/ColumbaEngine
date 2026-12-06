@@ -1,0 +1,64 @@
+// A string read by index: from the end when negative, none past either end, small and heap strings
+import "string"
+import "algorithm"
+
+native fun charOf(s: string, i: int)
+{
+    return s[i]
+}
+
+// Advent of Code 2026 day 3's board: a row of 1 and 0 per line, 1 where a char is '#'
+native fun board(lines: [string])
+{
+    var rows = []
+    for (var line : lines)
+    {
+        var row = []
+        for (var i = 0; i < len(line); i++)
+        {
+            const c = line[i]
+            if (c == "#")
+            {
+                row.push(1)
+            }
+            else
+            {
+                row.push(0)
+            }
+        }
+        rows.push(row)
+    }
+    return rows
+}
+
+var long = "a string long enough to live on the heap, not packed in a value"
+
+__dprint(charOf("abc", 0))
+__dprint(charOf("abc", 2))
+__dprint(charOf("abc", -1))
+__dprint(charOf("abc", 3))
+__dprint(charOf("abc", -4))
+__dprint(charOf(long, 2))
+__dprint(charOf(long, -1))
+__dprint(charOf("", 0))
+for (var row : board(["#.#", "..", "##.#"]))
+{
+    var text = ""
+    for (var cell : row)
+    {
+        text = text + toString(cell)
+    }
+    __dprint(text)
+}
+
+// len of a string, and == / != against a literal on either side: short ones compare as bits, long
+// ones as the VM compares texts
+native fun compared(s: string)
+{
+    return toString(len(s)) + " " + toString(s == "#") + " " + toString("#" != s) + " " + toString(s == "a longer literal than five")
+}
+
+__dprint(compared("#"))
+__dprint(compared("."))
+__dprint(compared(""))
+__dprint(compared("a longer literal than five"))

@@ -175,6 +175,40 @@ namespace pg
             return static_cast<uint64_t>(index) < static_cast<uint64_t>(size) ? fields[index] : makeNoneValue();
         }
 
+        [[gnu::noinline, noreturn]] void notIndexable();
+
+        // A string's char, borrowed from the VM's cache: a negative index counts from the end, past
+        // either end gives none (getIndexNotVector). A `string?` that is none is the VM's error
+        inline Value charAt(VM* vm, Value str, int64_t index)
+        {
+            if (not IS_STRING(str))
+                notIndexable();
+
+            std::string buffer;
+            const std::string& text = vm->stringRef(str, buffer);
+            const int64_t size = static_cast<int64_t>(text.size());
+
+            if (index < 0)
+                index += size;
+
+            if (static_cast<uint64_t>(index) >= static_cast<uint64_t>(size))
+                return makeNoneValue();
+
+            return vm->singleCharCache[static_cast<unsigned char>(text[index])];
+        }
+
+        // len(s) of a string: its bytes, as AlgorithmModule::nativeLen counts them
+        inline int64_t stringLength(VM* vm, Value str)
+        {
+            if (IS_SMALL_STRING(str))
+                return AS_SMALL_STRING_LENGTH(str);
+
+            if (IS_LONG_STRING(str))
+                return static_cast<int64_t>(vm->asStringPtr(str)->size());
+
+            return static_cast<int64_t>(vm->asString(str).size());
+        }
+
         // A resized walk's read: past the end is op_table_at's error
         inline Value walkAt(VM* vm, Value list, int64_t index)
         {
@@ -323,9 +357,23 @@ namespace pg
         }
 
         // A string literal: `size` is sizeof the C++ literal less one, so an escaped \000 stays in
+        // A string literal: one of 5 bytes or fewer is packed in its Value, as VM::createString packs
+        // it, with no call (`size` is a sizeof, the test folds away)
         inline Ref makeString(VM* vm, const char* text, size_t size)
         {
+            if (size <= 5)
+                return Ref::owned(vm, makeSmallStringValue(text, static_cast<uint8_t>(size)));
+
             return Ref::owned(vm, vm->createString(std::string(text, size)));
+        }
+
+        // v == "text": VM::equalsValues, where a small string equals only its own bits
+        inline bool equalsLiteral(VM* vm, Value v, const char* text, size_t size)
+        {
+            if (size <= 5)
+                return v == makeSmallStringValue(text, static_cast<uint8_t>(size));
+
+            return equalV(vm, v, makeString(vm, text, size).get());
         }
 
         // x++ and x-- on a local: the old value, the local moved on
