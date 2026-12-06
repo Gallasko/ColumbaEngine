@@ -41,6 +41,7 @@ namespace pg
                 KeyId paramKey(uint32_t param);      // "[#k]": the field named by parameter k (summaries only)
                 bool isParamKey(KeyId k) const;
                 uint32_t paramOfKey(KeyId k) const;
+                bool isIndexKey(KeyId k) const;      // A name all digits: a list's entry, which moves as the list changes
 
                 LocId global(const std::string& name);  // "g:name"
                 LocId input(const std::string& name);   // "in:name"

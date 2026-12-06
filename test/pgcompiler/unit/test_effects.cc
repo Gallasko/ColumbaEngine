@@ -1278,6 +1278,18 @@ namespace pg
             EXPECT_TRUE(p.effects.regionsOf("nothing").empty());
         }
 
+        // A list's entries are one key, as they move when the list changes; a string key holding a dot
+        // and digits ("x.1") is a key of its own, no list's entry
+        TEST(ProgramEffects, AKeyWithADotAndDigitsIsNoListEntry)
+        {
+            Analyzed p("const t = {}\nt[\"x.1\"] = {v: 1}\nt[\"y.1\"] = {w: 2}\nconst c = {k: t[\"y.1\"]}\n"
+                       "fun f() { t[\"x.1\"].v = 3 }\nf()\nprint(c)\n");
+            ASSERT_TRUE(p.usable);
+            EXPECT_TRUE(holds(p.effects.regionsOf("c"), "g:t.y.1"));
+            EXPECT_FALSE(holds(p.effects.regionsOf("c"), "g:t.*"));
+            EXPECT_EQ(p.effects.writtenTexts(p.statements[5]), Texts{"g:t.x.1.v"});
+        }
+
         TEST(ProgramEffects, ATableStoredElsewhereIsNotWrittenByThatStore)
         {
             Analyzed p("var rows = {a: 1}\nvar index = {}\nindex.x = rows\n");

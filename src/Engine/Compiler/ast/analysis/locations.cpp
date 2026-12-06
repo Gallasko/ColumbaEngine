@@ -4,7 +4,9 @@
 
 #include "graph.h"
 
+#include <algorithm>
 #include <cassert>
+#include <cctype>
 
 namespace pg
 {
@@ -45,6 +47,15 @@ namespace pg
             uint32_t Locations::paramOfKey(KeyId k) const
             {
                 return k & ~ParamKeyBit;
+            }
+
+            bool Locations::isIndexKey(KeyId k) const
+            {
+                if (isParamKey(k) or k == AnyKey)
+                    return false;
+
+                const std::string& name = keyNames[k];
+                return not name.empty() and std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isdigit(c); });
             }
 
             LocId Locations::addRoot(RootKind kind, uint32_t payload)

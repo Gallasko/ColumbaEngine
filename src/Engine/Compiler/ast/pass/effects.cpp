@@ -8,7 +8,6 @@
 #include "logger.h"
 
 #include <algorithm>
-#include <cctype>
 #include <functional>
 #include <iterator>
 #include <type_traits>
@@ -125,15 +124,6 @@ namespace pg
                 {
                     return x->kind() == y->kind() and declaredBy(x) == declaredBy(y);
                 });
-            }
-
-            // A list's entry: a key that is an index
-            bool isIndex(const Locations& locs, LocId l)
-            {
-                const std::string text = locs.text(l);
-                const size_t dot = text.rfind('.');
-                return dot != std::string::npos and dot + 1 < text.size() and
-                       std::all_of(text.begin() + dot + 1, text.end(), [](unsigned char c) { return std::isdigit(c); });
             }
 
             std::vector<std::string> textsOf(const Locations& locs, const std::vector<LocId>& at)
@@ -321,7 +311,7 @@ namespace pg
                     path.push_back(at);
 
                 for (auto at = path.rbegin(); at != path.rend(); ++at)
-                    named = locs.child(named, isIndex(locs, *at) ? Locations::AnyKey : locs.keyOf(*at));
+                    named = locs.child(named, locs.isIndexKey(locs.keyOf(*at)) ? Locations::AnyKey : locs.keyOf(*at));
             }
 
             return namedObjects[site] = named;
