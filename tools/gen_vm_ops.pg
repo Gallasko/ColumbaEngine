@@ -132,9 +132,10 @@ fun validateOps(ops)
                     return false
                 }
             }
-            if (kernelWhere(kernel) != "inline" and kernelWhere(kernel) != "helper")
+            var where = kernelWhere(kernel)
+            if (where != "inline" and where != "helper")
             {
-                log("ERROR: op '" + name + "' kernel " + toString(k) + " has invalid `where`: " + kernelWhere(kernel))
+                log("ERROR: op '" + name + "' kernel " + toString(k) + " has invalid `where`: " + where)
                 return false
             }
         }
@@ -186,6 +187,12 @@ fun substKernel(expr, ta, tb, vm)
     var out = replace(expr, "$vm", vm)
     out = replace(out, "$a", typeRead(ta, "a"))
     return replace(out, "$b", typeRead(tb, "b"))
+}
+
+// The kernel's expression with its placeholders substituted.
+fun kernelSubst(kernel, vm)
+{
+    return substKernel(kernelExpr(kernel), kernelTypeA(kernel), kernelTypeB(kernel), vm)
 }
 
 // The `if (...)` condition for a kernel: both type guards + optional guard.
@@ -257,7 +264,7 @@ fun renderApply(op, indent)
     for (var i = 0; i < len(kernels); i = i + 1)
     {
         var kernel = kernels[i]
-        var expr = substKernel(kernelExpr(kernel), kernelTypeA(kernel), kernelTypeB(kernel), "vm")
+        var expr = kernelSubst(kernel, "vm")
         code += indent + "    if (" + kernelCond(kernel, "vm") + ")\n"
         code += indent + "        return " + boxResult(op, kernel, expr) + ";\n"
     }
@@ -286,7 +293,7 @@ fun renderTryApply(op, indent)
             continue
         }
 
-        var expr = substKernel(kernelExpr(kernel), kernelTypeA(kernel), kernelTypeB(kernel), "vm")
+        var expr = kernelSubst(kernel, "vm")
         code += indent + "    if (" + kernelCond(kernel, "vm") + ")\n"
         code += indent + "    {\n"
         code += indent + "        out = " + boxResult(op, kernel, expr) + ";\n"
@@ -310,7 +317,7 @@ fun renderApplyCond(op, indent)
     for (var i = 0; i < len(kernels); i = i + 1)
     {
         var kernel = kernels[i]
-        var expr = substKernel(kernelExpr(kernel), kernelTypeA(kernel), kernelTypeB(kernel), "vm")
+        var expr = kernelSubst(kernel, "vm")
         code += indent + "    if (" + kernelCond(kernel, "vm") + ")\n"
         code += indent + "        return " + expr + ";\n"
     }
@@ -339,7 +346,7 @@ fun renderTryApplyCond(op, indent)
             continue
         }
 
-        var expr = substKernel(kernelExpr(kernel), kernelTypeA(kernel), kernelTypeB(kernel), "vm")
+        var expr = kernelSubst(kernel, "vm")
         code += indent + "    if (" + kernelCond(kernel, "vm") + ")\n"
         code += indent + "    {\n"
         code += indent + "        cond = " + expr + ";\n"
@@ -371,7 +378,7 @@ fun renderApplyCondSlow(op, indent)
             continue
         }
 
-        var expr = substKernel(kernelExpr(kernel), kernelTypeA(kernel), kernelTypeB(kernel), "vm")
+        var expr = kernelSubst(kernel, "vm")
         code += indent + "    if (" + kernelCond(kernel, "vm") + ")\n"
         code += indent + "        return " + expr + ";\n"
     }
@@ -684,7 +691,7 @@ fun renderValuesHelpersFile(ops)
         for (var k = 0; k < len(kernels); k = k + 1)
         {
             var kernel = kernels[k]
-            var expr = substKernel(kernelExpr(kernel), kernelTypeA(kernel), kernelTypeB(kernel), "this")
+            var expr = kernelSubst(kernel, "this")
             code += "        if (" + kernelCond(kernel, "this") + ")\n"
             code += "            return " + boxResult(op, kernel, expr) + ";\n"
         }
