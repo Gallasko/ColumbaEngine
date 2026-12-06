@@ -277,10 +277,10 @@ namespace pg
                     archive.startSerialization("Native");
 
                     if (not hash.empty())
-                        text("hash", hash);
+                        writeText("hash", hash);
 
-                    text("name", marked.name.text);
-                    text("entry", idOf(reached.front()));
+                    writeText("name", marked.name.text);
+                    writeText("entry", idOf(reached.front()));
 
                     archive.setValueName("functions");
                     archive.startSerialization("Vector");
@@ -299,23 +299,23 @@ namespace pg
                 const NativeFacts& natives;  // the typer's own: it outlives the writer
                 std::map<const FunctionTypes*, std::string> ids;
                 Archive archive;
-                const FunctionTypes* in = nullptr;
+                const FunctionTypes* current = nullptr;
 
                 // ---- Attributes
 
-                void text(const std::string& name, const std::string& value)
+                void writeText(const std::string& name, const std::string& value)
                 {
                     archive.setValueName(name);
                     archive.setAttribute(value, "string");
                 }
 
-                void integer(const std::string& name, long long value)
+                void writeInteger(const std::string& name, long long value)
                 {
                     archive.setValueName(name);
                     archive.setAttribute(std::to_string(value), "int");
                 }
 
-                void boolean(const std::string& name, bool value)
+                void writeBoolean(const std::string& name, bool value)
                 {
                     archive.setValueName(name);
                     archive.setAttribute(value ? "true" : "false", "bool");
@@ -337,17 +337,17 @@ namespace pg
                 // that may raise (substring, charAt) is not `pure` here
                 void nativeRun(const std::string& native)
                 {
-                    text("native", native);
-                    boolean("pure", natives.reorderable(native));
+                    writeText("native", native);
+                    writeBoolean("pure", natives.reorderable(native));
                 }
 
                 // ---- Functions
 
                 std::string keyOf(const void* node, int line) const
                 {
-                    const auto it = in->localKeys.find(node);
+                    const auto it = current->localKeys.find(node);
 
-                    if (it == in->localKeys.end())
+                    if (it == current->localKeys.end())
                         throw Unwritable(line, "a local the typer gave no key");
 
                     return it->second;
@@ -355,13 +355,13 @@ namespace pg
 
                 void function(const FunctionTypes& t)
                 {
-                    in = &t;
+                    current = &t;
                     const FunctionStatement& f = *t.function;
 
                     open("", "Function");
-                    text("id", idOf(&t));
-                    text("name", f.name.text);
-                    integer("line", static_cast<long long>(f.name.line));
+                    writeText("id", idOf(&t));
+                    writeText("name", f.name.text);
+                    writeInteger("line", static_cast<long long>(f.name.line));
 
                     open("params", "Vector");
                     size_t index = 0;
@@ -369,29 +369,29 @@ namespace pg
                     for (auto params = f.parameters; not params.empty(); params.pop(), ++index)
                     {
                         open("", "Param");
-                        text("key", keyOf(params.front().get(), static_cast<int>(f.name.line)));
-                        text("type", index < t.parameters.size() ? t.parameters[index].text() : "unknown");
+                        writeText("key", keyOf(params.front().get(), static_cast<int>(f.name.line)));
+                        writeText("type", index < t.parameters.size() ? t.parameters[index].text() : "unknown");
 
                         if (index < f.parameterTypes.size() and f.parameterTypes[index])
-                            text("spec", f.parameterTypes[index]->text());
+                            writeText("spec", f.parameterTypes[index]->text());
 
                         close();
                     }
 
                     close();
 
-                    text("returns", t.returns.text());
+                    writeText("returns", t.returns.text());
 
                     if (f.returnType)
-                        text("returnSpec", f.returnType->text());
+                        writeText("returnSpec", f.returnType->text());
 
                     open("locals", "Vector");
 
                     for (const auto& [key, type] : t.locals)
                     {
                         open("", "Local");
-                        text("key", key);
-                        text("type", type.text());
+                        writeText("key", key);
+                        writeText("type", type.text());
                         close();
                     }
 
@@ -407,14 +407,14 @@ namespace pg
                 bool walked(const StatementPtr& s) const
                 {
                     if (s->kind() == AstKind::VariableStatement or s->kind() == AstKind::ForInStatement)
-                        return in->localKeys.count(s.get()) > 0;
+                        return current->localKeys.count(s.get()) > 0;
 
                     bool any = false;
                     bool typed = false;
 
                     ast::eachExpr(s, [&](const ExprPtr& e) {
                         any = true;
-                        typed = typed or in->expressions.count(e.get()) > 0;
+                        typed = typed or current->expressions.count(e.get()) > 0;
                     });
 
                     return typed or not any;
@@ -429,7 +429,7 @@ namespace pg
                         case AstKind::BlockStatement:
                         {
                             open(slot, "Block");
-                            integer("line", line);
+                            writeInteger("line", line);
                             open("body", "Vector");
 
                             for (auto statements = std::static_pointer_cast<BlockStatement>(s)->statements; not statements.empty(); statements.pop())
@@ -447,7 +447,7 @@ namespace pg
 
                         case AstKind::ExpressionStatement:
                             open(slot, "Expr");
-                            integer("line", line);
+                            writeInteger("line", line);
                             expression("e", std::static_pointer_cast<ExpressionStatement>(s)->expr);
                             close();
                             return;
@@ -458,12 +458,12 @@ namespace pg
                             const std::string key = keyOf(s.get(), line);
 
                             open(slot, "Var");
-                            integer("line", line);
-                            text("key", key);
-                            text("type", typeOfLocal(key, line));
+                            writeInteger("line", line);
+                            writeText("key", key);
+                            writeText("type", typeOfLocal(key, line));
 
                             if (v->type)
-                                text("spec", v->type->text());
+                                writeText("spec", v->type->text());
 
                             if (v->expr)
                                 expression("value", v->expr);
@@ -476,7 +476,7 @@ namespace pg
                         {
                             auto i = std::static_pointer_cast<IfStatement>(s);
                             open(slot, "If");
-                            integer("line", line);
+                            writeInteger("line", line);
                             expression("cond", i->condition);
                             statement("then", i->thenBranch);
 
@@ -491,7 +491,7 @@ namespace pg
                         {
                             auto w = std::static_pointer_cast<WhileStatement>(s);
                             open(slot, "While");
-                            integer("line", line);
+                            writeInteger("line", line);
                             expression("cond", w->condition);
                             statement("body", w->body);
                             close();
@@ -502,7 +502,7 @@ namespace pg
                         {
                             auto f = std::static_pointer_cast<ForStatement>(s);
                             open(slot, "For");
-                            integer("line", line);
+                            writeInteger("line", line);
 
                             if (f->initializer)
                                 statement("init", f->initializer);
@@ -522,15 +522,15 @@ namespace pg
                         {
                             auto f = std::static_pointer_cast<ForInStatement>(s);
                             const std::string key = keyOf(s.get(), line);
-                            const auto iterable = in->expressions.find(f->iterable.get());
+                            const auto iterable = current->expressions.find(f->iterable.get());
 
                             open(slot, "ForIn");
-                            integer("line", line);
-                            text("key", key);
-                            text("type", typeOfLocal(key, line));
+                            writeInteger("line", line);
+                            writeText("key", key);
+                            writeText("type", typeOfLocal(key, line));
 
-                            if (iterable != in->expressions.end() and (iterable->second.kinds & Type::List))
-                                text("walk", walkOf(*in, *f, natives) == Walk::Stable ? "stable" : "resized");
+                            if (iterable != current->expressions.end() and (iterable->second.kinds & Type::List))
+                                writeText("walk", walkOf(*current, *f, natives) == Walk::Stable ? "stable" : "resized");
 
                             expression("iter", f->iterable);
                             statement("body", f->body);
@@ -542,7 +542,7 @@ namespace pg
                         {
                             auto r = std::static_pointer_cast<ReturnStatement>(s);
                             open(slot, "Return");
-                            integer("line", line);
+                            writeInteger("line", line);
 
                             if (r->value)
                                 expression("value", r->value);
@@ -554,7 +554,7 @@ namespace pg
                         case AstKind::BreakStatement:
                         case AstKind::ContinueStatement:
                             open(slot, s->kind() == AstKind::BreakStatement ? "Break" : "Continue");
-                            integer("line", line);
+                            writeInteger("line", line);
                             close();
                             return;
 
@@ -565,9 +565,9 @@ namespace pg
 
                 std::string typeOfLocal(const std::string& key, int line) const
                 {
-                    const auto it = in->locals.find(key);
+                    const auto it = current->locals.find(key);
 
-                    if (it == in->locals.end())
+                    if (it == current->locals.end())
                         throw Unwritable(line, "the local '" + key + "' has no type");
 
                     return it->second.text();
@@ -583,17 +583,17 @@ namespace pg
                         throw Unwritable(0, "an expression missing");
 
                     const int line = ast::lineOf(e);
-                    const auto typed = in->expressions.find(e.get());
+                    const auto typed = current->expressions.find(e.get());
 
-                    if (typed == in->expressions.end())
+                    if (typed == current->expressions.end())
                         throw Unwritable(line, "'" + e->getType() + "' has no type");
 
                     const std::string t = typed->second.text();
 
                     auto head = [&](const char* className) {
                         open(slot, className);
-                        integer("line", line);
-                        text("t", t);
+                        writeInteger("line", line);
+                        writeText("t", t);
                     };
 
                     switch (e->kind())
@@ -606,28 +606,28 @@ namespace pg
                             {
                                 case UnionType::BOOL:
                                     head("Bool");
-                                    boolean("v", value.get<bool>());
+                                    writeBoolean("v", value.get<bool>());
                                     break;
 
                                 case UnionType::INT:
                                     head("Int");
-                                    integer("v", value.get<int>());
+                                    writeInteger("v", value.get<int>());
                                     break;
 
                                 // What VM::elementToValue makes of each: a float widened, a double as it is
                                 case UnionType::FLOAT:
                                     head("Float");
-                                    text("bits", hexBits(static_cast<double>(value.get<float>())));
+                                    writeText("bits", hexBits(static_cast<double>(value.get<float>())));
                                     break;
 
                                 case UnionType::DOUBLE:
                                     head("Float");
-                                    text("bits", hexBits(value.get<double>()));
+                                    writeText("bits", hexBits(value.get<double>()));
                                     break;
 
                                 default:
                                     head("String");
-                                    text("c", cxxLiteralBody(value.get<std::string>()));
+                                    writeText("c", cxxLiteralBody(value.get<std::string>()));
                                     break;
                             }
 
@@ -642,17 +642,17 @@ namespace pg
 
                         case AstKind::Var:
                         {
-                            const auto local = in->localKeys.find(e.get());
+                            const auto local = current->localKeys.find(e.get());
 
-                            if (local != in->localKeys.end())
+                            if (local != current->localKeys.end())
                             {
                                 head("Local");
-                                text("key", local->second);
+                                writeText("key", local->second);
                             }
                             else
                             {
                                 head("Global");
-                                text("name", std::static_pointer_cast<Var>(e)->name.text);
+                                writeText("name", std::static_pointer_cast<Var>(e)->name.text);
                             }
 
                             close();
@@ -662,17 +662,17 @@ namespace pg
                         case AstKind::Assign:
                         {
                             auto a = std::static_pointer_cast<Assign>(e);
-                            const auto local = in->localKeys.find(e.get());
+                            const auto local = current->localKeys.find(e.get());
 
-                            if (local != in->localKeys.end())
+                            if (local != current->localKeys.end())
                             {
                                 head("Assign");
-                                text("key", local->second);
+                                writeText("key", local->second);
                             }
                             else
                             {
                                 head("AssignGlobal");
-                                text("name", a->name.text);
+                                writeText("name", a->name.text);
                             }
 
                             expression("value", a->expr);
@@ -684,7 +684,7 @@ namespace pg
                         {
                             auto b = std::static_pointer_cast<BinaryExpression>(e);
                             head("Binary");
-                            text("op", b->op.text);
+                            writeText("op", b->op.text);
                             expression("l", b->leftExpr);
                             expression("r", b->rightExpr);
                             close();
@@ -695,7 +695,7 @@ namespace pg
                         {
                             auto l = std::static_pointer_cast<LogicExpression>(e);
                             head("Logic");
-                            text("op", l->op.type == TokenType::LOGICAND ? "and" : "or");
+                            writeText("op", l->op.type == TokenType::LOGICAND ? "and" : "or");
                             expression("l", l->leftExpr);
                             expression("r", l->rightExpr);
                             close();
@@ -706,7 +706,7 @@ namespace pg
                         {
                             auto u = std::static_pointer_cast<UnaryExpression>(e);
                             head("Unary");
-                            text("op", u->op.type == TokenType::NOT ? "!" : "-");
+                            writeText("op", u->op.type == TokenType::NOT ? "!" : "-");
                             expression("e", u->expr);
                             close();
                             return;
@@ -718,15 +718,15 @@ namespace pg
                             const ast::IncrementParts step = ast::incrementParts(e);
 
                             head("Incr");
-                            text("op", step.increment ? "++" : "--");
-                            boolean("post", not step.prefix);
+                            writeText("op", step.increment ? "++" : "--");
+                            writeBoolean("post", not step.prefix);
 
-                            const auto local = step.target ? in->localKeys.find(step.target.get()) : in->localKeys.end();
+                            const auto local = step.target ? current->localKeys.find(step.target.get()) : current->localKeys.end();
 
-                            if (local != in->localKeys.end())
-                                text("key", local->second);
+                            if (local != current->localKeys.end())
+                                writeText("key", local->second);
                             else
-                                text("name", step.name->text);
+                                writeText("name", step.name->text);
 
                             close();
                             return;
@@ -738,7 +738,7 @@ namespace pg
                             const bool table = list->braceForm or list->hasExplicitKeys;
 
                             head("List");
-                            boolean("table", table);
+                            writeBoolean("table", table);
                             open("items", "Vector");
 
                             for (auto entries = list->entries; not entries.empty(); entries.pop())
@@ -774,10 +774,10 @@ namespace pg
                             head("SetIndex");
 
                             if (s->compound)
-                                boolean("compound", true);
+                                writeBoolean("compound", true);
 
                             if (s->postfix)
-                                boolean("postfix", true);
+                                writeBoolean("postfix", true);
 
                             expression("obj", s->object);
                             expression("idx", s->index);
@@ -790,7 +790,7 @@ namespace pg
                         {
                             auto g = std::static_pointer_cast<Get>(e);
                             head("Field");
-                            text("name", g->name.text);
+                            writeText("name", g->name.text);
                             expression("obj", g->object);
                             close();
                             return;
@@ -800,13 +800,13 @@ namespace pg
                         {
                             auto s = std::static_pointer_cast<Set>(e);
                             head("SetField");
-                            text("name", s->name.text);
+                            writeText("name", s->name.text);
 
                             if (s->compound)
-                                boolean("compound", true);
+                                writeBoolean("compound", true);
 
                             if (s->postfix)
-                                boolean("postfix", true);
+                                writeBoolean("postfix", true);
 
                             expression("obj", s->object);
                             expression("value", s->value);
@@ -826,7 +826,7 @@ namespace pg
                 template <typename Head>
                 void call(const std::shared_ptr<CallExpression>& c, Head& head, int line)
                 {
-                    const CallFact* fact = factOf(*in, c.get());
+                    const CallFact* fact = factOf(*current, c.get());
 
                     if (not fact)
                         throw Unwritable(line, "a call the typer has no fact of");
@@ -837,8 +837,8 @@ namespace pg
                     {
                         case CallFact::What::ListNative:
                             head("Call");
-                            text("to", "list");
-                            text("name", methodName(fact->name));
+                            writeText("to", "list");
+                            writeText("name", methodName(fact->name));
                             nativeRun(listNativeName(methodName(fact->name)));
 
                             // The method form normalized: the list first
@@ -848,14 +848,14 @@ namespace pg
 
                         case CallFact::What::Script:
                             head("Call");
-                            text("to", "script");
-                            text("fn", idOf(fact->callee));
+                            writeText("to", "script");
+                            writeText("fn", idOf(fact->callee));
                             break;
 
                         case CallFact::What::Native:
                             head("Call");
-                            text("to", "native");
-                            text("name", fact->name);
+                            writeText("to", "native");
+                            writeText("name", fact->name);
                             nativeRun(fact->name);
                             break;
 

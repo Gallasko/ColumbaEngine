@@ -119,7 +119,7 @@ namespace pg
         }
 
         // What a typed list holds takes what is written: its kinds, none aside, and the same elements
-        bool fits(const Type& element, const Type& written)
+        bool writeFitsElement(const Type& element, const Type& written)
         {
             const Type w = written.withoutNone();
             const Type e = element.withoutNone();
@@ -313,7 +313,7 @@ namespace pg
             // Writes into typed lists
             for (const auto& write : types.typedWrites)
             {
-                if (not fits(write.element, write.written))
+                if (not writeFitsElement(write.element, write.written))
                     report.tell(lineAt(write.at), "'" + describe(valueWritten(write.at)) + "' is " + write.written.withoutNone().text()
                                                   + " but the list holds " + write.element.withoutNone().text() + ": convert it first");
             }

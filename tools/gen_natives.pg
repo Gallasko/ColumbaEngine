@@ -19,14 +19,18 @@ import "algorithm"
 import "os" as os
 
 // ---- What is being written
-
-var PROBLEMS = []
-var TYPE_NAMES = {}     // specifier text -> type_<k>
-var TYPE_TEXTS = []     // in the order met
-var FUNCTIONS = {}      // id -> Function node, of the native being written
-var PREFIX = ""         // n<i>_: a function reached by two natives is written once for each
-var NATIVE = ""         // the native fun being written, for problems
-var CURRENT = none      // the Function being written
+// The generator's mutable state. Each field says who sets it.
+var STATE = {
+    problems: [],      // pushed by problem(); main writes an #error for each
+    typeNames: {},     // specifier text -> type_<k>; set by typeName
+    typeTexts: [],     // the specifier texts in the order met; pushed by typeName
+    functions: {},     // id -> Function node, of the native being written; reset by writeNative
+    prefix: "",        // n<i>_: a function reached by two natives is written once for each; set by writeNative
+    nativeName: "",  // the native fun being written, for problems; set by writeNative
+    current: none,     // the Function being written; set by defineFunction
+    sequences: 0,      // numbers the tuples `sequenced` binds; counts up across natives
+    loops: 0           // numbers the for-in walks; counts up across natives
+}
 
 // The .sz version this generator reads: AotVersion in /src/Engine/Compiler/aot/typed_sz.h writes it
 var AOT_VERSION = 2
@@ -37,7 +41,7 @@ var ERROR_AS_PLUS = "Add"
 
 fun problem(line, what)
 {
-    push(PROBLEMS, "native fun '" + NATIVE + "', line " + toString(line) + ": " + what)
+    push(STATE.problems, "native fun '" + STATE.nativeName + "', line " + toString(line) + ": " + what)
 }
 
 // ---- Types
@@ -85,14 +89,14 @@ fun baseOf(t)
 
 fun typeName(spec)
 {
-    var known = TYPE_NAMES[spec]
+    var known = STATE.typeNames[spec]
     if (typeOf(known) == "string")
     {
         return known
     }
-    var name = "type_" + toString(len(TYPE_TEXTS))
-    TYPE_NAMES[spec] = name
-    push(TYPE_TEXTS, spec)
+    var name = "type_" + toString(len(STATE.typeTexts))
+    STATE.typeNames[spec] = name
+    push(STATE.typeTexts, spec)
     return name
 }
 
@@ -103,12 +107,12 @@ fun localName(key)
 
 fun functionName(id)
 {
-    return PREFIX + id
+    return STATE.prefix + id
 }
 
 fun localType(key)
 {
-    for (var l : CURRENT.locals)
+    for (var l : STATE.current.locals)
     {
         if (l.key == key)
         {
@@ -119,6 +123,14 @@ fun localType(key)
 }
 
 // ---- Values: {code, kind}
+//
+// The kinds of a value (kind names the C++ form of its code):
+//   "int"    int64_t
+//   "float"  double
+//   "bool"   bool
+//   "none"   no value
+//   "ref"    a pg::aot::Ref: an owned VM value (a string, a list, T?); it holds a reference
+//   "val"    a pg::Value borrowed from where it lives (a table cell, a global, a field); boxed as it is
 
 fun val(code, kind)
 {
@@ -384,8 +396,6 @@ fun isLiteralNode(node)
     return c == "Int" or c == "Float" or c == "Bool" or c == "String" or c == "None"
 }
 
-var SEQUENCES = 0
-
 // The operands as they will be read: as they are, or, when one has an effect another could see,
 // each bound in order in a braced tuple (evaluated left to right) inside a lambda that `wrapped`
 // closes. A borrowed value is held there, so a later operand cannot free it
@@ -413,8 +423,8 @@ fun sequenced(nodes, vals)
         return s
     }
 
-    var name = "seq" + toString(SEQUENCES)
-    SEQUENCES++
+    var name = "seq" + toString(STATE.sequences)
+    STATE.sequences++
     var types = []
     var inits = []
     var held = []
@@ -711,12 +721,12 @@ fun callOf(e, args)
             push(given, asKind(args[i], kind, ERROR_AS_PLUS, e.line))
             i++
         }
-        var code = functionName(e.fn) + "(vm"
+        var callArgs = ["vm"]
         for (var g : given)
         {
-            code = code + ", " + g
+            push(callArgs, g)
         }
-        return val(code + ")", kindOf(callee.returns))
+        return val(functionName(e.fn) + "(" + join(callArgs, ", ") + ")", kindOf(callee.returns))
     }
 
     if (e.to == "native")
@@ -726,17 +736,12 @@ fun callOf(e, args)
         {
             return val(asKind(inlined, t, ERROR_AS_PLUS, e.line), t)
         }
-        var code = "pg::aot::callNative(vm, \"" + e["native"] + "\", {"
-        var first = true
+        var boxedArgs = []
         for (var a : args)
         {
-            if (not first)
-            {
-                code = code + ", "
-            }
-            code = code + boxed(a)
-            first = false
+            push(boxedArgs, boxed(a))
         }
+        var code = "pg::aot::callNative(vm, \"" + e["native"] + "\", {" + join(boxedArgs, ", ")
         var result = val(code + "})", "ref")
         if (t == "none")
         {
@@ -877,31 +882,20 @@ fun listLiteral(e)
 {
     if (e.table)
     {
-        var pairs = "pg::aot::newTable(vm, {"
-        var firstPair = true
+        var cells = []
         for (var item : e.items)
         {
-            if (not firstPair)
-            {
-                pairs = pairs + ", "
-            }
-            pairs = pairs + boxed(expression(item.key)) + ", " + boxed(expression(item.value))
-            firstPair = false
+            push(cells, boxed(expression(item.key)))
+            push(cells, boxed(expression(item.value)))
         }
-        return val(pairs + "})", "ref")
+        return val("pg::aot::newTable(vm, {" + join(cells, ", ") + "})", "ref")
     }
-    var code = "pg::aot::newList(vm, {"
-    var first = true
+    var cells = []
     for (var item : e.items)
     {
-        if (not first)
-        {
-            code = code + ", "
-        }
-        code = code + boxed(expression(item.value))
-        first = false
+        push(cells, boxed(expression(item.value)))
     }
-    return val(code + "})", "ref")
+    return val("pg::aot::newList(vm, {" + join(cells, ", ") + "})", "ref")
 }
 
 fun isTable(t)
@@ -982,14 +976,14 @@ fun listCall(e, args)
         return val("pg::aot::pushed(vm, " + list + ", " + boxed(args[1]) + ")", "val")
     }
     // pop, insert, removeAt: the VM's own list natives
-    var code = "pg::aot::callNative(vm, \"" + e["native"] + "\", {" + list
+    var cells = [list]
     var i = 1
     while (i < len(args))
     {
-        code = code + ", " + boxed(args[i])
+        push(cells, boxed(args[i]))
         i++
     }
-    return val(code + "})", "ref")
+    return val("pg::aot::callNative(vm, \"" + e["native"] + "\", {" + join(cells, ", ") + "})", "ref")
 }
 
 // ---- Statements
@@ -1131,7 +1125,7 @@ fun statement(s, depth, out)
     if (c == "Return")
     {
         lineOf(s, depth, out)
-        var kind = kindOf(CURRENT.returns)
+        var kind = kindOf(STATE.current.returns)
         if (s.value == none)
         {
             if (kind == "none")
@@ -1168,8 +1162,6 @@ fun statement(s, depth, out)
     return none
 }
 
-var LOOPS = 0
-
 // for (var x : xs) over a list, by its walk (typed_sz.cpp's walkOf): the size read once, as the VM's for-in does;
 // a stable walk also keeps where the elements are, a resized one reads each through walkAt
 fun forIn(s, depth, out)
@@ -1183,8 +1175,8 @@ fun forIn(s, depth, out)
         return none
     }
 
-    var n = toString(LOOPS)
-    LOOPS++
+    var n = toString(STATE.loops)
+    STATE.loops++
 
     push(out, pad + "{")
     lineOf(s.iter, depth + 1, out)
@@ -1295,12 +1287,12 @@ fun signature(f)
         }
         push(params, declared)
     }
-    var text = cxxType(kindOf(f.returns)) + " " + functionName(f.id) + "(pg::VM* vm"
+    var all = ["pg::VM* vm"]
     for (var p : params)
     {
-        text = text + ", " + p
+        push(all, p)
     }
-    return text + ")"
+    return cxxType(kindOf(f.returns)) + " " + functionName(f.id) + "(" + join(all, ", ") + ")"
 }
 
 fun listHas(list, x)
@@ -1346,7 +1338,7 @@ fun globalsOf(node, names)
 
 fun defineFunction(f, out)
 {
-    CURRENT = f
+    STATE.current = f
     push(out, "    " + signature(f))
     push(out, "    {")
     push(out, "        const pg::aot::Frame frame(vm);")
@@ -1385,7 +1377,7 @@ fun defineFunction(f, out)
 // What the VM calls: the specifiers' conversions, the call, the result boxed, the line on an error
 fun defineEntry(marked, entry, out)
 {
-    var name = "entry_" + PREFIX + "native"
+    var name = "entry_" + STATE.prefix + "native"
     push(out, "    pg::Value " + name + "(pg::VM* vm, int argCount, pg::Value* args)")
     push(out, "    {")
     push(out, "        try")
@@ -1490,14 +1482,14 @@ fun defineEntry(marked, entry, out)
 
 fun writeNative(marked, index, out, registrations)
 {
-    NATIVE = marked.name
-    PREFIX = "n" + toString(index) + "_"
-    FUNCTIONS = {}
+    STATE.nativeName = marked.name
+    STATE.prefix = "n" + toString(index) + "_"
+    STATE.functions = {}
 
     var entry = none
     for (var f : marked.functions)
     {
-        FUNCTIONS[f.id] = f
+        STATE.functions[f.id] = f
         if (f.id == marked.entry)
         {
             entry = f
@@ -1571,9 +1563,9 @@ fun main()
 
     var out = []
     push(out, "// Generated by tools/gen_natives.pg from " + inPath + ": never edit, never commit")
-    if (len(PROBLEMS) > 0)
+    if (len(STATE.problems) > 0)
     {
-        for (var p : PROBLEMS)
+        for (var p : STATE.problems)
         {
             print("gen_natives: " + p)
             push(out, "#error \"gen_natives: " + replace(p, "\"", "'") + "\"")
@@ -1587,12 +1579,12 @@ fun main()
     push(out, "")
     push(out, "namespace")
     push(out, "{")
-    if (len(TYPE_TEXTS) > 0)
+    if (len(STATE.typeTexts) > 0)
     {
         push(out, "    // Each specifier's type, looked up once when the program starts, not at every call")
-        for (var spec : TYPE_TEXTS)
+        for (var spec : STATE.typeTexts)
         {
-            push(out, "    const pg::TypeSpec* const " + TYPE_NAMES[spec] + " = pg::internType(\"" + spec + "\");")
+            push(out, "    const pg::TypeSpec* const " + STATE.typeNames[spec] + " = pg::internType(\"" + spec + "\");")
         }
         push(out, "")
     }
@@ -1611,7 +1603,7 @@ fun main()
 
     writeFile(outPath, join(out, "\n") + "\n")
 
-    if (len(PROBLEMS) > 0)
+    if (len(STATE.problems) > 0)
     {
         os.exit(1)
     }

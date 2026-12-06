@@ -45,30 +45,30 @@ namespace pg
         bool AotRegistry::hasName(const std::string& name) const
         {
             std::lock_guard<std::mutex> lock(mutex);
-            return on and names.count(name) > 0;
+            return enabled_ and names.count(name) > 0;
         }
 
         const NativeFn* AotRegistry::find(const std::string& name, const std::string& hash) const
         {
             std::lock_guard<std::mutex> lock(mutex);
 
-            if (not on)
+            if (not enabled_)
                 return nullptr;
 
             const auto it = natives.find(keyOf(name, hash));
             return it == natives.end() ? nullptr : &it->second;
         }
 
-        void AotRegistry::setEnabled(bool enabled)
+        void AotRegistry::setEnabled(bool isEnabled)
         {
             std::lock_guard<std::mutex> lock(mutex);
-            on = enabled;
+            enabled_ = isEnabled;
         }
 
         bool AotRegistry::enabled() const
         {
             std::lock_guard<std::mutex> lock(mutex);
-            return on;
+            return enabled_;
         }
     }
 

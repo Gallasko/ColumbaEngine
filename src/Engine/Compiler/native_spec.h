@@ -35,7 +35,8 @@ namespace pg
         // compiled to may run it in any order with the other operands (NativeFacts::reorderable).
         // toInt, toFloat and len are marked although their `any` lets through what makes them raise
         // (a string that is no number, a float past the int range, a value with no length): their error
-        // keeps no order against another operand's
+        // keeps no order against another operand's. abs(int) is marked although its inlined form raises
+        // through checkedInt on INT64_MIN: the same rule
         NoRaise = 16
     };
 

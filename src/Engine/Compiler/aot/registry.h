@@ -38,14 +38,14 @@ namespace pg
             const NativeFn* find(const std::string& name, const std::string& hash) const;
 
             // Off: find gives nullptr (the differential tests' interpreted run)
-            void setEnabled(bool on);
+            void setEnabled(bool isEnabled);
             bool enabled() const;
 
         private:
             mutable std::mutex mutex;
             std::unordered_map<std::string, NativeFn> natives;  // name + '\0' + hash
             std::unordered_map<std::string, int> names;        // how many hashes a name is registered under
-            bool on = true;
+            bool enabled_ = true;
         };
     }
 }

@@ -295,7 +295,7 @@ namespace pg
                 class FunctionTyper
                 {
                 public:
-                    FunctionTyper(ProgramTypes& program, FunctionTypes& out) : program(program), out(out) {}
+                    FunctionTyper(ProgramTypes& program, FunctionTypes& facts) : program(program), facts(facts) {}
 
                     void run(const FunctionStatement& f)
                     {
@@ -304,7 +304,7 @@ namespace pg
                         // The sites settle over whole walks: a push late in the body reaches a read early
                         for (int round = 0; round < MaxRounds; ++round)
                         {
-                            const auto sitesBefore = out.sites;
+                            const auto sitesBefore = facts.sites;
                             const Type returnsBefore = returns;
 
                             env = Env{};
@@ -326,13 +326,13 @@ namespace pg
 
                                 if (spec)
                                     type = Type::fromSpec(*spec);
-                                else if (index < out.parameters.size())
-                                    type = out.parameters[index];
+                                else if (index < facts.parameters.size())
+                                    type = facts.parameters[index];
 
-                                if (index >= out.parameters.size())
-                                    out.parameters.push_back(type);
+                                if (index >= facts.parameters.size())
+                                    facts.parameters.push_back(type);
                                 else
-                                    out.parameters[index] = type;
+                                    facts.parameters[index] = type;
 
                                 declare(name, type, spec != nullptr, p.get(), static_cast<int>(f.name.line));
                                 record(p.get(), type);
@@ -344,28 +344,28 @@ namespace pg
                             if (env.live)
                                 returns = returns.join(Type::of(Type::None));
 
-                            if (out.sites == sitesBefore and returns == returnsBefore)
+                            if (facts.sites == sitesBefore and returns == returnsBefore)
                                 break;
 
                             // Still changing at the last round: any site may still change (a chain longer
                             // than the rounds reaches the ones not changed yet), so none is known
                             if (round == MaxRounds - 1)
                             {
-                                for (uint32_t site = 0; site < out.sites.size(); ++site)
+                                for (uint32_t site = 0; site < facts.sites.size(); ++site)
                                     escaped.insert(site);
 
                                 returns = Type::unknown();
                             }
                         }
 
-                        out.returns = returnSpec ? Type::fromSpec(*returnSpec) : returns;
-                        out.ownReturnLevels = returnSpec or out.readsForeign ? 0 : ownLevels(returns);
+                        facts.returns = returnSpec ? Type::fromSpec(*returnSpec) : returns;
+                        facts.ownReturnLevels = returnSpec or facts.readsForeign ? 0 : ownLevels(returns);
                         resolveAll();
                     }
 
                 private:
                     ProgramTypes& program;
-                    FunctionTypes& out;
+                    FunctionTypes& facts;
 
                     Env env;
                     Type returns;
@@ -380,20 +380,20 @@ namespace pg
                     std::set<std::string> captured;         // Locals (by key) a lambda or nested fun names: what they hold escapes
                     std::set<std::string> capturedWritten;  // Those it assigns: unknown
 
-                    std::unordered_map<const void*, std::string> keyOfDeclaration;  // A declaration's key in out.locals
+                    std::unordered_map<const void*, std::string> keyOfDeclaration;  // A declaration's key in facts.locals
                     std::map<std::string, int> declarationsOf;                     // How many declarations of a name
 
                     // ---- Facts
 
                     void record(const Expression* e, const Type& t)
                     {
-                        auto& known = out.expressions[e];
+                        auto& known = facts.expressions[e];
                         known = known.join(t);
                     }
 
                     void note(const std::string& name, const Type& t)
                     {
-                        auto& known = out.locals[name];
+                        auto& known = facts.locals[name];
                         known = known.join(t);
                     }
 
@@ -405,7 +405,7 @@ namespace pg
                         Type element = container.element ? *container.element : Type::nothingYet();
 
                         for (uint32_t site : container.sites)
-                            element = element.join(escaped.count(site) ? Type::unknown() : out.sites[site]);
+                            element = element.join(escaped.count(site) ? Type::unknown() : facts.sites[site]);
 
                         return element;
                     }
@@ -420,7 +420,7 @@ namespace pg
                         for (uint32_t site : container.sites)
                         {
                             if (not escaped.count(site))
-                                out.sites[site] = out.sites[site].join(value);
+                                facts.sites[site] = facts.sites[site].join(value);
                         }
 
                         // Stored where this function does not follow: what it holds is reached from there
@@ -430,7 +430,7 @@ namespace pg
 
                     void typedWrite(const Expression* at, const Type& element, const Type& written)
                     {
-                        for (auto& w : out.typedWrites)
+                        for (auto& w : facts.typedWrites)
                         {
                             if (w.at == at)
                             {
@@ -439,14 +439,14 @@ namespace pg
                             }
                         }
 
-                        out.typedWrites.push_back(TypedWrite{at, element, written});
+                        facts.typedWrites.push_back(TypedWrite{at, element, written});
                     }
 
                     // The last round's word wins: a call seen first before what it is given was known
                     void callFact(const CallExpression* c, CallFact::What what, const std::string& name, const std::string& why = "",
                                   const FunctionTypes* callee = nullptr)
                     {
-                        for (auto& f : out.calls)
+                        for (auto& f : facts.calls)
                         {
                             if (f.call == c)
                             {
@@ -455,7 +455,7 @@ namespace pg
                             }
                         }
 
-                        out.calls.push_back(CallFact{c, what, name, why, callee});
+                        facts.calls.push_back(CallFact{c, what, name, why, callee});
                     }
 
                     void escape(const Type& value)
@@ -463,7 +463,7 @@ namespace pg
                         for (uint32_t site : value.sites)
                         {
                             if (escaped.insert(site).second)
-                                escape(out.sites[site]);
+                                escape(facts.sites[site]);
                         }
 
                         if (value.element)
@@ -476,18 +476,26 @@ namespace pg
                         if (depth > MaxSiteDepth)
                             return Type::unknown();
 
-                        Type out_ = t;
+                        Type out = t;
 
                         if (not t.sites.empty() or t.element)
                         {
                             Type element = elementOf(t);
-                            out_.element = std::make_shared<Type>(resolved(element, depth + 1));
-                            out_.sites.clear();
+                            out.element = std::make_shared<Type>(resolved(element, depth + 1));
+                            out.sites.clear();
                         }
 
-                        return out_;
+                        return out;
                     }
 
+                    // The three predicates below read a value's sites; they treat an escaped site and a
+                    // tainted site (one something else wrote to) differently:
+                    //
+                    //   predicate                 escaped site             tainted site
+                    //   foreign                   true (not followed)      true
+                    //   readsUnfollowedEntries    skipped (reads unknown)  true
+                    //   ownLevels                 stops the count          stops the count
+                    //
                     // A list or table that is, at some level, not only sites of this function that never
                     // escaped: an element type no site holds (a specifier's, a parameter's, a native's
                     // word), so what is written into it elsewhere is not followed
@@ -501,7 +509,7 @@ namespace pg
 
                         for (uint32_t site : t.sites)
                         {
-                            if (escaped.count(site) or tainted.count(site) or foreign(out.sites[site], depth + 1))
+                            if (escaped.count(site) or tainted.count(site) or foreign(facts.sites[site], depth + 1))
                                 return true;
                         }
 
@@ -526,7 +534,7 @@ namespace pg
                             for (uint32_t site : level.sites)
                             {
                                 clean = clean and not escaped.count(site) and not tainted.count(site);
-                                next = next.join(out.sites[site]);
+                                next = next.join(facts.sites[site]);
                             }
 
                             if (not clean)
@@ -541,7 +549,7 @@ namespace pg
                     // A list or table whose entries, read, are a word rather than what was followed: at some
                     // level an element type no site holds (an annotation, a parameter's list) or a tainted
                     // site. A site that escaped is not: its entries read as unknown already
-                    bool readsAWord(const Type& t, int depth = 0) const
+                    bool readsUnfollowedEntries(const Type& t, int depth = 0) const
                     {
                         if (not (t.kinds & (Type::List | Type::Table)))
                             return false;
@@ -554,7 +562,7 @@ namespace pg
                             if (escaped.count(site))
                                 continue;
 
-                            if (tainted.count(site) or readsAWord(out.sites[site], depth + 1))
+                            if (tainted.count(site) or readsUnfollowedEntries(facts.sites[site], depth + 1))
                                 return true;
                         }
 
@@ -565,31 +573,31 @@ namespace pg
                     // something else wrote there (an annotation says only what entered)
                     void readFrom(const Type& container)
                     {
-                        if (readsAWord(container))
-                            out.readsForeign = true;
+                        if (readsUnfollowedEntries(container))
+                            facts.readsForeign = true;
                     }
 
                     void resolveAll()
                     {
-                        for (const auto& [e, t] : out.expressions)
+                        for (const auto& [e, t] : facts.expressions)
                         {
                             if (foreign(t))
-                                out.foreign.insert(e);
+                                facts.foreign.insert(e);
                         }
 
-                        for (auto& [e, t] : out.expressions)
+                        for (auto& [e, t] : facts.expressions)
                             t = resolved(t);
 
-                        for (auto& [name, t] : out.locals)
+                        for (auto& [name, t] : facts.locals)
                             t = resolved(t);
 
-                        for (auto& t : out.parameters)
+                        for (auto& t : facts.parameters)
                             t = resolved(t);
 
-                        out.returns = resolved(out.returns);
+                        facts.returns = resolved(facts.returns);
 
-                        for (uint32_t site = 0; site < out.sites.size(); ++site)
-                            out.sites[site] = escaped.count(site) ? Type::unknown() : resolved(out.sites[site]);
+                        for (uint32_t site = 0; site < facts.sites.size(); ++site)
+                            facts.sites[site] = escaped.count(site) ? Type::unknown() : resolved(facts.sites[site]);
                     }
 
                     // ---- Locals
@@ -649,7 +657,7 @@ namespace pg
                         {
                             const int seen = ++declarationsOf[name];
                             known = keyOfDeclaration.emplace(by, seen == 1 ? name : name + "#" + std::to_string(seen)).first;
-                            out.localLines[known->second] = line;
+                            facts.localLines[known->second] = line;
                         }
 
                         Local local;
@@ -663,7 +671,7 @@ namespace pg
 
                         env.scopes.back()[name] = local;
                         note(local.key, local.type);
-                        out.localKeys[by] = local.key;
+                        facts.localKeys[by] = local.key;
                     }
 
                     // What a name is given: a local takes it (its specifier's type when it has one); a
@@ -780,11 +788,11 @@ namespace pg
                             {
                                 if (Local* local = env.find(std::static_pointer_cast<Var>(e)->name.text))
                                 {
-                                    out.localKeys[e.get()] = local->key;
+                                    facts.localKeys[e.get()] = local->key;
                                     return local->type;
                                 }
 
-                                out.globalReads.insert(e.get());
+                                facts.globalReads.insert(e.get());
                                 return global(std::static_pointer_cast<Var>(e)->name.text);
                             }
 
@@ -793,7 +801,7 @@ namespace pg
                                 auto a = std::static_pointer_cast<Assign>(e);
 
                                 if (Local* local = env.find(a->name.text))
-                                    out.localKeys[e.get()] = local->key;
+                                    facts.localKeys[e.get()] = local->key;
 
                                 return assign(a->name.text, expression(a->expr));
                             }
@@ -923,18 +931,18 @@ namespace pg
                         if (value.kinds == 0)
                             return Type::nothingYet();
 
-                        Type out_;
+                        Type out;
 
                         if (value.kinds & (Type::List | Type::Table))
-                            out_ = out_.join(elementOf(value)).join(Type::of(Type::None));
+                            out = out.join(elementOf(value)).join(Type::of(Type::None));
 
                         if (value.kinds & Type::String)
-                            out_ = out_.join(Type::of(Type::String | Type::None));
+                            out = out.join(Type::of(Type::String | Type::None));
 
                         if (value.kinds & ~(Type::List | Type::Table | Type::String))
-                            out_ = out_.join(Type::unknown());
+                            out = out.join(Type::unknown());
 
-                        return out_;
+                        return out;
                     }
 
                     // The site of a literal, or of a call making a list or table (`level`: of one held in
@@ -945,8 +953,8 @@ namespace pg
 
                         if (it == siteOf.end())
                         {
-                            it = siteOf.emplace(std::make_pair(by, level), static_cast<uint32_t>(out.sites.size())).first;
-                            out.sites.emplace_back();
+                            it = siteOf.emplace(std::make_pair(by, level), static_cast<uint32_t>(facts.sites.size())).first;
+                            facts.sites.emplace_back();
                         }
 
                         return it->second;
@@ -968,11 +976,11 @@ namespace pg
                         if (level >= own)
                             tainted.insert(site);
 
-                        // The level below first: its site may grow out.sites
+                        // The level below first: its site may grow facts.sites
                         if (t.element)
                         {
                             const Type element = returnedBy(*t.element, at, own, level + 1);
-                            out.sites[site] = out.sites[site].join(element);
+                            facts.sites[site] = facts.sites[site].join(element);
                         }
 
                         Type held = t;
@@ -1050,9 +1058,9 @@ namespace pg
                         if (depth > MaxSiteDepth or (t.sites.empty() and not t.element))
                             return t;
 
-                        Type out_ = t;
-                        out_.element = std::make_shared<Type>(opened(elementOf(t), depth + 1));
-                        return out_;
+                        Type out = t;
+                        out.element = std::make_shared<Type>(opened(elementOf(t), depth + 1));
+                        return out;
                     }
 
                     // A native's call by the first of its shapes that takes the arguments (nullopt: none does)
@@ -1220,7 +1228,7 @@ namespace pg
                                 tainted.insert(site);
 
                             if (instantiated.element)
-                                out.sites[site] = out.sites[site].join(*instantiated.element);
+                                facts.sites[site] = facts.sites[site].join(*instantiated.element);
 
                             Type t = instantiated;
                             t.element = nullptr;
@@ -1232,7 +1240,7 @@ namespace pg
                         if (not shape.variables.empty())
                         {
                             for (const auto& g : given)
-                                out.readsForeign = out.readsForeign or readsAWord(g);
+                                facts.readsForeign = facts.readsForeign or readsUnfollowedEntries(g);
                         }
 
                         return instantiated;
@@ -1362,7 +1370,7 @@ namespace pg
                             // type converts what it gives, so its word holds). The types stay the callee's word
                             // for the typed-natives compiler; this function is marked as reading one itself
                             if (typed.readsForeign and not callee.returnType)
-                                out.readsForeign = true;
+                                facts.readsForeign = true;
 
                             return returnedBy(typed.returns, c.get(), typed.ownReturnLevels);
                         }
