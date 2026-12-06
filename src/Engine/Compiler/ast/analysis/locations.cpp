@@ -2,6 +2,8 @@
 
 #include "locations.h"
 
+#include "graph.h"
+
 #include <cassert>
 
 namespace pg
@@ -110,7 +112,7 @@ namespace pg
                 if (nodes[parentLoc].depth >= MaxDepth)
                     return parentLoc;
 
-                const uint64_t id = (static_cast<uint64_t>(parentLoc) << 32) | k;
+                const uint64_t id = packPair(parentLoc, k);
                 auto it = children.find(id);
 
                 if (it != children.end())

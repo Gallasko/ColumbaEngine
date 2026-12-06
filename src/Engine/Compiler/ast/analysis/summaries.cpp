@@ -2,6 +2,8 @@
 
 #include "summaries.h"
 
+#include "graph.h"
+
 #include "Interpreter/expression.h"
 
 #include <algorithm>
@@ -17,12 +19,6 @@ namespace pg
             namespace
             {
                 using LocSet = std::vector<LocId>;  // sorted, unique
-
-                void sortUnique(LocSet& s)
-                {
-                    std::sort(s.begin(), s.end());
-                    s.erase(std::unique(s.begin(), s.end()), s.end());
-                }
 
                 void join(Idempotence& into, const Idempotence& from)
                 {
@@ -292,8 +288,7 @@ namespace pg
                         if (out.empty())
                             return {Locations::AnyKey};
 
-                        std::sort(out.begin(), out.end());
-                        out.erase(std::unique(out.begin(), out.end()), out.end());
+                        sortUnique(out);
                         return out;
                     }
 
@@ -937,79 +932,6 @@ namespace pg
 
                     return out;
                 }
-
-                // The strongly connected components of the call graph, callees before their callers (Tarjan)
-                std::vector<std::vector<size_t>> components(const std::vector<std::vector<size_t>>& calls)
-                {
-                    const size_t n = calls.size();
-                    const size_t unseen = static_cast<size_t>(-1);
-
-                    std::vector<size_t> index(n, unseen), low(n, 0);
-                    std::vector<bool> onStack(n, false);
-                    std::vector<size_t> stack;
-                    std::vector<std::vector<size_t>> out;
-                    size_t next = 0;
-
-                    // The depth-first walk without recursion: each frame is a function and its next callee
-                    std::vector<std::pair<size_t, size_t>> frames;
-
-                    for (size_t start = 0; start < n; ++start)
-                    {
-                        if (index[start] != unseen)
-                            continue;
-
-                        frames.push_back({start, 0});
-                        index[start] = low[start] = next++;
-                        stack.push_back(start);
-                        onStack[start] = true;
-
-                        while (not frames.empty())
-                        {
-                            auto& [v, i] = frames.back();
-
-                            if (i < calls[v].size())
-                            {
-                                const size_t w = calls[v][i++];
-
-                                if (index[w] == unseen)
-                                {
-                                    index[w] = low[w] = next++;
-                                    stack.push_back(w);
-                                    onStack[w] = true;
-                                    frames.push_back({w, 0});
-                                }
-                                else if (onStack[w])
-                                    low[v] = std::min(low[v], index[w]);
-
-                                continue;
-                            }
-
-                            const size_t done = v;
-                            frames.pop_back();
-
-                            if (not frames.empty())
-                                low[frames.back().first] = std::min(low[frames.back().first], low[done]);
-
-                            if (low[done] == index[done])
-                            {
-                                std::vector<size_t> component;
-                                size_t w;
-
-                                do
-                                {
-                                    w = stack.back();
-                                    stack.pop_back();
-                                    onStack[w] = false;
-                                    component.push_back(w);
-                                } while (w != done);
-
-                                out.push_back(std::move(component));
-                            }
-                        }
-                    }
-
-                    return out;
-                }
             }
 
             std::string Summary::digest(const Locations& locs) const
@@ -1057,24 +979,24 @@ namespace pg
                 collapsed = 0;
 
                 std::vector<std::string> names;
-                std::map<std::string, size_t> indexOf;
+                std::map<std::string, uint32_t> indexOf;
 
                 for (const auto& [name, body] : bodies)
                 {
                     if (followed(name))
                     {
-                        indexOf[name] = names.size();
+                        indexOf[name] = static_cast<uint32_t>(names.size());
                         names.push_back(name);
                     }
                 }
 
                 // The call graph over the functions followed
-                std::vector<std::vector<size_t>> calls(names.size());
+                std::vector<std::vector<uint32_t>> calls(names.size());
                 std::vector<bool> selfCall(names.size(), false);
 
-                for (size_t f = 0; f < names.size(); ++f)
+                for (uint32_t f = 0; f < names.size(); ++f)
                 {
-                    std::set<size_t> callees;
+                    std::set<uint32_t> callees;
 
                     for (const auto& n : bodies.at(names[f]).nodes)
                     {
@@ -1093,7 +1015,8 @@ namespace pg
 
                 std::map<std::string, Summary> out;
 
-                for (const auto& component : components(calls))
+                // Callees before their callers
+                for (const auto& component : stronglyConnected(calls))
                 {
                     if (component.size() == 1 and not selfCall[component[0]])
                     {

@@ -4,13 +4,14 @@
 
 #include "ast_analysis.h"
 
+#include "Compiler/ast/analysis/graph.h"
 #include "logger.h"
 
 #include <algorithm>
 #include <cctype>
 #include <functional>
 #include <iterator>
-#include <limits>
+#include <type_traits>
 #include <utility>
 
 namespace pg
@@ -22,12 +23,6 @@ namespace pg
         namespace
         {
             constexpr const char* DOM = "Effects";
-
-            void sortUnique(std::vector<LocId>& s)
-            {
-                std::sort(s.begin(), s.end());
-                s.erase(std::unique(s.begin(), s.end()), s.end());
-            }
 
             // Whether a class is defined anywhere but at the top level
             bool definesClassBelow(const StatementPtr& s)
@@ -519,14 +514,14 @@ namespace pg
                 std::vector<std::vector<uint32_t>> next;     // The other components it holds directly
             };
 
-            // Tarjan's, without recursion: a heap is thousands of objects deep
+            // The heap's objects as dense ids, its strongly connected components (stronglyConnected), and
+            // the components each holds directly
             Components componentsOf(const std::unordered_map<LocId, ObjectSet>& successors)
             {
                 std::vector<LocId> nodes;
                 std::unordered_map<LocId, uint32_t> dense;
 
-                auto idOf = [&](LocId o)
-                {
+                auto idOf = [&](LocId o) {
                     auto [it, added] = dense.try_emplace(o, static_cast<uint32_t>(nodes.size()));
 
                     if (added)
@@ -554,64 +549,19 @@ namespace pg
                         out.push_back(dense.at(h));
                 }
 
-                constexpr uint32_t None = std::numeric_limits<uint32_t>::max();
-                std::vector<uint32_t> index(n, None), low(n, 0), component(n, None);
-                std::vector<uint32_t> stack;
-                std::vector<std::pair<uint32_t, size_t>> calls;  // Node, its next edge
-                uint32_t counter = 0;
-
                 Components out;
+                out.members = stronglyConnected(edges);
 
-                auto enter = [&](uint32_t v)
+                // Each member from its dense id back to its object, in place
+                static_assert(std::is_same_v<LocId, uint32_t>, "a component's members hold dense ids, then objects");
+                std::vector<uint32_t> component(n);
+
+                for (uint32_t c = 0; c < out.members.size(); ++c)
                 {
-                    index[v] = low[v] = counter++;
-                    stack.push_back(v);
-                    calls.push_back({v, 0});
-                };
-
-                for (uint32_t root = 0; root < n; ++root)
-                {
-                    if (index[root] != None)
-                        continue;
-
-                    enter(root);
-
-                    while (not calls.empty())
+                    for (auto& member : out.members[c])
                     {
-                        const uint32_t v = calls.back().first;
-
-                        if (calls.back().second < edges[v].size())
-                        {
-                            const uint32_t w = edges[v][calls.back().second++];
-
-                            if (index[w] == None)
-                                enter(w);
-                            else if (component[w] == None)  // Still on the stack
-                                low[v] = std::min(low[v], index[w]);
-
-                            continue;
-                        }
-
-                        if (low[v] == index[v])
-                        {
-                            const uint32_t c = static_cast<uint32_t>(out.members.size());
-                            out.members.emplace_back();
-
-                            uint32_t w;
-
-                            do
-                            {
-                                w = stack.back();
-                                stack.pop_back();
-                                component[w] = c;
-                                out.members[c].push_back(nodes[w]);
-                            } while (w != v);
-                        }
-
-                        calls.pop_back();
-
-                        if (not calls.empty())
-                            low[calls.back().first] = std::min(low[calls.back().first], low[v]);
+                        component[member] = c;
+                        member = nodes[member];
                     }
                 }
 
@@ -643,7 +593,7 @@ namespace pg
 
             for (const auto& e : all)
             {
-                if (seen.insert((static_cast<uint64_t>(e.at) << 32) | e.value).second)
+                if (seen.insert(packPair(e.at, e.value)).second)
                     edges.push_back(e);
             }
 
@@ -658,7 +608,7 @@ namespace pg
 
                 const LocId inside = locs.child(e.value, Locations::AnyKey);
 
-                if (inside != e.value and seen.count((static_cast<uint64_t>(e.at) << 32) | inside))
+                if (inside != e.value and seen.count(packPair(e.at, inside)))
                     reachingAll.insert(e.at);
             }
 
