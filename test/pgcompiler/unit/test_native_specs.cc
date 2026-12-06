@@ -293,8 +293,8 @@ namespace pg
             using ast::analysis::NativeFacts;
             using ast::analysis::NativeKind;
 
-            // The lists the analyses read before the specs, as they were written (ssa.cpp nativeKind,
-            // summaries.cpp makesTable, loop_ownership.cpp, ast_analysis.h isLen)
+            // The lists the analyses read before the specs (ssa.cpp nativeKind, summaries.cpp makesTable,
+            // loop_ownership.cpp, ast_analysis.h isLen), indexBy read as Copy: the kind its specs give
             const std::unordered_map<std::string, NativeKind> oldNativeKind = {
                 // algorithm
                 {"contain", NativeKind::Fresh}, {"lookup", NativeKind::Lookup}, {"pick", NativeKind::Lookup},

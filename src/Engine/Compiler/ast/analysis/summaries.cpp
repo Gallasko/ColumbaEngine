@@ -405,9 +405,9 @@ namespace pg
 
                             case Op::Native:
                             {
-                                switch (natives.kindOf(n.name))
+                                switch (factsOf(natives.kindOf(n.name)).returns)
                                 {
-                                    case NativeKind::Fresh:
+                                    case Returns::Fresh:
                                     {
                                         if (natives.makesTable(n.name))
                                             out.push_back(siteOf(n));
@@ -415,11 +415,10 @@ namespace pg
                                         break;
                                     }
 
-                                    case NativeKind::Lookup:  // The builder makes a phi of it: never a node
+                                    case Returns::FieldOrDefault:  // The builder makes a phi of it: never a node
                                         break;
 
-                                    case NativeKind::Entry:
-                                    case NativeKind::Take:
+                                    case Returns::EntryOfFirst:
                                     {
                                         for (auto l : argument(n, 0))
                                             out.push_back(childOf(l, Locations::AnyKey));
@@ -427,18 +426,15 @@ namespace pg
                                         break;
                                     }
 
-                                    case NativeKind::Copy:
+                                    case Returns::NewHolding:
                                         out.push_back(siteOf(n));
                                         break;
 
-                                    // What they return is taken as the first, which they write
-                                    case NativeKind::Push:
-                                    case NativeKind::Insert:
-                                    case NativeKind::Merge:
+                                    case Returns::First:
                                         out = argument(n, 0);
                                         break;
 
-                                    case NativeKind::None:
+                                    case Returns::Unknown:
                                         out = unknownResult(n);
                                         break;
                                 }
@@ -544,36 +540,24 @@ namespace pg
                             }
                             else if (n.op == Op::Native)
                             {
-                                switch (natives.kindOf(n.name))
+                                const NativeKindFacts facts = factsOf(natives.kindOf(n.name));
+
+                                if (facts.returns == Returns::Unknown)
+                                    unknownCall(n);
+
+                                // Its store of what it puts in is in the body's stores
+                                if (facts.writesFirst)
                                 {
-                                    // Their store of what they put in is in the body's stores
-                                    case NativeKind::Push:
-                                    case NativeKind::Insert:
-                                    case NativeKind::Merge:
-                                    case NativeKind::Take:
-                                    {
-                                        for (auto l : argument(n, 0))
-                                            write(childOf(l, Locations::AnyKey), Pending::From::Never);
+                                    for (auto l : argument(n, 0))
+                                        write(childOf(l, Locations::AnyKey), Pending::From::Never);
+                                }
 
-                                        break;
-                                    }
+                                if (facts.copiesFirst)
+                                {
+                                    const LocId inside = childOf(siteOf(n), Locations::AnyKey);
 
-                                    case NativeKind::Copy:
-                                    {
-                                        const LocId inside = childOf(siteOf(n), Locations::AnyKey);
-
-                                        for (auto l : argument(n, 0))
-                                            edge(inside, childOf(l, Locations::AnyKey));
-
-                                        break;
-                                    }
-
-                                    case NativeKind::None:
-                                        unknownCall(n);
-                                        break;
-
-                                    default:
-                                        break;
+                                    for (auto l : argument(n, 0))
+                                        edge(inside, childOf(l, Locations::AnyKey));
                                 }
                             }
                         }

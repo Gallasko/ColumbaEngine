@@ -9,6 +9,8 @@
 
 #include "Compiler/native_spec.h"
 
+#include <cstddef>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -23,7 +25,8 @@ namespace pg
     {
         namespace analysis
         {
-            // What the effects analysis models of a native call, derived from its specs (NativeFacts::kindOf)
+            // What the effects analysis models of a native call, derived from its specs (NativeFacts::kindOf).
+            // What each kind means to the analysis is its row in nativeKindTable below
             enum class NativeKind : uint8_t
             {
                 None,     // Not a native known
@@ -35,7 +38,78 @@ namespace pg
                 Insert,   // Writes its first, puts its third in it
                 Take,     // Writes its first, returns an entry of it (pop, removeAt)
                 Merge,    // Writes its first, puts what its second holds in it, returns the first
+                Count     // Not a kind: how many there are, the size of factsOf's table
             };
+
+            // What a native call returns, to the effects analysis
+            enum class Returns : uint8_t
+            {
+                Unknown,         // Anything: the call is one not followed, as a call of a function not known
+                Fresh,           // A value of its own: a table of its own when NativeFacts::makesTable says so
+                FieldOrDefault,  // The field of its first named by its second, or its third: the builder makes a phi of it
+                EntryOfFirst,    // An entry of its first
+                NewHolding,      // A new table, made at the call, holding what its first holds
+                First,           // Its first argument itself
+            };
+
+            // What a native call puts into its first argument, as one more entry of it
+            enum class Stored : uint8_t
+            {
+                Nothing,
+                Argument1,            // Its argument at index 1 (its second)
+                Argument2,            // Its argument at index 2 (its third)
+                HoldingsOfArgument1,  // What its argument at index 1 holds
+            };
+
+            // What a native call of a kind means to the effects analysis: the builder (ssa.cpp) reads
+            // `returns` and `stored`, the evaluator (summaries.cpp) `returns`, `writesFirst` and `copiesFirst`
+            struct NativeKindFacts
+            {
+                Returns returns;
+                bool writesFirst;  // It writes the entries of its first argument
+                Stored stored;
+                bool copiesFirst;  // The table it returns holds what its first argument holds
+            };
+
+            struct NativeKindRow
+            {
+                NativeKind kind;
+                NativeKindFacts facts;
+            };
+
+            // One row a kind, in the order of NativeKind
+            constexpr NativeKindRow nativeKindTable[] = {
+                //                       returns                  writesFirst  stored                       copiesFirst
+                { NativeKind::None,   { Returns::Unknown,        false,       Stored::Nothing,             false } },
+                { NativeKind::Fresh,  { Returns::Fresh,          false,       Stored::Nothing,             false } },
+                { NativeKind::Lookup, { Returns::FieldOrDefault, false,       Stored::Nothing,             false } },
+                { NativeKind::Entry,  { Returns::EntryOfFirst,   false,       Stored::Nothing,             false } },
+                { NativeKind::Copy,   { Returns::NewHolding,     false,       Stored::Nothing,             true  } },
+                { NativeKind::Push,   { Returns::First,          true,        Stored::Argument1,           false } },
+                { NativeKind::Insert, { Returns::First,          true,        Stored::Argument2,           false } },
+                { NativeKind::Take,   { Returns::EntryOfFirst,   true,        Stored::Nothing,             false } },
+                { NativeKind::Merge,  { Returns::First,          true,        Stored::HoldingsOfArgument1, false } },
+            };
+
+            constexpr bool rowsInKindOrder()
+            {
+                for (size_t i = 0; i < std::size(nativeKindTable); ++i)
+                {
+                    if (nativeKindTable[i].kind != static_cast<NativeKind>(i))
+                        return false;
+                }
+
+                return true;
+            }
+
+            static_assert(std::size(nativeKindTable) == static_cast<size_t>(NativeKind::Count), "a NativeKind without its row in nativeKindTable");
+            static_assert(rowsInKindOrder(), "nativeKindTable's rows are not in the order of NativeKind");
+
+            // The row of a kind
+            constexpr NativeKindFacts factsOf(NativeKind kind)
+            {
+                return nativeKindTable[static_cast<size_t>(kind)].facts;
+            }
 
             struct NativeShape
             {

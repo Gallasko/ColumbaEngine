@@ -951,9 +951,9 @@ namespace pg
                         if (classes and classes->classes.count(name))
                             return construct(c, name, args);
 
-                        const NativeKind kind = isNative(name) ? natives.kindOf(name) : NativeKind::None;
+                        const NativeKindFacts facts = factsOf(isNative(name) ? natives.kindOf(name) : NativeKind::None);
 
-                        if (kind == NativeKind::Lookup)
+                        if (facts.returns == Returns::FieldOrDefault)
                         {
                             // lookup(t, k, d): the field, or the default
                             const ValueId table = args.size() > 0 ? expr(args[0]) : constant("none", nullptr);
@@ -981,24 +981,42 @@ namespace pg
                         for (const auto& a : args)
                             in.push_back(expr(a));
 
-                        if (kind != NativeKind::Fresh)
+                        // A native returning a value of its own keeps none of what it is handed: a table
+                        // handed to it stays followed
+                        if (facts.returns != Returns::Fresh)
                         {
                             for (auto v : in)
                                 use(v);
                         }
 
-                        if (kind == NativeKind::None)
+                        if (facts.returns == Returns::Unknown)
                             return make(Op::Call, std::move(in), c.get(), name);
 
                         const ValueId made = make(Op::Native, in, c.get(), name);
 
-                        if (kind == NativeKind::Push and in.size() > 1)
-                            writeField(in[0], Locations::AnyKey, in[1]);
-                        else if (kind == NativeKind::Insert and in.size() > 2)
-                            writeField(in[0], Locations::AnyKey, in[2]);
-                        else if (kind == NativeKind::Merge and in.size() > 1)
-                            // What the second holds, put in the first
-                            writeField(in[0], Locations::AnyKey, readField(in[1], Locations::AnyKey, c.get()));
+                        switch (facts.stored)
+                        {
+                            case Stored::Nothing:
+                                break;
+
+                            case Stored::Argument1:
+                                if (in.size() > 1)
+                                    writeField(in[0], Locations::AnyKey, in[1]);
+
+                                break;
+
+                            case Stored::Argument2:
+                                if (in.size() > 2)
+                                    writeField(in[0], Locations::AnyKey, in[2]);
+
+                                break;
+
+                            case Stored::HoldingsOfArgument1:
+                                if (in.size() > 1)
+                                    writeField(in[0], Locations::AnyKey, readField(in[1], Locations::AnyKey, c.get()));
+
+                                break;
+                        }
 
                         return made;
                     }
