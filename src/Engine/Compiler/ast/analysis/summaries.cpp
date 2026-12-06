@@ -994,6 +994,56 @@ namespace pg
                 return collapsedCount;
             }
 
+            namespace
+            {
+                // The functions followed and who calls whom among them, each by its index in `names`
+                struct CallGraph
+                {
+                    std::vector<std::string> names;
+                    std::vector<std::vector<uint32_t>> calls;  // By caller: its callees, sorted
+                    std::vector<bool> selfCall;                // By function: it calls itself
+                };
+
+                CallGraph followedCallGraph(const std::map<std::string, BodyIR>& bodies, const std::function<bool(const std::string&)>& followed)
+                {
+                    CallGraph graph;
+                    std::map<std::string, uint32_t> indexOf;
+
+                    for (const auto& [name, body] : bodies)
+                    {
+                        if (followed(name))
+                        {
+                            indexOf[name] = static_cast<uint32_t>(graph.names.size());
+                            graph.names.push_back(name);
+                        }
+                    }
+
+                    graph.calls.resize(graph.names.size());
+                    graph.selfCall.assign(graph.names.size(), false);
+
+                    for (uint32_t f = 0; f < graph.names.size(); ++f)
+                    {
+                        std::set<uint32_t> callees;
+
+                        for (const auto& n : bodies.at(graph.names[f]).nodes)
+                        {
+                            if (n.op != Op::Call or n.name.empty())
+                                continue;
+
+                            auto it = indexOf.find(n.name);
+
+                            if (it != indexOf.end())
+                                callees.insert(it->second);
+                        }
+
+                        graph.selfCall[f] = callees.count(f) > 0;
+                        graph.calls[f].assign(callees.begin(), callees.end());
+                    }
+
+                    return graph;
+                }
+            }
+
             std::map<std::string, Summary> summarize(const std::map<std::string, BodyIR>& bodies, Locations& locs,
                                                      const std::function<bool(const std::string&)>& followed,
                                                      const std::function<bool(const std::string&)>& defined, const NativeFacts& natives,
@@ -1001,47 +1051,15 @@ namespace pg
             {
                 collapsed = 0;
 
-                std::vector<std::string> names;
-                std::map<std::string, uint32_t> indexOf;
-
-                for (const auto& [name, body] : bodies)
-                {
-                    if (followed(name))
-                    {
-                        indexOf[name] = static_cast<uint32_t>(names.size());
-                        names.push_back(name);
-                    }
-                }
-
-                // The call graph over the functions followed
-                std::vector<std::vector<uint32_t>> calls(names.size());
-                std::vector<bool> selfCall(names.size(), false);
-
-                for (uint32_t f = 0; f < names.size(); ++f)
-                {
-                    std::set<uint32_t> callees;
-
-                    for (const auto& n : bodies.at(names[f]).nodes)
-                    {
-                        if (n.op != Op::Call or n.name.empty())
-                            continue;
-
-                        auto it = indexOf.find(n.name);
-
-                        if (it != indexOf.end())
-                            callees.insert(it->second);
-                    }
-
-                    selfCall[f] = callees.count(f) > 0;
-                    calls[f].assign(callees.begin(), callees.end());
-                }
+                const CallGraph graph = followedCallGraph(bodies, followed);
+                const auto& names = graph.names;
 
                 std::map<std::string, Summary> out;
 
                 // Callees before their callers
-                for (const auto& component : stronglyConnected(calls))
+                for (const auto& component : stronglyConnected(graph.calls))
                 {
-                    if (component.size() == 1 and not selfCall[component[0]])
+                    if (component.size() == 1 and not graph.selfCall[component[0]])
                     {
                         const std::string& name = names[component[0]];
                         Evaluator evaluator(locs, out, followed, defined, natives);
