@@ -914,23 +914,8 @@ namespace pg
                     defs.invariantConsts.insert(name);
             }
 
-            // Files that cannot be told apart: a module of them could not be given what was decided
-            std::vector<size_t> sameShape;
-
-            for (size_t f = 0; f < bodies.programFiles.size(); ++f)
-            {
-                for (size_t other = 0; other < bodies.programFiles.size(); ++other)
-                {
-                    if (f != other and shapeIs(bodies.programFiles[f], bodies.programFiles[other]))
-                    {
-                        sameShape.push_back(f);
-                        break;
-                    }
-                }
-            }
-
             decisions.fileJoins.resize(bodies.programFiles.size());
-            decisions.undecidedFiles.insert(sameShape.begin(), sameShape.end());
+            findUndecidedFiles();
 
             // A var of a file that runs more than once: each run of the file makes it anew, which only
             // shows when it holds an object (its identity). A scalar is as good as a const all the same
@@ -1040,6 +1025,29 @@ namespace pg
             for (size_t f = 0; f < bodies.programFiles.size(); ++f)
                 decisions.decidedText.push_back(fileFacts(f));
 
+            checkConstexprs(writersReaching, makesOrCameBefore, writerOf, writerNames);
+        }
+
+        void ProgramEffects::findUndecidedFiles()
+        {
+            for (size_t f = 0; f < bodies.programFiles.size(); ++f)
+            {
+                for (size_t other = 0; other < bodies.programFiles.size(); ++other)
+                {
+                    if (f != other and shapeIs(bodies.programFiles[f], bodies.programFiles[other]))
+                    {
+                        decisions.undecidedFiles.insert(f);
+                        break;
+                    }
+                }
+            }
+        }
+
+        void ProgramEffects::checkConstexprs(const std::function<std::set<size_t>(const std::string&)>& writersReaching,
+                                             const std::function<bool(size_t, const std::string&)>& makesOrCameBefore,
+                                             const std::unordered_map<const Statement*, size_t>& writerOf,
+                                             const std::vector<std::string>& writerNames)
+        {
             if (defs.constexprOrder.empty())
                 return;
 
@@ -1077,26 +1085,26 @@ namespace pg
                 const auto& token = static_cast<const VariableStatement*>(definition)->name;
                 const std::string place = placeOf(definition, token.line);
 
-                auto refuse = [&](const std::string& why)
+                auto notProved = [&](const std::string& why)
                 {
                     decisions.problems.push_back({name, place + ": constexpr `" + name + "` " + why});
                 };
 
                 if (definitions(name) != 1)
                 {
-                    refuse("is defined more than once");
+                    notProved("is defined more than once");
                     continue;
                 }
 
                 if (defs.rebinds.count(name))
                 {
-                    refuse("is assigned besides its definition");
+                    notProved("is assigned besides its definition");
                     continue;
                 }
 
                 if (decisions.undecidedFiles.count(fileOfStatement.at(definition)))
                 {
-                    refuse("stands in a file the program cannot tell from another with the same statements");
+                    notProved("stands in a file the program cannot tell from another with the same statements");
                     continue;
                 }
 
@@ -1136,7 +1144,7 @@ namespace pg
 
                 if (not outside.empty())
                 {
-                    refuse(outside);
+                    notProved(outside);
                     continue;
                 }
 
@@ -1145,16 +1153,16 @@ namespace pg
 
                 if (not change.empty())
                 {
-                    refuse("reads `" + change + "`: that is not the same on every run");
+                    notProved("reads `" + change + "`: that is not the same on every run");
                     continue;
                 }
 
                 const StatementEffects e = effectsOf(making.at(name).front());
 
                 if (e.unknown)
-                    refuse("calls something the compiler cannot follow");
+                    notProved("calls something the compiler cannot follow");
                 else if (not onlyMakes(e, {name}))
-                    refuse("does more than make itself: its initializer writes or assigns something else");
+                    notProved("does more than make itself: its initializer writes or assigns something else");
             }
         }
 

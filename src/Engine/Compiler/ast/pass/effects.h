@@ -39,6 +39,7 @@
 #include "Interpreter/statement.h"
 
 #include <cassert>
+#include <functional>
 #include <initializer_list>
 #include <map>
 #include <memory>
@@ -436,9 +437,20 @@ namespace pg
 
             // `writers`: the objects each statement or function writes into, `writerNames` what to call
             // them. The vars found to be consts and the consts found not to be rest on each other: both
-            // found again until none is lost
+            // found again until none is lost. checkConstexprs runs last, on who writes what it found
             void settleConsts(const std::vector<ObjectSet>& writers, const std::unordered_map<const Statement*, size_t>& writerOf,
                               const std::vector<std::string>& writerNames);
+
+            // Files that cannot be told apart (`decisions.undecidedFiles`): a module of them could not be
+            // given what was decided
+            void findUndecidedFiles();
+
+            // Why each constexpr is not proved (`decisions.problems`), in the order they are declared.
+            // `writersReaching`: all that may write what a global reaches; `makesOrCameBefore`: whether a
+            // writer is part of making a const, or of one made before it (settleConsts says both)
+            void checkConstexprs(const std::function<std::set<size_t>(const std::string&)>& writersReaching,
+                                 const std::function<bool(size_t, const std::string&)>& makesOrCameBefore,
+                                 const std::unordered_map<const Statement*, size_t>& writerOf, const std::vector<std::string>& writerNames);
 
             // The walk of a file with what the program knows now
             std::vector<Join> walkFile(size_t file) const;
