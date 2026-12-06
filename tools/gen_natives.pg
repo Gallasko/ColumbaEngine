@@ -1049,26 +1049,7 @@ fun statement(s, depth, out)
     }
     if (c == "Var")
     {
-        lineOf(s, depth, out)
-        var kind = kindOf(s["type"])
-        var init = ""
-        if (s.value == none)
-        {
-            // a var without a value is the int 0, converted by its specifier
-            init = asKind(val("int64_t{0}", "int"), kind, ERROR_AS_PLUS, s.line)
-        }
-        else
-        {
-            init = asKind(expression(s.value), kind, ERROR_AS_PLUS, s.line)
-        }
-        push(out, pad + cxxType(kind) + " " + localName(s.key) + " = " + init + ";")
-        // A list or table specifier converts in place where it is declared
-        var listOrTableSpec = typeOf(s.spec) == "string" and (startsWith(s.spec, "[") or startsWith(s.spec, "{"))
-        if (kind == "ref" and listOrTableSpec and s.value != none and s.value.t != s.spec)
-        {
-            push(out, pad + "{ pg::Value converted = " + localName(s.key) + ".get(); pg::aot::convertArg(vm, converted, *" + typeName(s.spec) +
-                    "); }")
-        }
+        varStatement(s, depth, out)
         return none
     }
     if (c == "If")
@@ -1085,36 +1066,12 @@ fun statement(s, depth, out)
     }
     if (c == "While")
     {
-        // The condition's line is set where it is tested, each pass
-        push(out, pad + "while (true)")
-        push(out, pad + "{")
-        lineOf(s.cond, depth + 1, out)
-        push(out, indent(depth + 1) + "if (not " + condition(s.cond) + ")")
-        push(out, indent(depth + 2) + "break;")
-        body(s.body, depth + 1, out)
-        push(out, pad + "}")
+        whileStatement(s, depth, out)
         return none
     }
     if (c == "For")
     {
-        push(out, pad + "{")
-        if (s.init != none)
-        {
-            statement(s.init, depth + 1, out)
-        }
-        var test = "true"
-        if (s.cond != none)
-        {
-            test = condition(s.cond)
-        }
-        var step = ""
-        if (s.step != none)
-        {
-            step = "(void)(" + expression(s.step).code + ")"
-        }
-        push(out, indent(depth + 1) + "for (; " + test + "; " + step + ")")
-        body(s.body, depth + 1, out)
-        push(out, pad + "}")
+        forStatement(s, depth, out)
         return none
     }
     if (c == "ForIn")
@@ -1124,28 +1081,7 @@ fun statement(s, depth, out)
     }
     if (c == "Return")
     {
-        lineOf(s, depth, out)
-        var kind = kindOf(STATE.current.returns)
-        if (s.value == none)
-        {
-            if (kind == "none")
-            {
-                push(out, pad + "return;")
-            }
-            else
-            {
-                push(out, pad + "return " + asKind(val("pg::aot::Ref()", "ref"), kind, ERROR_AS_PLUS, s.line) + ";")
-            }
-            return none
-        }
-        var value = expression(s.value)
-        if (kind == "none")
-        {
-            push(out, pad + "(void)(" + value.code + ");")
-            push(out, pad + "return;")
-            return none
-        }
-        push(out, pad + "return " + asKind(value, kind, ERROR_AS_PLUS, s.line) + ";")
+        returnStatement(s, depth, out)
         return none
     }
     if (c == "Break")
@@ -1160,6 +1096,96 @@ fun statement(s, depth, out)
     }
     problem(s.line, "a " + c + " is not written yet")
     return none
+}
+
+fun varStatement(s, depth, out)
+{
+    var pad = indent(depth)
+    lineOf(s, depth, out)
+    var kind = kindOf(s["type"])
+    var init = ""
+    if (s.value == none)
+    {
+        // a var without a value is the int 0, converted by its specifier
+        init = asKind(val("int64_t{0}", "int"), kind, ERROR_AS_PLUS, s.line)
+    }
+    else
+    {
+        init = asKind(expression(s.value), kind, ERROR_AS_PLUS, s.line)
+    }
+    push(out, pad + cxxType(kind) + " " + localName(s.key) + " = " + init + ";")
+    // A list or table specifier converts in place where it is declared
+    var listOrTableSpec = typeOf(s.spec) == "string" and (startsWith(s.spec, "[") or startsWith(s.spec, "{"))
+    if (kind == "ref" and listOrTableSpec and s.value != none and s.value.t != s.spec)
+    {
+        push(out, pad + "{ pg::Value converted = " + localName(s.key) + ".get(); pg::aot::convertArg(vm, converted, *" + typeName(s.spec) +
+                "); }")
+    }
+}
+
+// The condition's line is set where it is tested, each pass
+fun whileStatement(s, depth, out)
+{
+    var pad = indent(depth)
+    push(out, pad + "while (true)")
+    push(out, pad + "{")
+    lineOf(s.cond, depth + 1, out)
+    push(out, indent(depth + 1) + "if (not " + condition(s.cond) + ")")
+    push(out, indent(depth + 2) + "break;")
+    body(s.body, depth + 1, out)
+    push(out, pad + "}")
+}
+
+// In braces of its own: the initializer's local ends with the loop
+fun forStatement(s, depth, out)
+{
+    var pad = indent(depth)
+    push(out, pad + "{")
+    if (s.init != none)
+    {
+        statement(s.init, depth + 1, out)
+    }
+    var test = "true"
+    if (s.cond != none)
+    {
+        test = condition(s.cond)
+    }
+    var step = ""
+    if (s.step != none)
+    {
+        step = "(void)(" + expression(s.step).code + ")"
+    }
+    push(out, indent(depth + 1) + "for (; " + test + "; " + step + ")")
+    body(s.body, depth + 1, out)
+    push(out, pad + "}")
+}
+
+// The value converted to the function's return kind; a function that returns none still evaluates it
+fun returnStatement(s, depth, out)
+{
+    var pad = indent(depth)
+    lineOf(s, depth, out)
+    var kind = kindOf(STATE.current.returns)
+    if (s.value == none)
+    {
+        if (kind == "none")
+        {
+            push(out, pad + "return;")
+        }
+        else
+        {
+            push(out, pad + "return " + asKind(val("pg::aot::Ref()", "ref"), kind, ERROR_AS_PLUS, s.line) + ";")
+        }
+        return none
+    }
+    var value = expression(s.value)
+    if (kind == "none")
+    {
+        push(out, pad + "(void)(" + value.code + ");")
+        push(out, pad + "return;")
+        return none
+    }
+    push(out, pad + "return " + asKind(value, kind, ERROR_AS_PLUS, s.line) + ";")
 }
 
 // for (var x : xs) over a list, by its walk (typed_sz.cpp's walkOf): the size read once, as the VM's for-in does;
