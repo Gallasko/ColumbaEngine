@@ -29,7 +29,7 @@ var NATIVE = ""         // the native fun being written, for problems
 var CURRENT = none      // the Function being written
 
 // The .sz version this generator reads: AotVersion in /src/Engine/Compiler/aot/typed_sz.h writes it
-var AOT_VERSION = 1
+var AOT_VERSION = 2
 
 // The operation asKind names when a conversion has no operation of its own. It only picks the VM error
 // a boxed none raises (the error of `+`)
@@ -339,13 +339,6 @@ fun orderOp(op)
 
 // ---- Order: PgScript evaluates operands and arguments left to right, C++ in no set order
 
-// A native that changes nothing its caller can read
-fun isPureNative(name)
-{
-    return name == "sqrt" or name == "sin" or name == "cos" or name == "tan" or name == "asin" or name == "acos" or name == "atan" or
-            name == "atan2" or name == "abs" or name == "toFloat" or name == "toInt" or name == "toString" or name == "typeOf" or name == "len"
-}
-
 // Whether running a node may change what another operand reads (or raise before it)
 fun hasEffects(node)
 {
@@ -369,12 +362,10 @@ fun hasEffects(node)
     {
         return true
     }
-    if (c == "Call")
+    // A native's call says whether it is pure (the typed AST's `pure`); a script function's may do anything
+    if (c == "Call" and not node.pure)
     {
-        if (not ((node.to == "native" and isPureNative(node.name)) or (node.to == "list" and node.name == "len")))
-        {
-            return true
-        }
+        return true
     }
     for (var k : node)
     {
@@ -645,18 +636,22 @@ fun increment(e)
     return val("(" + name + " = " + name + " + " + step + ")", "float")
 }
 
-// The math natives as their C++ bodies compute them (mathmodule.h)
+// The math natives as their C++ bodies compute them (mathmodule.h): each the C++ function of its float arguments
+var INLINE_MATH = {sqrt: "std::sqrt", sin: "std::sin", cos: "std::cos", tan: "std::tan", asin: "std::asin", acos: "std::acos",
+        atan: "std::atan", atan2: "std::atan2"}
+
 fun inlineNative(e, args)
 {
     var name = e.name
-    if (name == "sqrt" or name == "sin" or name == "cos" or name == "tan" or name == "asin" or name == "acos" or name == "atan")
+    var math = INLINE_MATH[name]
+    if (typeOf(math) == "string")
     {
-        return val("std::" + name + "(" + asKind(args[0], "float", ERROR_AS_PLUS, e.line) + ")", "float")
-    }
-    if (name == "atan2")
-    {
-        return val("std::atan2(" + asKind(args[0], "float", ERROR_AS_PLUS, e.line) + ", " + asKind(args[1], "float", ERROR_AS_PLUS, e.line) +
-                ")", "float")
+        var floats = []
+        for (var a : args)
+        {
+            push(floats, asKind(a, "float", ERROR_AS_PLUS, e.line))
+        }
+        return val(math + "(" + join(floats, ", ") + ")", "float")
     }
     if (name == "abs" and args[0].kind == "int")
     {
@@ -730,7 +725,7 @@ fun callOf(e, args)
         {
             return val(asKind(inlined, t, ERROR_AS_PLUS, e.line), t)
         }
-        var code = "pg::aot::callNative(vm, \"" + e.name + "\", {"
+        var code = "pg::aot::callNative(vm, \"" + e["native"] + "\", {"
         var first = true
         for (var a : args)
         {
@@ -986,7 +981,7 @@ fun listCall(e, args)
         return val("pg::aot::pushed(vm, " + list + ", " + boxed(args[1]) + ")", "val")
     }
     // pop, insert, removeAt: the VM's own list natives
-    var code = "pg::aot::callNative(vm, \"__" + name + "\", {" + list
+    var code = "pg::aot::callNative(vm, \"" + e["native"] + "\", {" + list
     var i = 1
     while (i < len(args))
     {
@@ -1380,7 +1375,7 @@ fun defineFunction(f, out)
     }
     if (kind == "int" or kind == "float" or kind == "bool")
     {
-        push(out, "        pg::aot::fail(\"cannot convert none to " + f.returns + "\");")
+        push(out, "        pg::aot::fail(pg::aot::cannotConvertNone(\"" + f.returns + "\"));")
     }
     push(out, "    }")
     push(out, "")
@@ -1395,8 +1390,7 @@ fun defineEntry(marked, entry, out)
     push(out, "        try")
     push(out, "        {")
     push(out, "            if (argCount != " + toString(len(entry.params)) + ")")
-    push(out, "                pg::aot::fail(\"Expected " + toString(len(entry.params)) +
-            " arguments but got: \" + std::to_string(argCount) + \".\");")
+    push(out, "                pg::aot::arityError(" + toString(len(entry.params)) + ", argCount);")
     push(out, "")
     push(out, "            pg::aot::line = " + toString(entry.line) + ";")
 

@@ -37,6 +37,18 @@ namespace pg
         // Throws std::runtime_error(message)
         [[noreturn]] void fail(const std::string& message);
 
+        // ---- The VM's own error messages, built here for the VM and the generated code alike
+
+        // "Expected 2 arguments but got: 3.": a function given another count of arguments than it takes
+        std::string arityMessage(int expected, int given);
+
+        // arityMessage raised: a native's entry given another count than its native fun takes
+        [[noreturn]] void arityError(int expected, int given);
+
+        // "cannot convert none to int": a specifier given none (VM::convertValue), a typed native fun falling
+        // off its end
+        std::string cannotConvertNone(const std::string& to);
+
         // How deep the generated functions running now call each other
         inline thread_local int depth = 0;
 

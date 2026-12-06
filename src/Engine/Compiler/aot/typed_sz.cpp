@@ -14,7 +14,6 @@
 #include <cinttypes>
 #include <cstdio>
 #include <cstring>
-#include <functional>
 #include <map>
 #include <set>
 #include <sstream>
@@ -25,39 +24,38 @@ namespace pg
     {
         using namespace ast::analysis;
 
+        std::string cxxLiteralBody(const std::string& text)
+        {
+            std::string out;
+
+            for (unsigned char ch : text)
+            {
+                switch (ch)
+                {
+                    case '\\': out += "\\\\"; break;
+                    case '"':  out += "\\\""; break;
+                    case '\n': out += "\\n"; break;
+                    case '\t': out += "\\t"; break;
+                    case '\r': out += "\\r"; break;
+
+                    default:
+                        if (ch < 0x20 or ch >= 0x7f)
+                        {
+                            char octal[5];
+                            std::snprintf(octal, sizeof(octal), "\\%03o", ch);
+                            out += octal;
+                        }
+                        else
+                            out += static_cast<char>(ch);
+                }
+            }
+
+            return out;
+        }
+
         namespace
         {
             // ---- Text
-
-            // A string as the body of a C++ string literal: the generator pastes it between quotes
-            std::string cxxLiteralBody(const std::string& text)
-            {
-                std::string out;
-
-                for (unsigned char ch : text)
-                {
-                    switch (ch)
-                    {
-                        case '\\': out += "\\\\"; break;
-                        case '"':  out += "\\\""; break;
-                        case '\n': out += "\\n"; break;
-                        case '\t': out += "\\t"; break;
-                        case '\r': out += "\\r"; break;
-
-                        default:
-                            if (ch < 0x20 or ch >= 0x7f)
-                            {
-                                char octal[5];
-                                std::snprintf(octal, sizeof(octal), "\\%03o", ch);
-                                out += octal;
-                            }
-                            else
-                                out += static_cast<char>(ch);
-                    }
-                }
-
-                return out;
-            }
 
             std::string hexBits(double value)
             {
@@ -70,11 +68,6 @@ namespace pg
             }
 
             // ---- Walks
-
-            std::string plainName(const std::string& name)
-            {
-                return name.rfind("__", 0) == 0 ? name.substr(2) : name;
-            }
 
             const CallFact* factOf(const FunctionTypes& in, const Expression* call)
             {
@@ -103,60 +96,21 @@ namespace pg
 
                 auto isLiteral = [](const ExprPtr& e) { return e and e->kind() == AstKind::List; };
 
-                std::function<void(const StatementPtr&)> walk = [&](const StatementPtr& s) {
-                    if (not s)
+                // Declared by a var holding a list literal, never by a for-in
+                ast::eachStatement(f.body, [&](const StatementPtr& s) {
+                    const auto it = in.localKeys.find(s.get());
+
+                    if (it == in.localKeys.end() or it->second != key)
                         return;
 
-                    switch (s->kind())
+                    if (s->kind() == AstKind::VariableStatement)
                     {
-                        case AstKind::VariableStatement:
-                        {
-                            const auto it = in.localKeys.find(s.get());
-
-                            if (it != in.localKeys.end() and it->second == key)
-                            {
-                                declared = true;
-                                fresh = fresh and isLiteral(std::static_pointer_cast<VariableStatement>(s)->expr);
-                            }
-                            return;
-                        }
-
-                        case AstKind::ForInStatement:
-                        {
-                            const auto it = in.localKeys.find(s.get());
-
-                            if (it != in.localKeys.end() and it->second == key)
-                                fresh = false;
-
-                            walk(std::static_pointer_cast<ForInStatement>(s)->body);
-                            return;
-                        }
-
-                        case AstKind::BlockStatement:
-                            for (auto statements = std::static_pointer_cast<BlockStatement>(s)->statements; not statements.empty(); statements.pop())
-                                walk(statements.front());
-                            return;
-
-                        case AstKind::IfStatement:
-                            walk(std::static_pointer_cast<IfStatement>(s)->thenBranch);
-                            walk(std::static_pointer_cast<IfStatement>(s)->elseBranch);
-                            return;
-
-                        case AstKind::WhileStatement:
-                            walk(std::static_pointer_cast<WhileStatement>(s)->body);
-                            return;
-
-                        case AstKind::ForStatement:
-                            walk(std::static_pointer_cast<ForStatement>(s)->initializer);
-                            walk(std::static_pointer_cast<ForStatement>(s)->body);
-                            return;
-
-                        default:
-                            return;
+                        declared = true;
+                        fresh = fresh and isLiteral(std::static_pointer_cast<VariableStatement>(s)->expr);
                     }
-                };
-
-                walk(f.body);
+                    else if (s->kind() == AstKind::ForInStatement)
+                        fresh = false;
+                });
 
                 // Where the local may be read without handing the list on: an element read or write, a
                 // list method's list, a walk. Read anywhere else (`var zs = ys`, `t.l = ys`, `g(ys)`), the
@@ -179,13 +133,8 @@ namespace pg
                             auto call = std::static_pointer_cast<CallExpression>(e);
                             const CallFact* fact = factOf(in, call.get());
 
-                            if (not fact or fact->what != CallFact::What::ListNative)
-                                return;
-
-                            if (call->caller and call->caller->kind() == AstKind::Get)
-                                keep(std::static_pointer_cast<Get>(call->caller)->object);
-                            else if (not call->args.empty())
-                                keep(call->args.front());
+                            if (fact and fact->what == CallFact::What::ListNative)
+                                keep(listOperand(*call));
                             return;
                         }
 
@@ -194,32 +143,10 @@ namespace pg
                     }
                 });
 
-                std::function<void(const StatementPtr&)> walks = [&](const StatementPtr& s) {
-                    if (not s)
-                        return;
-
+                ast::eachStatement(f.body, [&](const StatementPtr& s) {
                     if (s->kind() == AstKind::ForInStatement)
-                    {
                         keep(std::static_pointer_cast<ForInStatement>(s)->iterable);
-                        walks(std::static_pointer_cast<ForInStatement>(s)->body);
-                    }
-                    else if (s->kind() == AstKind::BlockStatement)
-                    {
-                        for (auto statements = std::static_pointer_cast<BlockStatement>(s)->statements; not statements.empty(); statements.pop())
-                            walks(statements.front());
-                    }
-                    else if (s->kind() == AstKind::IfStatement)
-                    {
-                        walks(std::static_pointer_cast<IfStatement>(s)->thenBranch);
-                        walks(std::static_pointer_cast<IfStatement>(s)->elseBranch);
-                    }
-                    else if (s->kind() == AstKind::WhileStatement)
-                        walks(std::static_pointer_cast<WhileStatement>(s)->body);
-                    else if (s->kind() == AstKind::ForStatement)
-                        walks(std::static_pointer_cast<ForStatement>(s)->body);
-                };
-
-                walks(f.body);
+                });
 
                 ast::eachExpr(f.body, [&](const ExprPtr& e) {
                     const auto it = in.localKeys.find(e.get());
@@ -239,10 +166,7 @@ namespace pg
             // Whether `list` may be the walked list (`walked`: the walked local's key, empty in a callee)
             bool mayBeWalked(const FunctionTypes& in, const ExprPtr& list, const std::string& walked)
             {
-                ExprPtr e = list;
-
-                while (e and e->kind() == AstKind::CompoundAtom)
-                    e = std::static_pointer_cast<CompoundAtom>(e)->expr;
+                const ExprPtr& e = ast::unwrapParens(list);
 
                 if (not e)
                     return true;
@@ -292,17 +216,10 @@ namespace pg
                         case CallFact::What::ListNative:
                         {
                             // A list's method that writes its entries, under its `__` name
-                            if (not natives.listWriter(ast::listMethodGlobal(plainName(fact->name))))
+                            if (not natives.listWriter(listNativeName(methodName(fact->name))))
                                 return;
 
-                            ExprPtr list;
-
-                            if (call->caller and call->caller->kind() == AstKind::Get)
-                                list = std::static_pointer_cast<Get>(call->caller)->object;
-                            else if (not call->args.empty())
-                                list = call->args.front();
-
-                            found = mayBeWalked(in, list, walked);
+                            found = mayBeWalked(in, listOperand(*call), walked);
                             return;
                         }
 
@@ -325,6 +242,23 @@ namespace pg
                 });
 
                 return found;
+            }
+
+            // A native the generated code may run in any order with the other operands: it reads its
+            // arguments only (NativeFacts::readOnly) and changes nothing outside the program (print's
+            // output, the random state)
+            bool isPure(const NativeFacts& natives, const std::string& name)
+            {
+                if (not natives.readOnly(name))
+                    return false;
+
+                for (const NativeShape& shape : natives.shapes(name))
+                {
+                    if (shape.spec->flags & Outside)
+                        return false;
+                }
+
+                return true;
             }
 
             // ---- The typed AST
@@ -413,6 +347,14 @@ namespace pg
                 }
 
                 void close() { archive.endSerialization(); }
+
+                // What a Call node runs: the native by its full name (a list's `push` is "__push"), and
+                // whether it is pure
+                void nativeRun(const std::string& native)
+                {
+                    text("native", native);
+                    boolean("pure", isPure(natives, native));
+                }
 
                 // ---- Functions
 
@@ -648,10 +590,9 @@ namespace pg
 
                 // ---- Expressions
 
-                void expression(const std::string& slot, ExprPtr e)
+                void expression(const std::string& slot, const ExprPtr& written)
                 {
-                    while (e and e->kind() == AstKind::CompoundAtom)
-                        e = std::static_pointer_cast<CompoundAtom>(e)->expr;
+                    const ExprPtr& e = ast::unwrapParens(written);
 
                     if (not e)
                         throw Unwritable(0, "an expression missing");
@@ -789,24 +730,18 @@ namespace pg
                         case AstKind::PreFixExpression:
                         case AstKind::PostFixExpression:
                         {
-                            const bool post = e->kind() == AstKind::PostFixExpression;
-                            const Token& op = post ? std::static_pointer_cast<PostFixExpression>(e)->op
-                                                   : std::static_pointer_cast<PreFixExpression>(e)->op;
-                            const ExprPtr target = post ? std::static_pointer_cast<PostFixExpression>(e)->expr
-                                                        : std::static_pointer_cast<PreFixExpression>(e)->expr;
-                            const Token& name = post ? std::static_pointer_cast<PostFixExpression>(e)->name
-                                                     : std::static_pointer_cast<PreFixExpression>(e)->name;
+                            const ast::IncrementParts step = ast::incrementParts(e);
 
                             head("Incr");
-                            text("op", op.type == TokenType::INCREMENT ? "++" : "--");
-                            boolean("post", post);
+                            text("op", step.increment ? "++" : "--");
+                            boolean("post", not step.prefix);
 
-                            const auto local = target ? in->localKeys.find(target.get()) : in->localKeys.end();
+                            const auto local = step.target ? in->localKeys.find(step.target.get()) : in->localKeys.end();
 
                             if (local != in->localKeys.end())
                                 text("key", local->second);
                             else
-                                text("name", name.text);
+                                text("name", step.name->text);
 
                             close();
                             return;
@@ -918,7 +853,8 @@ namespace pg
                         case CallFact::What::ListNative:
                             head("Call");
                             text("to", "list");
-                            text("name", plainName(fact->name));
+                            text("name", methodName(fact->name));
+                            nativeRun(listNativeName(methodName(fact->name)));
 
                             // The method form normalized: the list first
                             if (c->caller and c->caller->kind() == AstKind::Get)
@@ -935,6 +871,7 @@ namespace pg
                             head("Call");
                             text("to", "native");
                             text("name", fact->name);
+                            nativeRun(fact->name);
                             break;
 
                         default:
@@ -954,26 +891,12 @@ namespace pg
                 }
             };
 
-            void reach(const FunctionTypes* from, std::vector<const FunctionTypes*>& out)
-            {
-                if (not from or std::find(out.begin(), out.end(), from) != out.end())
-                    return;
-
-                out.push_back(from);
-
-                for (const auto& call : from->calls)
-                    if (call.what == CallFact::What::Script)
-                        reach(call.callee, out);
-            }
         }
 
         Walk walkOf(const FunctionTypes& in, const ForInStatement& loop, const NativeFacts& natives)
         {
             std::string walked;
-            ExprPtr iterable = loop.iterable;
-
-            while (iterable and iterable->kind() == AstKind::CompoundAtom)
-                iterable = std::static_pointer_cast<CompoundAtom>(iterable)->expr;
+            const ExprPtr& iterable = ast::unwrapParens(loop.iterable);
 
             if (iterable and iterable->kind() == AstKind::Var)
             {
@@ -989,8 +912,7 @@ namespace pg
 
         std::string typedNative(ProgramTypes& types, const FunctionStatement& marked, const std::string& hash)
         {
-            std::vector<const FunctionTypes*> reached;
-            reach(&types.typeOf(marked, {}), reached);
+            const std::vector<const FunctionTypes*> reached = reachedFrom(types.typeOf(marked, {}));
 
             Writer writer(types, reached);
             writer.native(marked, hash);

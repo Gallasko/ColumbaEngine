@@ -845,11 +845,9 @@ namespace pg
             return nullptr;
         }
 
-        // A function called with another count of arguments than it takes (VM::call, callBound)
-        [[gnu::cold, gnu::noinline]] void arityError(int arity, int argCount)
-        {
-            runtimeError((Strfy() << "Expected " << arity << " arguments but got: " << argCount << ".").getData());
-        }
+        // A function called with another count of arguments than it takes (VM::call, callBound, a class
+        // with no initializer): aot::arityMessage
+        [[gnu::cold, gnu::noinline]] void arityError(int arity, int argCount);
 
         // The global of a slot read or written before it is defined. Its message is built here, so
         // the handler that raises it keeps no string of its own (no frame, no stack guard)

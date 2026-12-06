@@ -124,6 +124,19 @@ namespace pg
             // variable), (A,B)->R, T? and a trailing T...; nullopt when it is not one
             std::optional<NativeShape> parseSpec(const NativeSpec& spec);
 
+            // The methods a list has of itself (NativeFacts::isListMethod): `v.push(x)` runs `push(v, x)`,
+            // and `len` is a table's and a string's too. The VM gives each as a global of its own name with
+            // "__" before it, which no import is needed for: what ListMethodsPass turns such a call into, and
+            // the name the typed AST writes for it ("push" -> "__push")
+            inline std::string listNativeName(const std::string& method) { return "__" + method; }
+
+            // The method a list native is ("__push" -> "push"); a name without "__" before it is its own
+            // (`push(xs, v)` calls the method under its plain name)
+            inline std::string methodName(const std::string& listNative)
+            {
+                return listNative.rfind("__", 0) == 0 ? listNative.substr(2) : listNative;
+            }
+
             class NativeFacts
             {
             public:
@@ -171,7 +184,7 @@ namespace pg
                 // Every name declared that is a listWriter, or measures a list: a list's methods. Made once
                 const std::set<std::string>& listMethodNatives() const;
 
-                // listMethodGlobal(m) declared, a list its first argument by one of its specs: `xs.m(...)` may run it
+                // listNativeName(m) declared, a list its first argument by one of its specs: `xs.m(...)` may run it
                 bool isListMethod(const std::string& m) const;
 
                 // The parameter count of its first shape, nullopt when it has none

@@ -71,11 +71,24 @@ namespace pg
         // Local slots are addressed with a single byte; passes adding hidden locals stay under this
         constexpr int kMaxLocalSlots = 240;
 
-        // The methods a list has of itself (NativeFacts::isListMethod): `v.push(x)` runs `push(v, x)`,
-        // and `len` is a table's and a string's too. The VM gives each as a global of its own name with
-        // "__" before it (`__push`), which no import is needed for: what ListMethodsPass turns such a
-        // call into
-        inline std::string listMethodGlobal(const std::string& method) { return "__" + method; }
+        // A statement and each statement it holds, each before those it holds: the branches of an if, the
+        // bodies of the loops, a for's initializer. Not into the functions and classes it defines
+        void eachStatement(const StatementPtr& body, const std::function<void(const StatementPtr&)>& visit);
+
+        // The expression inside its parentheses, as many as there are: `((xs))` is `xs`
+        const ExprPtr& unwrapParens(const ExprPtr& e);
+
+        // A ++ or -- of either form (PreFixExpression, PostFixExpression), read alike
+        struct IncrementParts
+        {
+            ExprPtr target;       // the field or element stepped (`t.n++`), nullptr for a variable's
+            const Token* name;    // the variable stepped, when target is nullptr
+            bool increment;       // ++, else --
+            bool prefix;          // ++x, else x++
+        };
+
+        // `e` a PreFixExpression or a PostFixExpression
+        IncrementParts incrementParts(const ExprPtr& e);
 
         // A queue's items in order (the queue is taken by copy)
         template <typename T>

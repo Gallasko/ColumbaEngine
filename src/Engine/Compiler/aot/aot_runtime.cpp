@@ -11,6 +11,21 @@ namespace pg
             throw std::runtime_error(message);
         }
 
+        std::string arityMessage(int expected, int given)
+        {
+            return "Expected " + std::to_string(expected) + " arguments but got: " + std::to_string(given) + ".";
+        }
+
+        void arityError(int expected, int given)
+        {
+            fail(arityMessage(expected, given));
+        }
+
+        std::string cannotConvertNone(const std::string& to)
+        {
+            return "cannot convert none to " + to;
+        }
+
         namespace
         {
             // What the VM does with a boxed operand of `op`, the other operand the int 0

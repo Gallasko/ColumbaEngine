@@ -358,6 +358,65 @@ namespace pg
             }
         }
 
+        void eachStatement(const StatementPtr& body, const std::function<void(const StatementPtr&)>& visit)
+        {
+            if (not body)
+                return;
+
+            visit(body);
+
+            switch (body->kind())
+            {
+                case AstKind::BlockStatement:
+                    for (auto statements = std::static_pointer_cast<BlockStatement>(body)->statements; not statements.empty(); statements.pop())
+                        eachStatement(statements.front(), visit);
+                    return;
+
+                case AstKind::IfStatement:
+                    eachStatement(std::static_pointer_cast<IfStatement>(body)->thenBranch, visit);
+                    eachStatement(std::static_pointer_cast<IfStatement>(body)->elseBranch, visit);
+                    return;
+
+                case AstKind::WhileStatement:
+                    eachStatement(std::static_pointer_cast<WhileStatement>(body)->body, visit);
+                    return;
+
+                case AstKind::ForStatement:
+                    eachStatement(std::static_pointer_cast<ForStatement>(body)->initializer, visit);
+                    eachStatement(std::static_pointer_cast<ForStatement>(body)->body, visit);
+                    return;
+
+                case AstKind::ForInStatement:
+                    eachStatement(std::static_pointer_cast<ForInStatement>(body)->body, visit);
+                    return;
+
+                default:
+                    return;
+            }
+        }
+
+        const ExprPtr& unwrapParens(const ExprPtr& e)
+        {
+            const ExprPtr* inner = &e;
+
+            while (*inner and (*inner)->kind() == AstKind::CompoundAtom)
+                inner = &static_cast<CompoundAtom*>(inner->get())->expr;
+
+            return *inner;
+        }
+
+        IncrementParts incrementParts(const ExprPtr& e)
+        {
+            if (e->kind() == AstKind::PreFixExpression)
+            {
+                auto p = static_cast<PreFixExpression*>(e.get());
+                return {p->expr, &p->name, p->op.type == TokenType::INCREMENT, true};
+            }
+
+            auto p = static_cast<PostFixExpression*>(e.get());
+            return {p->expr, &p->name, p->op.type == TokenType::INCREMENT, false};
+        }
+
         int lineOf(const ExprPtr& e)
         {
             if (not e)

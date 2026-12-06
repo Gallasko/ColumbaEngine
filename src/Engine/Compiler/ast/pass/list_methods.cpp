@@ -29,14 +29,15 @@ namespace pg
 
             for (const auto& global : natives.listMethodNatives())
             {
-                if (global.rfind("__", 0) != 0)
-                    continue;
+                const std::string name = analysis::methodName(global);
 
-                const std::string name = global.substr(2);
+                // A module's plain name: not the method's own global
+                if (name == global)
+                    continue;
 
                 const std::optional<size_t> arity = natives.arity(global);
 
-                if (listMethodGlobal(name) == global and natives.isListMethod(name) and arity and *arity >= 1)
+                if (natives.isListMethod(name) and arity and *arity >= 1)
                     out[name] = *arity - 1;
             }
 
@@ -175,7 +176,7 @@ namespace pg
             for (const auto& a : listOf(c->args))
                 args.push(a);
 
-            c->caller = std::make_shared<Var>(Token(TokenType::EXPRESSION, listMethodGlobal(method), g->name.line, g->name.column));
+            c->caller = std::make_shared<Var>(Token(TokenType::EXPRESSION, analysis::listNativeName(method), g->name.line, g->name.column));
             c->args = args;
 
             ++rewritten;

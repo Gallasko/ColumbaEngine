@@ -159,15 +159,25 @@ namespace pg
 
             bool Type::isOne() const
             {
-                const uint16_t k = kinds & static_cast<uint16_t>(~None);
-
-                if (k == 0 or (k & (k - 1)) != 0 or k == Unknown)
+                if (not singleKind())
                     return false;
 
-                if ((k & (List | Table)) and element)
+                if ((kinds & (List | Table)) and element)
                     return element->kinds == 0 or element->isOne() or element->kinds == None;
 
                 return true;
+            }
+
+            bool Type::singleKind() const
+            {
+                const uint16_t k = kinds & static_cast<uint16_t>(~None);
+
+                return k != 0 and (k & (k - 1)) == 0 and k != Unknown;
+            }
+
+            bool Type::isListOrNone() const
+            {
+                return (kinds & List) and not (kinds & ~(List | None));
             }
 
             std::string Type::text() const

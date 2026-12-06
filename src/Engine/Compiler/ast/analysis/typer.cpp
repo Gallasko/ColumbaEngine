@@ -10,6 +10,8 @@
 #include "Interpreter/typespec.h"
 #include "Compiler/vm.h"
 
+#include <algorithm>
+#include <functional>
 #include <set>
 
 namespace pg
@@ -123,7 +125,7 @@ namespace pg
                     if (given == 0)
                         return true;
 
-                    const uint16_t allowed = parameter.kinds | ((parameter.kinds & Type::Float) ? Type::Int : 0);
+                    const uint16_t allowed = widenedKinds(parameter);
 
                     return (given & ~allowed) == 0;
                 }
@@ -236,7 +238,7 @@ namespace pg
                     if (given == 0)
                         return true;
 
-                    const uint16_t allowed = parameter.kinds | ((parameter.kinds & Type::Float) ? Type::Int : 0);
+                    const uint16_t allowed = widenedKinds(parameter);
 
                     return (given & allowed) != 0;
                 }
@@ -609,17 +611,10 @@ namespace pg
                                 case AstKind::Assign: name = std::static_pointer_cast<Assign>(e)->name.text; written = true; break;
 
                                 case AstKind::PreFixExpression:
-                                {
-                                    auto p = std::static_pointer_cast<PreFixExpression>(e);
-                                    name = p->expr ? "" : p->name.text;
-                                    written = true;
-                                    break;
-                                }
-
                                 case AstKind::PostFixExpression:
                                 {
-                                    auto p = std::static_pointer_cast<PostFixExpression>(e);
-                                    name = p->expr ? "" : p->name.text;
+                                    const IncrementParts step = incrementParts(e);
+                                    name = step.target ? "" : step.name->text;
                                     written = true;
                                     break;
                                 }
@@ -850,19 +845,15 @@ namespace pg
                             case AstKind::PreFixExpression:
                             case AstKind::PostFixExpression:
                             {
-                                const bool pre = e->kind() == AstKind::PreFixExpression;
-                                const ExprPtr target = pre ? std::static_pointer_cast<PreFixExpression>(e)->expr
-                                                           : std::static_pointer_cast<PostFixExpression>(e)->expr;
-                                const Token& name = pre ? std::static_pointer_cast<PreFixExpression>(e)->name
-                                                        : std::static_pointer_cast<PostFixExpression>(e)->name;
+                                const IncrementParts step = incrementParts(e);
 
-                                if (target)
-                                    return expression(target);
+                                if (step.target)
+                                    return expression(step.target);
 
-                                if (Local* local = env.find(name.text))
+                                if (Local* local = env.find(step.name->text))
                                     return local->type;
 
-                                return global(name.text);
+                                return global(step.name->text);
                             }
 
                             case AstKind::List:
@@ -1267,7 +1258,7 @@ namespace pg
 
                             record(c->caller.get(), Type::of(Type::Function));
 
-                            const bool aList = (object.kinds & Type::List) and not (object.kinds & ~(Type::List | Type::None));
+                            const bool aList = object.isListOrNone();
 
                             // A list's method runs its `__` native, the list first
                             if (aList and program.natives().isListMethod(get->name.text))
@@ -1275,7 +1266,7 @@ namespace pg
                                 std::vector<Type> all{object};
                                 all.insert(all.end(), rest.begin(), rest.end());
 
-                                if (auto given = native(program.natives().shapes("__" + get->name.text), all, c.get()))
+                                if (auto given = native(program.natives().shapes(listNativeName(get->name.text)), all, c.get()))
                                 {
                                     callFact(c.get(), CallFact::What::ListNative, get->name.text);
                                     return *given;
@@ -1403,10 +1394,8 @@ namespace pg
                         if (auto result = native(shapes, given, c.get()))
                         {
                             // push(xs, v), __push(xs, v) and a list's other methods on a list: a list's call
-                            const std::string plain = name.rfind("__", 0) == 0 ? name.substr(2) : name;
-                            const bool onAList = not given.empty() and (given.front().kinds & Type::List)
-                                                 and not (given.front().kinds & ~(Type::List | Type::None));
-                            const bool aListMethod = onAList and program.natives().isListMethod(plain);
+                            const bool onAList = not given.empty() and given.front().isListOrNone();
+                            const bool aListMethod = onAList and program.natives().isListMethod(methodName(name));
 
                             callFact(c.get(), aListMethod ? CallFact::What::ListNative : CallFact::What::Native, name);
                             return *result;
@@ -1736,10 +1725,8 @@ namespace pg
                     ast::eachExpr(s, [&written](const ExprPtr& e) {
                         if (e->kind() == AstKind::Assign)
                             written.insert(std::static_pointer_cast<Assign>(e)->name.text);
-                        else if (e->kind() == AstKind::PreFixExpression)
-                            written.insert(std::static_pointer_cast<PreFixExpression>(e)->name.text);
-                        else if (e->kind() == AstKind::PostFixExpression)
-                            written.insert(std::static_pointer_cast<PostFixExpression>(e)->name.text);
+                        else if (e->kind() == AstKind::PreFixExpression or e->kind() == AstKind::PostFixExpression)
+                            written.insert(incrementParts(e).name->text);
                     }, true);
                 }
 
@@ -1865,6 +1852,38 @@ namespace pg
             std::vector<const FunctionTypes*> ProgramTypes::all() const
             {
                 return order;
+            }
+
+            std::shared_ptr<Expression> listOperand(const CallExpression& call)
+            {
+                if (call.caller and call.caller->kind() == AstKind::Get)
+                    return std::static_pointer_cast<Get>(call.caller)->object;
+
+                return call.args.empty() ? nullptr : call.args.front();
+            }
+
+            std::vector<const FunctionTypes*> reachedFrom(const FunctionTypes& entry)
+            {
+                std::vector<const FunctionTypes*> out;
+
+                std::function<void(const FunctionTypes*)> reach = [&](const FunctionTypes* from) {
+                    if (not from or std::find(out.begin(), out.end(), from) != out.end())
+                        return;
+
+                    out.push_back(from);
+
+                    for (const auto& call : from->calls)
+                        if (call.what == CallFact::What::Script)
+                            reach(call.callee);
+                };
+
+                reach(&entry);
+                return out;
+            }
+
+            uint16_t widenedKinds(const Type& parameter)
+            {
+                return parameter.kinds | ((parameter.kinds & Type::Float) ? Type::Int : 0);
             }
         }
     }

@@ -2,6 +2,7 @@
 
 #include "vm.h"
 #include "decoded_chunk.h"
+#include "aot/aot_runtime.h"
 #include "Interpreter/typespec.h"
 
 #include <cmath>
@@ -51,7 +52,7 @@ namespace pg
             if (type.optional)
                 return true;
 
-            error = "cannot convert none to " + type.text();
+            error = aot::cannotConvertNone(type.text());
             return false;
         }
 

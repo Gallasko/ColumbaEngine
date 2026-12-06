@@ -112,9 +112,10 @@ namespace pg
         // A list or table holds its elements boxed whatever they are: a read of one is told where it is made
         bool holdable(const Type& t)
         {
-            const uint16_t k = t.kinds & static_cast<uint16_t>(~Type::None);
+            // singleKind, or no kind besides none: none, and nothing yet, are held too
+            const bool noKind = (t.kinds & static_cast<uint16_t>(~Type::None)) == 0;
 
-            return k == 0 or ((k & (k - 1)) == 0 and k != Type::Unknown);
+            return noKind or t.singleKind();
         }
 
         // What a typed list holds takes what is written: its kinds, none aside, and the same elements
@@ -377,19 +378,6 @@ namespace pg
             for (const auto& [e, type] : types.expressions)
                 settled(e);
         }
-
-        // The specializations a native fun runs, through the calls of the last round
-        void reachable(const FunctionTypes* from, std::vector<const FunctionTypes*>& out, std::set<const FunctionTypes*>& seen)
-        {
-            if (not from or not seen.insert(from).second)
-                return;
-
-            out.push_back(from);
-
-            for (const auto& call : from->calls)
-                if (call.what == CallFact::What::Script)
-                    reachable(call.callee, out, seen);
-        }
     }
 
     TypeInferencePass::TypeInferencePass() = default;
@@ -430,9 +418,8 @@ namespace pg
         const std::string file = not vm ? "<script>" : not vm->compilingModule.empty() ? vm->compilingModule
                                : not vm->currentFileName.empty() ? vm->currentFileName : "<script>";
 
-        // Each native fun with what it reaches: the specializations typed while typing it (one reached
-        // by an earlier native fun was checked under that one)
-        // Each native fun with what it runs (a specialization reached by an earlier one was checked there)
+        // Each native fun with what it runs (a specialization reached by an earlier one was checked there,
+        // with all it reaches)
         std::set<const FunctionTypes*> checked;
 
         for (const auto& f : marked)
@@ -447,11 +434,9 @@ namespace pg
 
             const size_t errorsBefore = errors.size();
 
-            std::vector<const FunctionTypes*> runs;
-            reachable(&types, runs, checked);
-
-            for (const auto* run : runs)
-                check(*run, report, programTypes->program().namesMetamethod);
+            for (const FunctionTypes* run : reachedFrom(types))
+                if (checked.insert(run).second)
+                    check(*run, report, programTypes->program().namesMetamethod);
 
             if (errors.size() != errorsBefore)
                 continue;

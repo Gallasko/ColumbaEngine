@@ -2,6 +2,7 @@
 
 #include "vm.h"
 #include "decoded_chunk.h"
+#include "aot/aot_runtime.h"
 #include "componentproxy.h"
 #include "Helpers/algorithmmodule.h"
 
@@ -96,7 +97,7 @@ namespace pg
             }
             else if (argCount != 0)
             {
-                runtimeError((Strfy() << "Expected 0 arguments but got: " << argCount << ".").getData());
+                arityError(0, argCount);
 
                 return false;
             }
@@ -227,6 +228,11 @@ namespace pg
 
         runtimeError((Strfy() << "Method '" << methodName << "' is not a closure or native function." ).getData());
         return false;
+    }
+
+    void VM::arityError(int arity, int argCount)
+    {
+        runtimeError(aot::arityMessage(arity, argCount));
     }
 
     bool VM::call(Closure* closure, int argCount)

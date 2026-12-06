@@ -2,6 +2,7 @@
 
 #include "pg_export_toolchain.h"
 
+#include "Compiler/aot/typed_sz.h"
 #include "Helpers/process.h"
 
 #include <unistd.h>
@@ -33,32 +34,10 @@ namespace pg
                     request.steps->done(what, command);
             }
 
-            // A C++ string literal of text: quotes and backslashes escaped, any other byte outside
-            // printable ASCII as three octal digits (a fourth digit can't extend it)
+            // A C++ string literal of text, escaped as the typed AST's strings are
             std::string cppLiteral(const std::string& text)
             {
-                std::string literal = "\"";
-
-                for (const char c : text)
-                {
-                    const auto byte = static_cast<unsigned char>(c);
-
-                    if (c == '"' or c == '\\')
-                    {
-                        literal += '\\';
-                        literal += c;
-                    }
-                    else if (byte < 0x20 or byte > 0x7e)
-                    {
-                        const char digits[] = {'\\', static_cast<char>('0' + (byte >> 6)), static_cast<char>('0' + ((byte >> 3) & 7)),
-                                               static_cast<char>('0' + (byte & 7))};
-                        literal.append(digits, 4);
-                    }
-                    else
-                        literal += c;
-                }
-
-                return literal + "\"";
+                return "\"" + aot::cxxLiteralBody(text) + "\"";
             }
 
             void appendAll(std::vector<std::string>& to, const char* const* list)

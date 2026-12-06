@@ -64,6 +64,12 @@ namespace pg
                 // Exactly one kind besides none, not unknown, and its element one type too (or nothing yet)
                 bool isOne() const;
 
+                // Exactly one kind besides none, and not unknown: its elements are not looked at
+                bool singleKind() const;
+
+                // A list, or none: no other kind
+                bool isListOrNone() const;
+
                 // "int", "int|float", "float?", "[float]", "{int}?", "none", "nothing", "T", "(T,T)->any"
                 std::string text() const;
             };

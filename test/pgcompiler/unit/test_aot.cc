@@ -274,6 +274,29 @@ namespace pg
             EXPECT_NE(o3.natives[0].find("to: __PGSA string {list}"), std::string::npos) << o3.natives[0];
         }
 
+        // A native's call names it in full and says whether it may run in any order: one that writes its
+        // list, or writes outside the program (print), may not
+        TEST(TypedSz, CallsNameTheirNativeAndWhetherItIsPure)
+        {
+            const Compiled c = compile("native fun f(xs: [float]): float\n{\n    xs.push(1.0)\n    print(len(xs))\n"
+                                       "    return sqrt(toFloat(len(xs)))\n}\nf([2.0])\n");
+            ASSERT_EQ(c.natives.size(), 1u);
+
+            const std::string& text = c.natives[0];
+
+            auto called = [&text](const std::string& name) {
+                const size_t at = text.find("name: __PGSA string {" + name + "},");
+                return at == std::string::npos ? std::string() : text.substr(at, text.find("args:", at) - at);
+            };
+
+            EXPECT_NE(called("push").find("native: __PGSA string {__push},"), std::string::npos) << text;
+            EXPECT_NE(called("push").find("pure: __PGSA bool {false}"), std::string::npos) << text;
+            EXPECT_NE(called("len").find("pure: __PGSA bool {true}"), std::string::npos) << text;
+            EXPECT_NE(called("print").find("pure: __PGSA bool {false}"), std::string::npos) << text;
+            EXPECT_NE(called("sqrt").find("native: __PGSA string {sqrt},"), std::string::npos) << text;
+            EXPECT_NE(called("sqrt").find("pure: __PGSA bool {true}"), std::string::npos) << text;
+        }
+
         TEST(TypedSz, ReachedFunctionsAreIncluded)
         {
             const Compiled c = compile("fun key(a: int, b: int): int\n{\n    return a * 10000 + b\n}\n"
@@ -341,7 +364,7 @@ namespace pg
             const Compiled back = compile("import \"sz\" as sz\nimport \"file\"\nvar f = sz.parse(readFile(\"" + natives.string() + "\"))\n"
                                           "__dprint(f.typednatives.version)\n__dprint(f.typednatives.natives[0].name)\n");
             EXPECT_EQ(back.result, InterpretResult::OK);
-            EXPECT_EQ(back.output, "1\nsumSquares\n");
+            EXPECT_EQ(back.output, std::to_string(aot::AotVersion) + "\nsumSquares\n");
 
             std::filesystem::remove_all(dir);
         }

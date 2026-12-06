@@ -143,6 +143,17 @@ namespace pg
                 std::map<std::string, Type> consts;
                 std::unique_ptr<NativeFacts> facts;
             };
+
+            // The list a list's method call acts on: the object of `xs.push(v)`, the first argument of
+            // `push(xs, v)`; nullptr when the call has none
+            std::shared_ptr<Expression> listOperand(const CallExpression& call);
+
+            // The specializations a call of `entry` runs: itself, then each script call's callee, depth first,
+            // each once (the calls of the last round)
+            std::vector<const FunctionTypes*> reachedFrom(const FunctionTypes& entry);
+
+            // The kinds a parameter takes: its own, and an int where it takes a float
+            uint16_t widenedKinds(const Type& parameter);
         }
     }
 }
