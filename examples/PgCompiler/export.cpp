@@ -343,46 +343,61 @@ namespace pg
             return staleReason("/proc/self/exe", libs, headers);
         }
 
-        int exportProgram(const Request& request)
+        namespace
         {
-            // A compile that wrote nothing compiled no statement: the program is empty, and runs as such
-            std::vector<char> bytecode;
+            // Each step of exportProgram: "" when it did its part, otherwise what failed, the child's own
+            // output printed before
 
-            if (std::filesystem::exists(request.dir / "program.pgc"))
+            // program.pgc's bytes. A compile that wrote nothing compiled no statement: the program is empty,
+            // and runs as such
+            std::string readProgram(const Request& request, std::vector<char>& bytecode)
             {
+                if (not std::filesystem::exists(request.dir / "program.pgc"))
+                    return "";
+
                 std::ifstream in(request.dir / "program.pgc", std::ios::binary);
 
                 if (not in)
-                    return failed(request.dir, "could not read " + (request.dir / "program.pgc").string());
+                    return "could not read " + (request.dir / "program.pgc").string();
 
                 bytecode.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+                return "";
             }
 
-            const auto payload = request.dir / "payload.cpp";
-
+            // payload.cpp, the first of the sources
+            std::string writePayload(const Request& request, const std::vector<char>& bytecode, std::vector<std::filesystem::path>& sources)
             {
-                std::ofstream out(payload, std::ios::trunc);
-                out << payloadSource(bytecode, request.script, request.level, request.outcomes);
+                const auto payload = request.dir / "payload.cpp";
 
-                if (not out)
-                    return failed(request.dir, "could not write " + payload.string());
+                {
+                    std::ofstream out(payload, std::ios::trunc);
+                    out << payloadSource(bytecode, request.script, request.level, request.outcomes);
+
+                    if (not out)
+                        return "could not write " + payload.string();
+                }
+
+                step(request, "wrote " + payload.string() + ", embedding the " + std::to_string(bytecode.size()) + " bytes of program.pgc");
+
+                sources.push_back(payload);
+                return "";
             }
 
-            step(request, "wrote " + payload.string() + ", embedding the " + std::to_string(bytecode.size()) + " bytes of program.pgc");
-
-            std::vector<std::filesystem::path> sources = {payload};
-
-            const bool hasCompiledNatives = std::any_of(request.outcomes.begin(), request.outcomes.end(),
-                [](const NativeOutcome& outcome) { return outcome.compiled(); });
-
-            if (hasCompiledNatives)
+            // natives.cpp from natives.sz, a source when a native got C++: this executable runs the generator,
+            // as it is a PgCompilerBootstrap
+            std::string generateNatives(const Request& request, std::vector<std::filesystem::path>& sources)
             {
-                // This executable runs the generator: it is a PgCompilerBootstrap
+                const bool hasCompiledNatives = std::any_of(request.outcomes.begin(), request.outcomes.end(),
+                    [](const NativeOutcome& outcome) { return outcome.compiled(); });
+
+                if (not hasCompiledNatives)
+                    return "";
+
                 std::error_code self;
                 const auto exe = std::filesystem::read_symlink("/proc/self/exe", self);
 
                 if (self)
-                    return failed(request.dir, "could not find the running executable: " + self.message());
+                    return "could not find the running executable: " + self.message();
 
                 const auto natives = request.dir / "natives.cpp";
                 const std::vector<std::string> generator = {exe.string(), toolchain::genNatives, (request.dir / "natives.sz").string(),
@@ -393,44 +408,140 @@ namespace pg
                 {
                     printOutput(generated.out);
                     printOutput(generated.err);
-                    return failed(request.dir, "the natives generator exited with " + std::to_string(generated.code));
+                    return "the natives generator exited with " + std::to_string(generated.code);
                 }
 
                 step(request, "generated the natives' C++ into " + natives.string(), generator);
 
                 sources.push_back(natives);
+                return "";
             }
+
+            // Each source into its object, and the headers each compile read (its depfile)
+            std::string compileSources(const Request& request, const std::vector<std::filesystem::path>& sources,
+                                       std::vector<std::filesystem::path>& objects, std::vector<std::filesystem::path>& headers)
+            {
+                for (const auto& source : sources)
+                {
+                    auto object = source;
+                    auto depfile = source;
+                    object.replace_extension(".o");
+                    depfile.replace_extension(".d");
+
+                    const auto command = compileCommand(source, object, depfile);
+                    const auto compiled = process::run(command, {});
+
+                    if (compiled.code != 0)
+                    {
+                        printOutput(compiled.out);
+                        printOutput(compiled.err);
+                        return "the compiler exited with " + std::to_string(compiled.code);
+                    }
+
+                    step(request, "compiled " + source.filename().string() + " into " + object.string(), command);
+
+                    objects.push_back(object);
+
+                    std::ifstream in(depfile);
+                    const std::string rule((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+
+                    for (auto& header : depfileHeaders(rule))
+                        headers.push_back(std::move(header));
+                }
+
+                return "";
+            }
+
+            // Linked inside the directory, then copied: a failed link leaves an earlier <out> as it was
+            std::string linkProgram(const Request& request, const std::vector<std::filesystem::path>& objects, const std::filesystem::path& linked)
+            {
+                const auto command = linkCommand(objects, linked.string());
+                const auto build = process::run(command, {});
+
+                if (build.code != 0)
+                {
+                    printOutput(build.out);
+                    printOutput(build.err);
+                    return "the linker exited with " + std::to_string(build.code);
+                }
+
+                step(request, "linked " + linked.string(), command);
+                return "";
+            }
+
+            // Next to <out>, then renamed over it: <out> is the old program or the new one, never half of one,
+            // and a running old program is replaced, not written into
+            std::string install(const Request& request, const std::filesystem::path& linked)
+            {
+                const std::string beside = request.output + ".pg_export_tmp";
+
+                std::error_code error;
+                std::filesystem::copy_file(linked, beside, std::filesystem::copy_options::overwrite_existing, error);
+
+                if (not error)
+                    std::filesystem::rename(beside, request.output, error);
+
+                if (error)
+                {
+                    std::error_code ignored;
+                    std::filesystem::remove(beside, ignored);
+
+                    return "could not write " + request.output + ": " + error.message();
+                }
+
+                step(request, "copied it to " + request.output);
+                return "";
+            }
+
+            // The temp dir removed (kept with keepDir, its path printed), then what stays interpreted
+            void report(const Request& request)
+            {
+                std::error_code ignored;
+
+                if (not request.keepDir)
+                    std::filesystem::remove_all(request.dir, ignored);
+
+                std::cout << "Exported " << request.output << std::endl;
+
+                if (request.keepDir)
+                    std::cout << "The intermediate files are in " << request.dir.string() << std::endl;
+
+                // Last, where they are seen: each is a native running as bytecode
+                for (const auto& outcome : request.outcomes)
+                    if (not outcome.compiled())
+                        std::cout << "native fun '" << outcome.name << "' stays interpreted ("
+                                  << (outcome.file.empty() ? request.script : outcome.file) << ":" << outcome.line << ": " << outcome.reason << ")"
+                                  << std::endl;
+
+                // A module read from its .pgc brought no typed AST: none of its natives is in the list above
+                std::set<std::string> named;
+
+                for (const auto& [name, file] : request.modulesFromBytecode)
+                    if (named.insert(file).second)
+                        std::cout << "module '" << name << "' was loaded from " << file
+                                  << ": its native funs stay interpreted (delete the .pgc to compile them)" << std::endl;
+            }
+        }
+
+        int exportProgram(const Request& request)
+        {
+            std::vector<char> bytecode;
+            std::vector<std::filesystem::path> sources;
+
+            if (const auto failure = readProgram(request, bytecode); not failure.empty())
+                return failed(request.dir, failure);
+
+            if (const auto failure = writePayload(request, bytecode, sources); not failure.empty())
+                return failed(request.dir, failure);
+
+            if (const auto failure = generateNatives(request, sources); not failure.empty())
+                return failed(request.dir, failure);
 
             std::vector<std::filesystem::path> objects;
             std::vector<std::filesystem::path> headers;
 
-            for (const auto& source : sources)
-            {
-                auto object = source;
-                auto depfile = source;
-                object.replace_extension(".o");
-                depfile.replace_extension(".d");
-
-                const auto command = compileCommand(source, object, depfile);
-                const auto compiled = process::run(command, {});
-
-                if (compiled.code != 0)
-                {
-                    printOutput(compiled.out);
-                    printOutput(compiled.err);
-                    return failed(request.dir, "the compiler exited with " + std::to_string(compiled.code));
-                }
-
-                step(request, "compiled " + source.filename().string() + " into " + object.string(), command);
-
-                objects.push_back(object);
-
-                std::ifstream in(depfile);
-                const std::string rule((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-
-                for (auto& header : depfileHeaders(rule))
-                    headers.push_back(std::move(header));
-            }
+            if (const auto failure = compileSources(request, sources, objects, headers); not failure.empty())
+                return failed(request.dir, failure);
 
             // What the compile read must be what the libraries were built from: a refusal, nothing to look into
             if (const auto stale = staleReason(headers); not stale.empty())
@@ -446,62 +557,15 @@ namespace pg
 
             step(request, "the engine libraries are newer than the " + std::to_string(headers.size()) + " headers the compile read");
 
-            // Linked inside the directory, then copied: a failed link leaves an earlier <out> as it was
             const auto linked = request.dir / "program";
-            const auto link = linkCommand(objects, linked.string());
-            const auto build = process::run(link, {});
 
-            if (build.code != 0)
-            {
-                printOutput(build.out);
-                printOutput(build.err);
-                return failed(request.dir, "the linker exited with " + std::to_string(build.code));
-            }
+            if (const auto failure = linkProgram(request, objects, linked); not failure.empty())
+                return failed(request.dir, failure);
 
-            step(request, "linked " + linked.string(), link);
+            if (const auto failure = install(request, linked); not failure.empty())
+                return failed(request.dir, failure);
 
-            // Next to <out>, then renamed over it: <out> is the old program or the new one, never half of one,
-            // and a running old program is replaced, not written into
-            const std::string beside = request.output + ".pg_export_tmp";
-
-            std::error_code error;
-            std::filesystem::copy_file(linked, beside, std::filesystem::copy_options::overwrite_existing, error);
-
-            if (not error)
-                std::filesystem::rename(beside, request.output, error);
-
-            if (error)
-            {
-                std::error_code ignored;
-                std::filesystem::remove(beside, ignored);
-
-                return failed(request.dir, "could not write " + request.output + ": " + error.message());
-            }
-
-            step(request, "copied it to " + request.output);
-
-            if (not request.keepDir)
-                std::filesystem::remove_all(request.dir, error);
-
-            std::cout << "Exported " << request.output << std::endl;
-
-            if (request.keepDir)
-                std::cout << "The intermediate files are in " << request.dir.string() << std::endl;
-
-            // Last, where they are seen: each is a native running as bytecode
-            for (const auto& outcome : request.outcomes)
-                if (not outcome.compiled())
-                    std::cout << "native fun '" << outcome.name << "' stays interpreted (" << (outcome.file.empty() ? request.script : outcome.file)
-                              << ":" << outcome.line << ": " << outcome.reason << ")" << std::endl;
-
-            // A module read from its .pgc brought no typed AST: none of its natives is in the list above
-            std::set<std::string> named;
-
-            for (const auto& [name, file] : request.modulesFromBytecode)
-                if (named.insert(file).second)
-                    std::cout << "module '" << name << "' was loaded from " << file
-                              << ": its native funs stay interpreted (delete the .pgc to compile them)" << std::endl;
-
+            report(request);
             return 0;
         }
     }
