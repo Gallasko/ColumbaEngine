@@ -2,7 +2,7 @@
 
 /**
  * @file field_reuse.h
- * @brief AST pass (O2 and up): a field of a local read again in a block, with nothing between that could
+ * @brief AST pass (O3): a field of a local read again in a block, with nothing between that could
  *        change it, is read once.
  *
  *     const dx = p2.x - @field0
@@ -21,19 +21,22 @@
  *
  * A block at a time, statement by statement, keeping the reads still good: `x.f` with x a local of the
  * function (a block's local at top level, not a global: a function could change it) that no function the
- * function defines assigns.
+ * function defines assigns. `p.x.y` never starts one on purpose: only a field of a name.
  *
- * - The first read is the first thing its statement evaluates, or comes after reads of names and literals
- *   only (ast::firstOperand): the hidden declaration goes right before that statement, and a read that
- *   stops the script (x none) stops it at the same place. A read on the right of `and` / `or` is no first
- *   read: it may not run.
+ * - The first read is marked by the whole-program analysis surely an instance (of a class, or a table a
+ *   literal made): a component's proxy may make a new table at each read, or run code on a write, and
+ *   nothing tells it apart without the analysis. Below O3 nothing is marked and nothing changes.
+ * - The first read is the first thing its statement evaluates, or comes after literals and names that
+ *   cannot fail only (a local in sight, a global a top-level statement before defined; in a function no
+ *   global: ast::firstOperand): the hidden declaration goes right before that statement, and a read that
+ *   stops the script stops it at the same place. A read on the right of `and` / `or` is no first read:
+ *   it may not run.
  * - A later read takes the hidden local, in a branch or a loop of a later statement too (the first ran
  *   before it), as long as no statement from the first on (that one too) could change the field: x
  *   assigned or declared, code the analysis does not follow (a dprint, a class, an import, `this` outside
- *   a method), a write that may reach field f of x. With the analysis's marks (O3), by class as
- *   FieldHoisting reads them (a read with no mark is of any class); without (O2, or a node a pass made),
- *   a field write named f, an index write whose key may be f, a call of anything but a native that only
- *   reads its arguments.
+ *   a method), a write that may reach field f of x. By class as FieldHoisting reads the marks; a field or
+ *   index write a pass made (no mark) by what it names: a field write named f, an index write whose key
+ *   may be f; a call with no mark may write anything.
  * - Only two reads or more: a single one stays.
  * - A program that names a metamethod anywhere is left alone, as RowHoisting leaves it: a field read
  *   could run code.

@@ -405,7 +405,7 @@ namespace pg
             return *inner;
         }
 
-        ExprPtr firstOperand(const ExprPtr& e, bool pastNames)
+        ExprPtr firstOperand(const ExprPtr& e, const std::function<bool(const std::string&)>& safeName)
         {
             if (not e)
                 return nullptr;
@@ -415,19 +415,19 @@ namespace pg
                 case AstKind::BinaryExpression:
                 {
                     auto b = std::static_pointer_cast<BinaryExpression>(e);
-                    const AstKind left = b->leftExpr ? unwrapParens(b->leftExpr)->kind() : AstKind::NoneAtom;
+                    const ExprPtr& left = unwrapParens(b->leftExpr);
 
-                    if (pastNames and (left == AstKind::Var or left == AstKind::Atom))
-                        return firstOperand(b->rightExpr, pastNames);
+                    if (safeName and left and (left->kind() == AstKind::Atom or (left->kind() == AstKind::Var and safeName(varName(left)))))
+                        return firstOperand(b->rightExpr, safeName);
 
-                    return firstOperand(b->leftExpr, pastNames);
+                    return firstOperand(b->leftExpr, safeName);
                 }
 
                 // The right side may not be evaluated
-                case AstKind::LogicExpression: return firstOperand(std::static_pointer_cast<LogicExpression>(e)->leftExpr, pastNames);
-                case AstKind::UnaryExpression: return firstOperand(std::static_pointer_cast<UnaryExpression>(e)->expr, pastNames);
-                case AstKind::CompoundAtom: return firstOperand(std::static_pointer_cast<CompoundAtom>(e)->expr, pastNames);
-                case AstKind::Assign: return pastNames ? firstOperand(std::static_pointer_cast<Assign>(e)->expr, pastNames) : e;
+                case AstKind::LogicExpression: return firstOperand(std::static_pointer_cast<LogicExpression>(e)->leftExpr, safeName);
+                case AstKind::UnaryExpression: return firstOperand(std::static_pointer_cast<UnaryExpression>(e)->expr, safeName);
+                case AstKind::CompoundAtom: return firstOperand(std::static_pointer_cast<CompoundAtom>(e)->expr, safeName);
+                case AstKind::Assign: return safeName ? firstOperand(std::static_pointer_cast<Assign>(e)->expr, safeName) : e;
                 default: return e;
             }
         }

@@ -79,10 +79,11 @@ namespace pg
         const ExprPtr& unwrapParens(const ExprPtr& e);
 
         // The operand an expression evaluates before anything else: down the left operands of its operators
-        // to the first that is none (a read a condition makes first). With `pastNames`, on past a left operand
-        // that only reads a name or a literal, which cannot fail or run code, to the right one, and into the
-        // value an assignment stores: `res += a + p.x` reads p.x before anything that could
-        ExprPtr firstOperand(const ExprPtr& e, bool pastNames = false);
+        // to the first that is none (a read a condition makes first). With `safeName`, on past a left operand
+        // that is a literal or a name it says cannot fail (a local in sight, a global surely defined), to the
+        // right one, and into the value an assignment stores: `res += a + p.x` reads p.x before anything that
+        // could stop the script or run code
+        ExprPtr firstOperand(const ExprPtr& e, const std::function<bool(const std::string&)>& safeName = nullptr);
 
         // A ++ or -- of either form (PreFixExpression, PostFixExpression), read alike
         struct IncrementParts

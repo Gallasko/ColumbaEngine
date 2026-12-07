@@ -9,7 +9,6 @@
 #include "Compiler/vm.h"
 #include "logger.h"
 
-#include <algorithm>
 #include <map>
 #include <memory>
 
@@ -26,6 +25,7 @@ namespace pg
             std::set<std::string> closureAssigned;  // Assigned by a function the function defines
             std::set<std::string> inScope;          // The locals declared where the walk stands
             std::set<const Expression*> taken;      // Reads a pair of a block outside already holds
+            std::set<std::string> definedGlobals;   // At top level: the globals a statement before defined, surely
             bool inMethod = false;                  // `this` is followed only in a method
 
             int fields = 0;                         // The hidden names' numbers, from those the program holds
@@ -42,32 +42,9 @@ namespace pg
             std::vector<const Expression*> reads;
         };
 
-        // A native that only reads its arguments and nothing outside them: it runs no code and writes nothing,
-        // not even what a field of a native object reads (Outside)
-        bool writesNothing(const std::string& callee, const Reuse& ctx)
-        {
-            if (callee.empty() or not ctx.isNative(callee) or not ctx.natives->readOnly(callee))
-                return false;
-
-            const auto& shapes = ctx.natives->shapes(callee);
-
-            return std::none_of(shapes.begin(), shapes.end(), [](const analysis::NativeShape& shape) { return shape.spec->flags & Outside; });
-        }
-
-        // What a statement may write, but the calls of natives that write nothing
-        RegionWrites writesOf(const StatementPtr& s, const Reuse& ctx)
-        {
-            RegionWrites w = ast::writesOf(s, ctx.inMethod);
-
-            w.calls.erase(std::remove_if(w.calls.begin(), w.calls.end(), [&ctx](const std::shared_ptr<CallExpression>& c) {
-                return writesNothing(varName(c->caller), ctx);
-            }), w.calls.end());
-
-            return w;
-        }
-
         // Whether a statement may change what a pair reads: x given another value, or field f of what it holds
-        // written. A write with no mark is read as what it names (as at O2, where none has one)
+        // written. A field or index write with no mark (a pass made it) is read as what it names, a call with
+        // none may write anything
         bool changes(const RegionWrites& w, const Pair& p)
         {
             if (w.anything or w.assigned.count(p.x) or w.declared.count(p.x))
@@ -101,16 +78,19 @@ namespace pg
         }
 
         // What a statement evaluates before anything else, nullptr for a statement that runs something first
-        // (a for's initializer, say)
-        ExprPtr firstOf(const StatementPtr& s)
+        // (a for's initializer, say). Past the names that cannot fail: a local in sight, or a global the
+        // script defined before (a function may run before any global is defined: there, none)
+        ExprPtr firstOf(const StatementPtr& s, const Reuse& ctx)
         {
+            const auto safeName = [&ctx](const std::string& name) { return ctx.inScope.count(name) > 0 or ctx.definedGlobals.count(name) > 0; };
+
             switch (s->kind())
             {
-                case AstKind::VariableStatement: return firstOperand(std::static_pointer_cast<VariableStatement>(s)->expr, true);
-                case AstKind::ExpressionStatement: return firstOperand(std::static_pointer_cast<ExpressionStatement>(s)->expr, true);
-                case AstKind::ReturnStatement: return firstOperand(std::static_pointer_cast<ReturnStatement>(s)->value, true);
-                case AstKind::IfStatement: return firstOperand(std::static_pointer_cast<IfStatement>(s)->condition, true);
-                case AstKind::WhileStatement: return firstOperand(std::static_pointer_cast<WhileStatement>(s)->condition, true);
+                case AstKind::VariableStatement: return firstOperand(std::static_pointer_cast<VariableStatement>(s)->expr, safeName);
+                case AstKind::ExpressionStatement: return firstOperand(std::static_pointer_cast<ExpressionStatement>(s)->expr, safeName);
+                case AstKind::ReturnStatement: return firstOperand(std::static_pointer_cast<ReturnStatement>(s)->value, safeName);
+                case AstKind::IfStatement: return firstOperand(std::static_pointer_cast<IfStatement>(s)->condition, safeName);
+                case AstKind::WhileStatement: return firstOperand(std::static_pointer_cast<WhileStatement>(s)->condition, safeName);
                 default: return nullptr;
             }
         }
@@ -141,7 +121,7 @@ namespace pg
                 if (not s)
                     continue;
 
-                const RegionWrites w = writesOf(s, ctx);
+                const RegionWrites w = writesOf(s, ctx.inMethod);
 
                 // What the statement may change is closed before it: its own reads may come after the write
                 std::set<std::string> closed;
@@ -157,7 +137,7 @@ namespace pg
                         ++it;
                 }
 
-                const ExprPtr first = firstOf(s);
+                const ExprPtr first = firstOf(s, ctx);
 
                 for (const auto& g : readsOf(s, ctx))
                 {
@@ -173,7 +153,9 @@ namespace pg
                     {
                         Pair p{x, g->name.text, k, g, {}};
 
-                        if (g != first or changes(w, p))
+                        // Only of what the analysis proved an instance (of a class or a literal table): a
+                        // component's proxy may give a new table each read, or run code on a write
+                        if (g != first or not g->instanceClasses or changes(w, p))
                         {
                             closed.insert(key);
                             continue;
@@ -257,6 +239,7 @@ namespace pg
             const std::set<std::string> savedAssigned = ctx.closureAssigned;
             const std::set<std::string> savedScope = ctx.inScope;
             const std::set<const Expression*> savedTaken = ctx.taken;
+            const std::set<std::string> savedGlobals = ctx.definedGlobals;
             const bool savedIn = ctx.inFunction;
             const bool savedMethod = ctx.inMethod;
             const int savedSlots = ctx.slotsUsed;
@@ -264,6 +247,7 @@ namespace pg
             ctx.locals.clear();
             ctx.inScope.clear();
             ctx.taken.clear();
+            ctx.definedGlobals.clear();
 
             for (const auto& p : listOf(parameters))
             {
@@ -284,6 +268,7 @@ namespace pg
             ctx.closureAssigned = savedAssigned;
             ctx.inScope = savedScope;
             ctx.taken = savedTaken;
+            ctx.definedGlobals = savedGlobals;
             ctx.inFunction = savedIn;
             ctx.inMethod = savedMethod;
             ctx.slotsUsed = savedSlots;
@@ -428,7 +413,20 @@ namespace pg
         ctx.scriptRead = true;
 
         for (const auto& s : listOf(statements))
+        {
             transform(s, ctx);
+
+            if (not s)
+                continue;
+
+            // Defined from here on: the statements after it run after it
+            if (s->kind() == AstKind::VariableStatement)
+                ctx.definedGlobals.insert(std::static_pointer_cast<VariableStatement>(s)->name.text);
+            else if (s->kind() == AstKind::FunctionStatement)
+                ctx.definedGlobals.insert(std::static_pointer_cast<FunctionStatement>(s)->name.text);
+            else if (s->kind() == AstKind::ClassStatement)
+                ctx.definedGlobals.insert(std::static_pointer_cast<ClassStatement>(s)->name.text);
+        }
 
         LOG_INFO(DOM, "Reused " << ctx.reused << " field reads");
 

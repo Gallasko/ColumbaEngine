@@ -298,7 +298,7 @@ namespace pg
             EXPECT_EQ(fieldsHoisted(source), 0);
             expectSameEnd(source);
         }
-    
+
         TEST(FieldReuse, ReadsTheWorkedExampleOnce)
         {
             // p2.x, read twice by the last line; p1's fields FieldHoisting took
@@ -308,7 +308,8 @@ namespace pg
             // As day 3 reads them: each field first in a line, again in a later one
             const std::string lines = readsWith("        const dx = p2.x - j\n        const dy = p2.y - j\n        res += p2.x - dy + p2.y + dx\n");
             EXPECT_EQ(fieldsReused(lines), 2);
-            EXPECT_EQ(fieldsReused(lines, false), 2);
+            // Without the marks nothing is proved an instance: a component's proxy could make a new table each read
+            EXPECT_EQ(fieldsReused(lines, false), 0);
             expectSameEnd(lines);
         }
 
@@ -332,23 +333,23 @@ namespace pg
             const std::string other = readsWith("        const a = p2.x\n        p2.y = 5\n        res += a + p2.x\n");
 
             EXPECT_EQ(fieldsReused(other), 1);
-            EXPECT_EQ(fieldsReused(other, false), 1);
+            EXPECT_EQ(fieldsReused(other, false), 0);
             expectSameEnd(other);
         }
 
         TEST(FieldReuse, ACallBetweenClosesAtO2)
         {
-            // Without the marks a call of script code may write any field; with them, foo writes none
+            // Without the marks nothing is reused; with them, foo writes no field
             const std::string source = readsWith("        const a = p2.x\n        foo()\n        res += a + p2.x\n", "fun foo() { return 1 }\n");
 
             EXPECT_EQ(fieldsReused(source, false), 0);
             EXPECT_EQ(fieldsReused(source), 1);
             expectSameEnd(source);
 
-            // A native that only reads its arguments, at either level
+            // A native the analysis marked writing nothing
             const std::string native = readsWith("        const a = p2.x\n        const s = toString(j)\n        res += a + p2.x\n");
 
-            EXPECT_EQ(fieldsReused(native, false), 1);
+            EXPECT_EQ(fieldsReused(native, false), 0);
             EXPECT_EQ(fieldsReused(native), 1);
             expectSameEnd(native);
 
@@ -380,7 +381,7 @@ namespace pg
             const std::string second = readsWith("        const a = p2.x\n        if (a > 2)\n            res += p2.x\n");
 
             EXPECT_EQ(fieldsReused(second), 1);
-            EXPECT_EQ(fieldsReused(second, false), 1);
+            EXPECT_EQ(fieldsReused(second, false), 0);
             expectSameEnd(second);
         }
 
@@ -420,8 +421,9 @@ namespace pg
             // The third point is none: its first read stops the script, where it stood (line 33, with the imports)
             const std::string source = readsWith("        const a = p2.x - j\n        res += a + p2.x\n", "fun withNone(n)\n{\n    var points = make(n)\n    points.push(none)\n    return points\n}\n", "withNone(2)");
 
-            EXPECT_EQ(fieldsReused(source, false), 1);
-            EXPECT_EQ(fieldsReused(source), 1);
+            // A point that may be none is not surely an instance: nothing is reused, and the script stops the same
+            EXPECT_EQ(fieldsReused(source, false), 0);
+            EXPECT_EQ(fieldsReused(source), 0);
 
             const VmOptimizationLevel levels[3] = {VmOptimizationLevel::O0, VmOptimizationLevel::O2, VmOptimizationLevel::O3};
 
@@ -444,6 +446,73 @@ namespace pg
                 Logger::removeSink(sink);
 
                 EXPECT_NE(text.find("Only instances have properties.\n[line 33] in <script"), std::string::npos) << text;
+            }
+        }
+
+        TEST(FieldReuse, AnObjectNotProvedAnInstanceStays)
+        {
+            const std::string point = "class Point\n{\n    init(x, y)\n    {\n        this.x = x\n        this.y = y\n    }\n}\n\n";
+            const std::string twice = "fun twice(p)\n{\n    const a = p.x\n    return a + p.x\n}\n";
+
+            // A local given a Point is one
+            const std::string made = point + "fun run()\n{\n    var p = Point(1, 2)\n    const a = p.x\n    return a + p.x\n}\n__dprint(run())\n";
+            EXPECT_EQ(fieldsReused(made), 1);
+            expectSameEnd(made);
+
+            // A parameter is never proved one: the host, say, could give a component's proxy
+            const std::string called = point + twice + "__dprint(twice(Point(1, 2)))\n";
+            EXPECT_EQ(fieldsReused(called), 0);
+            expectSameEnd(called);
+
+            // Called through a table's field: what p is, the analysis does not know (a proxy could be given)
+            const std::string unknown = point + twice + "var fs = {f: twice}\n__dprint(fs.f(Point(1, 2)))\n";
+            EXPECT_EQ(fieldsReused(unknown), 0);
+            expectSameEnd(unknown);
+        }
+
+        TEST(FieldReuse, OnlyANameThatCannotFailGoesBeforeTheFirstRead)
+        {
+            const std::string point = "class Point\n{\n    init(x, y)\n    {\n        this.x = x\n        this.y = y\n    }\n}\n\n";
+
+            // A global read in a function may not be defined yet
+            const std::string global = point + "var total = 0\nfun g()\n{\n    var p = Point(1, 2)\n    total += p.x\n    return total + p.x\n}\n__dprint(g())\n";
+            EXPECT_EQ(fieldsReused(global), 0);
+            expectSameEnd(global);
+
+            // A local cannot fail
+            const std::string local = point + "fun g()\n{\n    var p = Point(1, 2)\n    var total = 0\n    total += p.x\n    return total + p.x\n}\n__dprint(g())\n";
+            EXPECT_EQ(fieldsReused(local), 1);
+            expectSameEnd(local);
+
+            // Nor a global the top level defined before
+            const std::string defined = readsWith("        res += p2.x\n        res += p2.x\n");
+            EXPECT_EQ(fieldsReused(defined), 1);
+            expectSameEnd(defined);
+
+            // Never defined: the name stops the script first, at every level
+            const std::string nope = "fun f(p)\n{\n    nope += p.x\n    return nope + p.x\n}\nf(none)\n";
+            EXPECT_EQ(fieldsReused(nope), 0);
+
+            for (const auto level : {VmOptimizationLevel::O0, VmOptimizationLevel::O2, VmOptimizationLevel::O3})
+            {
+                auto sink = Logger::registerSink<AllMessages>();
+
+                {
+                    EntitySystem ecs;
+                    ecs.setVMOptimizationLevel(level);
+                    ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+                    VM vm;
+                    ecs.setupVm(vm);
+
+                    EXPECT_EQ(vm.interpretFromText(nope), InterpretResult::RUNTIME_ERROR);
+                }
+
+                const std::string text = std::static_pointer_cast<AllMessages>(sink)->text;
+                Logger::removeSink(sink);
+
+                EXPECT_NE(text.find("Undefined global variable 'nope'."), std::string::npos) << text;
+                EXPECT_EQ(text.find("Only instances have properties."), std::string::npos) << text;
             }
         }
     }

@@ -1209,8 +1209,8 @@ namespace pg
             // without them it does nothing). After the rows: what they hoisted it reads through
             vm.addAstPass(std::make_unique<FieldHoistingPass>(program));
 
-            // A field of a local read again with nothing between that could change it, read once: by the marks
-            // at O3, by what the writes name below. After the loops: what is left in them
+            // A field of a local read again with nothing between that could change it, read once (O3: only what
+            // the analysis's marks prove an instance, below it does nothing). After the loops: what is left in them
             vm.addAstPass(std::make_unique<FieldReusePass>(program));
 
             // Last: it marks what the others leave of the top level to be run once a VM. The fills of
