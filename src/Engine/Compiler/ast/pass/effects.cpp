@@ -1485,6 +1485,7 @@ namespace pg
         {
             functionBodies.clear();
             bodies.statementBodies.clear();
+            bodies.closureBodies.clear();
 
             auto notDefined = [this](const std::string& name) { return isNotDefined(name); };
 
@@ -1525,6 +1526,36 @@ namespace pg
                     }
                 }
             }
+
+            // The closures of every body, those of a closure included: each a body of its own, by its site's name
+            auto closuresOf = [&](const BodyIR& made)
+            {
+                for (const auto& c : made.closures)
+                {
+                    std::vector<std::string> captured;
+
+                    for (const auto& capture : c.captures)
+                        captured.push_back(capture.name);
+
+                    bodies.closureBodies.emplace_back(c.name, c.anonymous ? buildClosure(*c.anonymous, captured, locs, notDefined, natives, &classes, &typed) :
+                                                                            buildClosure(*c.named, captured, locs, notDefined, natives, &classes, &typed));
+                    noteRebinds(bodies.closureBodies.back().second);
+                }
+            };
+
+            for (const auto& [name, body] : functionBodies)
+                closuresOf(body);
+
+            for (const auto& [statement, body] : bodies.statementBodies)
+                closuresOf(body);
+
+            // Grows as it is read: an index, not a reference
+            for (size_t i = 0; i < bodies.closureBodies.size(); ++i)
+            {
+                BodyIR made = std::move(bodies.closureBodies[i].second);
+                closuresOf(made);
+                bodies.closureBodies[i].second = std::move(made);
+            }
         }
 
         bool ProgramEffects::refuseReboundClasses(const ClassModel& classes)
@@ -1556,11 +1587,19 @@ namespace pg
                 else
                     bodies.otherBodies.emplace_back(name, std::move(body));
             }
+
+            for (auto& [name, body] : bodies.closureBodies)
+            {
+                bodies.closures.insert(name);
+                bodies.followedBodies.emplace(name, std::move(body));
+            }
+
+            bodies.closureBodies.clear();
         }
 
         void ProgramEffects::summarize()
         {
-            auto isFollowed = [this](const std::string& name) { return bodies.followed.count(name) > 0; };
+            auto isFollowed = [this](const std::string& name) { return bodies.followed.count(name) > 0 or bodies.closures.count(name) > 0; };
             auto isDefined = [this](const std::string& name) { return not isNotDefined(name); };
 
             bodies.summaries = analysis::summarize(bodies.followedBodies, locs, isFollowed, isDefined, natives, decisions.collapsedValues);
@@ -1615,6 +1654,9 @@ namespace pg
 
             for (const auto& [name, summary] : bodies.summaries)
             {
+                if (bodies.closures.count(name))
+                    continue;
+
                 addFunction(summary);
                 writers.names.push_back("function `" + name + "`");
             }
@@ -2001,8 +2043,12 @@ namespace pg
             for (const auto& [statement, summary] : bodies.topLevel)
                 take(summary, false);
 
+            // A closure's is taken where it is called
             for (const auto& [name, summary] : bodies.summaries)
-                take(summary, true);
+            {
+                if (not bodies.closures.count(name))
+                    take(summary, true);
+            }
 
             for (const auto& summary : bodies.otherSummaries)
                 take(summary, true);

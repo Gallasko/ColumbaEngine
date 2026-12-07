@@ -242,6 +242,8 @@ namespace pg
                 std::vector<std::string> origins;                     // By file, what the program was given
 
                 std::set<std::string> followed;      // The functions summed up
+                std::set<std::string> closures;      // The closures summed up, by their sites' names: in followedBodies
+                std::vector<std::pair<std::string, analysis::BodyIR>> closureBodies;  // Until chooseFollowed takes them
                 std::map<std::string, analysis::BodyIR> followedBodies;
                 std::vector<std::pair<std::string, analysis::BodyIR>> otherBodies;         // Of the functions not followed
                 std::vector<analysis::Summary> otherSummaries;                              // By index in otherBodies
@@ -461,7 +463,8 @@ namespace pg
             analysis::TypedNames typedGlobals() const;
 
             // The IR of every function, method and top-level statement but an import, and the globals they
-            // assign (`defs.rebinds`). The functions' and methods' go to `functionBodies`
+            // assign (`defs.rebinds`). The functions' and methods' go to `functionBodies`, the closures'
+            // (anonymous functions and funs nested in a body, closures' own included) to `bodies.closureBodies`
             void buildBodies(const analysis::ClassModel& classes, const analysis::TypedNames& typed,
                              std::vector<std::pair<std::string, analysis::BodyIR>>& functionBodies);
 
@@ -470,7 +473,9 @@ namespace pg
             bool refuseReboundClasses(const analysis::ClassModel& classes);
 
             // The functions followed: defined once, as a function, and never assigned, so what a call of
-            // one runs is known. Their bodies go to `bodies.followedBodies`, the others' to `bodies.otherBodies`
+            // one runs is known. Their bodies go to `bodies.followedBodies`, the others' to `bodies.otherBodies`.
+            // Every closure is followed where it is made: its body goes to `bodies.followedBodies` too
+            // (a call of it is by its site, BodyIR::closures)
             void chooseFollowed(const std::map<std::string, int>& functions,
                                 std::vector<std::pair<std::string, analysis::BodyIR>>& functionBodies);
 
@@ -481,7 +486,8 @@ namespace pg
             void evaluateStatements(Writers& writers);
 
             // Every function as a writer: a host may call one by name, or a statement read as anything may.
-            // What it does to its parameters is left out, it is only known at a call
+            // What it does to its parameters is left out, it is only known at a call. A closure is none: what
+            // it does is where it is called, and one that may be called elsewhere has its maker write `?`
             void evaluateFunctions(Writers& writers);
 
             // The heap: each edge held at every object its location may name

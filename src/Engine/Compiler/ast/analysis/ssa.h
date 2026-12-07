@@ -9,7 +9,12 @@
  * calls, and the phis where branches and loops join. Locals are not kept: a local is the node it
  * holds at each point. What the body does to the world is listed beside: the fields written
  * (`stores`), the globals assigned (`rebinds`), the values returned, and `unknown` when the body
- * holds what is not followed (a closure, a nested fun, a class, `this`, a dprint).
+ * holds what is not followed (a class below the top level, `this` outside a method, a dprint).
+ *
+ * A closure (an anonymous function, a fun nested in a body) is a body of its own, built by
+ * buildClosure and summed up as a function is; where it is made, its value is a Closure site, listed
+ * in BodyIR::closures with what it captures. An outer local a closure assigns is unknown in the
+ * outer body once the closure is made: a call of it may change the local at any time.
  *
  * A table made by a literal of the body is followed field by field while it is only read and
  * written with constant keys: a field read after a write is the value written. Any other use
@@ -40,6 +45,7 @@ namespace pg
     class Expression;
     class Statement;
     struct FunctionStatement;
+    struct AnonymousFunction;
     struct TypeSpec;
 
     namespace ast
@@ -47,6 +53,8 @@ namespace pg
         namespace analysis
         {
             using ValueId = uint32_t;
+
+            constexpr ValueId NoValue = UINT32_MAX;
 
             enum class Op : uint8_t { Const, Param, Global, Literal, Field, Phi, Call, Native, Pure, Unknown };
 
@@ -61,6 +69,33 @@ namespace pg
                 // "none"); Literal: its site's text ("@0")
                 std::string name;
                 const void* origin = nullptr;   // The expression that made it
+
+                // A call of a value that is no field (`g(a)`, g a local): the value called, its last operand.
+                // NoValue for any other node, and for `x.m(a)`, whose receiver is its last operand
+                ValueId callee = NoValue;
+            };
+
+            // An outer local a closure reads or assigns, and what the outer body gives it: the join of every
+            // value it is given anywhere in that body (a phi made at its end), not only where the closure is
+            // made, since the closure may be called after any of them. A local a closure assigns has the
+            // unknown among them too: a call of a closure may have changed it
+            struct Capture
+            {
+                std::string name;
+                ValueId outer;
+            };
+
+            // A closure a body makes, an anonymous function or a fun nested in the body: a body of its own,
+            // summed up by the name of its site. Its own parameters come first, then its captures in order
+            // (capture k is parameter `arity + k`)
+            struct MadeClosure
+            {
+                LocId site;
+                std::string name;                                // its site's text, what its summary goes by
+                const AnonymousFunction* anonymous = nullptr;   // the one of the two it is
+                const FunctionStatement* named = nullptr;
+                uint32_t arity = 0;                              // its own parameters
+                std::vector<Capture> captures;
             };
 
             // The text of a string constant (`"a"` -> `a`), nullopt for any other node: the one reader of
@@ -86,7 +121,8 @@ namespace pg
                 // A function's, by parameter: its type specifier, nullptr for none and for `this`
                 std::vector<std::shared_ptr<const TypeSpec>> paramTypes;
                 std::string thisClass;                                   // a method's: the class of `this` (parameter 0); "" when not known
-                bool unknown = false;                                    // a closure, nested fun, class, `this` or dprint inside
+                std::vector<MadeClosure> closures;                       // the closures it makes, each its site once
+                bool unknown = false;                                    // a class, `this` outside a method or a dprint inside
                 std::unordered_map<const Expression*, ValueId> valueOf;  // the IR mapped back to the AST
                 std::unordered_map<KeyId, std::string> keyNames;         // the text of each key used, for dump()
 
@@ -121,6 +157,13 @@ namespace pg
                                const std::string& className = "");
             BodyIR buildTopLevel(const std::shared_ptr<Statement>& s, Locations& locs, const std::function<bool(const std::string&)>& isNotDefined,
                                  const NativeFacts& natives, const ClassModel* classes = nullptr, const TypedNames* typedGlobals = nullptr);
+            // A closure's body (BodyIR::closures): `captured` the names of its captures in order, parameters after its own
+            BodyIR buildClosure(const AnonymousFunction& f, const std::vector<std::string>& captured, Locations& locs,
+                                const std::function<bool(const std::string&)>& isNotDefined, const NativeFacts& natives,
+                                const ClassModel* classes, const TypedNames* typedGlobals = nullptr);
+            BodyIR buildClosure(const FunctionStatement& f, const std::vector<std::string>& captured, Locations& locs,
+                                const std::function<bool(const std::string&)>& isNotDefined, const NativeFacts& natives,
+                                const ClassModel* classes, const TypedNames* typedGlobals = nullptr);
         }
     }
 }

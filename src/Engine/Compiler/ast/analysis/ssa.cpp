@@ -105,6 +105,16 @@ namespace pg
                 for (auto v : returns)
                     out << "return %" << v << '\n';
 
+                for (const auto& c : closures)
+                {
+                    out << "closure " << c.name << " arity " << c.arity;
+
+                    for (const auto& capture : c.captures)
+                        out << ' ' << capture.name << "=%" << capture.outer;
+
+                    out << '\n';
+                }
+
                 if (unknown)
                     out << "unknown\n";
 
@@ -121,20 +131,48 @@ namespace pg
 
             namespace
             {
+                // The name an expression assigns, "" for one that assigns none
+                std::string assignedName(const ExprPtr& e)
+                {
+                    switch (e->kind())
+                    {
+                        case AstKind::Assign: return std::static_pointer_cast<Assign>(e)->name.text;
+                        case AstKind::PreFixExpression: return std::static_pointer_cast<PreFixExpression>(e)->name.text;
+                        case AstKind::PostFixExpression: return std::static_pointer_cast<PostFixExpression>(e)->name.text;
+                        default: return "";
+                    }
+                }
+
                 // The names an expression or a statement assigns, in the statements a top-level var keeps
-                // with it too. A closure's, a nested fun's or a class's body is not looked in
+                // with it too, and in the closures and nested funs inside it: a closure made in a loop may
+                // assign a local of it on a later turn
                 template <typename Tree>
                 void assignedIn(const Tree& tree, std::set<std::string>& out)
                 {
                     eachExpr(tree, [&out](const ExprPtr& e) {
-                        switch (e->kind())
+                        std::string name = assignedName(e);
+
+                        if (not name.empty())
+                            out.insert(std::move(name));
+                    }, true, KeptFills::Walk);
+                }
+
+                // The names a closure's body reads (`read`) and assigns (`assigned`), in the closures and nested
+                // funs inside it too: one of an outer local is a capture
+                void namesIn(const StatementPtr& body, std::set<std::string>& read, std::set<std::string>& assigned)
+                {
+                    eachExpr(body, [&](const ExprPtr& e) {
+                        if (e->kind() == AstKind::Var)
                         {
-                            case AstKind::Assign: out.insert(std::static_pointer_cast<Assign>(e)->name.text); break;
-                            case AstKind::PreFixExpression: out.insert(std::static_pointer_cast<PreFixExpression>(e)->name.text); break;
-                            case AstKind::PostFixExpression: out.insert(std::static_pointer_cast<PostFixExpression>(e)->name.text); break;
-                            default: break;
+                            read.insert(std::static_pointer_cast<Var>(e)->name.text);
+                            return;
                         }
-                    }, false, KeptFills::Walk);
+
+                        std::string name = assignedName(e);
+
+                        if (not name.empty())
+                            assigned.insert(std::move(name));
+                    }, true, KeptFills::Walk);
                 }
 
                 // What the locals hold at a point of the body
@@ -180,6 +218,31 @@ namespace pg
                     // `className`: of a method, the class `this` is an instance of
                     BodyIR function(const FunctionStatement& f, Receiver receiver = Receiver::None, const std::string& className = "")
                     {
+                        return body(f.parameters, f.parameterTypes, f.returnType, f.body, receiver, className, {});
+                    }
+
+                    // A closure's: its captures parameters after its own, bound in a scope around theirs
+                    BodyIR closure(const std::queue<ExprPtr>& parameters, const std::vector<TypeSpecPtr>& types, const TypeSpecPtr& returns,
+                                   const StatementPtr& statements, const std::vector<std::string>& captured)
+                    {
+                        env.scopes.emplace_back();
+                        return body(parameters, types, returns, statements, Receiver::None, "", captured);
+                    }
+
+                    BodyIR topLevel(const StatementPtr& s)
+                    {
+                        stmt(s);
+                        joinCaptures();
+                        return std::move(ir);
+                    }
+
+                private:
+                    // A function's, a method's or a closure's: its parameters (`this` first for a method), then a
+                    // closure's captures
+                    BodyIR body(const std::queue<ExprPtr>& parameters, const std::vector<TypeSpecPtr>& types, const TypeSpecPtr& returns,
+                                const StatementPtr& statements, Receiver receiver, const std::string& className,
+                                const std::vector<std::string>& captured)
+                    {
                         env.scopes.emplace_back();
 
                         uint32_t i = 0;
@@ -198,7 +261,7 @@ namespace pg
 
                         size_t index = 0;
 
-                        for (const auto& p : listOf(f.parameters))
+                        for (const auto& p : listOf(parameters))
                         {
                             Node n;
                             n.op = Op::Param;
@@ -211,9 +274,9 @@ namespace pg
                                 ir.valueOf[p.get()] = v;
 
                             if (p and p->kind() == AstKind::Var)
-                                env.scopes.back()[std::static_pointer_cast<Var>(p)->name.text] = v;
+                                bind(env.scopes.back(), std::static_pointer_cast<Var>(p)->name.text, v);
 
-                            const TypeSpecPtr type = index < f.parameterTypes.size() ? f.parameterTypes[index] : nullptr;
+                            const TypeSpecPtr type = index < types.size() ? types[index] : nullptr;
 
                             ir.paramTypes.push_back(type);
                             convertedBy(v, type);
@@ -224,18 +287,25 @@ namespace pg
                             ++index;
                         }
 
-                        returnType = f.returnType;
+                        // A closure's captures, in the scope around its parameters: a parameter of the
+                        // name hides the outer local
+                        for (const auto& name : captured)
+                        {
+                            Node n;
+                            n.op = Op::Param;
+                            n.param = i++;
 
-                        stmt(f.body);
+                            bind(env.scopes.front(), name, add(std::move(n)));
+                            ir.paramTypes.push_back(nullptr);
+                        }
+
+                        returnType = returns;
+
+                        stmt(statements);
 
                         ir.endsWithoutReturn = env.live;
+                        joinCaptures();
 
-                        return std::move(ir);
-                    }
-
-                    BodyIR topLevel(const StatementPtr& s)
-                    {
-                        stmt(s);
                         return std::move(ir);
                     }
 
@@ -264,6 +334,105 @@ namespace pg
 
                     // False once something not tracked is in the body: no table is tracked after it
                     bool tracking = true;
+
+                    // Every value each local is given in the body, by name (locals of one name are one): what a
+                    // closure capturing it may find there when it is called
+                    std::map<std::string, std::vector<ValueId>> given;
+
+                    // The locals a closure of the body captures, by name: a table they are given may be written
+                    // by a call of it, it is not tracked
+                    std::set<std::string> captured;
+
+                    // The locals a closure of the body assigns, by name: once it is made, a call of it may change
+                    // them at any time, they are read as unknown
+                    std::set<std::string> closureAssigned;
+
+                    // A local bound in a scope, given `v`
+                    void bind(std::map<std::string, ValueId>& scope, const std::string& name, ValueId v)
+                    {
+                        scope[name] = v;
+                        noteGiven(name, v);
+                    }
+
+                    void noteGiven(const std::string& name, ValueId v)
+                    {
+                        given[name].push_back(v);
+
+                        if (captured.count(name))
+                            escape(v);
+                    }
+
+                    // A closure made at `origin`, its value a site of its own. `named`: a nested fun, its name bound to it
+                    // before its captures are found, so a fun that calls itself captures itself
+                    ValueId makeClosure(const void* origin, const std::queue<ExprPtr>& parameters, const StatementPtr& statements,
+                                        const AnonymousFunction* anonymous, const FunctionStatement* named)
+                    {
+                        const ValueId made = newSite(origin, SiteKind::Closure);
+
+                        if (named)
+                            bind(env.scopes.back(), named->name.text, made);
+
+                        std::set<std::string> own;
+
+                        for (const auto& p : listOf(parameters))
+                        {
+                            if (p and p->kind() == AstKind::Var)
+                                own.insert(std::static_pointer_cast<Var>(p)->name.text);
+                        }
+
+                        std::set<std::string> read, assigned;
+                        namesIn(statements, read, assigned);
+                        read.insert(assigned.begin(), assigned.end());
+
+                        MadeClosure c;
+                        c.site = ir.nodes[made].site;
+                        c.name = locs.text(c.site);
+                        c.anonymous = anonymous;
+                        c.named = named;
+                        c.arity = static_cast<uint32_t>(parameters.size());
+
+                        for (const auto& name : read)
+                        {
+                            ValueId* outer = own.count(name) ? nullptr : local(name);
+
+                            if (not outer)
+                                continue;
+
+                            captured.insert(name);
+
+                            for (auto v : given[name])
+                                escape(v);
+
+                            if (assigned.count(name))
+                            {
+                                closureAssigned.insert(name);
+                                *outer = make(Op::Unknown, {}, origin);
+                            }
+
+                            c.captures.push_back(Capture{name, NoValue});
+                        }
+
+                        ir.closures.push_back(std::move(c));
+                        return made;
+                    }
+
+                    // What each capture is given, once the body is built: every value its local is given, and the
+                    // unknown when a closure assigns it
+                    void joinCaptures()
+                    {
+                        for (auto& c : ir.closures)
+                        {
+                            for (auto& capture : c.captures)
+                            {
+                                std::vector<ValueId> values = given[capture.name];
+
+                                if (closureAssigned.count(capture.name))
+                                    values.push_back(make(Op::Unknown, {}, nullptr));
+
+                                capture.outer = phi(values, nullptr);
+                            }
+                        }
+                    }
 
                     ValueId add(Node n)
                     {
@@ -394,11 +563,11 @@ namespace pg
                         return nullptr;
                     }
 
-                    // A local or a global read
+                    // A local or a global read. A local a closure assigns may hold anything
                     ValueId read(const std::string& name, const void* origin)
                     {
                         if (auto v = local(name))
-                            return *v;
+                            return closureAssigned.count(name) ? make(Op::Unknown, {}, origin) : *v;
 
                         return make(Op::Global, {}, origin, name);
                     }
@@ -408,6 +577,7 @@ namespace pg
                         if (auto at = local(name))
                         {
                             *at = v;
+                            noteGiven(name, v);
                             return;
                         }
 
@@ -783,7 +953,12 @@ namespace pg
                         for (auto v : in)
                             escape(v);
 
-                        return make(Op::Call, std::move(in), c.get());
+                        const ValueId made = make(Op::Call, std::move(in), c.get());
+
+                        if (not c->caller or c->caller->kind() != AstKind::Get)
+                            ir.nodes[made].callee = handed;
+
+                        return made;
                     }
 
                     // The receiver is the first thing every method it may be is handed
@@ -1043,9 +1218,13 @@ namespace pg
                                 return make(Op::Unknown, {}, e.get());
 
                             case AstKind::AnonymousFunction:
+                            {
+                                auto f = std::static_pointer_cast<AnonymousFunction>(e);
+                                return makeClosure(e.get(), f->parameters, f->body, f.get(), nullptr);
+                            }
+
                             default:
-                                // Any other expression, an anonymous function among them, is not followed: who
-                                // calls a closure, and with what, is not known
+                                // Any other expression is not followed
                                 markUnknown();
                                 return make(Op::Unknown, {}, e.get());
                         }
@@ -1082,7 +1261,7 @@ namespace pg
                                         stmt(fill);
                                 }
                                 else
-                                    env.scopes.back()[v->name.text] = value;
+                                    bind(env.scopes.back(), v->name.text, value);
 
                                 return;
                             }
@@ -1093,8 +1272,8 @@ namespace pg
                                 if (env.scopes.empty())
                                     return;
 
-                                markUnknown();
-                                env.scopes.back()[std::static_pointer_cast<FunctionStatement>(s)->name.text] = make(Op::Unknown, {}, nullptr);
+                                auto f = std::static_pointer_cast<FunctionStatement>(s);
+                                makeClosure(f.get(), f->parameters, f->body, nullptr, f.get());
                                 return;
                             }
 
@@ -1157,7 +1336,7 @@ namespace pg
                                 const ValueId of = expr(f->iterable);
 
                                 env.scopes.emplace_back();
-                                env.scopes.back()[f->varName.text] = readField(of, Locations::AnyKey, f->iterable.get());
+                                bind(env.scopes.back(), f->varName.text, readField(of, Locations::AnyKey, f->iterable.get()));
                                 loop(nullptr, f->body, nullptr);
                                 env.scopes.pop_back();
                                 return;
@@ -1219,6 +1398,20 @@ namespace pg
                                  const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals)
             {
                 return Builder(locs, isNotDefined, natives, classes, typedGlobals).topLevel(s);
+            }
+
+            BodyIR buildClosure(const AnonymousFunction& f, const std::vector<std::string>& captured, Locations& locs,
+                                const std::function<bool(const std::string&)>& isNotDefined, const NativeFacts& natives,
+                                const ClassModel* classes, const TypedNames* typedGlobals)
+            {
+                return Builder(locs, isNotDefined, natives, classes, typedGlobals).closure(f.parameters, {}, nullptr, f.body, captured);
+            }
+
+            BodyIR buildClosure(const FunctionStatement& f, const std::vector<std::string>& captured, Locations& locs,
+                                const std::function<bool(const std::string&)>& isNotDefined, const NativeFacts& natives,
+                                const ClassModel* classes, const TypedNames* typedGlobals)
+            {
+                return Builder(locs, isNotDefined, natives, classes, typedGlobals).closure(f.parameters, f.parameterTypes, f.returnType, f.body, captured);
             }
         }
     }

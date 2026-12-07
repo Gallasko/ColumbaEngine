@@ -199,11 +199,20 @@ namespace pg
             EXPECT_EQ(ir.nodes[ir.stores[0].value].name, "2");
         }
 
-        TEST(EffectSsa, AClosureMakesTheBodyUnknown)
+        TEST(EffectSsa, AClosureIsASiteThatCapturesWhatItReads)
         {
             Locations locs;
             auto ir = firstFunction("fun m(t)\n{\n    var g = fun()\n    {\n        t.x = 1\n    }\n    return 0\n}\n", locs);
-            EXPECT_TRUE(ir.unknown);
+            EXPECT_FALSE(ir.unknown);
+
+            ASSERT_EQ(ir.closures.size(), 1u);
+            const MadeClosure& c = ir.closures[0];
+            EXPECT_EQ(locs.siteKind(c.site), SiteKind::Closure);
+            EXPECT_EQ(c.arity, 0u);
+            ASSERT_EQ(c.captures.size(), 1u);
+            EXPECT_EQ(c.captures[0].name, "t");
+            ASSERT_LT(c.captures[0].outer, ir.nodes.size());
+            EXPECT_EQ(ir.nodes[c.captures[0].outer].op, Op::Param);
         }
 
         TEST(EffectSsa, ALoopOverATableGivesItsEntries)
@@ -308,11 +317,12 @@ namespace pg
             EXPECT_TRUE(block.rebinds.empty());
         }
 
-        TEST(EffectSsa, ThisAndANestedFunAreUnknown)
+        TEST(EffectSsa, ANestedFunIsAClosure)
         {
             Locations locs;
             auto ir = firstFunction("fun n()\n{\n    fun inner()\n    {\n        return 1\n    }\n    return inner()\n}\n", locs);
-            EXPECT_TRUE(ir.unknown);
+            EXPECT_FALSE(ir.unknown);
+            ASSERT_EQ(ir.closures.size(), 1u);
             // The nested fun is a local: calling it names no global
             ASSERT_EQ(ir.returns.size(), 1u);
             EXPECT_EQ(ir.nodes[ir.returns[0]].op, Op::Call);
@@ -675,12 +685,26 @@ namespace pg
             EXPECT_EQ(s->collapsed, 0u);
         }
 
-        TEST(EffectSummaries, AClosureIsUnknown)
+        TEST(EffectSummaries, AClosureNeverCalledDoesNothing)
         {
             auto s = summed("fun mk(t)\n{\n    var g = fun()\n    {\n        t.x = 1\n    }\n\n    return 0\n}\n");
-            EXPECT_TRUE(s->of("mk").unknown);
-            EXPECT_TRUE(s->writeTexts("mk").count("?"));
+            EXPECT_FALSE(s->of("mk").unknown);
+            EXPECT_TRUE(s->writeTexts("mk").empty());
             EXPECT_EQ(s->collapsed, 0u);
+        }
+
+        TEST(EffectSummaries, AClosureThatEscapesIsUnknown)
+        {
+            // Returned, handed to a native that keeps it, stored: what calls it then is not known
+            for (const std::string source : {"fun mk(t)\n{\n    return fun()\n    {\n        t.x = 1\n    }\n}\n",
+                                             "fun mk(t)\n{\n    helper(fun()\n    {\n        t.x = 1\n    })\n}\n",
+                                             "fun mk(t)\n{\n    t.f = fun()\n    {\n        return 1\n    }\n}\n",
+                                             "fun mk(t)\n{\n    fun again()\n    {\n        again()\n    }\n    again()\n}\n"})
+            {
+                auto s = summed(source);
+                EXPECT_TRUE(s->of("mk").unknown) << source;
+                EXPECT_TRUE(s->writeTexts("mk").count("?")) << source;
+            }
         }
 
         TEST(EffectSummaries, AnUnknownCallMayStoreOneOperandInAnother)
@@ -2498,6 +2522,147 @@ namespace pg
             EXPECT_FALSE(definedKinds(p, 0).surelyInstance);
             EXPECT_TRUE(definedKinds(p, 0).mayBeNone);
             EXPECT_FALSE(definedKinds(p, 1).surelyInstance);
+        }
+
+        // ---- closures --------------------------------------------------------------------------
+
+        namespace
+        {
+            // The worked example of the instance facts plan: a small version of day 3's loop
+            const std::string kPairs =
+                "class Point\n{\n    init(x, y)\n    {\n        this.x = x\n        this.y = y\n    }\n}\n\n"
+                "fun make(n)\n{\n    var points = []\n    for (var i = 0; i < n; i++)\n        points.push(Point(i, i * 2))\n    return points\n}\n\n"
+                "class Other\n{\n    init() { var points = [1] ; sort(points, fun(a, b) { return a < b }) }\n}\n\n"
+                "var res = 0\n"
+                "for (var round : [1, 2])\n{\n    var points = make(4)\n"
+                "    for (var i = 0; i < len(points); i++)\n    {\n"
+                "        for (var j = 0; j < len(points); j++)\n        {\n"
+                "            if (i == j)\n                continue\n"
+                "            const p1 = points[i]\n"
+                "            const p2 = points[j]\n"
+                "            res += p2.x - p1.x + p2.x * p1.y\n"
+                "        }\n    }\n}\n"
+                "__dprint(res)\n";
+
+            // The value of the last statement of a function's block, a `var`
+            ValueId lastVarValue(const Analyzed& p, size_t statement, const BodyIR& body)
+            {
+                const auto f = std::static_pointer_cast<FunctionStatement>(p.statements[statement]);
+                auto statements = std::static_pointer_cast<BlockStatement>(f->body)->statements;
+
+                while (statements.size() > 1)
+                    statements.pop();
+
+                const auto v = std::static_pointer_cast<VariableStatement>(statements.front());
+                const auto it = body.valueOf.find(v->expr.get());
+
+                if (it == body.valueOf.end())
+                {
+                    ADD_FAILURE() << "no value for the last var";
+                    return 0;
+                }
+
+                return it->second;
+            }
+        }
+
+        TEST(Closures, ASortComparatorThatOnlyReadsKeepsConsts)
+        {
+            Analyzed p("var t = [3, 1]\nconst k = {a: 1}\nfun f() { sort(t, fun(a, b) { return a < b }) }\nvar u = k\n");
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+            EXPECT_TRUE(p.inferred("u"));
+        }
+
+        TEST(Closures, AClosureWritingAFieldIsSeen)
+        {
+            Analyzed p("var t = {a: 1}\nfun f() { var g = fun() { t.a = 2 }\ng() }\nf()\n");
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            const Texts written = p.effects.writtenTexts(p.statements[2]);
+            EXPECT_TRUE(holds(written, "g:t.a"));
+            EXPECT_FALSE(holds(written, "?"));
+        }
+
+        TEST(Closures, ACapturedLocalAssignedInAClosureIsUnknownAfter)
+        {
+            Analyzed p("fun f(x) { var p = {a: 1}\nvar g = fun() { p = x }\ng()\nvar q = p }\n");
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            const BodyIR* f = p.effects.bodyOf("f");
+            ASSERT_NE(f, nullptr);
+            EXPECT_FALSE(p.effects.kindsOf(*f, lastVarValue(p, 0, *f)).surelyInstance);
+        }
+
+        TEST(Closures, AComparatorWritingAnElementTaintsIt)
+        {
+            Analyzed p("var t = [{a: 1}]\nsort(t, fun(a, b) { a.a = 2\nreturn true })\n");
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            const Texts written = p.effects.writtenTexts(p.statements[1]);
+            EXPECT_TRUE(std::any_of(written.begin(), written.end(), [](const std::string& w) {
+                return w.rfind("g:t", 0) == 0 and w.size() > 2 and w.compare(w.size() - 2, 2, ".a") == 0;
+            })) << ::testing::PrintToString(written);
+        }
+
+        TEST(Closures, WorkedExampleIsUsable)
+        {
+            Analyzed p(kPairs);
+            EXPECT_TRUE(p.usable) << p.effects.refusal();
+        }
+
+        TEST(Closures, WhatAClosureCapturesIsWhatTheOuterBodyGivesIt)
+        {
+            Analyzed p("var t = {a: 1}\nfun f(u) { var g = fun() { u.a = 2 }\ng() }\nf(t)\n");
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            const Texts written = p.effects.writtenTexts(p.statements[2]);
+            EXPECT_TRUE(holds(written, "g:t.a")) << ::testing::PrintToString(written);
+            EXPECT_FALSE(holds(written, "?"));
+            EXPECT_TRUE(p.effects.summaryOf("f") and not p.effects.summaryOf("f")->unknown);
+        }
+
+        TEST(Closures, ASortWithANamedComparatorRunsIt)
+        {
+            Analyzed p("var t = [{a: 1}]\nfun cmp(a, b) { a.a = 2\nreturn true }\nsort(t, cmp)\n");
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            const Texts written = p.effects.writtenTexts(p.statements[2]);
+            EXPECT_TRUE(holds(written, "g:t.*.a")) << ::testing::PrintToString(written);
+            EXPECT_FALSE(holds(written, "?"));
+
+            // In a function: the comparator is summed up before it
+            Analyzed inside("var t = [{a: 1}]\nfun a1() { sort(t, zz) }\nfun zz(a, b) { a.a = 2\nreturn true }\na1()\n");
+            ASSERT_TRUE(inside.usable) << inside.effects.refusal();
+
+            const Texts called = inside.effects.writtenTexts(inside.statements[3]);
+            EXPECT_TRUE(holds(called, "g:t.*.a")) << ::testing::PrintToString(called);
+            EXPECT_FALSE(holds(called, "?"));
+        }
+
+        TEST(Closures, AComparatorNotKnownWritesAnything)
+        {
+            Analyzed p("fun f(l, c) { sort(l, c) }\n");
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            const Summary* f = p.effects.summaryOf("f");
+            ASSERT_NE(f, nullptr);
+            EXPECT_TRUE(f->unknown);
+
+            // The function writes anything, called or not: a statement that calls it writes `?`
+            Analyzed called("var t = [1]\nfun f(l, c) { sort(l, c) }\nf(t, 1)\n");
+            ASSERT_TRUE(called.usable) << called.effects.refusal();
+            EXPECT_TRUE(holds(called.effects.writtenTexts(called.statements[2]), "?"));
+        }
+
+        TEST(Closures, ALocalAClosureMadeInALoopAssignsIsUnknownOnTheNextTurn)
+        {
+            // r is given p at the start of each turn: on the second, p may be what the closure gave it
+            Analyzed p("fun f(x) { var p = {a: 1}\nvar r = {b: 1}\nfor (var i = 0; i < 2; i++) { r = p\nvar g = fun() { p = x }\ng() }\nvar s = r }\n");
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            const BodyIR* f = p.effects.bodyOf("f");
+            ASSERT_NE(f, nullptr);
+            EXPECT_FALSE(p.effects.kindsOf(*f, lastVarValue(p, 0, *f)).surelyInstance);
         }
     }
 }

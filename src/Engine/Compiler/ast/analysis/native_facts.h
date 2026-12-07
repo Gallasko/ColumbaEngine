@@ -15,6 +15,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace pg
@@ -153,7 +154,8 @@ namespace pg
 
                 // An effect no kind has a word for (RunsScripts, Outside, Keeps, Reorders, a CallContract,
                 // a function parameter) is None, an unknown call. A new table holding the entries of the
-                // first is Copy
+                // first is Copy. A native that calls an argument (callsArgument) is None too: the effects
+                // analysis runs the function it is given at the call, beside the native's own effects
                 NativeKind kindOf(const std::string& name) const;
 
                 // Fresh, and the result may be a list or a table: one of its own that a body may write
@@ -190,6 +192,15 @@ namespace pg
 
                 // listNativeName(m) declared, a list its first argument by one of its specs: `xs.m(...)` may run it
                 bool isListMethod(const std::string& m) const;
+
+                // It calls its argument `argument` during the call only, with entries of another of its arguments,
+                // and keeps nothing of it (sort's comparator): the call runs that function there. By every spec
+                bool callsArgument(const std::string& name, size_t argument) const;
+
+                // What the called argument is given, by its parameter: the index of an argument of the native's own
+                // call, and whether it is an entry of it ("elements of argument 0" for sort). Empty when
+                // callsArgument is false
+                std::vector<std::pair<size_t, bool>> callArgumentsOf(const std::string& name, size_t argument) const;
 
                 // The parameter count of its first shape, nullopt when it has none
                 std::optional<size_t> arity(const std::string& name) const;

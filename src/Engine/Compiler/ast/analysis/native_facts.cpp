@@ -660,6 +660,64 @@ namespace pg
                 return false;
             }
 
+            namespace
+            {
+                // What a shape calls its argument `argument` with (callArgumentsOf), nullopt when it does not call
+                // it only during the call, with entries of another argument, and keeps nothing of it
+                std::optional<std::vector<std::pair<size_t, bool>>> calledWith(const NativeShape& shape, size_t argument)
+                {
+                    const NativeSpec& spec = *shape.spec;
+
+                    if ((spec.flags & (RunsScripts | Outside)) or argument >= spec.params.size())
+                        return std::nullopt;
+
+                    const Param& param = spec.params[argument];
+                    const Source& with = param.calls.with;
+
+                    // Called after the call, it is kept: what calls it then is not known
+                    if (param.calls.when != DuringCall or (with.kind != Source::ElementsOf and with.kind != Source::KeysOf) or with.arg < 0)
+                        return std::nullopt;
+
+                    if ((param.effects & ~Reads) != 0 or param.placement.kind != Placement::Nowhere)
+                        return std::nullopt;
+
+                    const Type& type = shape.parameters[argument];
+
+                    if (not (type.kinds & Type::Function) or not type.function)
+                        return std::nullopt;
+
+                    // A key of a table is taken as one of its entries: more than it is, never less
+                    return std::vector<std::pair<size_t, bool>>(type.function->parameters.size(), {static_cast<size_t>(with.arg), true});
+                }
+            }
+
+            bool NativeFacts::callsArgument(const std::string& name, size_t argument) const
+            {
+                return not callArgumentsOf(name, argument).empty();
+            }
+
+            std::vector<std::pair<size_t, bool>> NativeFacts::callArgumentsOf(const std::string& name, size_t argument) const
+            {
+                const auto& all = shapes(name);
+
+                if (all.empty())
+                    return {};
+
+                const auto first = calledWith(all.front(), argument);
+
+                if (not first)
+                    return {};
+
+                // Where a name's specs disagree, nothing is said
+                for (const NativeShape& shape : all)
+                {
+                    if (calledWith(shape, argument) != first)
+                        return {};
+                }
+
+                return *first;
+            }
+
             std::optional<size_t> NativeFacts::arity(const std::string& name) const
             {
                 const auto& all = shapes(name);

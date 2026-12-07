@@ -7,6 +7,7 @@
 #include "Interpreter/expression.h"
 
 #include <algorithm>
+#include <deque>
 #include <sstream>
 #include <utility>
 
@@ -126,7 +127,8 @@ namespace pg
                     BodyEvaluation(Locations& locs, const std::map<std::string, Summary>& summaries,
                                    const std::function<bool(const std::string&)>& followed,
                                    const std::function<bool(const std::string&)>& defined, const NativeFacts& natives, const BodyIR& body) :
-                        locs(locs), summaries(summaries), followed(followed), defined(defined), natives(natives), body(body), pts(body.nodes.size())
+                        locs(locs), summaries(summaries), followed(followed), defined(defined), natives(natives), body(body),
+                        pts(body.nodes.size()), noneSet{locs.noneValue()}, unknownSet{locs.unknown()}
                     {
                     }
 
@@ -136,6 +138,8 @@ namespace pg
                     // adds it to the summary
                     Summary evaluate(size_t& collapsed)
                     {
+                        findCalledArguments();
+
                         // The points-to sets: evaluated in id order, again until none grows (the loop phis)
                         bool grew = true;
 
@@ -206,6 +210,33 @@ namespace pg
                     std::set<std::string> reads;
                     std::set<std::string> rebinds;
                     bool unknown = false;
+
+                    // By call node of a native that calls arguments (NativeFacts::callArgumentsOf): by operand, what
+                    // it is called with, empty for an operand it does not call
+                    std::unordered_map<ValueId, std::vector<std::vector<std::pair<size_t, bool>>>> calledArguments;
+
+                    // What a callee's parameters are at a call, by parameter: what it may be, and the value of this
+                    // body it is (the leaves of which name the keys of a field named by it), NoValue for none. Made
+                    // in place and never moved: a parameter may point into `owned`
+                    struct Binding
+                    {
+                        std::vector<const LocSet*> params;
+                        std::vector<ValueId> values;
+                        std::deque<LocSet> owned;  // The sets of parameters that are no value of the body
+                    };
+
+                    const LocSet noneSet;
+                    const LocSet unknownSet;
+
+                    // What a call of a value or an argument a native calls may run: closures this body makes and
+                    // functions followed, with their summaries; `other` when it may be anything else
+                    struct Runs
+                    {
+                        std::vector<std::pair<const MadeClosure*, const Summary*>> closures;
+                        std::vector<const Summary*> functions;
+                        std::vector<std::string> functionNames;
+                        bool other = false;
+                    };
 
                     bool isUnknown(LocId l) const { return locs.rootKind(l) == RootKind::Unknown; }
                     bool isValueOnly(LocId l) const { return locs.isValueOnly(l); }
@@ -288,21 +319,188 @@ namespace pg
 
                     LocSet argument(const Node& n, size_t i) const { return i < n.in.size() ? pts[n.in[i]] : LocSet{}; }
 
+                    ValueId idOf(const Node& n) const { return static_cast<ValueId>(&n - body.nodes.data()); }
+
+                    // Every location of every operand a call hands: of a native that calls arguments, not those it
+                    // only calls (it keeps nothing of them)
+                    LocSet handedLocs(const Node& n) const
+                    {
+                        auto called = calledArguments.find(idOf(n));
+
+                        if (called == calledArguments.end())
+                            return operandLocs(n);
+
+                        LocSet all;
+
+                        for (size_t i = 0; i < n.in.size(); ++i)
+                        {
+                            if (i >= called->second.size() or called->second[i].empty())
+                                all.insert(all.end(), pts[n.in[i]].begin(), pts[n.in[i]].end());
+                        }
+
+                        sortUnique(all);
+                        return all;
+                    }
+
+                    // The calls of natives that call an argument, a name the program does not define
+                    void findCalledArguments()
+                    {
+                        for (ValueId v = 0; v < body.nodes.size(); ++v)
+                        {
+                            const Node& n = body.nodes[v];
+
+                            if (n.op != Op::Call or n.name.empty() or followed(n.name) or defined(n.name))
+                                continue;
+
+                            std::vector<std::vector<std::pair<size_t, bool>>> called(n.in.size());
+                            bool any = false;
+
+                            for (size_t i = 0; i < n.in.size(); ++i)
+                            {
+                                called[i] = natives.callArgumentsOf(n.name, i);
+                                any = any or not called[i].empty();
+                            }
+
+                            if (any)
+                                calledArguments.emplace(v, std::move(called));
+                        }
+                    }
+
+                    // The closure this body makes at a location, nullptr for any other
+                    const MadeClosure* closureAt(LocId l) const
+                    {
+                        if (locs.depth(l) > 0 or locs.rootKind(l) != RootKind::Site)
+                            return nullptr;
+
+                        for (const auto& c : body.closures)
+                        {
+                            if (c.site == l)
+                                return &c;
+                        }
+
+                        return nullptr;
+                    }
+
+                    // What a call of a value that may be `called` runs. `byName`: a function followed, read by its
+                    // name, is one it runs too. Calling none stops the script: it runs nothing
+                    Runs runsOf(const LocSet& called, bool byName) const
+                    {
+                        Runs runs;
+                        runs.other = called.empty();
+
+                        for (auto l : called)
+                        {
+                            if (locs.rootKind(l) == RootKind::None)
+                                continue;
+
+                            if (const MadeClosure* c = closureAt(l))
+                            {
+                                auto it = summaries.find(c->name);
+
+                                if (it != summaries.end() and not it->second.wide)
+                                {
+                                    runs.closures.emplace_back(c, &it->second);
+                                    continue;
+                                }
+                            }
+
+                            if (byName and locs.depth(l) == 0 and locs.rootKind(l) == RootKind::Global and followed(locs.nameOfRoot(l)))
+                            {
+                                auto it = summaries.find(locs.nameOfRoot(l));
+
+                                if (it != summaries.end() and not it->second.wide)
+                                {
+                                    runs.functions.push_back(&it->second);
+                                    runs.functionNames.push_back(it->first);
+                                    continue;
+                                }
+                            }
+
+                            runs.other = true;
+                        }
+
+                        return runs;
+                    }
+
+                    // A call of a value's arguments: its operands but the last, the value called
+                    void bindValueCall(const Node& n, Binding& b) const
+                    {
+                        bindCall(n, b);
+
+                        if (not b.params.empty())
+                        {
+                            b.params.pop_back();
+                            b.values.pop_back();
+                        }
+                    }
+
+                    // What a native gives a function it calls, by its parameter (NativeFacts::callArgumentsOf)
+                    void bindNativeCall(const Node& n, const std::vector<std::pair<size_t, bool>>& with, Binding& b)
+                    {
+                        for (const auto& [from, entry] : with)
+                        {
+                            LocSet at = argument(n, from);
+
+                            if (entry)
+                            {
+                                LocSet entries;
+
+                                for (auto l : at)
+                                {
+                                    if (not isValueOnly(l))
+                                        entries.push_back(childOf(l, Locations::AnyKey));
+                                }
+
+                                normalize(entries);
+                                at = std::move(entries);
+                            }
+
+                            b.owned.push_back(std::move(at));
+                            b.params.push_back(&b.owned.back());
+                            b.values.push_back(NoValue);
+                        }
+                    }
+
+                    // A closure's parameters at a call, bound to its own: none for one not given, then its captures
+                    void bindClosure(const MadeClosure& c, Binding& b) const
+                    {
+                        b.params.resize(c.arity, &noneSet);
+                        b.values.resize(c.arity, NoValue);
+
+                        for (const auto& capture : c.captures)
+                        {
+                            b.params.push_back(capture.outer == NoValue ? &unknownSet : &pts[capture.outer]);
+                            b.values.push_back(capture.outer);
+                        }
+                    }
+
+                    // A call's operands, its callee's parameters in order
+                    void bindCall(const Node& call, Binding& b) const
+                    {
+                        b.params.reserve(call.in.size());
+
+                        for (auto in : call.in)
+                        {
+                            b.params.push_back(&pts[in]);
+                            b.values.push_back(in);
+                        }
+                    }
+
                     // What a callee's parameter key names at a call: the string constants the argument may
                     // be, a parameter of this body, else any key
-                    std::vector<KeyId> keysAt(KeyId k, const Node& call)
+                    std::vector<KeyId> keysAt(KeyId k, const Binding& b)
                     {
                         if (not locs.isParamKey(k))
                             return {k};
 
                         const uint32_t p = locs.paramOfKey(k);
 
-                        if (p >= call.in.size())
+                        if (p >= b.values.size() or b.values[p] == NoValue)
                             return {Locations::AnyKey};
 
                         std::vector<KeyId> out;
 
-                        for (auto leaf : body.leaves(call.in[p]))
+                        for (auto leaf : body.leaves(b.values[p]))
                         {
                             const Node& n = body.nodes[leaf];
 
@@ -323,7 +521,7 @@ namespace pg
 
                     // A location of a callee's summary, seen from a call: its parameter root becomes each
                     // location of the argument, its parameter keys the keys the arguments name
-                    LocSet substitute(LocId l, const Node& call)
+                    LocSet substitute(LocId l, const Binding& b)
                     {
                         std::vector<KeyId> path;
                         LocId root = l;
@@ -341,13 +539,19 @@ namespace pg
                         switch (locs.rootKind(root))
                         {
                             case RootKind::Unknown: return {locs.unknown()};
-                            case RootKind::Param: at = argument(call, locs.keyOf(root)); break;
+                            case RootKind::Param:
+                            {
+                                const uint32_t p = locs.keyOf(root);
+                                at = p < b.params.size() ? *b.params[p] : LocSet{};
+                                break;
+                            }
+
                             default: at = {root}; break;
                         }
 
                         for (auto k : path)
                         {
-                            const auto keys = keysAt(k, call);
+                            const auto keys = keysAt(k, b);
                             LocSet next;
 
                             for (auto base : at)
@@ -377,7 +581,7 @@ namespace pg
 
                         LocSet out{locs.input(locs.text(siteOf(n)))};
 
-                        for (auto l : operandLocs(n))
+                        for (auto l : handedLocs(n))
                         {
                             out.push_back(l);
 
@@ -424,10 +628,40 @@ namespace pg
 
                                 if (callee and not callee->wide)
                                 {
+                                    Binding b;
+                                    bindCall(n, b);
+
                                     for (auto r : callee->returns)
                                     {
-                                        const auto at = substitute(r, n);
+                                        const auto at = substitute(r, b);
                                         out.insert(out.end(), at.begin(), at.end());
+                                    }
+                                }
+                                else if (not callee and n.callee != NoValue)
+                                {
+                                    // Not known yet: a later round of the points-to sets sees what it is
+                                    if (pts[n.callee].empty())
+                                        break;
+
+                                    const Runs runs = runsOf(pts[n.callee], false);
+
+                                    for (const auto& [closure, summary] : runs.closures)
+                                    {
+                                        Binding b;
+                                        bindValueCall(n, b);
+                                        bindClosure(*closure, b);
+
+                                        for (auto r : summary->returns)
+                                        {
+                                            const auto at = substitute(r, b);
+                                            out.insert(out.end(), at.begin(), at.end());
+                                        }
+                                    }
+
+                                    if (runs.other)
+                                    {
+                                        const LocSet unknown = unknownResult(n);
+                                        out.insert(out.end(), unknown.begin(), unknown.end());
                                     }
                                 }
                                 else
@@ -517,7 +751,7 @@ namespace pg
                         if (runsProgramCode(n))
                             writeNeverIdempotent(locs.unknown());
 
-                        const LocSet all = operandLocs(n);
+                        const LocSet all = handedLocs(n);
 
                         for (auto a : all)
                         {
@@ -542,36 +776,189 @@ namespace pg
                         const Node& n = body.nodes[v];
 
                         reads.insert(n.name);
-                        reads.insert(callee.reads.begin(), callee.reads.end());
-                        rebinds.insert(callee.rebinds.begin(), callee.rebinds.end());
-                        unknown = unknown or callee.unknown;
 
                         // Too big to follow: what it does to the world, as a call not followed
                         if (callee.wide)
                         {
+                            reads.insert(callee.reads.begin(), callee.reads.end());
+                            rebinds.insert(callee.rebinds.begin(), callee.rebinds.end());
+                            unknown = unknown or callee.unknown;
                             unknownCall(n);
                             return;
                         }
 
+                        Binding b;
+                        bindCall(n, b);
+                        applySummary(v, callee, b, true);
+                    }
+
+                    // What a callee does, seen from the call `v` that binds its parameters so. `byOperands`: its
+                    // parameters are the call's operands in order, a write's idempotence is decided by them;
+                    // else no write is idempotent
+                    void applySummary(ValueId v, const Summary& callee, const Binding& b, bool byOperands)
+                    {
+                        reads.insert(callee.reads.begin(), callee.reads.end());
+                        rebinds.insert(callee.rebinds.begin(), callee.rebinds.end());
+                        unknown = unknown or callee.unknown;
+
                         for (const auto& w : callee.writes)
                         {
-                            for (auto at : substitute(w.at, n))
-                                writeFromCall(at, v, w.idempotence);
+                            for (auto at : substitute(w.at, b))
+                            {
+                                if (byOperands)
+                                    writeFromCall(at, v, w.idempotence);
+                                else
+                                    writeNeverIdempotent(at);
+                            }
                         }
 
                         for (const auto* calleeEdges : {&callee.edges, &callee.valueEdges})
                         {
                             for (const auto& e : *calleeEdges)
                             {
-                                const LocSet values = substitute(e.value, n);
+                                const LocSet values = substitute(e.value, b);
 
-                                for (auto at : substitute(e.at, n))
+                                for (auto at : substitute(e.at, b))
                                 {
                                     for (auto value : values)
                                         edge(at, value);
                                 }
                             }
                         }
+                    }
+
+                    // A call of a value: each closure of this body it may be runs; anything else, as a call
+                    // not followed
+                    void callValue(ValueId v)
+                    {
+                        const Node& n = body.nodes[v];
+                        const Runs runs = runsOf(pts[n.callee], false);
+
+                        for (const auto& [closure, summary] : runs.closures)
+                        {
+                            Binding b;
+                            bindValueCall(n, b);
+                            bindClosure(*closure, b);
+                            applySummary(v, *summary, b, false);
+                        }
+
+                        if (runs.other)
+                            unknownCall(n);
+                    }
+
+                    // A native that calls arguments: its own effects on what it is handed, then each function it
+                    // calls run with what the native gives it. One not followed may do anything
+                    void callNative(ValueId v)
+                    {
+                        const Node& n = body.nodes[v];
+                        unknownCall(n);
+
+                        const auto& called = calledArguments.at(v);
+
+                        for (size_t i = 0; i < n.in.size() and i < called.size(); ++i)
+                        {
+                            if (called[i].empty())
+                                continue;
+
+                            const Runs runs = runsOf(pts[n.in[i]], true);
+
+                            for (const auto& [closure, summary] : runs.closures)
+                            {
+                                Binding b;
+                                bindNativeCall(n, called[i], b);
+                                bindClosure(*closure, b);
+                                applySummary(v, *summary, b, false);
+                            }
+
+                            for (size_t f = 0; f < runs.functions.size(); ++f)
+                            {
+                                Binding b;
+                                bindNativeCall(n, called[i], b);
+                                reads.insert(runs.functionNames[f]);
+                                applySummary(v, *runs.functions[f], b, false);
+                            }
+
+                            if (runs.other)
+                            {
+                                unknown = true;
+                                writeNeverIdempotent(locs.unknown());
+                            }
+                        }
+                    }
+
+                    // A closure of the body that may run where it is not followed: handed to code not followed (a
+                    // call but as the value called, a native but as an argument it only calls), stored, returned,
+                    // given to a global or captured. That code may call it at any time, with anything
+                    bool closureEscapes() const
+                    {
+                        if (body.closures.empty())
+                            return false;
+
+                        // A set that hit its guard is the unknown: it no longer shows the closures in it
+                        if (not collapsedValues.empty())
+                            return true;
+
+                        LocSet sites;
+
+                        for (const auto& c : body.closures)
+                            sites.push_back(c.site);
+
+                        sortUnique(sites);
+
+                        auto holds = [&](ValueId v) {
+                            return std::any_of(pts[v].begin(), pts[v].end(), [&](LocId l) { return std::binary_search(sites.begin(), sites.end(), l); });
+                        };
+
+                        for (ValueId v = 0; v < body.nodes.size(); ++v)
+                        {
+                            const Node& n = body.nodes[v];
+
+                            if (n.op != Op::Call and n.op != Op::Native)
+                                continue;
+
+                            auto called = calledArguments.find(v);
+
+                            for (size_t i = 0; i < n.in.size(); ++i)
+                            {
+                                const bool calledOnly = (n.op == Op::Call and n.callee != NoValue and i + 1 == n.in.size()) or
+                                                        (called != calledArguments.end() and i < called->second.size() and not called->second[i].empty());
+
+                                if (not calledOnly and holds(n.in[i]))
+                                    return true;
+                            }
+                        }
+
+                        for (const auto& s : body.stores)
+                        {
+                            if (holds(s.value))
+                                return true;
+                        }
+
+                        for (auto r : body.returns)
+                        {
+                            if (holds(r))
+                                return true;
+                        }
+
+                        for (const auto* given : {&body.rebinds, &body.defines})
+                        {
+                            for (const auto& [name, value] : *given)
+                            {
+                                if (holds(value))
+                                    return true;
+                            }
+                        }
+
+                        for (const auto& c : body.closures)
+                        {
+                            for (const auto& capture : c.captures)
+                            {
+                                if (capture.outer != NoValue and holds(capture.outer))
+                                    return true;
+                            }
+                        }
+
+                        return false;
                     }
 
                     // What the body does to the world, once the points-to sets are known
@@ -587,6 +974,10 @@ namespace pg
                             {
                                 if (const Summary* callee = calleeOf(n))
                                     applyCallee(v, *callee);
+                                else if (n.callee != NoValue)
+                                    callValue(v);
+                                else if (calledArguments.count(v))
+                                    callNative(v);
                                 else
                                     unknownCall(n);
                             }
@@ -630,7 +1021,7 @@ namespace pg
                             }
                         }
 
-                        if (body.unknown)
+                        if (body.unknown or closureEscapes())
                         {
                             unknown = true;
                             writeNeverIdempotent(locs.unknown());
@@ -1078,7 +1469,8 @@ namespace pg
                     std::vector<bool> selfCall;                // By function: it calls itself
                 };
 
-                CallGraph followedCallGraph(const std::map<std::string, BodyIR>& bodies, const std::function<bool(const std::string&)>& followed)
+                CallGraph followedCallGraph(const std::map<std::string, BodyIR>& bodies, const std::function<bool(const std::string&)>& followed,
+                                            const NativeFacts& natives)
                 {
                     CallGraph graph;
                     std::map<std::string, uint32_t> indexOf;
@@ -1099,12 +1491,42 @@ namespace pg
                     {
                         std::set<uint32_t> callees;
 
-                        for (const auto& n : bodies.at(graph.names[f]).nodes)
+                        const BodyIR& body = bodies.at(graph.names[f]);
+
+                        for (const auto& n : body.nodes)
                         {
                             if (n.op != Op::Call or n.name.empty())
                                 continue;
 
                             auto it = indexOf.find(n.name);
+
+                            if (it != indexOf.end())
+                            {
+                                callees.insert(it->second);
+                                continue;
+                            }
+
+                            // A function handed by its name to a native that calls it (sort's comparator)
+                            for (size_t i = 0; i < n.in.size(); ++i)
+                            {
+                                if (natives.callArgumentsOf(n.name, i).empty())
+                                    continue;
+
+                                for (auto leaf : body.leaves(n.in[i]))
+                                {
+                                    const Node& handed = body.nodes[leaf];
+                                    auto called = handed.op == Op::Global ? indexOf.find(handed.name) : indexOf.end();
+
+                                    if (called != indexOf.end())
+                                        callees.insert(called->second);
+                                }
+                            }
+                        }
+
+                        // A closure it makes is what it may call: summed up before it
+                        for (const auto& c : body.closures)
+                        {
+                            auto it = indexOf.find(c.name);
 
                             if (it != indexOf.end())
                                 callees.insert(it->second);
@@ -1125,7 +1547,7 @@ namespace pg
             {
                 collapsed = 0;
 
-                const CallGraph graph = followedCallGraph(bodies, followed);
+                const CallGraph graph = followedCallGraph(bodies, followed, natives);
                 const auto& names = graph.names;
 
                 std::map<std::string, Summary> out;

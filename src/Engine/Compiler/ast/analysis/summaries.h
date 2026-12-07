@@ -13,6 +13,13 @@
  * of its own (`in:@n`, an input made at that call). When that call runs code of the program (a
  * value called, a function not followed), it may also write anything (`?`) and return anything.
  *
+ * A closure is summed up as a function is, by the name of its site, its captures parameters after its
+ * own. A call of a value that may be a closure the body makes runs that closure's summary, its captures
+ * bound to what the body gives them; a native that calls an argument (NativeFacts::callsArgument, sort's
+ * comparator) runs it with what the native gives it. A closure of the body that may be called anywhere
+ * else (handed to code not followed, stored, returned, captured) makes the body write `?`, as code not
+ * followed does.
+ *
  * A value that is no object is `none` or `plain` (Locations::isValueOnly): a constant, arithmetic, a
  * native's number or string, and the none a field read may give (the field may be unset). They flow
  * as objects do, through phis, returns and stores, but have no field, are never written, and an edge
