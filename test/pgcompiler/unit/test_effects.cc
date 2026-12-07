@@ -944,8 +944,12 @@ namespace pg
                 auto s = summed("fun p(l)\n{\n    return " + call + "\n}\n");
                 EXPECT_EQ(s->writeTexts("p"), (std::set<std::string>{"#0.*"})) << call;
                 EXPECT_FALSE(s->write("p", "#0.*")->idempotence.shape) << call;
-                ASSERT_EQ(s->of("p").returns.size(), 1u) << call;
-                EXPECT_EQ(s->locs.text(s->of("p").returns[0]), "#0.*") << call;
+                std::set<std::string> returns;
+
+                for (auto r : s->of("p").returns)
+                    returns.insert(s->locs.text(r));
+
+                EXPECT_EQ(returns, (std::set<std::string>{"#0.*", "none"})) << call;  // none: the list may be empty
             }
         }
 
@@ -2206,6 +2210,55 @@ namespace pg
             EXPECT_TRUE(heldAt(f.valueEdges, "#0.x", "plain"));
             EXPECT_TRUE(f.edges.empty());
             EXPECT_EQ(s->writeTexts("f"), (std::set<std::string>{"#0.*", "#0.x"}));
+        }
+
+        TEST(ValueKinds, ALiteralEntryIsAValueEdge)
+        {
+            Locations locs;
+            auto statements = parsed("var t = [none, {a: 1}]\nvar u = {a: 1}\n");
+            ASSERT_EQ(statements.size(), 2u);
+
+            const std::map<std::string, Summary> none;
+            auto no = [](const std::string&) { return false; };
+            const NativeFacts natives(nullptr);
+
+            auto evaluated = [&](const StatementPtr& statement)
+            {
+                auto ir = buildTopLevel(statement, locs, [](const std::string&) { return true; }, natives);
+                return Evaluator(locs, none, no, no, natives).evaluate(ir);
+            };
+
+            auto held = [&](const Summary& s)
+            {
+                std::set<std::string> out;
+
+                for (const auto& e : s.valueEdges)
+                    out.insert(locs.text(e.at) + "<-" + locs.text(e.value));
+
+                return out;
+            };
+
+            auto writes = [&](const Summary& s)
+            {
+                std::set<std::string> out;
+
+                for (const auto& w : s.writes)
+                    out.insert(locs.text(w.at));
+
+                return out;
+            };
+
+            // The list is @0, the table in it @1, u's table @2
+            const Summary t = evaluated(statements[0]);
+            EXPECT_TRUE(held(t).count("@0.*<-none"));
+            EXPECT_TRUE(held(t).count("@1.a<-plain"));
+            EXPECT_EQ(writes(t), (std::set<std::string>{"@0.*"}));  // the table stored, as before; no write for a constant
+
+            const Summary u = evaluated(statements[1]);
+            EXPECT_EQ(held(u), (std::set<std::string>{"@2.a<-plain"}));
+            EXPECT_TRUE(u.writes.empty());
+            ASSERT_EQ(u.edges.size(), 1u);  // the define only
+            EXPECT_EQ(locs.text(u.edges[0].value), "@2");
         }
     }
 }

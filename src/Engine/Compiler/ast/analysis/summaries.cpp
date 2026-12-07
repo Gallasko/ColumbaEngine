@@ -444,6 +444,7 @@ namespace pg
                                         out.push_back(locs.noneValue());
                                         break;
 
+                                    // The list may hold nothing: none
                                     case Returns::EntryOfFirst:
                                     {
                                         for (auto l : argument(n, 0))
@@ -452,6 +453,7 @@ namespace pg
                                                 out.push_back(childOf(l, Locations::AnyKey));
                                         }
 
+                                        out.push_back(locs.noneValue());
                                         break;
                                     }
 
@@ -661,6 +663,19 @@ namespace pg
 
                                 for (auto value : stored)
                                     edge(at, value);
+                            }
+                        }
+
+                        // A literal's constant entries: values only, held from its making
+                        for (const auto& s : body.entries)
+                        {
+                            for (auto l : pts[s.base])
+                            {
+                                if (isValueOnly(l))
+                                    continue;
+
+                                for (auto value : pts[s.value])
+                                    edge(childOf(l, s.key), value);
                             }
                         }
                     }

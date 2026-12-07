@@ -78,6 +78,7 @@ namespace pg
             {
                 std::vector<Node> nodes;
                 std::vector<Store> stores;                               // base[key] = value, in program order
+                std::vector<Store> entries;                              // A literal's constant and pure entries: held from its making, no write
                 std::vector<std::pair<std::string, ValueId>> rebinds;    // a global assigned (name, value)
                 std::vector<std::pair<std::string, ValueId>> defines;    // a top-level var or const (name, value)
                 std::vector<ValueId> returns;

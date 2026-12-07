@@ -717,6 +717,8 @@ namespace pg
                                 escape(value);
                                 ir.stores.push_back(Store{made, key, value});
                             }
+                            else
+                                ir.entries.push_back(Store{made, key, value});
                         }
 
                         if (named)
