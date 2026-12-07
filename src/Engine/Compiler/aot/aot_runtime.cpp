@@ -38,17 +38,38 @@ namespace pg
 
                 return makeNoneValue();
             }
-        }
 
-        // The slow paths of a 0 divisor and of a value of another kind raise the VM's own error. They
-        // never return, so a hot loop holds no float across their call: the callers' locals stay in
-        // registers (a path that returns makes GCC keep them in memory for the whole loop)
-        namespace
-        {
+            // The slow paths of a 0 divisor and of a value of another kind raise the VM's own error. They
+            // never return, so a hot loop holds no float across their call: the callers' locals stay in
+            // registers (a path that returns makes GCC keep them in memory for the whole loop)
             [[noreturn]] void raised(VM* vm, Value result, const std::string& what)
             {
                 vm->releaseAndDelete(result);
                 fail(what);
+            }
+
+            ObjInstance* plainTable(VM* vm, Value table)
+            {
+                if (not IS_INSTANCE(table))
+                    fail(std::string("a ") + vm->kindName(table) + " where a table is needed");
+
+                ObjInstance* t = vm->asInstance(table);
+
+                if (t->proxyMeta != nullptr)
+                    fail("a native fun cannot read a component's table");
+
+                return t;
+            }
+
+            Value fieldOf(ObjInstance* t, const std::string& name)
+            {
+                const size_t slot = t->findField(name);
+
+                if (slot == ObjInstance::npos)
+                    return makeNoneValue();
+
+                const Value v = t->fieldValue(slot);
+                return IS_UNDEFINED(v) ? makeNoneValue() : v;
             }
         }
 
@@ -132,33 +153,6 @@ namespace pg
 
             if (not vm->convertValue(arg, type, error))
                 fail(error);
-        }
-
-        namespace
-        {
-            ObjInstance* plainTable(VM* vm, Value table)
-            {
-                if (not IS_INSTANCE(table))
-                    fail(std::string("a ") + vm->kindName(table) + " where a table is needed");
-
-                ObjInstance* t = vm->asInstance(table);
-
-                if (t->proxyMeta != nullptr)
-                    fail("a native fun cannot read a component's table");
-
-                return t;
-            }
-
-            Value fieldOf(ObjInstance* t, const std::string& name)
-            {
-                const size_t slot = t->findField(name);
-
-                if (slot == ObjInstance::npos)
-                    return makeNoneValue();
-
-                const Value v = t->fieldValue(slot);
-                return IS_UNDEFINED(v) ? makeNoneValue() : v;
-            }
         }
 
         Value tableGet(VM* vm, Value table, Value key)
