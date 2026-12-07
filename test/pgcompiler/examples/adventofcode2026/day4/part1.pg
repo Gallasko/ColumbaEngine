@@ -197,6 +197,41 @@ fun getBarcode(str)
     return bar
 }
 
+// Smallest length p where the known colours of each residue i % p all agree
+fun smallestPeriod(barcode: [int])
+{
+    const n = len(barcode)
+
+    for (var p = 1; p < n; p++)
+    {
+        var ok = true
+
+        for (var i = 0; ok and i < n; i++)
+        {
+            const b = barcode[i]
+
+            if (b > 0)
+            {
+                for (var j = i + p; j < n; j += p)
+                {
+                    const d = barcode[j]
+
+                    if (d > 0 and d != b)
+                    {
+                        ok = false
+                        break
+                    }
+                }
+            }
+        }
+
+        if (ok)
+            return p
+    }
+
+    return n
+}
+
 
 for (var file : files)
 {
@@ -207,11 +242,11 @@ for (var file : files)
 
     var res = 0
 
-    for (var lines : lines)
+    for (var line : lines)
     {
-        var bar = getBarcode(lines)
+        var bar = getBarcode(line)
 
-        res += test(bar)
+        res += smallestPeriod(bar)
     }
 
     print(res)
