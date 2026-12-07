@@ -158,6 +158,39 @@ namespace pg
                 return text;
             }
 
+            // Where a script that stops stops, at O0 and at O3: the line its error names
+            void expectSameStop(const std::string& source)
+            {
+                const std::string script = "import \"algorithm\"\nimport \"string\"\n" + source;
+                std::string lines[2];
+                const VmOptimizationLevel levels[2] = {VmOptimizationLevel::O0, VmOptimizationLevel::O3};
+
+                for (int level = 0; level < 2; ++level)
+                {
+                    auto sink = Logger::registerSink<AllMessages>();
+
+                    {
+                        EntitySystem ecs;
+                        ecs.setVMOptimizationLevel(levels[level]);
+                        ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+                        VM vm;
+                        ecs.setupVm(vm);
+
+                        EXPECT_EQ(vm.interpretFromText(script), InterpretResult::RUNTIME_ERROR) << script;
+                    }
+
+                    const std::string text = std::static_pointer_cast<AllMessages>(sink)->text;
+                    Logger::removeSink(sink);
+
+                    const size_t at = text.find("[line ");
+                    lines[level] = at == std::string::npos ? "" : text.substr(at, text.find(']', at) - at + 1);
+                }
+
+                EXPECT_FALSE(lines[0].empty()) << script;
+                EXPECT_EQ(lines[0], lines[1]) << script;
+            }
+
             // How it ends and what it prints, at every level: a script that stops must stop just the same
             void expectSameEnd(const std::string& source)
             {
@@ -221,6 +254,24 @@ namespace pg
             const std::string assigned = pairsWith("", "            res += p1.x\n            p1 = p2\n");
             EXPECT_EQ(fieldPasses(assigned).dropped, 0);
             expectSameEnd(assigned);
+        }
+
+        TEST(FieldHoisting, AStringsCharacterIsNoInstance)
+        {
+            // points is "a" in the second round: its one character is never read as a Point (the j loop only
+            // continues), a read of p1.x before it would stop the script
+            const std::string pick = "fun pick(r)\n{\n    if (r == 1)\n        return make(4)\n    return \"a\"\n}\n";
+            const std::string oneChar = pairsWith("", "", pick, "pick(round)");
+
+            EXPECT_EQ(fieldsHoisted(oneChar), 0);
+            expectSameEnd(oneChar);
+
+            // "abcd": the script stops at the first field read of a character, on the same line
+            const std::string four = "fun pick(r)\n{\n    if (r == 1)\n        return make(4)\n    return \"abcd\"\n}\n";
+            const std::string stops = pairsWith("", "            const a = p2.x\n            const b = p1.x + p1.y\n            res += a + b\n", four, "pick(round)");
+
+            EXPECT_EQ(fieldsHoisted(stops), 0);
+            expectSameStop(stops);
         }
 
         TEST(FieldHoisting, HoistsDespiteSameNamedLocals)

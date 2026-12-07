@@ -2634,6 +2634,86 @@ namespace pg
                 }
             }
 
+            // Whether a location may be a plain value (a string, a number), as the bits above tell it
+            auto plainAt = [&](LocId l)
+            {
+                const RootKind kind = locs.rootKind(l);
+
+                if (locs.isValueOnly(l))
+                    return kind == RootKind::Plain;
+
+                if (kind == RootKind::Unknown)
+                    return true;
+
+                // Not known, but `this`
+                if (kind == RootKind::Param)
+                    return not (locs.depth(l) == 0 and locs.keyOf(l) == 0 and not body.thisClass.empty());
+
+                const uint8_t inSlot = locs.depth(l) > 0 ? heldInSlot(l) : 0;
+                const ObjectSet& objects = objectsAt(l);
+
+                if ((inSlot & (HeldPlain | HeldAnything)) or (objects.empty() and inSlot == 0))
+                    return true;
+
+                for (auto o : objects)
+                {
+                    if (locs.rootKind(o) == RootKind::Unknown or isInput(o))
+                        return true;
+
+                    if (locs.depth(o) == 0 and locs.rootKind(o) == RootKind::Global and caches.held.tainted)
+                        return true;
+
+                    if (locs.depth(o) == 0)
+                    {
+                        auto own = caches.held.own.find(o);
+
+                        if (own != caches.held.own.end() and (own->second & (HeldPlain | HeldAnything)))
+                            return true;
+                    }
+                }
+
+                return false;
+            };
+
+            // A read of a field or an entry of what may be a plain value is plain itself (a string's character; of
+            // another, the read stops the script): its locations name only the objects it may read into. The
+            // values it was read from, through the phis that joined them and the reads they were read by
+            {
+                std::vector<ValueId> stack{v};
+                std::set<ValueId> seen{v};
+                bool readOfPlain = false;
+
+                auto visit = [&](ValueId u)
+                {
+                    if (u < body.nodes.size() and seen.insert(u).second)
+                        stack.push_back(u);
+                };
+
+                while (not stack.empty() and not readOfPlain)
+                {
+                    const ValueId u = stack.back();
+                    stack.pop_back();
+
+                    const Node& n = body.nodes[u];
+
+                    if (n.op == Op::Phi)
+                    {
+                        for (auto in : n.in)
+                            visit(in);
+                    }
+                    else if (n.op == Op::Field and not n.in.empty() and n.in[0] < summary->valueLocs.size())
+                    {
+                        const ValueId base = n.in[0];
+
+                        readOfPlain = std::any_of(summary->valueLocs[base].begin(), summary->valueLocs[base].end(), plainAt);
+                        visit(base);
+                    }
+                }
+
+                if (readOfPlain)
+                    bits |= HeldPlain;
+            }
+
             // What code not followed reaches is not known: nothing is proved
             const bool blind = caches.held.tainted and heap.escapedAll;
 
@@ -2668,12 +2748,15 @@ namespace pg
             // A site of a list made by a literal: a native's may be a table, whose int keys need not run from 0
             auto list = [this](LocId site) { return locs.siteKind(site) == SiteKind::List; };
 
-            // The objects t may be, each a list of the program. A none or a plain value has no entry to read: len
-            // of it raises, or it is a string, whose reads are never none
+            // The objects t may be, each a list of the program. None has no entry to read: len of it raises. A
+            // plain value may be a string, whose character is no entry a list holds: nothing is said
             ObjectSet lists;
 
             for (auto l : summary.valueLocs[read.inRangeOf])
             {
+                if (locs.isValueOnly(l) and locs.rootKind(l) == RootKind::Plain)
+                    return false;
+
                 if (locs.isValueOnly(l))
                     continue;
 

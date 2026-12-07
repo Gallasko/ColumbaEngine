@@ -3136,6 +3136,27 @@ namespace pg
             EXPECT_EQ(p2.classes, Classes{"Point"});
         }
 
+        TEST(RangeFact, AReadOfWhatMayBeAStringIsNoInstance)
+        {
+            // points is a string in a round: points[i] is then a one-character string, never none, never an instance
+            const std::string pick = "fun pick(r)\n{\n    if (r == 1)\n        return make(4)\n    return \"a\"\n}\n\n";
+            const std::string source = pick + replaced(kPairs, "    var points = make(4)\n", "    var points = pick(round)\n");
+
+            Analyzed p(compiled(source));
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            const StatementPtr loop = roundsOf(p);
+            const BodyIR* body = p.effects.bodyOf(loop);
+            ASSERT_NE(body, nullptr);
+
+            for (const std::string name : {"p1", "p2"})
+            {
+                const ValueId read = namedVarValue(loop, *body, name);
+                EXPECT_FALSE(p.effects.inRange(*body, read)) << name;
+                EXPECT_FALSE(p.effects.kindsOf(*body, read).surelyInstance) << name;
+            }
+        }
+
         TEST(RangeFact, TheHoistedLengthCounts)
         {
             const std::string source = replaced(kPairs, kOuterBody, "    var n = len(points)\n    for (var i = 0; i < n; i++)\n    {\n");

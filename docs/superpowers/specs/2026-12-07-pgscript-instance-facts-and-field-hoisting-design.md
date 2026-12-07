@@ -244,7 +244,7 @@ Measured 2026-12-07 at d93d06e9 against the plan's base f6c1b7f8 (Release builds
 
 ### Suites (release)
 
-test_compiler 1095 passed, test_aot 29 passed, test_chronicle 764 passed (2 min 15 s).
+test_compiler 1097 passed, test_aot 29 passed, test_chronicle 764 passed (2 min 20 s).
 
 ### Rulings that changed the design
 
