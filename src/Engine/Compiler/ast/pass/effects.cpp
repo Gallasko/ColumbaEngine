@@ -395,9 +395,24 @@ namespace pg
             for (auto o : reached)
                 addedNow(o);
 
+            // What is stored in `?` is in a field of what escaped (heap.anywhereContained): reached with the first
+            // escaped object
+            bool anywhereAdded = not heap.anywhereContained;
+
             // Each object once, whatever field of it holds it
             for (size_t at = 0; at < reached.size(); ++at)
             {
+                if (not anywhereAdded and escapedObject(reached[at]))
+                {
+                    anywhereAdded = true;
+
+                    for (auto o : heap.anywhere)
+                    {
+                        if (addedNow(o))
+                            reached.push_back(o);
+                    }
+                }
+
                 auto held = heap.successors.find(reached[at]);
 
                 if (held == heap.successors.end())

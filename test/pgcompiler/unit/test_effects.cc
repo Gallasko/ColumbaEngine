@@ -2979,6 +2979,21 @@ namespace pg
             EXPECT_FALSE(anyStartsWith(written, "g:")) << ::testing::PrintToString(written);
         }
 
+        TEST(Containment, WhatUnknownCodeStoredIsReachableFromAnEscapedObject)
+        {
+            // Code not followed is given A (put through `?`): it may be in G. The local tables made by mk are not
+            // escaped, but the deepest holds G: a write deep below them may reach A
+            Analyzed p("class Q { init() { this.q = 1 } }\nfun put(x, v) { x.k = v }\nfun mk(g) { return {a: {b: {c: {d: {e: {f: g}}}}}} }\n"
+                       "var h = none\nvar A = Q()\nvar G = {}\nput(h(), A)\n"
+                       "for (var r : [1]) { var l = mk(G)\nl.a.b.c.d.e.f.z.y = 1 }\n");
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            // The Q is stored in A only: it goes by `g:A`
+            const Texts written = p.effects.writtenTexts(p.statements.back());
+            EXPECT_FALSE(holds(written, "?")) << ::testing::PrintToString(written);
+            EXPECT_TRUE(holds(written, "g:A.*")) << ::testing::PrintToString(written);
+        }
+
         TEST(Containment, ThisOutsideAMethodLeavesNothingContained)
         {
             Analyzed p("for (var r : [1]) { var o = {a: 1}\nvar x = this\nvar e = o }\n");
