@@ -57,6 +57,7 @@ namespace pg
             {
                 long hoisted = 0;
                 long reused = 0;
+                long dropped = 0;
             };
 
             FieldCounts fieldPasses(const std::string& source, bool analysis = true)
@@ -90,7 +91,7 @@ namespace pg
                 FieldReusePass reuse;
                 reuse.runPass(nullptr, statements);
 
-                return {fields.hoistedReads(), reuse.reusedReads()};
+                return {fields.hoistedReads(), reuse.reusedReads(), fields.droppedDeclarations()};
             }
 
             // How many field reads FieldHoisting hoists out of the source
@@ -168,6 +169,25 @@ namespace pg
             // p1.x and p1.y; p2 changes with j
             EXPECT_EQ(fieldsHoisted(kPairs), 2);
             expectSameEnd(kPairs);
+        }
+
+        TEST(FieldHoisting, DropsADeclarationNoReadIsLeftOf)
+        {
+            // p1's reads went before the j loop: `const p1 = @row0` would read a local for nothing
+            EXPECT_EQ(fieldPasses(kPairs).dropped, 1);
+
+            // Read after it still: it stays
+            const std::string read = pairsWith("", "            var q = p1\n            res += q.x\n");
+            const FieldCounts counts = fieldPasses(read);
+
+            EXPECT_EQ(counts.hoisted, 2);
+            EXPECT_EQ(counts.dropped, 0);
+            expectSameEnd(read);
+
+            // Assigned after it: it stays
+            const std::string assigned = pairsWith("", "            res += p1.x\n            p1 = p2\n");
+            EXPECT_EQ(fieldPasses(assigned).dropped, 0);
+            expectSameEnd(assigned);
         }
 
         TEST(FieldHoisting, HoistsDespiteSameNamedLocals)

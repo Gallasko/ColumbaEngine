@@ -242,6 +242,8 @@ namespace pg
             bool inMethod = false;                  // `this` is followed only in a method
             bool marked = false;                    // A loop of the function reads a field marked: else nothing moves
 
+            long dropped = 0;                       // Declarations no read was left of
+
             int rows = 0;                           // The hidden names' numbers, from those the program holds
             int fields = 0;
             const std::queue<StatementPtr>* script = nullptr;
@@ -335,21 +337,24 @@ namespace pg
             return false;
         }
 
+        using DeclarationFound = std::function<void(const std::shared_ptr<VariableStatement>&, const std::vector<StatementPtr>&, const std::shared_ptr<BlockStatement>&)>;
+
         // Each declaration of a body that runs with it (in its blocks and branches, not in the loops nor the
-        // functions it holds), with the statements after it in its block: where its name is read
-        void eachDeclaration(const StatementPtr& s, const std::function<void(const std::shared_ptr<VariableStatement>&, const std::vector<StatementPtr>&)>& found)
+        // functions it holds), with the statements after it in its block (where its name is read) and the block
+        void eachDeclaration(const StatementPtr& s, const DeclarationFound& found)
         {
             if (not s)
                 return;
 
             if (s->kind() == AstKind::BlockStatement)
             {
-                const std::vector<StatementPtr> statements = listOf(std::static_pointer_cast<BlockStatement>(s)->statements);
+                const auto block = std::static_pointer_cast<BlockStatement>(s);
+                const std::vector<StatementPtr> statements = listOf(block->statements);
 
                 for (size_t d = 0; d < statements.size(); ++d)
                 {
                     if (statements[d] and statements[d]->kind() == AstKind::VariableStatement)
-                        found(std::static_pointer_cast<VariableStatement>(statements[d]), std::vector<StatementPtr>(statements.begin() + d + 1, statements.end()));
+                        found(std::static_pointer_cast<VariableStatement>(statements[d]), std::vector<StatementPtr>(statements.begin() + d + 1, statements.end()), block);
                     else
                         eachDeclaration(statements[d], found);
                 }
@@ -418,7 +423,16 @@ namespace pg
                 std::vector<const Expression*> reads;
             };
 
+            // Where a declaration of a base is: dropped when no read of it is left
+            struct Declaration
+            {
+                std::shared_ptr<VariableStatement> statement;
+                std::shared_ptr<BlockStatement> block;
+                std::vector<StatementPtr> after;
+            };
+
             std::map<std::string, Base> declared;
+            std::map<std::string, Declaration> declarations;
             std::map<std::string, Group> groups;
 
             auto take = [&](const ExprPtr& e, const std::string& base) {
@@ -453,7 +467,7 @@ namespace pg
             // and no row is the same all through it
             int entriesLeft = -1;
 
-            eachDeclaration(bodyOf(loop), [&](const std::shared_ptr<VariableStatement>& v, const std::vector<StatementPtr>& after) {
+            eachDeclaration(bodyOf(loop), [&](const std::shared_ptr<VariableStatement>& v, const std::vector<StatementPtr>& after, const std::shared_ptr<BlockStatement>& block) {
                 const std::string& name = v->name.text;
                 auto count = w.declared.find(name);
 
@@ -491,6 +505,7 @@ namespace pg
                     return;
 
                 declared[name] = base;
+                declarations[name] = {v, block, after};
 
                 for (const auto& s : after)
                 {
@@ -594,6 +609,47 @@ namespace pg
 
                 before.push_back(std::make_shared<VariableStatement>(Token(TokenType::EXPRESSION, name, line, 0), std::make_shared<Get>(object, group.first->name)));
                 ctx.locals.insert(name);
+            }
+
+            // A declaration whose field reads all went, given a hidden local now (a row read before the loop, by
+            // this pass or RowHoisting): dead when nothing after it in its block reads or assigns its name, a
+            // function it defines included. It is declared once in the loop and no closure assigns it (else no
+            // base), it converts nothing, and reading a local cannot fail: it goes
+            std::set<std::string> bases;
+
+            for (const auto& key : used)
+                bases.insert(groups.at(key).base);
+
+            for (const auto& name : bases)
+            {
+                auto d = declarations.find(name);
+
+                if (d == declarations.end())
+                    continue;
+
+                const std::shared_ptr<VariableStatement>& v = d->second.statement;
+                const std::string given = varName(unwrapParens(v->expr));
+
+                if (v->type or v->isConstexpr or not v->keptFills.empty() or given.empty() or given[0] != '@')
+                    continue;
+
+                bool read = false;
+
+                for (const auto& s : d->second.after)
+                {
+                    eachExpr(s, [&](const ExprPtr& e) {
+                        read = read or varName(e) == name or assignedName(e) == name;
+                    }, true, KeptFills::Walk);
+                }
+
+                if (read)
+                    continue;
+
+                std::vector<StatementPtr> statements = listOf(d->second.block->statements);
+                statements.erase(std::remove(statements.begin(), statements.end(), StatementPtr(v)), statements.end());
+                d->second.block->statements = queueOf(statements);
+
+                ++ctx.dropped;
             }
 
             ctx.slotsUsed += static_cast<int>(before.size());
@@ -801,6 +857,7 @@ namespace pg
     bool FieldHoistingPass::runPass(VM* vm, std::queue<StatementPtr>& statements)
     {
         hoisted = 0;
+        dropped = 0;
 
         // The whole program: the script compiled (outermost) and every module it imports
         if (own)
@@ -873,8 +930,10 @@ namespace pg
         statements = queueOf(out);
 
         LOG_INFO(DOM, "Hoisted " << ctx.hoisted << " field reads");
+        LOG_INFO(DOM, "Dropped " << ctx.dropped << " declarations no longer read");
 
         hoisted = ctx.hoisted;
+        dropped = ctx.dropped;
 
         return hoisted > 0;
     }

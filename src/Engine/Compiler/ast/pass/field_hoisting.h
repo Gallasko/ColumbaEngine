@@ -18,7 +18,6 @@
  *         var @field1 = @row0.y
  *         for (var j = 0; j < @len1; j++)
  *         {
- *             const p1 = @row0
  *             res += @field0 * @field1
  *         }
  *     }
@@ -41,6 +40,9 @@
  *   one is left alone. A copy FunctionInlining made carries no mark: its reads stay, its writes
  *   count as anything.
  * - A program that names a metamethod anywhere is left alone, as RowHoisting leaves it.
+ * - The declaration a row moved out of (`const p1 = @row0`, given a hidden local now) goes when nothing
+ *   after it in its block reads or assigns its name, a function it defines included, and it has no type
+ *   to convert to: reading a local cannot fail.
  *
  * The hidden declarations go right before the loop: into the block holding the hidden ones another
  * pass put there, or a block of their own.
@@ -112,8 +114,12 @@ namespace pg
         // The field reads hoisted by the last run
         long hoistedReads() const { return hoisted; }
 
+        // The declarations of the last run no read was left of (`const p1 = @row0`), dropped
+        long droppedDeclarations() const { return dropped; }
+
     private:
         long hoisted = 0;
+        long dropped = 0;
 
         // Of the program being compiled: read anew for each outermost script, by this pass when `own` is set
         std::shared_ptr<ast::ProgramFacts> own;
