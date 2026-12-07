@@ -216,7 +216,9 @@ namespace pg
             // What a write into a value of a top-level statement or function writes into: the classes of the objects
             // it may be, a table or a list made by a literal "{}" (ObjectKinds::classes). nullptr when that is not
             // known: `?`, an input, a parameter but `this` (an instance of its method's class), a native's table,
-            // a slot code not followed may have filled, a global's own value no site goes by
+            // a slot code not followed may have filled, a global's own value no site goes by, a slot no object is
+            // seen in. A value that is only none or plain, or nothing at all, gives the empty set: the write stops
+            // the script, or never runs, and writes into nothing
             ClassSet targetClassesOf(const analysis::BodyIR& body, analysis::ValueId object) const;
 
             // The fields of the instances a call of a body (an expression BodyIR::valueOf holds) may write, what it

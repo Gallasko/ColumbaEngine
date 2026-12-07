@@ -3485,6 +3485,24 @@ namespace pg
             EXPECT_EQ(written, (std::set<std::string>{"{}.z"}));
         }
 
+        TEST(Marks, AConstructorHandedAnObjectOfItsOwnSiteWritesIt)
+        {
+            // Each turn's P(a) is handed what the last turn's made: the same site, an object that was there before
+            const auto statements = marked("class P { init(prev) { this.x = 0\nif (prev != none) prev.x = 1 } }\n"
+                                           "fun f()\n{\n    var a = none\n    for (var i = 0; i < 3; i++)\n        a = P(a)\n    return a\n}\n");
+
+            const auto made = callOf(statements, "P");
+            ASSERT_NE(made, nullptr);
+            ASSERT_NE(made->fieldWrites, nullptr);
+
+            std::set<std::string> written;
+
+            for (const auto& w : *made->fieldWrites)
+                written.insert(w.className + "." + w.field);
+
+            EXPECT_EQ(written, (std::set<std::string>{"P.x"}));
+        }
+
         TEST(Marks, AnUnknownCallIsNull)
         {
             const auto statements = marked("var f = none\nf()\nfun g() { return 1 }\ng()\n");

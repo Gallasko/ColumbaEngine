@@ -2545,15 +2545,67 @@ namespace pg
                 return locs.depth(w) == 1 and not reachesAll(w) and locs.keyOf(w) != Locations::AnyKey and not locs.isParamKey(locs.keyOf(w));
             };
 
-            // The object a class called makes: nothing held it before the call
+            // The object a class called makes: nothing held it before the call. Its site is every object that call
+            // ever made, so a write rooted there is into the new one only when nothing else the call is handed (an
+            // argument, what a closure handed captures) may be one of them: an object of an earlier run of it
             std::set<LocId> fresh;
+            std::set<ValueId> literals;
 
             for (auto v : made)
             {
                 const Node& n = body.nodes[v];
 
                 if (n.op == Op::Literal and locs.siteKind(n.site) == SiteKind::Instance)
+                {
                     fresh.insert(n.site);
+                    literals.insert(v);
+                }
+            }
+
+            // Whether a value may be, or a closure it may be may capture, an object of a fresh site
+            std::set<LocId> closuresSeen;
+            std::function<bool(ValueId)> holdsFresh = [&](ValueId u)
+            {
+                if (u >= summary.valueLocs.size())
+                    return true;
+
+                for (auto l : summary.valueLocs[u])
+                {
+                    if (fresh.count(l))
+                        return true;
+
+                    if (locs.depth(l) > 0 or locs.rootKind(l) != RootKind::Site or locs.siteKind(l) != SiteKind::Closure or
+                        not closuresSeen.insert(l).second)
+                        continue;
+
+                    for (const auto& c : body.closures)
+                    {
+                        if (c.site != l)
+                            continue;
+
+                        for (const auto& capture : c.captures)
+                        {
+                            if (capture.outer == NoValue or holdsFresh(capture.outer))
+                                return true;
+                        }
+                    }
+                }
+
+                return false;
+            };
+
+            for (auto v : made)
+            {
+                const Node& n = body.nodes[v];
+
+                if (n.op != Op::Call and n.op != Op::Native)
+                    continue;
+
+                for (auto u : n.in)
+                {
+                    if (not fresh.empty() and not literals.count(u) and holdsFresh(u))
+                        fresh.clear();
+                }
             }
 
             std::vector<FieldWrite> out;
