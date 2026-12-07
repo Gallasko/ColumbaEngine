@@ -213,13 +213,13 @@ draw("reuse", {
 })
 
 // Task 9: instructions of day 3 part 2 (10^9), by the three source forms, then the script as written
-// compiled with FieldHoisting and FieldReuse (measured 2026-12-07: 2.115 G)
+// compiled with FieldHoisting and FieldReuse (measured 2026-12-07: 1.996 G, the dead declaration dropped)
 drawChart("measure", {
     kind: "bar",
     title: "Day 3 part 2: instructions",
     unit: "G",
     categories: ["as written", "fields once", "hoisted by hand", "with the passes"],
     series: [
-        {name: "instructions (G)", values: [2.70, 2.40, 1.99, 2.11]}
+        {name: "instructions (G)", values: [2.70, 2.40, 1.99, 2.00]}
     ]
 })

@@ -1,6 +1,6 @@
 # PgScript: instance facts, field hoisting and field-read reuse
 
-Date: 2026-12-07. Status: reviewed by a builder check; awaiting the user's approval.
+Date: 2026-12-07. Status: built on Chronicle (f6c1b7f8..d93d06e9); results and open problems at the end.
 
 ## Intent
 
@@ -208,7 +208,13 @@ Example: `const dx = p2.x - p1.x` ... `const x3 = p2.x - dy` becomes `var @field
 
 ## Results
 
-Measured 2026-12-07 at d9ed121a against the plan's base f6c1b7f8 (Release builds, same CMake options).
+### Open problems
+
+- **ChronicleRules compile +14%**: 0.71 s (base, 0.68-0.76) -> 0.81 s (0.78-0.82), 5.86 -> 6.70 G instructions (it was 0.86 s, 6.78 G, before the final fixes). Out of the 0.84 G: the analysis grown by Tasks 1-4 about 0.33 G, the marks about 0.37 G (findMarks and markParse about 0.17 G; the marks are in the module cache's key, so `lib` is compiled 6 times instead of 5, its marks differing between programs), the field passes 0.135 G. The +10% hoped for is not reached; what is left is the analysis itself and the cache key.
+- **ChronicleSolver start-up +12%**: 1.95 s (base) -> 2.2 s (compiling solver.pg at O3, before the beam's first line); it was 9.4 s before the held-values worklist. The beam run whole: 27.5 s (base 26-27 s).
+- **Goal 5 reached up to compile time**: day 3 `full` 1.996 G against the hand version's 1.992 G (base compiler) / 1.997 G (head compiler). The 0.004 G left is the analysis's compile of this file (55.1 M instructions with `-c`, base 50.2 M).
+
+Measured 2026-12-07 at d93d06e9 against the plan's base f6c1b7f8 (Release builds, same CMake options); the first measures at d9ed121a.
 
 ### Day 3 part 2 (`full` only, O3, `perf stat -e instructions`)
 
@@ -217,29 +223,28 @@ Measured 2026-12-07 at d9ed121a against the plan's base f6c1b7f8 (Release builds
 | as written, base compiler | 2.696 G |
 | after FieldHoisting (Task 7) | 2.234 G |
 | after FieldReuse (Task 8) | 2.1145 G |
-| this measurement (head) | 2.115 G (-21.5%) |
-| hand version (fields hoisted above the j loop, `p2.x`/`p2.y` read once), base / head | 1.992 / 2.000 G |
+| measured again at d9ed121a | 2.115 G (same, rounded) |
+| the dead declaration dropped (d93d06e9) | 1.996 G (-26.0%) |
+| hand version (fields hoisted above the j loop, `p2.x`/`p2.y` read once), base / head | 1.992 / 1.997 G |
 
-- `-i`: `Hoisted 4 len() reads`, `Hoisted 1 row reads`, `Hoisted 2 field reads`, `Reused 3 field reads`. At `-O2`: 0 hoisted, 0 reused (ruling 10).
-- Same output at `-O0`, `-O2`, `-O3` (the `full` copy and the whole part2.pg).
+- `-i`: `Hoisted 4 len() reads`, `Hoisted 1 row reads`, `Hoisted 2 field reads`, `Dropped 1 declarations no longer read`, `Reused 3 field reads`. At `-O2`: 0 hoisted, 0 reused (ruling 10).
+- Same output at `-O0`, `-O2`, `-O3` (the `full` copy, which prints 1968, and the whole part2.pg).
 
-### The gap to the hand version (0.123 G)
+### The gap to the hand version (was 0.123 G, now 0.004 G)
 
-- The inner loop after the passes is the hand version's, decoded instruction for instruction, plus one: the declaration `const p1 = @row0` that RowHoisting leaves and that nothing reads once FieldHoisting has taken `p1.x` and `p1.y`. It is an unfused `OP_Get_Local` copying an instance (count up) and one more slot in each `PopN` (count down), on each of the 2.34 M pair iterations (1529 points).
-- Checked by hand: the hand version plus `const q1 = p1` in the j loop costs 2.117 G (= the passes' 2.115 G); with a number instead (`const q1 = ax`) 2.082 G. So about 0.117 G (50 instructions an iteration) is the dead copy, 0.08 G of it the dispatch and slot, the rest the count.
-- The other 0.008 G is compile: the analysis costs 59.1 M instead of 51.2 M instructions on this file (`-c`); the hand version's loop code is the same under both compilers.
-- A follow-up closing it: drop a declaration nothing reads, once FieldHoisting has replaced its reads, when its value is a local's read (cannot fail, runs nothing) and no closure captures the name. FieldHoisting knows the case (its step 1 declaration, all of whose marked reads it replaced).
+- At d9ed121a the inner loop after the passes was the hand version's, decoded instruction for instruction, plus one: the declaration `const p1 = @row0` that RowHoisting leaves and that nothing reads once FieldHoisting has taken `p1.x` and `p1.y`. An unfused `OP_Get_Local` copying an instance (count up) and one more slot in each `PopN` (count down), on each of the 2.34 M pair iterations (1529 points): about 0.117 G (the hand version plus `const q1 = p1` cost 2.117 G; with a number, `const q1 = ax`, 2.082 G).
+- FieldHoisting now drops it: a declaration of a base given a hidden local, which nothing after it in its block reads or assigns (a function it defines included), declared once in the loop, no closure assigning it, with no type to convert to. Reading a local cannot fail.
+- The rest is compile: the analysis costs 55.1 M instructions on this file instead of 50.2 M (`-c`); the hand version's loop code is the same under both compilers.
 
 ### Chronicle
 
-- Rules unchanged: rulecheck byte-identical (`cmp`), beam the same (`diff` without the first line: 102 of 266 tasks, 24-26 s of beam) between the base build and head, on the same rules (unchanged between f6c1b7f8 and head). The base outputs were rebuilt from a `git archive f6c1b7f8` build (ruling 9); they match the Task 0 files that remained.
-- ChronicleRules compile: 0.70 s (base, median of 5) -> 0.86 s (head), +23%.
-- ChronicleSolver start (compiling solver.pg at O3, before the beam's first line): 1.8 s (base) -> 9.4 s (head); 1.4 s with the analysis off. The profile is 64% `ProgramEffects::heldInSlot`, called by the copy fixpoint of `findHeldValues` (every round walks every copy, and each read scans every field of each parent object): the worklist and keyed lookup deferred from Task 2 are needed.
+- Rules unchanged: rulecheck byte-identical (`cmp`), beam the same (`diff` without the first line: 102 of 266 tasks, 25 s of beam) between the base build and head, on the same rules (unchanged between f6c1b7f8 and head). The base outputs were rebuilt from a `git archive f6c1b7f8` build (ruling 9); they match the Task 0 files that remained.
+- ChronicleRules compile and ChronicleSolver start-up: see Open problems. The start-up's 9.4 s were the copy fixpoint of `findHeldValues` (64% `heldInSlot`: every round walked every copy, 213 436 of them for 1 665 values copied, each read scanning every field of each parent object). It is a worklist now: each copy once by what it copies, indexed by the slots it reads, only what a slot grew by handed on; the same result (compared with the old loop on the suites, the rules and the solver while it was built).
 - Fields on the rules (each program compiled by PgCompilerBootstrap with `-i`, without the host's natives): 0 hoisted, 1 reused (town).
 
 ### Suites (release)
 
-test_compiler 1093 passed (52 s), test_aot 29 passed, test_chronicle 764 passed (2 min 11 s).
+test_compiler 1095 passed, test_aot 29 passed, test_chronicle 764 passed (2 min 15 s).
 
 ### Rulings that changed the design
 
