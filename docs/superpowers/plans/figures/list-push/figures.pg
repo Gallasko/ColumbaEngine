@@ -1,0 +1,109 @@
+// The figures of /docs/superpowers/plans/2026-12-08-pgscript-list-push-opcode.md, drawn with the
+// Writer's flow diagrams. Run from the repo root:
+//   release/PgCompilerBootstrap docs/superpowers/plans/figures/list-push/figures.pg
+
+import "string"
+import "algorithm"
+import "file"
+import "../../../../../tools/writer/lib/util"
+import "../../../../../tools/writer/lib/svg"
+import "../../../../../tools/writer/lib/charts"
+import "../../../../../tools/writer/lib/flow"
+import "../../../../../tools/writer/lib/figurefix"
+
+var HERE = "docs/superpowers/plans/figures/list-push/"
+
+// The SVG with the Writer's figure styles inside, so it reads the same outside the site
+fun standalone(svg)
+{
+    var cut = indexOf(svg, "\n")
+    return substring(svg, 0, cut) + "\n<style>" + FIGURE_CSS + "</style>" + substring(svg, cut, len(svg))
+}
+
+fun draw(name, d)
+{
+    var problem = checkFlow(d)
+    if (problem != none)
+    {
+        print(name + ": " + problem)
+        return none
+    }
+    writeFile(HERE + name + ".svg", standalone(drawFlow(d)))
+    print("wrote " + HERE + name + ".svg")
+}
+
+fun drawChart(name, d)
+{
+    var problem = checkDescription(d)
+    if (problem != none)
+    {
+        print(name + ": " + problem)
+        return none
+    }
+    writeFile(HERE + name + ".svg", standalone(drawBar(d)))
+    print("wrote " + HERE + name + ".svg")
+}
+
+// Task 1: the statement before and after, and where the handler goes when it cannot append
+draw("opcode", {
+    direction: "right",
+    title: "v.push(k): five dispatches and a native frame, then two",
+    nodes: [
+        {id: "before", label: "today", note: "Get_Constant_Global __push, Get_Local v, Get_Local k, Call 2, Pop"},
+        {id: "after", label: "with the opcode", note: "Get_Local k, OP_List_Push <slot of v>"},
+        {id: "check", label: "handler", note: "v a list and __push still the push native?"},
+        {id: "fast", label: "append", note: "the stack's reference becomes the list's: no retain, no release, nothing left"},
+        {id: "slow", label: "the call as it was", note: "callee, v, k pushed, called, result dropped: same message, same line"}
+    ],
+    edges: [
+        {"from": "before", to: "after"},
+        {"from": "after", to: "check"},
+        {"from": "check", to: "fast"},
+        {"from": "check", to: "slow"}
+    ]
+})
+
+// Task 2: the questions AstCompiler asks before it writes the opcode
+draw("when-emitted", {
+    direction: "down",
+    title: "When AstCompiler writes OP_List_Push",
+    nodes: [
+        {id: "stmt", label: "an expression statement", note: "a call of the global __push with two arguments"},
+        {id: "local", label: "is the first a local?", note: "of the function being compiled; a global, field or index keeps the call"},
+        {id: "assigns", label: "does the value assign it?", note: "an assignment to that name anywhere in the value keeps the call"},
+        {id: "closure", label: "does a closure name it?", note: "any fun or lambda inside the function that names it keeps the call"},
+        {id: "emit", label: "value, then OP_List_Push", note: "no OP_Pop after it"}
+    ],
+    edges: [
+        {"from": "stmt", to: "local"},
+        {"from": "local", to: "assigns"},
+        {"from": "assigns", to: "closure"},
+        {"from": "closure", to: "emit"}
+    ]
+})
+
+// Task 2: a local value read inside the opcode
+draw("fused", {
+    direction: "right",
+    title: "newPerm.push(k): the value's Get_Local taken into the opcode",
+    nodes: [
+        {id: "two", label: "Get_Local k, OP_List_Push v", note: "what Task 1 writes: two dispatches"},
+        {id: "one", label: "FUSED_ListPush(L)", note: "the decoder reads k from its slot: one dispatch"},
+        {id: "other", label: "arr[j], [], f(x)", note: "any other value: OP_List_Push as Task 1 left it"}
+    ],
+    edges: [
+        {"from": "two", to: "one"},
+        {"from": "other", to: "two"}
+    ]
+})
+
+// Task 3: benchmark/list_push/permutations.pg, before and after
+drawChart("measure", {
+    kind: "bar",
+    title: "benchmark/list_push/permutations.pg: instructions",
+    unit: "G",
+    categories: ["before (2026-12-08)"],
+    series: [
+        {name: "instructions (G)", values: [3.45]}
+    ]
+})

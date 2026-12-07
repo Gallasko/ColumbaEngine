@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 473.5 532" role="img" class="fig" style="max-width: 473.5px">
+<style>:root{--bg-primary:#fff;--bg-card:#fff;--text-primary:#1a1a1a;--text-secondary:#6c757d;--text-muted:#adb5bd;--border:#e9ecef;--accent:#6366f1;--fig-1:#6366f1;--fig-2:#10b981;--fig-3:#f59e0b;--fig-4:#ef4444}body{font-family:sans-serif}svg.fig{display:block;width:100%;height:auto}.fig text{fill:var(--text-primary);font-size:13px}.fig .fig-label,.fig .fig-legend,.fig .fig-value,.fig .fig-note,.fig .fig-edge-label{fill:var(--text-secondary);font-size:11px}.fig .fig-heading{font-weight:600}.fig .fig-grid{stroke:var(--border)}.fig .fig-axis{stroke:var(--text-muted)}.fig .s1{fill:var(--fig-1)}.fig .s2{fill:var(--fig-2)}.fig .s3{fill:var(--fig-3)}.fig .s4{fill:var(--fig-4)}.fig .fig-line{fill:none;stroke-width:2}.fig .fig-line.s1{stroke:var(--fig-1)}.fig .fig-line.s2{stroke:var(--fig-2)}.fig .fig-line.s3{stroke:var(--fig-3)}.fig .fig-line.s4{stroke:var(--fig-4)}.fig .fig-node{fill:var(--bg-card);stroke:var(--accent);stroke-width:1.5}.fig .fig-edge{fill:none;stroke:var(--text-secondary);stroke-width:1.5}.fig .fig-arrowhead{fill:var(--text-secondary)}.fig .fig-edge-label-bg{fill:var(--bg-primary)}.fig .fig-ink{fill:var(--text-primary)}.fig .fig-ink-line{stroke:var(--text-primary)}.fig .fig-muted{fill:var(--text-secondary)}.fig .fig-accent{fill:var(--accent)}.fig .fig-paper{fill:var(--bg-primary)}.fig .fig-paper-line{stroke:var(--bg-primary)}</style>
+<title>When AstCompiler writes OP_List_Push</title>
+<text x="8" y="18" class="fig-heading" text-anchor="start">When AstCompiler writes OP_List_Push</text>
+<defs><marker id="fig-arrow-526828" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fig-arrowhead"/></marker></defs>
+<path d="M226.7 86 C226.7 116 226.7 116 226.7 146" class="fig-edge" marker-end="url(#fig-arrow-526828)"/>
+<path d="M226.7 194 C226.7 224 226.7 224 226.7 254" class="fig-edge" marker-end="url(#fig-arrow-526828)"/>
+<path d="M226.7 302 C226.7 332 226.7 332 226.7 362" class="fig-edge" marker-end="url(#fig-arrow-526828)"/>
+<path d="M226.7 410 C226.7 440 226.7 440 226.7 470" class="fig-edge" marker-end="url(#fig-arrow-526828)"/>
+<rect x="78.2" y="38" width="297" height="48" rx="6" class="fig-node"/>
+<text x="226.7" y="60" class="fig-node-text" text-anchor="middle">an expression statement</text>
+<text x="226.7" y="74" class="fig-note" text-anchor="middle">a call of the global __push with two arguments</text>
+<rect x="14" y="146" width="425.5" height="48" rx="6" class="fig-node"/>
+<text x="226.7" y="168" class="fig-node-text" text-anchor="middle">is the first a local?</text>
+<text x="226.7" y="182" class="fig-note" text-anchor="middle">of the function being compiled; a global, field or index keeps the call</text>
+<rect x="25.9" y="254" width="401.7" height="48" rx="6" class="fig-node"/>
+<text x="226.7" y="276" class="fig-node-text" text-anchor="middle">does the value assign it?</text>
+<text x="226.7" y="290" class="fig-note" text-anchor="middle">an assignment to that name anywhere in the value keeps the call</text>
+<rect x="20.2" y="362" width="413.2" height="48" rx="6" class="fig-node"/>
+<text x="226.7" y="384" class="fig-node-text" text-anchor="middle">does a closure name it?</text>
+<text x="226.7" y="398" class="fig-note" text-anchor="middle">any fun or lambda inside the function that names it keeps the call</text>
+<rect x="127.3" y="470" width="198.8" height="48" rx="6" class="fig-node"/>
+<text x="226.7" y="492" class="fig-node-text" text-anchor="middle">value, then OP_List_Push</text>
+<text x="226.7" y="506" class="fig-note" text-anchor="middle">no OP_Pop after it</text>
+</svg>

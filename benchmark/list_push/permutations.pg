@@ -1,0 +1,45 @@
+// Pushing into lists, the shape of AoC 2026 day 4 part 1's getAllPermutation: every ordering of a
+// list built by copying the shorter ones. Measured for the list push opcode
+// (/docs/superpowers/specs/2026-12-08-pgscript-list-push-opcode-design.md):
+//   perf stat -e instructions release/PgCompilerBootstrap benchmark/list_push/permutations.pg
+
+fun permutations(arr)
+{
+    var res = []
+
+    if (arr.len() == 0)
+    {
+        res.push([])
+        return res
+    }
+
+    for (var i = 0; i < arr.len(); i++)
+    {
+        var rest = []
+        for (var j = 0; j < arr.len(); j++)
+        {
+            if (j != i)
+                rest.push(arr[j])
+        }
+
+        for (var p : permutations(rest))
+        {
+            var perm = [arr[i]]
+            for (var k : p)
+            {
+                perm.push(k)
+            }
+            res.push(perm)
+        }
+    }
+
+    return res
+}
+
+var total = 0
+for (var round = 0; round < 20; round++)
+{
+    total += permutations([1, 2, 3, 4, 5, 6, 7]).len()
+}
+
+print(total)
