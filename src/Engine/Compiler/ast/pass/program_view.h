@@ -80,8 +80,11 @@ namespace pg
         // The path an origin names: all before its last `#`, the whole text when it holds none
         std::string pathOfOrigin(const std::string& origin);
 
+        // Where holdsStatement looks: the statements of blocks and loops only, or the bodies of functions and classes too
+        enum class Reach { Statements, IntoFunctions };
+
         // A statement of that kind in `s` or anywhere in the statements below it; in the bodies of
-        // functions and classes only with `intoFunctions`
-        bool holdsStatement(const StatementPtr& s, AstKind kind, bool intoFunctions);
+        // functions and classes only with Reach::IntoFunctions
+        bool holdsStatement(const StatementPtr& s, AstKind kind, Reach reach);
     }
 }

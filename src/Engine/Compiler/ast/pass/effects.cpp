@@ -27,11 +27,11 @@ namespace pg
             bool definesClassBelow(const StatementPtr& s)
             {
                 if (s->kind() != AstKind::ClassStatement)
-                    return holdsStatement(s, AstKind::ClassStatement, true);
+                    return holdsStatement(s, AstKind::ClassStatement, Reach::IntoFunctions);
 
                 for (auto methods = std::static_pointer_cast<ClassStatement>(s)->methods; not methods.empty(); methods.pop())
                 {
-                    if (holdsStatement(methods.front()->body, AstKind::ClassStatement, true))
+                    if (holdsStatement(methods.front()->body, AstKind::ClassStatement, Reach::IntoFunctions))
                         return true;
                 }
 
@@ -1371,7 +1371,7 @@ namespace pg
                         continue;
 
                     bodies.programFiles.back().push_back(s);
-                    found.returnsEarly = found.returnsEarly or holdsStatement(s, AstKind::ReturnStatement, false);
+                    found.returnsEarly = found.returnsEarly or holdsStatement(s, AstKind::ReturnStatement, Reach::Statements);
                     found.classBelow = found.classBelow or definesClassBelow(s);
                     found.hiddenCode = found.hiddenCode or namesMetamethod(s);
 
@@ -1622,7 +1622,7 @@ namespace pg
 
                 writes.erase(std::remove_if(writes.begin(), writes.end(), [this, &own](LocId w)
                 {
-                    // Depth 1 is the table's own slot; deeper it must be in `own` (all made by this call)
+                    // Reach 1 is the table's own slot; deeper it must be in `own` (all made by this call)
                     return locs.rootKind(w) == RootKind::Site and (locs.depth(w) == 1 or own.count(w)) and not reachesAll(w);
                 }), writes.end());
             }

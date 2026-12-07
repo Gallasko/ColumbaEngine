@@ -526,7 +526,7 @@ namespace pg
                                 out.imports[file].push_back({index, static_cast<size_t>(imported)});
                         }
                     }
-                    else if (holdsStatement(s, AstKind::ImportStatement, true))
+                    else if (holdsStatement(s, AstKind::ImportStatement, Reach::IntoFunctions))
                         out.complete = false;
 
                     ++index;
@@ -534,7 +534,7 @@ namespace pg
             }
         }
 
-        bool holdsStatement(const StatementPtr& s, AstKind kind, bool intoFunctions)
+        bool holdsStatement(const StatementPtr& s, AstKind kind, Reach reach)
         {
             if (not s)
                 return false;
@@ -542,7 +542,7 @@ namespace pg
             if (s->kind() == kind)
                 return true;
 
-            auto inBody = [&](const StatementPtr& body) { return holdsStatement(body, kind, intoFunctions); };
+            auto inBody = [&](const StatementPtr& body) { return holdsStatement(body, kind, reach); };
 
             switch (s->kind())
             {
@@ -568,11 +568,11 @@ namespace pg
                 case AstKind::ForInStatement: return inBody(std::static_pointer_cast<ForInStatement>(s)->body);
 
                 case AstKind::FunctionStatement:
-                    return intoFunctions and inBody(std::static_pointer_cast<FunctionStatement>(s)->body);
+                    return reach == Reach::IntoFunctions and inBody(std::static_pointer_cast<FunctionStatement>(s)->body);
 
                 case AstKind::ClassStatement:
                 {
-                    if (not intoFunctions)
+                    if (reach != Reach::IntoFunctions)
                         return false;
 
                     for (const auto& method : listOf(std::static_pointer_cast<ClassStatement>(s)->methods))
