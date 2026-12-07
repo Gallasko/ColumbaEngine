@@ -61,6 +61,7 @@ function(pg_unity_build target)
         src/Engine/Compiler/ast/pass/length_hoisting.cpp    # using namespace ast
         src/Engine/Compiler/ast/pass/list_methods.cpp       # using namespace ast
         src/Engine/Compiler/ast/pass/row_hoisting.cpp       # using namespace ast
+        src/Engine/Compiler/ast/pass/field_hoisting.cpp     # using namespace ast
         src/Engine/Compiler/ast/pass/effects.cpp            # using namespace analysis
         PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
     )
@@ -277,6 +278,7 @@ set(MINIMAL_ENGINESOURCE
     src/Engine/Compiler/ast/pass/loop_ownership.cpp
     src/Engine/Compiler/ast/pass/native_overloads.cpp
     src/Engine/Compiler/ast/pass/row_hoisting.cpp
+    src/Engine/Compiler/ast/pass/field_hoisting.cpp
     src/Engine/Compiler/ast/pass/program_view.cpp
     src/Engine/Compiler/ast/pass/run_once.cpp
     src/Engine/Compiler/ast/pass/program_consts.cpp
@@ -399,6 +401,7 @@ set(ENGINESOURCE
     src/Engine/Compiler/ast/pass/loop_ownership.cpp
     src/Engine/Compiler/ast/pass/native_overloads.cpp
     src/Engine/Compiler/ast/pass/row_hoisting.cpp
+    src/Engine/Compiler/ast/pass/field_hoisting.cpp
     src/Engine/Compiler/ast/pass/program_view.cpp
     src/Engine/Compiler/ast/pass/run_once.cpp
     src/Engine/Compiler/ast/pass/program_consts.cpp
@@ -2151,6 +2154,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/pgcompiler/ast_parser_parity.cc
             test/pgcompiler/differential_testbench.cc
             test/pgcompiler/unit/test_ast_passes.cc
+            test/pgcompiler/unit/test_field_passes.cc
             test/pgcompiler/unit/test_entity_loop_lowering.cc
             test/pgcompiler/unit/test_loop_control_flow.cc
             test/pgcompiler/unit/test_vm_memory.cc

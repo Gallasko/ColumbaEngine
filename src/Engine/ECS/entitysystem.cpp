@@ -96,6 +96,7 @@ namespace
 #include "Compiler/ast/pass/list_methods.h"
 #include "Compiler/ast/pass/native_overloads.h"
 #include "Compiler/ast/pass/row_hoisting.h"
+#include "Compiler/ast/pass/field_hoisting.h"
 #include "Compiler/ast/pass/run_once.h"
 #include "Compiler/ast/pass/program_consts.h"
 #include "Compiler/ast/pass/type_inference.h"
@@ -1199,6 +1200,10 @@ namespace pg
             vm.addAstPass(std::make_unique<LengthHoistingPass>());
             vm.addAstPass(std::make_unique<LoopInvariantHoistingPass>());
             vm.addAstPass(std::make_unique<RowHoistingPass>());
+
+            // An instance's field the loop reads over and over, read once before it (O3: by the analysis's marks,
+            // without them it does nothing). After the rows: what they hoisted it reads through
+            vm.addAstPass(std::make_unique<FieldHoistingPass>());
 
             // Last: it marks what the others leave of the top level to be run once a VM. The fills of
             // the consts are ProgramConstsPass's when it runs: one walk decides them
