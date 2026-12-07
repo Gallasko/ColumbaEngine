@@ -1,0 +1,218 @@
+import "file"
+import "string"
+import "algorithm"
+
+var path = "test/pgcompiler/examples/adventofcode2026/day4/"
+
+var files = ["t1", "full"]
+
+// for (var i = 1; i < 11; i++)
+// {
+//     files.push("t" + toString(i))
+// }
+
+// files.push("full")
+
+fun getAllDivisors(n: int)
+{
+    var small = []
+    var large = []
+
+    for (var i = 1; i * i <= n; i++)
+    {
+        if (n % i == 0)
+        {
+            small.push(i)
+
+            if (i * i != n)
+            {
+                large.push(n / i)
+            }
+        }
+    }
+
+    for (var k = len(large) - 1; k >= 0; k--)
+    {
+        small.push(large[k])
+    }
+
+    return small
+}
+
+const suite = "roygbv"
+
+fun getAllPermutation(arr: [int])
+{
+    var res = []
+
+    if (len(arr) == 0)
+    {
+        res.push([])
+        return res
+    }
+
+    for (var i = 0; i < len(arr); i++)
+    {
+        var newArr = []
+        for (var j = 0; j < len(arr); j++)
+        {
+            if (j != i)
+                newArr.push(arr[j])
+        }
+
+        var perms = getAllPermutation(newArr)
+
+        for (var p : perms)
+        {
+            var newPerm = [arr[i]]
+            for (var k : p)
+            {
+                newPerm.push(k)
+            }
+            res.push(newPerm)
+        }
+    }
+
+    return res
+}
+
+fun checkBarcode(test: [int], barcode: [int])
+{
+    for (var i = 0; i < len(barcode); i++)
+    {
+        const b = barcode[i]
+
+        if (b > 0)
+        {
+            if (test[i % len(test)] != b)
+            {
+                return false
+            }
+        }
+    }
+
+    return true
+}
+
+fun testAllBarcode(current, uniqueList, barcode)
+{
+    var res = getAllPermutation(current)
+
+    for (var a : res)
+    {
+        var r = checkBarcode(a, barcode)
+
+        if (r)
+        {
+            var val = ""
+            for (var i = 0; i < len(a); i++)
+            {
+                val += suite[a[i] - 1]
+            }
+            // print("Found: " + val + " " + toString(len(a)))
+
+            return len(a)
+        }
+    }
+
+    for (var i = 0; i < len(uniqueList); i++)
+    {
+        var newCurrent = current;
+        current.push(uniqueList[i])
+
+        var r = testAllBarcode(newCurrent, uniqueList, barcode)
+
+        if (r > 0)
+            return r
+    }
+}
+
+fun test(barcode: [int])
+{
+    var dict = {"r": [], "o": [], "y": [], "g": [], "b": [], "v": []}
+
+    var unique = []
+
+    for (var i = 0; i < strlen(suite); i++)
+    {
+        unique.push(false)
+    }
+
+    for (var i = 0; i < len(barcode); i++)
+    {
+        const b = barcode[i]
+
+        if (b > 0)
+        {
+            const c = suite[b - 1]
+            dict[c].push(i)
+
+            unique[b - 1] = true
+        }
+    }
+
+    var uniqueCount = 0
+    var uniqueList = []
+
+    for (var i = 0; i < len(unique); i++)
+    {
+        if (unique[i])
+        {
+            uniqueCount++
+            uniqueList.push(i + 1)
+        }
+    }
+
+    if (uniqueCount < 2)
+    {
+        // print("Found: 1");
+        return 1
+    }
+
+    return testAllBarcode(uniqueList, uniqueList, barcode)
+}
+
+fun getBarcode(str)
+{
+    var bar = []
+    for (var i = 0; i < strlen(str); i++)
+    {
+        const c = str[i]
+
+        if (c == "?")
+            bar.push(0)
+        else
+        {
+            bar.push(indexOf(suite, c) + 1)
+        }
+    }
+
+    var val = ""
+    for (var i = 0; i < len(bar); i++)
+    {
+        val += toString(bar[i]) + " "
+    }
+    // print(val)
+
+    return bar
+}
+
+
+for (var file : files)
+{
+    // Todo make the readFile function also look up the script dir
+    var data = readFile(path + file)
+
+    var lines = splitLines(data)
+
+    var res = 0
+
+    for (var lines : lines)
+    {
+        var bar = getBarcode(lines)
+
+        res += test(bar)
+    }
+
+    print(res)
+}
