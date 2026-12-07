@@ -131,7 +131,7 @@ namespace pg
                 // and nothing yet does not fit. `any` and a variable take anything. Only for an overload's spec
                 // with no variables: whether two parameters bind a variable alike, and a function parameter's
                 // shape, are not checked
-                static bool writeFitsElement(const Type& parameter, const Type& argument);
+                static bool argumentFits(const Type& parameter, const Type& argument);
 
             private:
                 VM* vmPtr;

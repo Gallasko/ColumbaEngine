@@ -199,7 +199,7 @@ namespace pg
                     bool fits = true;
 
                     for (size_t k = 0; k < given.size() and fits; ++k)
-                        fits = ast::analysis::ProgramTypes::writeFitsElement(shape->parameters[k], given[k]);
+                        fits = ast::analysis::ProgramTypes::argumentFits(shape->parameters[k], given[k]);
 
                     if (fits)
                         return static_cast<int>(i);
@@ -369,7 +369,8 @@ namespace pg
                 // not type (a lambda's body, code no path reaches) has no fact
                 const auto fact = callFacts.find(c.get());
 
-                if (fact == callFacts.end() or (fact->second->target != ast::analysis::CallFact::Target::Native and fact->second->target != ast::analysis::CallFact::Target::ListNative))
+                if (fact == callFacts.end() or (fact->second->target != ast::analysis::CallFact::Target::Native
+                                            and fact->second->target != ast::analysis::CallFact::Target::ListNative))
                     return;
 
                 std::vector<ast::analysis::Type> given;

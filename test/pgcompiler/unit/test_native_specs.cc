@@ -838,14 +838,14 @@ namespace pg
         {
             const Type numbers = Type::listOf(Type::of(Type::Int | Type::Float));
 
-            EXPECT_TRUE(ProgramTypes::writeFitsElement(numbers, Type::listOf(Type::of(Type::Int))));
-            EXPECT_FALSE(ProgramTypes::writeFitsElement(numbers, Type::listOf(Type::of(Type::String))));
-            EXPECT_FALSE(ProgramTypes::writeFitsElement(Type::listOf(Type::of(Type::Int)), Type::listOf(Type::of(Type::Unknown))));
+            EXPECT_TRUE(ProgramTypes::argumentFits(numbers, Type::listOf(Type::of(Type::Int))));
+            EXPECT_FALSE(ProgramTypes::argumentFits(numbers, Type::listOf(Type::of(Type::String))));
+            EXPECT_FALSE(ProgramTypes::argumentFits(Type::listOf(Type::of(Type::Int)), Type::listOf(Type::of(Type::Unknown))));
 
             // Nothing proved yet, a none not declared, an int where a float is: none fits
-            EXPECT_FALSE(ProgramTypes::writeFitsElement(numbers, Type::listOf(Type())));
-            EXPECT_FALSE(ProgramTypes::writeFitsElement(numbers, Type::listOf(Type::of(Type::Int)).join(Type::of(Type::None))));
-            EXPECT_FALSE(ProgramTypes::writeFitsElement(Type::of(Type::Float), Type::of(Type::Int)));
+            EXPECT_FALSE(ProgramTypes::argumentFits(numbers, Type::listOf(Type())));
+            EXPECT_FALSE(ProgramTypes::argumentFits(numbers, Type::listOf(Type::of(Type::Int)).join(Type::of(Type::None))));
+            EXPECT_FALSE(ProgramTypes::argumentFits(Type::of(Type::Float), Type::of(Type::Int)));
         }
 
         TEST(NativeShapesTyped, InstantiateBindsFromTheFirstKnownArgument)

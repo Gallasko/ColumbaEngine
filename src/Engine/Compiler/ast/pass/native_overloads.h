@@ -28,7 +28,7 @@
  *   (with no file of that name beside it, which the import would take first). A script calling `sort`
  *   with no import still fails on `sort`, not on its hidden name.
  * - Its arguments are typed by the function holding the call, typed alone (ProgramTypes::typeOf(f, {}),
- *   no parameter known), and one of the overload's shapes takes them as proved (ProgramTypes::fits):
+ *   no parameter known), and one of the overload's shapes takes them as proved (ProgramTypes::argumentFits):
  *   no unknown, nothing not yet known, every element of every list proved at every level. A list that
  *   left the function (given to a call, stored, captured by a lambda) is not proved, nor one that is not,
  *   at every level, a site of the function (a literal, a call making one): a specifier's or a

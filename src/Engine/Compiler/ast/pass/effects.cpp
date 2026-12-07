@@ -1622,7 +1622,7 @@ namespace pg
 
                 writes.erase(std::remove_if(writes.begin(), writes.end(), [this, &own](LocId w)
                 {
-                    // Reach 1 is the table's own slot; deeper it must be in `own` (all made by this call)
+                    // Depth 1 is the table's own slot; deeper it must be in `own` (all made by this call)
                     return locs.rootKind(w) == RootKind::Site and (locs.depth(w) == 1 or own.count(w)) and not reachesAll(w);
                 }), writes.end());
             }

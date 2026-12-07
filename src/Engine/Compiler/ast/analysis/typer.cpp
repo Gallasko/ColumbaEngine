@@ -1833,7 +1833,7 @@ namespace pg
             // Only for an overload's spec with no variables: a variable reads as `any` here, two parameters
             // binding it alike are not checked, and a function parameter's shape is not compared (a function
             // fits one by its kinds alone)
-            bool ProgramTypes::writeFitsElement(const Type& parameter, const Type& argument)
+            bool ProgramTypes::argumentFits(const Type& parameter, const Type& argument)
             {
                 // Any value fits `any`
                 if (parameter.kinds & (Type::Unknown | Type::Variable))
@@ -1844,7 +1844,7 @@ namespace pg
 
                 // What a list or table holds, proved too: nothing yet is not
                 if (argument.kinds & (Type::List | Type::Table))
-                    return argument.element and parameter.element and writeFitsElement(*parameter.element, *argument.element);
+                    return argument.element and parameter.element and argumentFits(*parameter.element, *argument.element);
 
                 return true;
             }
