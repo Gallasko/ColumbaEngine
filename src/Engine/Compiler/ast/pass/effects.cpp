@@ -2150,44 +2150,77 @@ namespace pg
             return textsOf(locs, summary->valueLocs[v]);
         }
 
-        bool ProgramEffects::hold(LocId at, uint8_t bits) const
+        bool ProgramEffects::holdField(LocId object, KeyId key, uint8_t bits) const
+        {
+            HeldValues& held = caches.held;
+            uint8_t& slot = held.fields[object][key];
+
+            if ((slot | bits) == slot)
+                return false;
+
+            slot |= bits;
+            held.anyField[object] |= bits;
+            return true;
+        }
+
+        bool ProgramEffects::hold(LocId at, uint8_t bits, GrownSlots* grown) const
         {
             HeldValues& held = caches.held;
 
-            auto add = [](uint8_t& to, uint8_t more)
+            auto addAnywhere = [&]()
             {
-                const uint8_t before = to;
-                to |= more;
-                return to != before;
+                if ((held.anywhere | bits) == held.anywhere)
+                    return false;
+
+                held.anywhere |= bits;
+
+                if (grown)
+                    grown->anywhere = true;
+
+                return true;
             };
 
             if (bits == 0)
                 return false;
 
             if (locs.rootKind(at) == RootKind::Unknown)
-                return add(held.anywhere, bits);
+                return addAnywhere();
 
             if (locs.depth(at) == 0)
-                return add(held.own[at], bits);
+            {
+                uint8_t& own = held.own[at];
+                const uint8_t before = own;
+                own |= bits;
+                return own != before;
+            }
 
             const bool all = reachesAll(at);
             const KeyId key = all or locs.isParamKey(locs.keyOf(at)) ? Locations::AnyKey : locs.keyOf(at);
 
-            // As spread: no object known, it is in the root the path starts from
-            ObjectSet parents = all ? reachableAt(locs.parent(at)) : objectsAt(locs.parent(at));
+            auto holdIn = [&](LocId o)
+            {
+                if (locs.rootKind(o) == RootKind::Unknown)
+                    return addAnywhere();
 
+                if (not holdField(o, key, bits))
+                    return false;
+
+                if (grown)
+                    grown->fields.emplace_back(o, key);
+
+                return true;
+            };
+
+            const ObjectSet& parents = all ? reachableAt(locs.parent(at)) : objectsAt(locs.parent(at));
+
+            // As spread: no object known, it is in the root the path starts from
             if (parents.empty())
-                parents.insert(locs.rootOf(at));
+                return holdIn(locs.rootOf(at));
 
             bool grew = false;
 
             for (auto o : parents)
-            {
-                if (locs.rootKind(o) == RootKind::Unknown)
-                    grew = add(held.anywhere, bits) or grew;
-                else
-                    grew = add(held.fields[o][key], bits) or grew;
-            }
+                grew = holdIn(o) or grew;
 
             return grew;
         }
@@ -2220,17 +2253,32 @@ namespace pg
                 if (escapedObject(o))
                     bits |= held.anywhere;
 
+                // Any key reads every field
+                if (key == Locations::AnyKey)
+                {
+                    auto any = held.anyField.find(o);
+
+                    if (any != held.anyField.end())
+                        bits |= any->second;
+
+                    continue;
+                }
+
                 auto fields = held.fields.find(o);
 
                 if (fields == held.fields.end())
                     continue;
 
-                // Any key reads every field; a field, itself and what was stored under any key
-                for (const auto& [k, inSlot] : fields->second)
-                {
-                    if (key == Locations::AnyKey or k == key or k == Locations::AnyKey)
-                        bits |= inSlot;
-                }
+                // A field: itself, and what was stored under any key
+                auto field = fields->second.find(key);
+
+                if (field != fields->second.end())
+                    bits |= field->second;
+
+                auto anyKey = fields->second.find(Locations::AnyKey);
+
+                if (anyKey != fields->second.end())
+                    bits |= anyKey->second;
             }
 
             return bits;
@@ -2298,21 +2346,163 @@ namespace pg
                 for (auto o : heap.escaped)
                 {
                     if (locs.rootKind(o) != RootKind::Unknown)
-                        held.fields[o][Locations::AnyKey] |= HeldAnything;
+                        holdField(o, Locations::AnyKey, HeldAnything);
                 }
             }
 
+            // The same edge comes in many summaries: each once
+            std::vector<std::pair<LocId, uint8_t>> given;
+
+            given.reserve(values.size());
+
             for (const Edge* e : values)
-                hold(e->at, locs.rootKind(e->value) == RootKind::None ? HeldNone : HeldPlain);
+                given.emplace_back(e->at, locs.rootKind(e->value) == RootKind::None ? HeldNone : HeldPlain);
 
-            bool grew = true;
+            sortUnique(given);
 
-            while (grew)
+            for (const auto& [at, bits] : given)
+                hold(at, bits);
+
+            // A copy by what it copies: what a slot holds is found once, and held at each slot given it
+            struct Copy
             {
-                grew = false;
+                LocId value;
+                std::vector<LocId> to;
+            };
 
-                for (const Edge* e : copies)
-                    grew = hold(e->at, heldInSlot(e->value)) or grew;
+            std::vector<std::pair<LocId, LocId>> edges;
+            std::vector<Copy> group;
+
+            edges.reserve(copies.size());
+
+            for (const Edge* e : copies)
+                edges.emplace_back(e->value, e->at);
+
+            sortUnique(edges);
+
+            for (const auto& [value, at] : edges)
+            {
+                if (group.empty() or group.back().value != value)
+                    group.push_back({value, {}});
+
+                group.back().to.push_back(at);
+            }
+
+            // Who reads what a copy copies (heldInSlot): by object, the copies of a field of it by its key, those
+            // of every field under any key; and those of an object that escaped, what `?` holds
+            std::unordered_map<LocId, std::unordered_map<KeyId, std::vector<uint32_t>>> readers;
+            std::vector<uint32_t> readAnywhere;
+
+            for (uint32_t i = 0; i < group.size(); ++i)
+            {
+                const LocId l = group[i].value;
+
+                // Anything, whatever grows
+                if (locs.deep(l) or locs.rootKind(l) == RootKind::Unknown)
+                    continue;
+
+                const KeyId key = locs.isParamKey(locs.keyOf(l)) ? Locations::AnyKey : locs.keyOf(l);
+                bool anywhere = false;
+
+                for (auto o : objectsAt(locs.parent(l)))
+                {
+                    if (locs.rootKind(o) == RootKind::Unknown or isInput(o))
+                        continue;
+
+                    anywhere = anywhere or escapedObject(o);
+                    readers[o][key].push_back(i);
+                }
+
+                if (anywhere)
+                    readAnywhere.push_back(i);
+            }
+
+            // Every copy once with what its slot holds now, then again with what a slot it reads grew by,
+            // until nothing is added. What a copy held already is not held again: its slots have it
+            std::vector<uint8_t> copied(group.size(), 0);
+            std::vector<uint8_t> pending(group.size(), 0);
+            std::vector<uint32_t> queue(group.size());
+            std::vector<bool> queued(group.size(), true);
+            GrownSlots grown;
+
+            for (uint32_t i = 0; i < group.size(); ++i)
+            {
+                pending[i] = heldInSlot(group[i].value);
+                queue[i] = static_cast<uint32_t>(group.size()) - 1 - i;
+            }
+
+            auto give = [&](const std::vector<uint32_t>& list, uint8_t bits)
+            {
+                for (auto i : list)
+                {
+                    const uint8_t had = copied[i] | pending[i];
+
+                    if ((had | bits) == had)
+                        continue;
+
+                    pending[i] |= bits;
+
+                    if (not queued[i])
+                    {
+                        queued[i] = true;
+                        queue.push_back(i);
+                    }
+                }
+            };
+
+            while (not queue.empty())
+            {
+                const uint32_t i = queue.back();
+                queue.pop_back();
+                queued[i] = false;
+
+                const uint8_t bits = copied[i] | pending[i];
+                pending[i] = 0;
+
+                if (bits == copied[i])
+                    continue;
+
+                copied[i] = bits;
+                grown.fields.clear();
+                grown.anywhere = false;
+
+                for (auto at : group[i].to)
+                    hold(at, bits, &grown);
+
+                if (grown.anywhere)
+                    give(readAnywhere, held.anywhere);
+
+                for (const auto& [o, key] : grown.fields)
+                {
+                    auto r = readers.find(o);
+
+                    if (r == readers.end())
+                        continue;
+
+                    const auto& fields = held.fields.at(o);
+                    const uint8_t anyField = held.anyField.at(o);
+
+                    // A reader of every field reads them all; one of a field, itself and what is under any key
+                    if (key == Locations::AnyKey)
+                    {
+                        const uint8_t underAny = fields.at(Locations::AnyKey);
+
+                        for (const auto& [k, list] : r->second)
+                            give(list, k == Locations::AnyKey ? anyField : underAny);
+
+                        continue;
+                    }
+
+                    auto own = r->second.find(key);
+
+                    if (own != r->second.end())
+                        give(own->second, fields.at(key));
+
+                    auto any = r->second.find(Locations::AnyKey);
+
+                    if (any != r->second.end())
+                        give(any->second, anyField);
+                }
             }
         }
 
@@ -2961,10 +3151,12 @@ namespace pg
                 {
                     eachExpr(s, [&](const ExprPtr& e) {
                         const Marks* m = marksOf(e.get());
-                        const std::string at = std::to_string(index++);
+                        const size_t i = index++;
 
                         if (not m)
                             return;
+
+                        const std::string at = std::to_string(i);
 
                         if (m->instanceClasses)
                             text += at + "g" + classesText(m->instanceClasses);

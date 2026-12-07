@@ -359,6 +359,7 @@ namespace pg
                 bool made = false;
                 std::unordered_map<analysis::LocId, uint8_t> own;  // A global or an input: what it is given itself
                 std::unordered_map<analysis::LocId, std::unordered_map<analysis::KeyId, uint8_t>> fields;  // Object -> field -> what it may hold
+                std::unordered_map<analysis::LocId, uint8_t> anyField;  // Object -> what any of its fields may hold (all of fields[o])
                 uint8_t anywhere = 0;  // Stored in `?`: any field of an object that escaped may hold it
                 // Code not followed writes `?` (or a summary is wide): what escaped may hold anything, and a
                 // global be given anything; when it reaches anything (heap.escapedAll), no value is proved
@@ -512,8 +513,19 @@ namespace pg
             // location names, then what a slot copies from another, until nothing is added
             void findHeldValues() const;
 
-            // Held at every object `at` may name, as spread does an edge. True when something was added
-            bool hold(analysis::LocId at, uint8_t bits) const;
+            // The slots a hold added to: fields by object and key, and `?`
+            struct GrownSlots
+            {
+                std::vector<std::pair<analysis::LocId, analysis::KeyId>> fields;
+                bool anywhere = false;
+            };
+
+            // Held at every object `at` may name, as spread does an edge. True when something was added;
+            // what was is told in `grown` when given
+            bool hold(analysis::LocId at, uint8_t bits, GrownSlots* grown = nullptr) const;
+
+            // Held in a field of an object: what the heap whole says, `anyField` kept with it
+            bool holdField(analysis::LocId object, analysis::KeyId key, uint8_t bits) const;
 
             // What the slot a location names may hold besides objects (a location below a root)
             uint8_t heldInSlot(analysis::LocId l) const;
