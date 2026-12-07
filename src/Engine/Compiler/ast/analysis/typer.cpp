@@ -450,19 +450,19 @@ namespace pg
                     }
 
                     // The last round's word wins: a call seen first before what it is given was known
-                    void callFact(const CallExpression* c, CallFact::What what, const std::string& name, const std::string& why = "",
+                    void callFact(const CallExpression* c, CallFact::Target target, const std::string& name, const std::string& reason = "",
                                   const FunctionTypes* callee = nullptr)
                     {
                         for (auto& f : facts.calls)
                         {
                             if (f.call == c)
                             {
-                                f = CallFact{c, what, name, why, callee};
+                                f = CallFact{c, target, name, reason, callee};
                                 return;
                             }
                         }
 
-                        facts.calls.push_back(CallFact{c, what, name, why, callee});
+                        facts.calls.push_back(CallFact{c, target, name, reason, callee});
                     }
 
                     void escape(const Type& value)
@@ -1290,7 +1290,7 @@ namespace pg
                             if (c->caller)
                                 expression(c->caller);
 
-                            return unknownCall(c.get(), CallFact::What::Value, name, "", given);
+                            return unknownCall(c.get(), CallFact::Target::Value, name, "", given);
                         }
 
                         record(c->caller.get(), Type::of(Type::Function));
@@ -1304,21 +1304,16 @@ namespace pg
                         // class says so, since nothing else in the message would tell
                         if (view.poisoned.count(name))
                         {
-                            const char* why = view.classes.count(name) ? "is a class: a native fun can't make class instances yet"
-                                                                       : "is not a function it can compile";
-                            callFact(c.get(), CallFact::What::Unknown, name, why);
-
-                            for (const auto& g : given)
-                                escape(g);
-
-                            return Type::unknown();
+                            const char* reason = view.classes.count(name) ? "is a class: a native fun can't make class instances yet"
+                                                                          : "is not a function it can compile";
+                            return unknownCall(c.get(), CallFact::Target::Unknown, name, reason, given);
                         }
 
                         return nativeCall(c.get(), name, given);
                     }
 
                     // A call whose result is not known: what it is given may be kept by what it runs
-                    Type unknownCall(const CallExpression* c, CallFact::What target, const std::string& name, const std::string& reason,
+                    Type unknownCall(const CallExpression* c, CallFact::Target target, const std::string& name, const std::string& reason,
                                      const std::vector<Type>& given)
                     {
                         callFact(c, target, name, reason);
@@ -1351,12 +1346,12 @@ namespace pg
 
                             if (auto given = native(program.natives().shapes(listNativeName(get.name.text)), all, c))
                             {
-                                callFact(c, CallFact::What::ListNative, get.name.text);
+                                callFact(c, CallFact::Target::ListNative, get.name.text);
                                 return *given;
                             }
                         }
 
-                        return unknownCall(c, CallFact::What::Value, get.name.text, "", rest);
+                        return unknownCall(c, CallFact::Target::Value, get.name.text, "", rest);
                     }
 
                     // A script function: compiled along when defined once and never written
@@ -1366,7 +1361,7 @@ namespace pg
                         const auto fn = view.functions.find(name);
 
                         if (view.defined.at(name) != 1 or view.poisoned.count(name) or fn == view.functions.end())
-                            return unknownCall(c, CallFact::What::Unknown, name, "is not a function it can compile", given);
+                            return unknownCall(c, CallFact::Target::Unknown, name, "is not a function it can compile", given);
 
                         std::vector<Type> parameters;
 
@@ -1375,7 +1370,7 @@ namespace pg
                             // What it is given is not known yet (a loop's first round): wait for it
                             if (g.kinds == 0)
                             {
-                                callFact(c, CallFact::What::Script, name);
+                                callFact(c, CallFact::Target::Script, name);
                                 return Type::nothingYet();
                             }
 
@@ -1391,7 +1386,7 @@ namespace pg
 
                         if (FunctionTypes* running = program.typing(callee, parameters))
                         {
-                            callFact(c, CallFact::What::Script, name, "", running);
+                            callFact(c, CallFact::Target::Script, name, "", running);
 
                             if (callee.returnType)
                                 return returnedBy(Type::fromSpec(*callee.returnType), c, 0);
@@ -1401,7 +1396,7 @@ namespace pg
                         }
 
                         const FunctionTypes& typed = program.typeOf(callee, parameters);
-                        callFact(c, CallFact::What::Script, name, "", &typed);
+                        callFact(c, CallFact::Target::Script, name, "", &typed);
 
                         // It read entries of a list not its own: a value it gives back, a scalar as much
                         // as a list, may be anything, and so may what this function makes of it (a return
@@ -1419,7 +1414,7 @@ namespace pg
                         const std::vector<NativeShape>& shapes = program.natives().shapes(name);
 
                         if (shapes.empty())
-                            return unknownCall(c, CallFact::What::Unknown, name, "has no signature", given);
+                            return unknownCall(c, CallFact::Target::Unknown, name, "has no signature", given);
 
                         if (auto result = native(shapes, given, c))
                         {
@@ -1427,7 +1422,7 @@ namespace pg
                             const bool onAList = not given.empty() and given.front().isListOrNone();
                             const bool aListMethod = onAList and program.natives().isListMethod(methodName(name));
 
-                            callFact(c, aListMethod ? CallFact::What::ListNative : CallFact::What::Native, name);
+                            callFact(c, aListMethod ? CallFact::Target::ListNative : CallFact::Target::Native, name);
                             return *result;
                         }
 
@@ -1439,7 +1434,7 @@ namespace pg
                         for (const auto& g : given)
                             types += (types.empty() ? "" : ", ") + g.text();
 
-                        callFact(c, CallFact::What::Native, name, "does not take (" + types + ")");
+                        callFact(c, CallFact::Target::Native, name, "does not take (" + types + ")");
 
                         // Still a call to compile through the VM, but what it gives when it returns is known
                         if (auto returning = resultWhenReturning(shapes, given))
@@ -1838,7 +1833,7 @@ namespace pg
             // Only for an overload's spec with no variables: a variable reads as `any` here, two parameters
             // binding it alike are not checked, and a function parameter's shape is not compared (a function
             // fits one by its kinds alone)
-            bool ProgramTypes::fits(const Type& parameter, const Type& argument)
+            bool ProgramTypes::writeFitsElement(const Type& parameter, const Type& argument)
             {
                 // Any value fits `any`
                 if (parameter.kinds & (Type::Unknown | Type::Variable))
@@ -1849,7 +1844,7 @@ namespace pg
 
                 // What a list or table holds, proved too: nothing yet is not
                 if (argument.kinds & (Type::List | Type::Table))
-                    return argument.element and parameter.element and fits(*parameter.element, *argument.element);
+                    return argument.element and parameter.element and writeFitsElement(*parameter.element, *argument.element);
 
                 return true;
             }
@@ -1903,7 +1898,7 @@ namespace pg
                     out.push_back(from);
 
                     for (const auto& call : from->calls)
-                        if (call.what == CallFact::What::Script)
+                        if (call.target == CallFact::Target::Script)
                             reach(call.callee);
                 };
 

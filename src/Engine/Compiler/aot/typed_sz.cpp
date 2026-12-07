@@ -114,7 +114,7 @@ namespace pg
                             auto call = std::static_pointer_cast<CallExpression>(e);
                             const CallFact* fact = factOf(in, call.get());
 
-                            if (fact and fact->what == CallFact::What::ListNative)
+                            if (fact and fact->target == CallFact::Target::ListNative)
                                 keep(listOperand(*call));
                             return;
                         }
@@ -206,9 +206,9 @@ namespace pg
                     if (not fact)
                         return;  // a call the typer never reached never runs
 
-                    switch (fact->what)
+                    switch (fact->target)
                     {
-                        case CallFact::What::ListNative:
+                        case CallFact::Target::ListNative:
                         {
                             // A list's method that writes its entries, under its `__` name
                             if (not natives.listWriter(listNativeName(methodName(fact->name))))
@@ -218,7 +218,7 @@ namespace pg
                             return;
                         }
 
-                        case CallFact::What::Script:
+                        case CallFact::Target::Script:
                         {
                             if (fact->callee and followed.insert(fact->callee).second)
                                 found = resizes(*fact->callee, fact->callee->function->body, "", followed, natives);
@@ -226,7 +226,7 @@ namespace pg
                         }
 
                         // Reading its arguments only, it leaves the walked list alone (Outside too: print)
-                        case CallFact::What::Native:
+                        case CallFact::Target::Native:
                             found = not natives.readOnly(fact->name);
                             return;
 
@@ -828,9 +828,9 @@ namespace pg
 
                     std::vector<ExprPtr> args;
 
-                    switch (fact->what)
+                    switch (fact->target)
                     {
-                        case CallFact::What::ListNative:
+                        case CallFact::Target::ListNative:
                             head("Call");
                             writeText("to", "list");
                             writeText("name", methodName(fact->name));
@@ -841,13 +841,13 @@ namespace pg
                                 args.push_back(std::static_pointer_cast<Get>(c->caller)->object);
                             break;
 
-                        case CallFact::What::Script:
+                        case CallFact::Target::Script:
                             head("Call");
                             writeText("to", "script");
                             writeText("fn", idOf(fact->callee));
                             break;
 
-                        case CallFact::What::Native:
+                        case CallFact::Target::Native:
                             head("Call");
                             writeText("to", "native");
                             writeText("name", fact->name);

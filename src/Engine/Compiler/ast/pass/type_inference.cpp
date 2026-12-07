@@ -263,10 +263,10 @@ namespace pg
 
             for (const auto& call : types.calls)
             {
-                if (call.what == CallFact::What::Value)
+                if (call.target == CallFact::Target::Value)
                     report.tell(lineAt(call.call), "a call of a value cannot be compiled");
-                else if (call.what == CallFact::What::Unknown or (call.what == CallFact::What::Native and not call.why.empty()))
-                    report.tell(lineAt(call.call), "'" + call.name + "' " + call.why);
+                else if (call.target == CallFact::Target::Unknown or (call.target == CallFact::Target::Native and not call.reason.empty()))
+                    report.tell(lineAt(call.call), "'" + call.name + "' " + call.reason);
                 else
                     continue;
 

@@ -47,12 +47,13 @@ namespace pg
 
             struct CallFact
             {
-                enum class What { Script, Native, ListNative, Value, Unknown };
+                enum class Target { Script, Native, ListNative, Value, Unknown };
 
                 const CallExpression* call = nullptr;
-                What what = What::Unknown;
+                Target target = Target::Unknown;
                 std::string name;  // the function called, or the method's name
-                std::string why;   // Unknown: "is not a function it can compile", "is a class: ...", "has no signature"; Native: "does not take (int, string)"
+                // Unknown: "is not a function it can compile", "is a class: ...", "has no signature"; Native: "does not take (int, string)"
+                std::string reason;
                 const FunctionTypes* callee = nullptr;  // Script: the specialization the last round called
             };
 
@@ -130,7 +131,7 @@ namespace pg
                 // and nothing yet does not fit. `any` and a variable take anything. Only for an overload's spec
                 // with no variables: whether two parameters bind a variable alike, and a function parameter's
                 // shape, are not checked
-                static bool fits(const Type& parameter, const Type& argument);
+                static bool writeFitsElement(const Type& parameter, const Type& argument);
 
             private:
                 VM* vmPtr;

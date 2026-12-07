@@ -590,7 +590,7 @@ namespace pg
             // The call still does not compile to a typed one
             const CallFact* fact = callNamed(*unknowns.f, "indexOf");
             ASSERT_NE(fact, nullptr);
-            EXPECT_EQ(fact->why, "does not take (unknown, unknown)");
+            EXPECT_EQ(fact->reason, "does not take (unknown, unknown)");
         }
 
         TEST(TypeInference, ANativeGivenUnknownsKeepsWhatIsNotPlain)
@@ -631,17 +631,17 @@ namespace pg
 
             const CallFact* g = callNamed(*t.f, "g");
             ASSERT_NE(g, nullptr);
-            EXPECT_EQ(g->what, CallFact::What::Unknown);
-            EXPECT_EQ(g->why, "is not a function it can compile");
+            EXPECT_EQ(g->target, CallFact::Target::Unknown);
+            EXPECT_EQ(g->reason, "is not a function it can compile");
 
             const CallFact* nope = callNamed(*t.f, "nope");
             ASSERT_NE(nope, nullptr);
-            EXPECT_EQ(nope->what, CallFact::What::Unknown);
-            EXPECT_EQ(nope->why, "has no signature");
+            EXPECT_EQ(nope->target, CallFact::Target::Unknown);
+            EXPECT_EQ(nope->reason, "has no signature");
 
             const CallFact* p = callNamed(*t.f, "p");
             ASSERT_NE(p, nullptr);
-            EXPECT_EQ(p->what, CallFact::What::Value);
+            EXPECT_EQ(p->target, CallFact::Target::Value);
         }
 
         TEST(TypeInference, PopAndPush)
