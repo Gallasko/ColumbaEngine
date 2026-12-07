@@ -12,13 +12,16 @@
 <line x1="22.2" y1="50" x2="628" y2="50" class="fig-grid"/>
 <text x="16.2" y="54" class="fig-label" text-anchor="end">3</text>
 <line x1="22.2" y1="330" x2="628" y2="330" class="fig-axis"/>
-<text x="123.1" y="348" class="fig-label" text-anchor="middle">as written</text>
-<rect x="52.5" y="78" width="141.4" height="252" class="fig-bar s1"/>
-<text x="123.1" y="73" class="fig-value" text-anchor="middle">2.7</text>
-<text x="325.1" y="348" class="fig-label" text-anchor="middle">fields read once</text>
-<rect x="254.4" y="106" width="141.4" height="224" class="fig-bar s1"/>
-<text x="325.1" y="101" class="fig-value" text-anchor="middle">2.4</text>
-<text x="527" y="348" class="fig-label" text-anchor="middle">plus hoisted above the j loop</text>
-<rect x="456.3" y="144.3" width="141.4" height="185.7" class="fig-bar s1"/>
-<text x="527" y="139.3" class="fig-value" text-anchor="middle">1.99</text>
+<text x="97.9" y="348" class="fig-label" text-anchor="middle">as written</text>
+<rect x="44.9" y="78" width="106" height="252" class="fig-bar s1"/>
+<text x="97.9" y="73" class="fig-value" text-anchor="middle">2.7</text>
+<text x="249.4" y="348" class="fig-label" text-anchor="middle">fields once</text>
+<rect x="196.3" y="106" width="106" height="224" class="fig-bar s1"/>
+<text x="249.3" y="101" class="fig-value" text-anchor="middle">2.4</text>
+<text x="400.8" y="348" class="fig-label" text-anchor="middle">hoisted by hand</text>
+<rect x="347.8" y="144.3" width="106" height="185.7" class="fig-bar s1"/>
+<text x="400.8" y="139.3" class="fig-value" text-anchor="middle">1.99</text>
+<text x="552.3" y="348" class="fig-label" text-anchor="middle">with the passes</text>
+<rect x="499.3" y="133.1" width="106" height="196.9" class="fig-bar s1"/>
+<text x="552.3" y="128.1" class="fig-value" text-anchor="middle">2.11</text>
 </svg>

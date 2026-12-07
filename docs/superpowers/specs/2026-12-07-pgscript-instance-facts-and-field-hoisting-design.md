@@ -205,3 +205,44 @@ Example: `const dx = p2.x - p1.x` ... `const x3 = p2.x - dy` becomes `var @field
 - Names of the passes and their files (proposed: `field_hoisting.{h,cpp}`, `field_reuse.{h,cpp}` in `ast/pass/`).
 - Whether FieldReuse shares code with RowHoisting's `readOnce` / `readOnceIf`.
 - Logging (`Hoisted N field reads`) and the `factsAbout` cache keys, as the neighbouring passes do.
+
+## Results
+
+Measured 2026-12-07 at d9ed121a against the plan's base f6c1b7f8 (Release builds, same CMake options).
+
+### Day 3 part 2 (`full` only, O3, `perf stat -e instructions`)
+
+| Stage | Instructions |
+|---|---|
+| as written, base compiler | 2.696 G |
+| after FieldHoisting (Task 7) | 2.234 G |
+| after FieldReuse (Task 8) | 2.1145 G |
+| this measurement (head) | 2.115 G (-21.5%) |
+| hand version (fields hoisted above the j loop, `p2.x`/`p2.y` read once), base / head | 1.992 / 2.000 G |
+
+- `-i`: `Hoisted 4 len() reads`, `Hoisted 1 row reads`, `Hoisted 2 field reads`, `Reused 3 field reads`. At `-O2`: 0 hoisted, 0 reused (ruling 10).
+- Same output at `-O0`, `-O2`, `-O3` (the `full` copy and the whole part2.pg).
+
+### The gap to the hand version (0.123 G)
+
+- The inner loop after the passes is the hand version's, decoded instruction for instruction, plus one: the declaration `const p1 = @row0` that RowHoisting leaves and that nothing reads once FieldHoisting has taken `p1.x` and `p1.y`. It is an unfused `OP_Get_Local` copying an instance (count up) and one more slot in each `PopN` (count down), on each of the 2.34 M pair iterations (1529 points).
+- Checked by hand: the hand version plus `const q1 = p1` in the j loop costs 2.117 G (= the passes' 2.115 G); with a number instead (`const q1 = ax`) 2.082 G. So about 0.117 G (50 instructions an iteration) is the dead copy, 0.08 G of it the dispatch and slot, the rest the count.
+- The other 0.008 G is compile: the analysis costs 59.1 M instead of 51.2 M instructions on this file (`-c`); the hand version's loop code is the same under both compilers.
+- A follow-up closing it: drop a declaration nothing reads, once FieldHoisting has replaced its reads, when its value is a local's read (cannot fail, runs nothing) and no closure captures the name. FieldHoisting knows the case (its step 1 declaration, all of whose marked reads it replaced).
+
+### Chronicle
+
+- Rules unchanged: rulecheck byte-identical (`cmp`), beam the same (`diff` without the first line: 102 of 266 tasks, 24-26 s of beam) between the base build and head, on the same rules (unchanged between f6c1b7f8 and head). The base outputs were rebuilt from a `git archive f6c1b7f8` build (ruling 9); they match the Task 0 files that remained.
+- ChronicleRules compile: 0.70 s (base, median of 5) -> 0.86 s (head), +23%.
+- ChronicleSolver start (compiling solver.pg at O3, before the beam's first line): 1.8 s (base) -> 9.4 s (head); 1.4 s with the analysis off. The profile is 64% `ProgramEffects::heldInSlot`, called by the copy fixpoint of `findHeldValues` (every round walks every copy, and each read scans every field of each parent object): the worklist and keyed lookup deferred from Task 2 are needed.
+- Fields on the rules (each program compiled by PgCompilerBootstrap with `-i`, without the host's natives): 0 hoisted, 1 reused (town).
+
+### Suites (release)
+
+test_compiler 1093 passed (52 s), test_aot 29 passed, test_chronicle 764 passed (2 min 11 s).
+
+### Rulings that changed the design
+
+- Ruling 9: the Task 0 rules baseline was lost; rebuilt from the base commit, built apart.
+- Ruling 10: FieldReuse needs the analysis's instance mark on the first read, so it is O3-only in effect (not "O2 and up"): at O2 nothing tells a script instance from a component's proxy, whose getter may make a new table at each read and whose setter may send events.
+- Rulings 12-14: a write into an object the analysis does not know (a possible proxy) may run listeners: both passes take an unmarked Set/IndexSet, or a native's write into a table of unknown class, as a write of anything; for the new facts (held kinds, in-range reads) such a write counts like unknown code on escaped objects. The older decisions keep their assumption that natives see only what they are handed (a wider gap, left to the user).
