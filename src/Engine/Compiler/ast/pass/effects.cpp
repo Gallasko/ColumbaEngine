@@ -2329,6 +2329,16 @@ namespace pg
                 read.inRangeOf >= summary->valueLocs.size())
                 return false;
 
+            auto [memo, added] = caches.inRange.try_emplace({&body, v}, false);
+
+            if (not added)
+                return memo->second;
+
+            return memo->second = entryInRange(*summary, read);
+        }
+
+        bool ProgramEffects::entryInRange(const Summary& summary, const Node& read) const
+        {
             // A site of a list made by a literal: a native's may be a table, whose int keys need not run from 0
             auto list = [this](LocId site) { return locs.siteKind(site) == SiteKind::List; };
 
@@ -2336,7 +2346,7 @@ namespace pg
             // of it raises, or it is a string, whose reads are never none
             ObjectSet lists;
 
-            for (auto l : summary->valueLocs[read.inRangeOf])
+            for (auto l : summary.valueLocs[read.inRangeOf])
             {
                 if (locs.isValueOnly(l))
                     continue;
@@ -2373,7 +2383,7 @@ namespace pg
 
             const bool escaped = std::any_of(lists.begin(), lists.end(), [this](LocId o) { return escapedObject(o); });
 
-            for (auto w : summary->countedLoopWrites[read.loopId - 1])
+            for (auto w : summary.countedLoopWrites[read.loopId - 1])
             {
                 // A parameter of the body may be one of the lists, made by an earlier call of it
                 if (locs.rootKind(locs.rootOf(w)) == RootKind::Param)

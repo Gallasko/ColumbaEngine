@@ -327,6 +327,7 @@ namespace pg
                 std::map<ObjectSet, ObjectSet> reachableOfSet;                              // Many locations hold the same objects
                 std::map<std::pair<ObjectSet, analysis::KeyId>, ObjectSet> fieldOfSet;      // And are the same field of them
                 std::unordered_map<analysis::LocId, analysis::LocId> namedObjects;
+                std::map<std::pair<const analysis::BodyIR*, analysis::ValueId>, bool> inRange;  // By read marked in range
                 analysis::Summary anything;  // What a statement not of the program does, once asked
                 std::vector<uint32_t> addedAt;  // By location: the last round that added it
                 uint32_t addRound = 0;
@@ -423,6 +424,9 @@ namespace pg
 
             // The summary of a body of the program the analysis evaluated, nullptr for any other
             const analysis::Summary* summaryOfBody(const analysis::BodyIR& body) const;
+
+            // inRange of a read marked, its summary found: worked out once (caches.inRange)
+            bool entryInRange(const analysis::Summary& summary, const analysis::Node& read) const;
 
             // What none and plain values reach (`caches.held`): every value edge held at the objects its
             // location names, then what a slot copies from another, until nothing is added

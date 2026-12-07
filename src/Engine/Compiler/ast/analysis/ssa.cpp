@@ -400,6 +400,17 @@ namespace pg
                     // The counted loops whose body is being built, innermost last
                     std::vector<OpenRange> ranges;
 
+                    // By node: the loops open where it was made, and the stores and the code not followed before it
+                    struct MadeAt
+                    {
+                        size_t loops;
+                        size_t stores;
+                        size_t unknowns;
+                    };
+
+                    std::vector<MadeAt> madeAt;
+                    size_t unknownMarks = 0;  // markUnknown calls: a dprint or a class makes no node
+
                     // The tables no longer tracked field by field
                     std::set<ValueId> escaped;
 
@@ -512,6 +523,7 @@ namespace pg
                     ValueId add(Node n)
                     {
                         ir.nodes.push_back(std::move(n));
+                        madeAt.push_back(MadeAt{loops.size(), ir.stores.size(), unknownMarks});
                         return static_cast<ValueId>(ir.nodes.size() - 1);
                     }
 
@@ -598,6 +610,7 @@ namespace pg
                     void markUnknown(ValueId handed = NoValue)
                     {
                         ir.unknown = true;
+                        ++unknownMarks;
                         tracking = false;
                         untrackAll();
 
@@ -854,7 +867,7 @@ namespace pg
                         if (condition)
                             expr(condition);
 
-                        const std::optional<OpenRange> range = counted ? countedLoop(*counted, headers) : std::nullopt;
+                        const std::optional<OpenRange> range = counted ? countedLoop(*counted, headers, firstNode, firstStore) : std::nullopt;
 
                         if (range)
                             ranges.push_back(*range);
@@ -978,7 +991,8 @@ namespace pg
                     // In its body, i is then an index of t, as long as nothing changes t's length: which the body
                     // may do is only known once the program is evaluated. The loop gets its CountedLoop; nullopt
                     // for any other loop
-                    std::optional<OpenRange> countedLoop(const ForStatement& f, const std::vector<HeaderPhi>& headers)
+                    std::optional<OpenRange> countedLoop(const ForStatement& f, const std::vector<HeaderPhi>& headers, ValueId firstNode,
+                                                         size_t firstStore)
                     {
                         if (not f.initializer or f.initializer->kind() != AstKind::VariableStatement)
                             return std::nullopt;
@@ -1021,6 +1035,10 @@ namespace pg
                         if (measured.op != Op::Native or (measured.name != "len" and measured.name != "__len") or measured.in.size() != 1)
                             return std::nullopt;
 
+                        // Measured before the loop: what ran since may have changed t's length
+                        if (bound < firstNode and not nothingWritesSince(bound, firstNode, firstStore))
+                            return std::nullopt;
+
                         const ValueId t = measured.in[0];
 
                         // Assigned in the loop, t is a header phi
@@ -1029,6 +1047,44 @@ namespace pg
 
                         ir.countedLoops.emplace_back();
                         return OpenRange{t, counter->phi, static_cast<uint32_t>(ir.countedLoops.size())};
+                    }
+
+                    // A length measured at `bound` still holds at `firstNode`, where a loop starts: both in the same turn of
+                    // the loops open around them, and nothing between that may write (a call, a native that is not read
+                    // only, a store, code not followed, a closure made). A loop between is in the nodes between
+                    bool nothingWritesSince(ValueId bound, ValueId firstNode, size_t firstStore) const
+                    {
+                        if (madeAt[bound].loops != loops.size() or madeAt[bound].stores != firstStore or madeAt[bound].unknowns != unknownMarks)
+                            return false;
+
+                        for (ValueId v = bound + 1; v < firstNode; ++v)
+                        {
+                            const Node& n = ir.nodes[v];
+
+                            switch (n.op)
+                            {
+                                case Op::Call:
+                                case Op::Unknown:
+                                    return false;
+
+                                case Op::Native:
+                                    if (n.name != "len" and n.name != "__len" and not natives.readOnly(n.name))
+                                        return false;
+
+                                    break;
+
+                                case Op::Literal:
+                                    if (locs.siteKind(n.site) == SiteKind::Closure)
+                                        return false;
+
+                                    break;
+
+                                default:
+                                    break;
+                            }
+                        }
+
+                        return true;
                     }
 
                     // A read `t[i]` in the body of a counted loop over t, i its counter: marked with t and the loop

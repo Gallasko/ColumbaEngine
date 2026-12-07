@@ -3138,6 +3138,38 @@ namespace pg
             EXPECT_EQ(p1.classes, Classes{"Point"});
         }
 
+        TEST(RangeFact, AHoistedLengthBoundsOnlyWithNothingBetween)
+        {
+            // n measured, then the list shortened before the loop, or by the turn of an outer loop after it: reads past
+            // the end are none
+            const std::string head = "class P { init() { this.x = 1 } }\nvar res = 0\n";
+            const std::vector<std::string> sources = {
+                head + "for (var r : [1])\n{\n    var points = [P(), P()]\n    var n = len(points)\n    points.pop()\n"
+                       "    for (var i = 0; i < n; i++)\n    {\n        const p = points[i]\n        res += 1\n    }\n}\n",
+                head + "fun f(rounds)\n{\n    var points = [P(), P()]\n    var n = len(points)\n    for (var r : rounds)\n    {\n"
+                       "        for (var i = 0; i < n; i++)\n        {\n            const p = points[i]\n            res += 1\n        }\n"
+                       "        points.pop()\n    }\n}\nf([1, 2])\n",
+            };
+
+            for (const auto& source : sources)
+            {
+                Analyzed p(compiled(source));
+                ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+                const bool inFunction = p.effects.bodyOf("f") != nullptr;
+                const StatementPtr holder = inFunction ? std::static_pointer_cast<FunctionStatement>(p.statements[2])->body : p.statements[2];
+                const BodyIR* body = inFunction ? p.effects.bodyOf("f") : p.effects.bodyOf(p.statements[2]);
+                ASSERT_NE(body, nullptr) << source;
+
+                const ValueId read = namedVarValue(holder, *body, "p");
+                EXPECT_FALSE(p.effects.inRange(*body, read)) << source;
+
+                const auto kinds = p.effects.kindsOf(*body, read);
+                EXPECT_FALSE(kinds.surelyInstance) << source;
+                EXPECT_TRUE(kinds.mayBeNone) << source;
+            }
+        }
+
         TEST(RangeFact, APushInTheBodyDrops)
         {
             const auto p1 = pairsKinds(replaced(kPairs, kOuterBody, kOuterBody + "        points.push(Point(0, 0))\n"), "p1");
