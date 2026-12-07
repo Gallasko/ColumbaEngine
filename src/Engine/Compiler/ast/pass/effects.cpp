@@ -213,10 +213,12 @@ namespace pg
             return it == bodies.statementBodyAt.end() ? nullptr : &bodies.statementBodies[it->second].second;
         }
 
-        Summary ProgramEffects::summaryOfStatement(const StatementPtr& statement) const
+        const Summary& ProgramEffects::summaryOfStatement(const StatementPtr& statement) const
         {
+            static const Summary nothing;
+
             if (not statement)
-                return {};
+                return nothing;
 
             auto known = bodies.topLevel.find(statement.get());
 
@@ -224,10 +226,13 @@ namespace pg
                 return known->second;
 
             // Not one of the program's: it may do anything
-            Summary anything;
-            anything.unknown = true;
-            anything.writes.push_back(Write{locs.unknown(), {}});
-            return anything;
+            if (not caches.anything.unknown)
+            {
+                caches.anything.unknown = true;
+                caches.anything.writes.push_back(Write{locs.unknown(), {}});
+            }
+
+            return caches.anything;
         }
 
         StatementEffects ProgramEffects::effectsFrom(const Summary& summary) const
@@ -573,6 +578,9 @@ namespace pg
 
             for (const auto& e : all)
             {
+                // A value only is kept apart (Summary::valueEdges): it is no object
+                assert(not locs.isValueOnly(e.value));
+
                 if (seen.insert(packPair(e.at, e.value)).second)
                     edges.push_back(e);
             }
@@ -1608,7 +1616,8 @@ namespace pg
 
             for (const auto& [name, body] : bodies.otherBodies)
             {
-                addFunction(evaluate(body));
+                bodies.otherSummaries.push_back(evaluate(body));
+                addFunction(bodies.otherSummaries.back());
                 writers.names.push_back("function `" + name + "`");
             }
         }
@@ -1774,7 +1783,7 @@ namespace pg
             if (not decisions.usable)
                 return false;
 
-            const Summary summary = summaryOfStatement(statement);
+            const Summary& summary = summaryOfStatement(statement);
 
             // A rebind or a call not followed is no write, and nothing shows it the same on every run
             if (summary.unknown or not summary.rebinds.empty())
@@ -1824,6 +1833,39 @@ namespace pg
 
             sortUnique(all);
             return textsOf(locs, all);
+        }
+
+        std::vector<std::string> ProgramEffects::valueTexts(const BodyIR& body, ValueId v) const
+        {
+            const Summary* summary = nullptr;
+
+            for (const auto& [statement, ir] : bodies.statementBodies)
+            {
+                if (&ir != &body)
+                    continue;
+
+                auto found = bodies.topLevel.find(statement);
+
+                if (found != bodies.topLevel.end())
+                    summary = &found->second;
+            }
+
+            for (const auto& [name, ir] : bodies.followedBodies)
+            {
+                if (&ir == &body)
+                    summary = summaryOf(name);
+            }
+
+            for (size_t i = 0; i < bodies.otherSummaries.size(); ++i)
+            {
+                if (&bodies.otherBodies[i].second == &body)
+                    summary = &bodies.otherSummaries[i];
+            }
+
+            if (not summary or v >= summary->valueLocs.size())
+                return {};
+
+            return textsOf(locs, summary->valueLocs[v]);
         }
 
         std::vector<std::string> ProgramEffects::regionsOf(const std::string& global) const

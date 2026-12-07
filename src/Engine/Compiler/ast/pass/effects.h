@@ -23,6 +23,8 @@
  *   into one of them.
  * - A global the program never defines is an input: what it holds is not known and changes from
  *   run to run. `?` is any object: stored in it, a value may be anywhere.
+ * - A none or a plain value is no object: its edges are kept apart (Summary::valueEdges), so the heap,
+ *   the regions and the writes never hold one.
  *
  * What a top-level statement does (StatementEffects) is what it and every call it makes do: the
  * whole program runs from its top levels.
@@ -172,6 +174,11 @@ namespace pg
             // sorted texts
             std::vector<std::string> writtenTexts(const StatementPtr& statement) const;
 
+            // The texts of what a value of a top-level statement or function may be, sorted ("none", "plain",
+            // "@3", "g:t.*"), as the evaluator found them (locations, not resolved objects). Empty for a body
+            // the analysis did not evaluate
+            std::vector<std::string> valueTexts(const analysis::BodyIR& body, analysis::ValueId v) const;
+
             // What a global may reach, as sorted texts
             std::vector<std::string> regionsOf(const std::string& global) const;
 
@@ -218,6 +225,7 @@ namespace pg
                 std::set<std::string> followed;      // The functions summed up
                 std::map<std::string, analysis::BodyIR> followedBodies;
                 std::vector<std::pair<std::string, analysis::BodyIR>> otherBodies;         // Of the functions not followed
+                std::vector<analysis::Summary> otherSummaries;                              // By index in otherBodies
                 std::vector<std::pair<const Statement*, analysis::BodyIR>> statementBodies;
                 std::unordered_map<const Statement*, size_t> statementBodyAt;              // Where in statementBodies
                 std::map<std::string, analysis::Summary> summaries;
@@ -263,6 +271,7 @@ namespace pg
                 std::map<ObjectSet, ObjectSet> reachableOfSet;                              // Many locations hold the same objects
                 std::map<std::pair<ObjectSet, analysis::KeyId>, ObjectSet> fieldOfSet;      // And are the same field of them
                 std::unordered_map<analysis::LocId, analysis::LocId> namedObjects;
+                analysis::Summary anything;  // What a statement not of the program does, once asked
                 std::vector<uint32_t> addedAt;  // By location: the last round that added it
                 uint32_t addRound = 0;
                 bool roundOpen = false;  // Set and checked in debug builds only
@@ -315,7 +324,7 @@ namespace pg
             analysis::Summary evaluate(const analysis::BodyIR& body);
 
             // What a statement does: from the analysis when it is of the program, else read now
-            analysis::Summary summaryOfStatement(const StatementPtr& statement) const;
+            const analysis::Summary& summaryOfStatement(const StatementPtr& statement) const;
             StatementEffects effectsFrom(const analysis::Summary& summary) const;
 
             bool isInput(analysis::LocId l) const;

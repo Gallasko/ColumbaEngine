@@ -2136,5 +2136,76 @@ namespace pg
             EXPECT_EQ(p.effects.bodyOf("f"), nullptr);
             EXPECT_EQ(p.effects.bodyOf(p.statements[0]), nullptr);
         }
+
+        TEST(ValueKinds, OnlyNoneAndPlainAreValueOnly)
+        {
+            Locations l;
+            EXPECT_TRUE(l.isValueOnly(l.noneValue()));
+            EXPECT_TRUE(l.isValueOnly(l.plainValue()));
+            EXPECT_FALSE(l.isValueOnly(l.global("g")));
+            EXPECT_FALSE(l.isValueOnly(l.unknown()));
+            EXPECT_EQ(l.text(l.noneValue()), "none");
+            EXPECT_EQ(l.text(l.plainValue()), "plain");
+
+            // A value is no object: it shares nothing with a location, the unknown included
+            EXPECT_FALSE(l.overlaps(l.unknown(), l.noneValue()));
+            EXPECT_FALSE(l.overlaps(l.plainValue(), l.plainValue()));
+            EXPECT_FALSE(l.within(l.noneValue(), l.noneValue()));
+        }
+
+        TEST(ValueKinds, AConstantIsPlainOrNone)
+        {
+            Analyzed p("var a = 1\nvar b = none\n");
+            ASSERT_TRUE(p.usable);
+
+            const BodyIR* a = p.effects.bodyOf(p.statements[0]);
+            const BodyIR* b = p.effects.bodyOf(p.statements[1]);
+            ASSERT_NE(a, nullptr);
+            ASSERT_NE(b, nullptr);
+            ASSERT_EQ(a->defines.size(), 1u);
+            ASSERT_EQ(b->defines.size(), 1u);
+
+            EXPECT_EQ(p.effects.valueTexts(*a, a->defines[0].second), Texts{"plain"});
+            EXPECT_EQ(p.effects.valueTexts(*b, b->defines[0].second), Texts{"none"});
+        }
+
+        TEST(ValueKinds, AListReadMayBeNone)
+        {
+            Analyzed p("var t = [1, 2]\nvar x = t[0]\n");
+            ASSERT_TRUE(p.usable);
+
+            const BodyIR* x = p.effects.bodyOf(p.statements[1]);
+            ASSERT_NE(x, nullptr);
+            ASSERT_EQ(x->defines.size(), 1u);
+
+            // The entries' location as the evaluator found it, and none: the entry may be absent
+            const Texts texts = p.effects.valueTexts(*x, x->defines[0].second);
+            EXPECT_TRUE(holds(texts, "none"));
+            EXPECT_TRUE(std::any_of(texts.begin(), texts.end(), [](const std::string& t) { return t.size() > 2 and t.compare(t.size() - 2, 2, ".*") == 0; }));
+
+            EXPECT_FALSE(holds(p.effects.regionsOf("t"), "none"));
+            EXPECT_FALSE(holds(p.effects.regionsOf("x"), "none"));
+        }
+
+        TEST(ValueKinds, NoneStoredIsHeld)
+        {
+            Analyzed p("var t = []\nt.push(none)\nvar x = t[0]\n");
+            ASSERT_TRUE(p.usable);
+            EXPECT_FALSE(holds(p.effects.writtenTexts(p.statements[1]), "none"));
+            EXPECT_FALSE(holds(p.effects.regionsOf("t"), "none"));
+
+            // Stored, it is held where it is stored, apart from the objects
+            auto s = summed("fun f(t)\n{\n    push(t, none)\n    t.x = 1\n}\n");
+            const Summary& f = s->of("f");
+            auto heldAt = [&](const std::vector<Edge>& edges, const std::string& at, const std::string& value)
+            {
+                return std::any_of(edges.begin(), edges.end(), [&](const Edge& e) { return s->locs.text(e.at) == at and s->locs.text(e.value) == value; });
+            };
+
+            EXPECT_TRUE(heldAt(f.valueEdges, "#0.*", "none"));
+            EXPECT_TRUE(heldAt(f.valueEdges, "#0.x", "plain"));
+            EXPECT_TRUE(f.edges.empty());
+            EXPECT_EQ(s->writeTexts("f"), (std::set<std::string>{"#0.*", "#0.x"}));
+        }
     }
 }

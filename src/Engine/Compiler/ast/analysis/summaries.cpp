@@ -37,6 +37,12 @@ namespace pg
                     return a.at == b.at and a.value == b.value;
                 }
 
+                void sortUniqueEdges(std::vector<Edge>& edges)
+                {
+                    std::sort(edges.begin(), edges.end(), edgeLess);
+                    edges.erase(std::unique(edges.begin(), edges.end(), edgeSame), edges.end());
+                }
+
                 uint32_t arityOf(const BodyIR& body)
                 {
                     uint32_t arity = 0;
@@ -80,8 +86,11 @@ namespace pg
 
                     out.edges = a.edges;
                     out.edges.insert(out.edges.end(), b.edges.begin(), b.edges.end());
-                    std::sort(out.edges.begin(), out.edges.end(), edgeLess);
-                    out.edges.erase(std::unique(out.edges.begin(), out.edges.end(), edgeSame), out.edges.end());
+                    sortUniqueEdges(out.edges);
+
+                    out.valueEdges = a.valueEdges;
+                    out.valueEdges.insert(out.valueEdges.end(), b.valueEdges.begin(), b.valueEdges.end());
+                    sortUniqueEdges(out.valueEdges);
 
                     out.reads = a.reads;
                     out.reads.insert(b.reads.begin(), b.reads.end());
@@ -89,6 +98,9 @@ namespace pg
                     out.rebinds.insert(b.rebinds.begin(), b.rebinds.end());
                     out.unknown = a.unknown or b.unknown;
                     out.wide = a.wide or b.wide;
+
+                    // The values of the later evaluation: it read the summaries the earlier one did, grown
+                    out.valueLocs = b.valueLocs;
                     return out;
                 }
 
@@ -103,6 +115,7 @@ namespace pg
                     s.unknown = true;
                     s.writes = {Write{locs.unknown(), {}}};
                     s.edges.clear();
+                    s.valueEdges.clear();
                     s.returns = {locs.unknown()};
                 }
 
@@ -149,11 +162,13 @@ namespace pg
 
                         sortUnique(out.returns);
 
-                        out.edges.assign(edges.begin(), edges.end());
-                        std::sort(out.edges.begin(), out.edges.end(), edgeLess);
-                        out.edges.erase(std::unique(out.edges.begin(), out.edges.end(), edgeSame), out.edges.end());
+                        out.edges = std::move(edges);
+                        sortUniqueEdges(out.edges);
+                        out.valueEdges = std::move(valueEdges);
+                        sortUniqueEdges(out.valueEdges);
 
                         decideWrites(out);
+                        out.valueLocs = std::move(pts);
                         return out;
                     }
 
@@ -183,13 +198,16 @@ namespace pg
                     std::vector<Pending> pending;
                     LocSet written;  // every location the body writes, known once effects() has collected them
                     std::vector<Edge> edges;
+                    std::vector<Edge> valueEdges;  // Those of a value only
                     std::set<std::string> reads;
                     std::set<std::string> rebinds;
                     bool unknown = false;
 
                     bool isUnknown(LocId l) const { return locs.rootKind(l) == RootKind::Unknown; }
+                    bool isValueOnly(LocId l) const { return locs.isValueOnly(l); }
 
-                    // A field of a location; the unknown has no fields of its own, it is all of them
+                    // A field of a location; the unknown has no fields of its own, it is all of them. Not of a
+                    // value only: it has none, callers skip it
                     LocId childOf(LocId l, KeyId k) { return isUnknown(l) ? locs.unknown() : locs.child(l, k); }
 
                     void normalize(LocSet& s)
@@ -206,7 +224,7 @@ namespace pg
                         }
                     }
 
-                    // The points-to set of `v` grown by `next`; past MaxLocsPerValue it is the unknown
+                    // The points-to set of `v` grown by `next`; past MaxLocsPerValue objects it is the unknown
                     bool grow(ValueId v, LocSet next)
                     {
                         LocSet& cur = pts[v];
@@ -217,7 +235,9 @@ namespace pg
                         next.insert(next.end(), cur.begin(), cur.end());
                         normalize(next);
 
-                        if (next.size() > MaxLocsPerValue)
+                        const auto values = std::count_if(next.begin(), next.end(), [this](LocId l) { return isValueOnly(l); });
+
+                        if (next.size() - static_cast<size_t>(values) > MaxLocsPerValue)
                         {
                             next = {locs.unknown()};
                             collapsedValues.insert(v);
@@ -327,6 +347,9 @@ namespace pg
 
                             for (auto base : at)
                             {
+                                if (isValueOnly(base))
+                                    continue;
+
                                 for (auto key : keys)
                                     next.push_back(childOf(base, key));
                             }
@@ -352,7 +375,9 @@ namespace pg
                         for (auto l : operandLocs(n))
                         {
                             out.push_back(l);
-                            out.push_back(childOf(l, Locations::AnyKey));
+
+                            if (not isValueOnly(l))
+                                out.push_back(childOf(l, Locations::AnyKey));
                         }
 
                         return out;
@@ -365,20 +390,24 @@ namespace pg
 
                         switch (n.op)
                         {
-                            case Op::Const:
-                            case Op::Pure:
-                                break;
+                            case Op::Const: out.push_back(n.name == "none" ? locs.noneValue() : locs.plainValue()); break;
+                            case Op::Pure: out.push_back(locs.plainValue()); break;
 
                             case Op::Param: out.push_back(locs.param(n.param)); break;
                             case Op::Global: out.push_back(locs.global(n.name)); break;
                             case Op::Literal: out.push_back(n.site); break;
                             case Op::Unknown: out.push_back(locs.unknown()); break;
 
+                            // The field may be unset, the key absent: none
                             case Op::Field:
                             {
                                 for (auto l : argument(n, 0))
-                                    out.push_back(childOf(l, n.key));
+                                {
+                                    if (not isValueOnly(l))
+                                        out.push_back(childOf(l, n.key));
+                                }
 
+                                out.push_back(locs.noneValue());
                                 break;
                             }
 
@@ -407,20 +436,21 @@ namespace pg
                                 switch (factsOf(natives.kindOf(n.name)).returns)
                                 {
                                     case Returns::Fresh:
-                                    {
-                                        if (natives.makesTable(n.name))
-                                            out.push_back(siteOf(n));
-
+                                        out.push_back(natives.makesTable(n.name) ? siteOf(n) : locs.plainValue());
                                         break;
-                                    }
 
-                                    case Returns::FieldOrDefault:  // The builder makes a phi of it: never a node
+                                    // The builder makes a phi of it: never a node. The field may be absent
+                                    case Returns::FieldOrDefault:
+                                        out.push_back(locs.noneValue());
                                         break;
 
                                     case Returns::EntryOfFirst:
                                     {
                                         for (auto l : argument(n, 0))
-                                            out.push_back(childOf(l, Locations::AnyKey));
+                                        {
+                                            if (not isValueOnly(l))
+                                                out.push_back(childOf(l, Locations::AnyKey));
+                                        }
 
                                         break;
                                     }
@@ -465,10 +495,10 @@ namespace pg
 
                     // Records that the object `value` is stored at `at`. An object stored in its own location is
                     // recorded too: a path may name several objects (entries, or a slot rewritten), and one of
-                    // them may have moved to another
+                    // them may have moved to another. A value only goes with the others of its kind
                     void edge(LocId at, LocId value)
                     {
-                        edges.push_back(Edge{at, value});
+                        (isValueOnly(value) ? valueEdges : edges).push_back(Edge{at, value});
                     }
 
                     // A call not followed: it may write all it is handed, and store any of it in any other;
@@ -484,13 +514,18 @@ namespace pg
 
                         for (auto a : all)
                         {
+                            if (isValueOnly(a))
+                                continue;
+
                             const LocId inside = childOf(a, Locations::AnyKey);
                             writeNeverIdempotent(inside);
 
                             for (auto b : all)
                             {
                                 edge(inside, b);
-                                edge(inside, childOf(b, Locations::AnyKey));
+
+                                if (not isValueOnly(b))
+                                    edge(inside, childOf(b, Locations::AnyKey));
                             }
                         }
                     }
@@ -517,14 +552,17 @@ namespace pg
                                 writeFromCall(at, v, w.idempotence);
                         }
 
-                        for (const auto& e : callee.edges)
+                        for (const auto* calleeEdges : {&callee.edges, &callee.valueEdges})
                         {
-                            const LocSet values = substitute(e.value, n);
-
-                            for (auto at : substitute(e.at, n))
+                            for (const auto& e : *calleeEdges)
                             {
-                                for (auto value : values)
-                                    edge(at, value);
+                                const LocSet values = substitute(e.value, n);
+
+                                for (auto at : substitute(e.at, n))
+                                {
+                                    for (auto value : values)
+                                        edge(at, value);
+                                }
                             }
                         }
                     }
@@ -556,7 +594,10 @@ namespace pg
                                 if (facts.writesFirst)
                                 {
                                     for (auto l : argument(n, 0))
-                                        writeNeverIdempotent(childOf(l, Locations::AnyKey));
+                                    {
+                                        if (not isValueOnly(l))
+                                            writeNeverIdempotent(childOf(l, Locations::AnyKey));
+                                    }
                                 }
 
                                 if (facts.copiesFirst)
@@ -564,15 +605,22 @@ namespace pg
                                     const LocId inside = childOf(siteOf(n), Locations::AnyKey);
 
                                     for (auto l : argument(n, 0))
-                                        edge(inside, childOf(l, Locations::AnyKey));
+                                    {
+                                        if (not isValueOnly(l))
+                                            edge(inside, childOf(l, Locations::AnyKey));
+                                    }
                                 }
                             }
                         }
 
+                        // A value only has no field: a store into one writes nothing
                         for (size_t i = 0; i < body.stores.size(); ++i)
                         {
                             for (auto l : pts[body.stores[i].base])
-                                writeFromStore(childOf(l, body.stores[i].key), i);
+                            {
+                                if (not isValueOnly(l))
+                                    writeFromStore(childOf(l, body.stores[i].key), i);
+                            }
                         }
 
                         if (body.unknown)
@@ -606,6 +654,9 @@ namespace pg
 
                             for (auto l : pts[s.base])
                             {
+                                if (isValueOnly(l))
+                                    continue;
+
                                 const LocId at = childOf(l, s.key);
 
                                 for (auto value : stored)
@@ -959,7 +1010,7 @@ namespace pg
 
             std::string Summary::digest(const Locations& locs) const
             {
-                std::vector<std::string> returned, written, stored;
+                std::vector<std::string> returned, written, stored, held;
 
                 for (auto r : returns)
                     returned.push_back(locs.text(r));
@@ -970,9 +1021,12 @@ namespace pg
                 for (const auto& e : edges)
                     stored.push_back(locs.text(e.at) + "<-" + locs.text(e.value));
 
+                for (const auto& e : valueEdges)
+                    held.push_back(locs.text(e.at) + "<-" + locs.text(e.value));
+
                 std::ostringstream out;
                 out << "arity " << arity << "; returns " << listed(returned) << "; writes " << listed(written) << "; edges " << listed(stored)
-                    << "; reads " << listed({reads.begin(), reads.end()}) << "; rebinds " << listed({rebinds.begin(), rebinds.end()})
+                    << "; values " << listed(held) << "; reads " << listed({reads.begin(), reads.end()}) << "; rebinds " << listed({rebinds.begin(), rebinds.end()})
                     << (unknown ? "; unknown" : "") << (wide ? "; wide" : "");
                 return out.str();
             }

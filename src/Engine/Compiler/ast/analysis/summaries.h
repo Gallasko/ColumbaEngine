@@ -13,6 +13,11 @@
  * of its own (`in:@n`, an input made at that call). When that call runs code of the program (a
  * value called, a function not followed), it may also write anything (`?`) and return anything.
  *
+ * A value that is no object is `none` or `plain` (Locations::isValueOnly): a constant, arithmetic, a
+ * native's number or string, and the none a field read may give (the field may be unset). They flow
+ * as objects do, through phis, returns and stores, but have no field, are never written, and an edge
+ * of one is kept apart (`valueEdges`): what the objects come to does not see them.
+ *
  * A write is idempotent (`shape`) when every value it may store is the field's own old value or
  * a value made only of what is the same on every run: constants, and the arguments (`needsParams`)
  * and globals (`needsGlobals`) it names, provided those are invariant where the summary is used.
@@ -66,7 +71,7 @@ namespace pg
             struct Edge
             {
                 LocId at;     // a location
-                LocId value;  // an object that may be stored there (param locations allowed in a summary)
+                LocId value;  // an object that may be stored there (param locations allowed in a summary), or a value only
             };
 
             struct Summary
@@ -74,12 +79,16 @@ namespace pg
                 uint32_t arity = 0;
                 std::vector<LocId> returns;         // sorted, unique
                 std::vector<Write> writes;          // one per location, sorted by location
-                std::vector<Edge> edges;            // sorted, unique
+                std::vector<Edge> edges;            // sorted, unique; of objects only
+                std::vector<Edge> valueEdges;       // sorted, unique: a none or a plain value stored at a location
                 std::set<std::string> reads;        // globals read and functions called, transitively through calls
                 std::set<std::string> rebinds;      // globals assigned, transitively through calls
                 bool unknown = false;               // calls what is not followed, or holds a closure
                 bool wide = false;                  // grew past MaxCycleSummaryEntries: it writes and returns anything
                                                     // (`?`), a call of it is one not followed; reads and rebinds stay
+
+                // What each value of the body may be, by ValueId: the evaluation's points-to sets. Not in the digest
+                std::vector<std::vector<LocId>> valueLocs;
 
                 // A text of the whole summary, the same from one compile to the next
                 std::string digest(const Locations& locs) const;

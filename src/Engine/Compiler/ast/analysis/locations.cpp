@@ -118,8 +118,31 @@ namespace pg
                 return unknownLoc;
             }
 
+            LocId Locations::noneValue()
+            {
+                if (noneLoc == NoParent)
+                    noneLoc = addRoot(RootKind::None, 0);
+
+                return noneLoc;
+            }
+
+            LocId Locations::plainValue()
+            {
+                if (plainLoc == NoParent)
+                    plainLoc = addRoot(RootKind::Plain, 0);
+
+                return plainLoc;
+            }
+
+            bool Locations::isValueOnly(LocId l) const
+            {
+                return nodes[l].kind == RootKind::None or nodes[l].kind == RootKind::Plain;
+            }
+
             LocId Locations::child(LocId parentLoc, KeyId k)
             {
+                assert(not isValueOnly(parentLoc));
+
                 if (nodes[parentLoc].depth >= MaxDepth)
                     return parentLoc;
 
@@ -158,6 +181,9 @@ namespace pg
 
             bool Locations::overlaps(LocId a, LocId b) const
             {
+                if (isValueOnly(a) or isValueOnly(b))
+                    return false;
+
                 if (nodes[a].kind == RootKind::Unknown or nodes[b].kind == RootKind::Unknown)
                     return true;
 
@@ -185,6 +211,9 @@ namespace pg
 
             bool Locations::within(LocId inner, LocId outer) const
             {
+                if (isValueOnly(inner) or isValueOnly(outer))
+                    return false;
+
                 if (nodes[inner].kind == RootKind::Unknown or nodes[outer].kind == RootKind::Unknown)
                     return false;
 
@@ -227,6 +256,8 @@ namespace pg
                     case RootKind::Param: root = "#" + std::to_string(nodes[l].key); break;
                     case RootKind::Site: root = "@" + std::to_string(nodes[l].key); break;
                     case RootKind::Unknown: root = "?"; break;
+                    case RootKind::None: root = "none"; break;
+                    case RootKind::Plain: root = "plain"; break;
                 }
 
                 return root + path;

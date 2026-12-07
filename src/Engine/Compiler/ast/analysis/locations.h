@@ -6,10 +6,12 @@
  *
  * A location is a root and a path of keys below it: a global (`g:name`), an input of the script
  * (`in:name`), a parameter of the function summarized (`#i`), an allocation site (`@n`) or the
- * unknown (`?`). A key is a field name, `*` (AnyKey: a key not known when compiled, a list's
- * entries) or `[#k]` (the field named by parameter k, in summaries only). Every location is
- * interned, so two ids are equal when the paths are. A path deeper than MaxDepth is folded into
- * its ancestor at MaxDepth, which is then deep: it stands for everything below it.
+ * unknown (`?`). Two roots are values, never objects: `none` and `plain` (a number, a string, a
+ * bool, a function or a handle). They have no field, are never written and reach nothing. A key is
+ * a field name, `*` (AnyKey: a key not known when compiled, a list's entries) or `[#k]` (the field
+ * named by parameter k, in summaries only). Every location is interned, so two ids are equal when
+ * the paths are. A path deeper than MaxDepth is folded into its ancestor at MaxDepth, which is then
+ * deep: it stands for everything below it.
  */
 
 #include <cstdint>
@@ -26,7 +28,7 @@ namespace pg
             using LocId = uint32_t;
             using KeyId = uint32_t;
 
-            enum class RootKind : uint8_t { Global, Input, Param, Site, Unknown };
+            enum class RootKind : uint8_t { Global, Input, Param, Site, Unknown, None, Plain };
 
             constexpr uint8_t MaxDepth = 6;
 
@@ -47,9 +49,15 @@ namespace pg
                 LocId input(const std::string& name);   // "in:name"
                 LocId param(uint32_t i);                // "#i"
                 LocId site(const void* node);           // "@n", n = order of first sight
-                LocId unknown();                        // "?"
+                LocId unknown();                        // "?": anything, none and plain included
+                LocId noneValue();                      // "none": a value, no object
+                LocId plainValue();                     // "plain": a number, string, bool, function or handle; no object
 
-                LocId child(LocId parent, KeyId key);  // interned; past MaxDepth: the ancestor at depth MaxDepth, deep
+                // none or plain: no field, never written, reaches nothing
+                bool isValueOnly(LocId l) const;
+
+                // interned; past MaxDepth: the ancestor at depth MaxDepth, deep. Not of a value only: callers skip those
+                LocId child(LocId parent, KeyId key);
 
                 LocId parent(LocId l) const;
                 KeyId keyOf(LocId l) const;
@@ -59,8 +67,8 @@ namespace pg
                 const std::string& nameOfRoot(LocId l) const;  // Of a global's or an input's location: the name of its root
                 bool deep(LocId l) const;
 
-                bool overlaps(LocId a, LocId b) const;       // may name a common object or one inside the other
-                bool within(LocId inner, LocId outer) const;  // every object `inner` names is `outer` or inside it
+                bool overlaps(LocId a, LocId b) const;       // may name a common object or one inside the other; a value only names none
+                bool within(LocId inner, LocId outer) const;  // every object `inner` names is `outer` or inside it; false of a value only
 
                 std::string text(LocId l) const;  // "g:activities.*.gains", "#0.[#1].*.amount"
 
@@ -88,6 +96,8 @@ namespace pg
                 std::unordered_map<uint32_t, LocId> params;
                 std::unordered_map<const void*, LocId> sites;
                 LocId unknownLoc = NoParent;
+                LocId noneLoc = NoParent;
+                LocId plainLoc = NoParent;
             };
         }
     }
