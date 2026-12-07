@@ -138,6 +138,11 @@ namespace pg
                 return listNative.rfind("__", 0) == 0 ? listNative.substr(2) : listNative;
             }
 
+            // What a native gives a function it calls, of one of its own arguments: the argument itself, an
+            // entry of it, or a key of it (a string or an int, no object). Bits: where a name's specs give
+            // different ones (sort of a list gives entries, of a table keys), the parameter may be either
+            enum Given : uint8_t { GivenValue = 1, GivenEntry = 2, GivenKey = 4 };
+
             class NativeFacts
             {
             public:
@@ -198,9 +203,9 @@ namespace pg
                 bool callsArgument(const std::string& name, size_t argument) const;
 
                 // What the called argument is given, by its parameter: the index of an argument of the native's own
-                // call, and whether it is an entry of it ("elements of argument 0" for sort). Empty when
-                // callsArgument is false
-                std::vector<std::pair<size_t, bool>> callArgumentsOf(const std::string& name, size_t argument) const;
+                // call, and what of it (an entry of argument 0 for sort of a list, a key of it for sort of a table).
+                // Empty when callsArgument is false
+                std::vector<std::pair<size_t, Given>> callArgumentsOf(const std::string& name, size_t argument) const;
 
                 // The parameter count of its first shape, nullopt when it has none
                 std::optional<size_t> arity(const std::string& name) const;

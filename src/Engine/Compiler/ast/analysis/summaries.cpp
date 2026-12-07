@@ -213,7 +213,7 @@ namespace pg
 
                     // By call node of a native that calls arguments (NativeFacts::callArgumentsOf): by operand, what
                     // it is called with, empty for an operand it does not call
-                    std::unordered_map<ValueId, std::vector<std::vector<std::pair<size_t, bool>>>> calledArguments;
+                    std::unordered_map<ValueId, std::vector<std::vector<std::pair<size_t, Given>>>> calledArguments;
 
                     // What a callee's parameters are at a call, by parameter: what it may be, and the value of this
                     // body it is (the leaves of which name the keys of a field named by it), NoValue for none. Made
@@ -352,7 +352,7 @@ namespace pg
                             if (n.op != Op::Call or n.name.empty() or followed(n.name) or defined(n.name))
                                 continue;
 
-                            std::vector<std::vector<std::pair<size_t, bool>>> called(n.in.size());
+                            std::vector<std::vector<std::pair<size_t, Given>>> called(n.in.size());
                             bool any = false;
 
                             for (size_t i = 0; i < n.in.size(); ++i)
@@ -435,25 +435,34 @@ namespace pg
                     }
 
                     // What a native gives a function it calls, by its parameter (NativeFacts::callArgumentsOf)
-                    void bindNativeCall(const Node& n, const std::vector<std::pair<size_t, bool>>& with, Binding& b)
+                    void bindNativeCall(const Node& n, const std::vector<std::pair<size_t, Given>>& with, Binding& b)
                     {
-                        for (const auto& [from, entry] : with)
+                        for (const auto& [from, given] : with)
                         {
-                            LocSet at = argument(n, from);
+                            LocSet at;
 
-                            if (entry)
+                            if (given & GivenValue)
+                                at = argument(n, from);
+
+                            // Entries, keys or either: where the specs give either (sort of a list gives entries,
+                            // of a table keys), an object made here says which it is. A key is a string or an int
+                            for (auto l : argument(n, from))
                             {
-                                LocSet entries;
+                                if (isValueOnly(l))
+                                    continue;
 
-                                for (auto l : at)
-                                {
-                                    if (not isValueOnly(l))
-                                        entries.push_back(childOf(l, Locations::AnyKey));
-                                }
+                                const SiteKind kind = locs.depth(l) == 0 and locs.rootKind(l) == RootKind::Site ? locs.siteKind(l) : SiteKind::Native;
+                                const bool list = kind == SiteKind::List;
+                                const bool table = kind == SiteKind::Table or kind == SiteKind::Instance;
 
-                                normalize(entries);
-                                at = std::move(entries);
+                                if ((given & GivenEntry) and not ((given & GivenKey) and table))
+                                    at.push_back(childOf(l, Locations::AnyKey));
+
+                                if ((given & GivenKey) and not ((given & GivenEntry) and list))
+                                    at.push_back(locs.plainValue());
                             }
+
+                            normalize(at);
 
                             b.owned.push_back(std::move(at));
                             b.params.push_back(&b.owned.back());

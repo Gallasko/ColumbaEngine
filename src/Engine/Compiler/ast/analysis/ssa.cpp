@@ -795,6 +795,14 @@ namespace pg
 
                         closeHeaderPhis(headers, back);
 
+                        // A local a closure assigns may have been changed by a call of it before the next turn,
+                        // whatever the body last gave it
+                        for (const auto& h : headers)
+                        {
+                            if (closureAssigned.count(h.name))
+                                ir.nodes[h.phi].in.push_back(make(Op::Unknown, {}, nullptr));
+                        }
+
                         std::vector<Env> outs{exit};
                         outs.insert(outs.end(), done.breaks.begin(), done.breaks.end());
                         env = join(outs, depth);

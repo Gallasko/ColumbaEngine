@@ -2664,5 +2664,43 @@ namespace pg
             ASSERT_NE(f, nullptr);
             EXPECT_FALSE(p.effects.kindsOf(*f, lastVarValue(p, 0, *f)).surelyInstance);
         }
+
+        TEST(Closures, ALocalAClosureAssignsIsUnknownOnTheNextTurnThoughTheBodyGivesItAgain)
+        {
+            // The body gives p a table after the closure is made: on the next turn, g() may have given it x
+            Analyzed p("fun f(x) { var p = {a: 1}\nvar r = {b: 1}\nfor (var i = 0; i < 2; i++) { r = p\nvar g = fun() { p = x }\np = {a: 2}\ng() }\nvar s = r }\n");
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            const BodyIR* f = p.effects.bodyOf("f");
+            ASSERT_NE(f, nullptr);
+            EXPECT_FALSE(p.effects.kindsOf(*f, lastVarValue(p, 0, *f)).surelyInstance);
+        }
+
+        TEST(Closures, AKeyAComparatorStoresIsPlain)
+        {
+            // sort gives its comparator entries of a list, keys of a table: either, by its specs
+            const NativeFacts natives(nullptr);
+            const auto given = natives.callArgumentsOf("sort", 1);
+            ASSERT_EQ(given.size(), 2u);
+            EXPECT_EQ(given[0].first, 0u);
+            EXPECT_EQ(given[0].second, Given(GivenEntry | GivenKey));
+
+            // Of a table made here: keys, a string or an int, never one of its entries
+            const std::string table =
+                "class P { init() { this.x = 1 } }\nvar res = {}\n"
+                "fun f() { var t = {a: P(), b: P()}\nsort(t, fun(a, b) { res[a] = a\nreturn true }) }\nf()\nvar q = res.k\n";
+            Analyzed p(table);
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            const auto kinds = definedKinds(p, 4);
+            EXPECT_FALSE(kinds.surelyInstance);
+            EXPECT_TRUE(kinds.classes.empty()) << ::testing::PrintToString(kinds.classes);
+
+            // Of a list made here: its entries
+            Analyzed list("class P { init() { this.x = 1 } }\nvar res = {}\n"
+                          "fun f() { var t = [P(), P()]\nsort(t, fun(a, b) { res[\"k\"] = a\nreturn true }) }\nf()\nvar q = res.k\n");
+            ASSERT_TRUE(list.usable) << list.effects.refusal();
+            EXPECT_EQ(definedKinds(list, 4).classes, (std::set<std::string>{"P"}));
+        }
     }
 }
