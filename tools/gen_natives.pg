@@ -46,14 +46,14 @@ fun problem(line, what)
 
 // ---- Types
 
-// "int", "float", "bool", "none", or "ref" for anything a VM value holds (a string, a list, T?)
+// "int", "float", "bool", "none", or "owned" for anything a VM value holds (a string, a list, T?)
 fun kindOf(t)
 {
     if (t == "int" or t == "float" or t == "bool" or t == "none")
     {
         return t
     }
-    return "ref"
+    return "owned"
 }
 
 fun cxxType(kind)
@@ -125,14 +125,14 @@ fun localType(key)
 // ---- Values: {code, kind}
 //
 // The kinds of a value (kind names the C++ form of its code):
-//   "int"    int64_t
-//   "float"  double
-//   "bool"   bool
-//   "none"   no value
-//   "ref"    a pg::aot::Ref: an owned VM value (a string, a list, T?); it holds a reference
-//   "val"    a pg::Value borrowed from where it lives (a table cell, a global, a field); boxed as it is
+//   "int"      int64_t
+//   "float"    double
+//   "bool"     bool
+//   "none"     no value
+//   "owned"    a pg::aot::Ref: an owned VM value (a string, a list, T?); it holds a reference
+//   "borrowed" a pg::Value borrowed from where it lives (a table cell, a global, a field); boxed as it is
 
-fun val(code, kind)
+fun cxx(code, kind)
 {
     var v = {}
     v.code = code
@@ -140,7 +140,7 @@ fun val(code, kind)
     return v
 }
 
-// The value as a VM Value: boxed, or a ref's own (borrowed)
+// The value as a VM Value: boxed, or an owned value's own (borrowed)
 fun boxed(v)
 {
     if (v.kind == "int")
@@ -155,7 +155,7 @@ fun boxed(v)
     {
         return "pg::makeBoolValue(" + v.code + ")"
     }
-    if (v.kind == "val")
+    if (v.kind == "borrowed")
     {
         return v.code
     }
@@ -169,14 +169,14 @@ fun asKind(v, kind, op, line)
     {
         return v.code
     }
-    if (kind == "val")
+    if (kind == "borrowed")
     {
         return boxed(v)
     }
     // A borrowed value (an element read): retained to be held, read where it stands otherwise
-    if (v.kind == "val")
+    if (v.kind == "borrowed")
     {
-        if (kind == "ref")
+        if (kind == "owned")
         {
             return "pg::aot::Ref(vm, " + v.code + ")"
         }
@@ -193,7 +193,7 @@ fun asKind(v, kind, op, line)
             return "pg::aot::truthy(vm, " + v.code + ")"
         }
     }
-    if (kind == "ref")
+    if (kind == "owned")
     {
         return "pg::aot::Ref::owned(vm, " + boxed(v) + ")"
     }
@@ -205,11 +205,11 @@ fun asKind(v, kind, op, line)
     {
         return "pg::aot::toIntChecked(" + v.code + ")"
     }
-    if (kind == "float" and v.kind == "ref")
+    if (kind == "float" and v.kind == "owned")
     {
         return "pg::aot::floatOf(vm, (" + v.code + ").get(), pg::aot::Op::" + op + ")"
     }
-    if (kind == "int" and v.kind == "ref")
+    if (kind == "int" and v.kind == "owned")
     {
         return "pg::aot::intOf(vm, (" + v.code + ").get(), pg::aot::Op::" + op + ")"
     }
@@ -433,14 +433,14 @@ fun sequenced(nodes, vals)
     {
         var kind = v.kind
         var init = v.code
-        if (kind == "val")
+        if (kind == "borrowed")
         {
-            kind = "ref"
+            kind = "owned"
             init = "pg::aot::Ref(vm, " + v.code + ")"
         }
         push(types, cxxType(kind))
         push(inits, init)
-        push(held, val("std::get<" + toString(i) + ">(" + name + ")", kind))
+        push(held, cxx("std::get<" + toString(i) + ">(" + name + ")", kind))
         i++
     }
     s.prefix = "const std::tuple<" + join(types, ", ") + "> " + name + "{" + join(inits, ", ") + "};"
@@ -455,11 +455,11 @@ fun wrapped(s, v)
         return v
     }
     // A borrowed result would outlive what holds it: held by the lambda's caller instead
-    if (v.kind == "val")
+    if (v.kind == "borrowed")
     {
-        return val("([&]() -> pg::aot::Ref { " + s.prefix + " return pg::aot::Ref(vm, " + v.code + "); }())", "ref")
+        return cxx("([&]() -> pg::aot::Ref { " + s.prefix + " return pg::aot::Ref(vm, " + v.code + "); }())", "owned")
     }
-    return val("([&]() { " + s.prefix + " return " + v.code + "; }())", v.kind)
+    return cxx("([&]() { " + s.prefix + " return " + v.code + "; }())", v.kind)
 }
 
 fun binary(e)
@@ -484,21 +484,21 @@ fun binaryOf(e, l, r)
             var b = asKind(r, "int", name, e.line)
             if (op == "+")
             {
-                return val("pg::aot::addI(" + a + ", " + b + ")", "int")
+                return cxx("pg::aot::addI(" + a + ", " + b + ")", "int")
             }
             if (op == "-")
             {
-                return val("pg::aot::subI(" + a + ", " + b + ")", "int")
+                return cxx("pg::aot::subI(" + a + ", " + b + ")", "int")
             }
             if (op == "*")
             {
-                return val("pg::aot::mulI(" + a + ", " + b + ")", "int")
+                return cxx("pg::aot::mulI(" + a + ", " + b + ")", "int")
             }
             if (op == "/")
             {
-                return val("pg::aot::divI(vm, " + a + ", " + b + ")", "int")
+                return cxx("pg::aot::divI(vm, " + a + ", " + b + ")", "int")
             }
-            return val("pg::aot::modI(vm, " + a + ", " + b + ")", "int")
+            return cxx("pg::aot::modI(vm, " + a + ", " + b + ")", "int")
         }
         if (t == "float")
         {
@@ -506,25 +506,25 @@ fun binaryOf(e, l, r)
             // An int divisor: tested against 0 as the VM does, not through the float's almost-zero
             if (r.kind == "int" and op == "/")
             {
-                return val("pg::aot::divFI(vm, " + a + ", " + r.code + ")", "float")
+                return cxx("pg::aot::divFI(vm, " + a + ", " + r.code + ")", "float")
             }
             if (r.kind == "int" and op == "%")
             {
-                return val("pg::aot::modFI(vm, " + a + ", " + r.code + ")", "float")
+                return cxx("pg::aot::modFI(vm, " + a + ", " + r.code + ")", "float")
             }
             var b = asKind(r, "float", name, e.line)
             if (op == "/")
             {
-                return val("pg::aot::divF(vm, " + a + ", " + b + ")", "float")
+                return cxx("pg::aot::divF(vm, " + a + ", " + b + ")", "float")
             }
             if (op == "%")
             {
-                return val("pg::aot::modF(vm, " + a + ", " + b + ")", "float")
+                return cxx("pg::aot::modF(vm, " + a + ", " + b + ")", "float")
             }
-            return val("(" + a + " " + op + " " + b + ")", "float")
+            return cxx("(" + a + " " + op + " " + b + ")", "float")
         }
         // A string's +, or what the C++ has no kind for: the VM's own operation
-        return val("pg::aot::applyV(vm, " + boxed(l) + ", " + boxed(r) + ", pg::aot::Op::" + name + ")", "ref")
+        return cxx("pg::aot::applyV(vm, " + boxed(l) + ", " + boxed(r) + ", pg::aot::Op::" + name + ")", "owned")
     }
 
     var ints = lt == "int" and rt == "int"
@@ -534,7 +534,7 @@ fun binaryOf(e, l, r)
     {
         if (ints or (lt == "bool" and rt == "bool"))
         {
-            return val("(" + asKind(l, kindOf(lt), ERROR_AS_PLUS, e.line) + " " + op + " " + asKind(r, kindOf(rt), ERROR_AS_PLUS, e.line) +
+            return cxx("(" + asKind(l, kindOf(lt), ERROR_AS_PLUS, e.line) + " " + op + " " + asKind(r, kindOf(rt), ERROR_AS_PLUS, e.line) +
                     ")", "bool")
         }
         if (numbers)
@@ -544,7 +544,7 @@ fun binaryOf(e, l, r)
             {
                 f = "pg::aot::neF("
             }
-            return val(f + asKind(l, "float", ERROR_AS_PLUS, e.line) + ", " + asKind(r, "float", ERROR_AS_PLUS, e.line) + ")", "bool")
+            return cxx(f + asKind(l, "float", ERROR_AS_PLUS, e.line) + ", " + asKind(r, "float", ERROR_AS_PLUS, e.line) + ")", "bool")
         }
         var test = "pg::aot::equalV(vm, " + boxed(l) + ", " + boxed(r) + ")"
         // Against a string literal: a short one compares as bits, made once by the C++ compiler
@@ -560,20 +560,20 @@ fun binaryOf(e, l, r)
         {
             test = "(not " + test + ")"
         }
-        return val(test, "bool")
+        return cxx(test, "bool")
     }
 
     // Orderings
     var name = orderOp(op)
     if (ints)
     {
-        return val("(" + asKind(l, "int", name, e.line) + " " + op + " " + asKind(r, "int", name, e.line) + ")", "bool")
+        return cxx("(" + asKind(l, "int", name, e.line) + " " + op + " " + asKind(r, "int", name, e.line) + ")", "bool")
     }
     if (numbers)
     {
-        return val("(" + asKind(l, "float", name, e.line) + " " + op + " " + asKind(r, "float", name, e.line) + ")", "bool")
+        return cxx("(" + asKind(l, "float", name, e.line) + " " + op + " " + asKind(r, "float", name, e.line) + ")", "bool")
     }
-    return val("pg::aot::compareV(vm, " + boxed(l) + ", " + boxed(r) + ", pg::aot::Op::" + name + ")", "bool")
+    return cxx("pg::aot::compareV(vm, " + boxed(l) + ", " + boxed(r) + ", pg::aot::Op::" + name + ")", "bool")
 }
 
 fun logic(e)
@@ -586,9 +586,9 @@ fun logic(e)
     {
         if (e.op == "and")
         {
-            return val("(" + l.code + " and " + r.code + ")", "bool")
+            return cxx("(" + l.code + " and " + r.code + ")", "bool")
         }
-        return val("(" + l.code + " or " + r.code + ")", "bool")
+        return cxx("(" + l.code + " or " + r.code + ")", "bool")
     }
 
     // The value chosen, the left one evaluated once
@@ -597,9 +597,9 @@ fun logic(e)
     {
         keep = "pg::aot::truthy(vm, a.get())"
     }
-    var chosen = val("([&]() -> pg::aot::Ref { pg::aot::Ref a = " + asKind(l, "ref", ERROR_AS_PLUS, e.line) + "; if (" + keep +
-            ") return a; return " + asKind(r, "ref", ERROR_AS_PLUS, e.line) + "; }())", "ref")
-    return val(asKind(chosen, t, ERROR_AS_PLUS, e.line), t)
+    var chosen = cxx("([&]() -> pg::aot::Ref { pg::aot::Ref a = " + asKind(l, "owned", ERROR_AS_PLUS, e.line) + "; if (" + keep +
+            ") return a; return " + asKind(r, "owned", ERROR_AS_PLUS, e.line) + "; }())", "owned")
+    return cxx(asKind(chosen, t, ERROR_AS_PLUS, e.line), t)
 }
 
 fun unary(e)
@@ -609,17 +609,17 @@ fun unary(e)
 
     if (e.op == "!")
     {
-        return val("(not " + asKind(operand, "bool", ERROR_AS_PLUS, e.line) + ")", "bool")
+        return cxx("(not " + asKind(operand, "bool", ERROR_AS_PLUS, e.line) + ")", "bool")
     }
     if (t == "int")
     {
-        return val("pg::aot::negI(" + asKind(operand, "int", "Sub", e.line) + ")", "int")
+        return cxx("pg::aot::negI(" + asKind(operand, "int", "Sub", e.line) + ")", "int")
     }
     if (t == "float")
     {
-        return val("(-" + asKind(operand, "float", "Sub", e.line) + ")", "float")
+        return cxx("(-" + asKind(operand, "float", "Sub", e.line) + ")", "float")
     }
-    return val("pg::aot::Ref::owned(vm, vm->negateValue(" + boxed(operand) + "))", "ref")
+    return cxx("pg::aot::Ref::owned(vm, vm->negateValue(" + boxed(operand) + "))", "owned")
 }
 
 fun increment(e)
@@ -627,7 +627,7 @@ fun increment(e)
     if (typeOf(e.key) != "string")
     {
         problem(e.line, "++ or -- on a global is not written yet")
-        return val("0", "int")
+        return cxx("0", "int")
     }
     var name = localName(e.key)
     var kind = kindOf(localType(e.key))
@@ -643,17 +643,17 @@ fun increment(e)
     if (kind != "int" and kind != "float")
     {
         problem(e.line, "++ or -- on a " + localType(e.key))
-        return val("0", "int")
+        return cxx("0", "int")
     }
     if (e.post)
     {
-        return val("pg::aot::postStep(" + name + ", " + step + ")", kind)
+        return cxx("pg::aot::postStep(" + name + ", " + step + ")", kind)
     }
     if (kind == "int")
     {
-        return val("(" + name + " = pg::aot::addI(" + name + ", " + step + "))", "int")
+        return cxx("(" + name + " = pg::aot::addI(" + name + ", " + step + "))", "int")
     }
-    return val("(" + name + " = " + name + " + " + step + ")", "float")
+    return cxx("(" + name + " = " + name + " + " + step + ")", "float")
 }
 
 // The math natives as their C++ bodies compute them (mathmodule.h): each the C++ function of its float arguments
@@ -671,19 +671,19 @@ fun inlineNative(e, args)
         {
             push(floats, asKind(a, "float", ERROR_AS_PLUS, e.line))
         }
-        return val(math + "(" + join(floats, ", ") + ")", "float")
+        return cxx(math + "(" + join(floats, ", ") + ")", "float")
     }
     if (name == "abs" and args[0].kind == "int")
     {
-        return val("pg::checkedInt(std::abs(" + args[0].code + "))", "int")
+        return cxx("pg::checkedInt(std::abs(" + args[0].code + "))", "int")
     }
     if (name == "abs" and args[0].kind == "float")
     {
-        return val("std::fabs(" + args[0].code + ")", "float")
+        return cxx("std::fabs(" + args[0].code + ")", "float")
     }
     if (name == "len" and e.args[0].t == "string")
     {
-        return val("pg::aot::stringLength(vm, " + boxed(args[0]) + ")", "int")
+        return cxx("pg::aot::stringLength(vm, " + boxed(args[0]) + ")", "int")
     }
     return none
 }
@@ -719,14 +719,14 @@ fun callOf(e, args)
         if (callee == none)
         {
             problem(e.line, "a call of a function not written: " + e.fn)
-            return val("{}", t)
+            return cxx("{}", t)
         }
         var given = []
         var i = 0
         for (var p : callee.params)
         {
             var kind = kindOf(p["type"])
-            if (kind == "ref" and typeOf(p.spec) == "string" and e.args[i].t != p.spec)
+            if (kind == "owned" and typeOf(p.spec) == "string" and e.args[i].t != p.spec)
             {
                 problem(e.line, "an argument of type " + e.args[i].t + " for '" + p.key + ": " + p.spec +
                         "' (a conversion in place is not written yet)")
@@ -739,7 +739,7 @@ fun callOf(e, args)
         {
             push(callArgs, g)
         }
-        return val(functionName(e.fn) + "(" + join(callArgs, ", ") + ")", kindOf(callee.returns))
+        return cxx(functionName(e.fn) + "(" + join(callArgs, ", ") + ")", kindOf(callee.returns))
     }
 
     if (e.to == "native")
@@ -747,7 +747,7 @@ fun callOf(e, args)
         var inlined = inlineNative(e, args)
         if (inlined != none)
         {
-            return val(asKind(inlined, t, ERROR_AS_PLUS, e.line), t)
+            return cxx(asKind(inlined, t, ERROR_AS_PLUS, e.line), t)
         }
         var boxedArgs = []
         for (var a : args)
@@ -755,20 +755,20 @@ fun callOf(e, args)
             push(boxedArgs, boxed(a))
         }
         var code = "pg::aot::callNative(vm, \"" + e["native"] + "\", {" + join(boxedArgs, ", ")
-        var result = val(code + "})", "ref")
+        var result = cxx(code + "})", "owned")
         if (t == "none")
         {
-            return val(result.code, "ref")
+            return cxx(result.code, "owned")
         }
-        return val(asKind(result, t, ERROR_AS_PLUS, e.line), t)
+        return cxx(asKind(result, t, ERROR_AS_PLUS, e.line), t)
     }
 
     var listed = listCall(e, args)
-    if (t == "none" or t == "ref")
+    if (t == "none" or t == "owned")
     {
         return listed
     }
-    return val(asKind(listed, t, ERROR_AS_PLUS, e.line), t)
+    return cxx(asKind(listed, t, ERROR_AS_PLUS, e.line), t)
 }
 
 fun expression(e)
@@ -778,43 +778,43 @@ fun expression(e)
 
     if (c == "Int")
     {
-        return val("int64_t{" + toString(e.v) + "}", "int")
+        return cxx("int64_t{" + toString(e.v) + "}", "int")
     }
     if (c == "Float")
     {
-        return val("pg::aot::f64(0x" + e.bits + "ull)", "float")
+        return cxx("pg::aot::f64(0x" + e.bits + "ull)", "float")
     }
     if (c == "Bool")
     {
         if (e.v)
         {
-            return val("true", "bool")
+            return cxx("true", "bool")
         }
-        return val("false", "bool")
+        return cxx("false", "bool")
     }
     if (c == "String")
     {
-        return val("pg::aot::makeString(vm, \"" + e.c + "\", sizeof(\"" + e.c + "\") - 1)", "ref")
+        return cxx("pg::aot::makeString(vm, \"" + e.c + "\", sizeof(\"" + e.c + "\") - 1)", "owned")
     }
     if (c == "None")
     {
-        return val("pg::aot::Ref()", "ref")
+        return cxx("pg::aot::Ref()", "owned")
     }
     if (c == "Local")
     {
-        var held = val(localName(e.key), kindOf(localType(e.key)))
+        var held = cxx(localName(e.key), kindOf(localType(e.key)))
         // A local narrowed where it is read (`x != none`): unboxed there
-        if (held.kind == t or t == "ref")
+        if (held.kind == t or t == "owned")
         {
             return held
         }
-        return val(asKind(held, t, ERROR_AS_PLUS, e.line), t)
+        return cxx(asKind(held, t, ERROR_AS_PLUS, e.line), t)
     }
     if (c == "Assign")
     {
         var kind = kindOf(localType(e.key))
         var value = expression(e.value)
-        return val("(" + localName(e.key) + " = " + asKind(value, kind, ERROR_AS_PLUS, e.line) + ")", kind)
+        return cxx("(" + localName(e.key) + " = " + asKind(value, kind, ERROR_AS_PLUS, e.line) + ")", kind)
     }
     if (c == "Binary")
     {
@@ -859,15 +859,15 @@ fun expression(e)
     if (c == "Global")
     {
         // Read once where the function starts (globalsOf)
-        var read = val("g_" + e.name, "val")
-        if (t == "ref")
+        var read = cxx("g_" + e.name, "borrowed")
+        if (t == "owned")
         {
             return read
         }
-        return val(asKind(read, t, ERROR_AS_PLUS, e.line), t)
+        return cxx(asKind(read, t, ERROR_AS_PLUS, e.line), t)
     }
     problem(e.line, "a " + c + " is not written yet")
-    return val("{}", t)
+    return cxx("{}", t)
 }
 
 // ---- Lists
@@ -887,14 +887,14 @@ fun listLiteral(e)
             push(cells, boxed(expression(item.key)))
             push(cells, boxed(expression(item.value)))
         }
-        return val("pg::aot::newTable(vm, {" + join(cells, ", ") + "})", "ref")
+        return cxx("pg::aot::newTable(vm, {" + join(cells, ", ") + "})", "owned")
     }
     var cells = []
     for (var item : e.items)
     {
         push(cells, boxed(expression(item.value)))
     }
-    return val("pg::aot::newList(vm, {" + join(cells, ", ") + "})", "ref")
+    return cxx("pg::aot::newList(vm, {" + join(cells, ", ") + "})", "owned")
 }
 
 fun isTable(t)
@@ -908,18 +908,18 @@ fun indexRead(e)
     if (not isTable(e.obj.t) and not isList(e.obj.t) and not isString)
     {
         problem(e.line, "an index read of a " + e.obj.t + " is not written yet")
-        return val("{}", "val")
+        return cxx("{}", "borrowed")
     }
     var s = sequenced([e.obj, e.idx], [expression(e.obj), expression(e.idx)])
     if (isString)
     {
-        return wrapped(s, val("pg::aot::charAt(vm, " + boxed(s.vals[0]) + ", " + asKind(s.vals[1], "int", "Add", e.line) + ")", "val"))
+        return wrapped(s, cxx("pg::aot::charAt(vm, " + boxed(s.vals[0]) + ", " + asKind(s.vals[1], "int", ERROR_AS_PLUS, e.line) + ")", "borrowed"))
     }
     if (isTable(e.obj.t))
     {
-        return wrapped(s, val("pg::aot::tableGet(vm, " + boxed(s.vals[0]) + ", " + boxed(s.vals[1]) + ")", "val"))
+        return wrapped(s, cxx("pg::aot::tableGet(vm, " + boxed(s.vals[0]) + ", " + boxed(s.vals[1]) + ")", "borrowed"))
     }
-    return wrapped(s, val("pg::aot::elem(vm, " + boxed(s.vals[0]) + ", " + asKind(s.vals[1], "int", ERROR_AS_PLUS, e.line) + ")", "val"))
+    return wrapped(s, cxx("pg::aot::elem(vm, " + boxed(s.vals[0]) + ", " + asKind(s.vals[1], "int", ERROR_AS_PLUS, e.line) + ")", "borrowed"))
 }
 
 // What can be evaluated twice: a compound write reads its target in its value too
@@ -934,12 +934,12 @@ fun indexWrite(e)
     if (not isList(e.obj.t) and not isTable(e.obj.t))
     {
         problem(e.line, "an index write into a " + e.obj.t + " is not written yet")
-        return val("{}", "val")
+        return cxx("{}", "borrowed")
     }
     if (e.compound and (not isPure(e.obj) or not isPure(e.idx)))
     {
         problem(e.line, "a compound write into an element whose list or index is not a local or a literal")
-        return val("{}", "val")
+        return cxx("{}", "borrowed")
     }
     var s = sequenced([e.obj, e.idx, e.value], [expression(e.obj), expression(e.idx), expression(e.value)])
     if (isTable(e.obj.t))
@@ -949,10 +949,10 @@ fun indexWrite(e)
         var stored = s.vals[2]
         if (e.postfix)
         {
-            return wrapped(s, val("([&]() -> pg::Value { const pg::Value old = pg::aot::tableGet(vm, " + table + ", " + key +
-                    "); pg::aot::tableSet(vm, " + table + ", " + key + ", " + boxed(stored) + "); return old; }())", "val"))
+            return wrapped(s, cxx("([&]() -> pg::Value { const pg::Value old = pg::aot::tableGet(vm, " + table + ", " + key +
+                    "); pg::aot::tableSet(vm, " + table + ", " + key + ", " + boxed(stored) + "); return old; }())", "borrowed"))
         }
-        return wrapped(s, val("pg::aot::tableSet(vm, " + table + ", " + key + ", " + boxed(stored) + ")", "val"))
+        return wrapped(s, cxx("pg::aot::tableSet(vm, " + table + ", " + key + ", " + boxed(stored) + ")", "borrowed"))
     }
     var list = boxed(s.vals[0])
     var index = asKind(s.vals[1], "int", ERROR_AS_PLUS, e.line)
@@ -961,10 +961,10 @@ fun indexWrite(e)
     if (e.postfix)
     {
         // xs[i]++ gives the element read before the write
-        return wrapped(s, val("([&]() -> pg::Value { const pg::Value old = pg::aot::elem(vm, " + list + ", " + index +
-                "); pg::aot::setIndexed(vm, " + list + ", " + index + ", " + boxed(value) + "); return old; }())", "val"))
+        return wrapped(s, cxx("([&]() -> pg::Value { const pg::Value old = pg::aot::elem(vm, " + list + ", " + index +
+                "); pg::aot::setIndexed(vm, " + list + ", " + index + ", " + boxed(value) + "); return old; }())", "borrowed"))
     }
-    return wrapped(s, val("pg::aot::setIndexed(vm, " + list + ", " + index + ", " + boxed(value) + ")", "val"))
+    return wrapped(s, cxx("pg::aot::setIndexed(vm, " + list + ", " + index + ", " + boxed(value) + ")", "borrowed"))
 }
 
 fun fieldRead(e)
@@ -972,11 +972,11 @@ fun fieldRead(e)
     if (not isTable(e.obj.t))
     {
         problem(e.line, "a field of a " + e.obj.t + " is not written yet")
-        return val("{}", "val")
+        return cxx("{}", "borrowed")
     }
     var t = kindOf(e.t)
     var table = boxed(expression(e.obj))
-    return val(asKind(val("pg::aot::fieldGet(vm, " + table + ", \"" + e.name + "\")", "val"), t, ERROR_AS_PLUS, e.line), t)
+    return cxx(asKind(cxx("pg::aot::fieldGet(vm, " + table + ", \"" + e.name + "\")", "borrowed"), t, ERROR_AS_PLUS, e.line), t)
 }
 
 fun fieldWrite(e)
@@ -984,17 +984,17 @@ fun fieldWrite(e)
     if (not isTable(e.obj.t))
     {
         problem(e.line, "a field of a " + e.obj.t + " is not written yet")
-        return val("{}", "val")
+        return cxx("{}", "borrowed")
     }
     var s = sequenced([e.obj, e.value], [expression(e.obj), expression(e.value)])
     var table = boxed(s.vals[0])
     var stored = s.vals[1]
     if (e.postfix)
     {
-        return wrapped(s, val("([&]() -> pg::Value { const pg::Value old = pg::aot::fieldGet(vm, " + table + ", \"" + e.name +
-                "\"); pg::aot::fieldSet(vm, " + table + ", \"" + e.name + "\", " + boxed(stored) + "); return old; }())", "val"))
+        return wrapped(s, cxx("([&]() -> pg::Value { const pg::Value old = pg::aot::fieldGet(vm, " + table + ", \"" + e.name +
+                "\"); pg::aot::fieldSet(vm, " + table + ", \"" + e.name + "\", " + boxed(stored) + "); return old; }())", "borrowed"))
     }
-    return wrapped(s, val("pg::aot::fieldSet(vm, " + table + ", \"" + e.name + "\", " + boxed(stored) + ")", "val"))
+    return wrapped(s, cxx("pg::aot::fieldSet(vm, " + table + ", \"" + e.name + "\", " + boxed(stored) + ")", "borrowed"))
 }
 
 fun listCall(e, args)
@@ -1003,11 +1003,11 @@ fun listCall(e, args)
     var list = boxed(args[0])
     if (name == "len")
     {
-        return val("pg::aot::length(vm, " + list + ")", "int")
+        return cxx("pg::aot::length(vm, " + list + ")", "int")
     }
     if (name == "push")
     {
-        return val("pg::aot::pushed(vm, " + list + ", " + boxed(args[1]) + ")", "val")
+        return cxx("pg::aot::pushed(vm, " + list + ", " + boxed(args[1]) + ")", "borrowed")
     }
     // pop, insert, removeAt: the VM's own list natives
     var cells = [list]
@@ -1017,7 +1017,7 @@ fun listCall(e, args)
         push(cells, boxed(args[i]))
         i++
     }
-    return val("pg::aot::callNative(vm, \"" + e["native"] + "\", {" + join(cells, ", ") + "})", "ref")
+    return cxx("pg::aot::callNative(vm, \"" + e["native"] + "\", {" + join(cells, ", ") + "})", "owned")
 }
 
 // ---- Statements
@@ -1141,7 +1141,7 @@ fun varStatement(s, depth, out)
     if (s.value == none)
     {
         // a var without a value is the int 0, converted by its specifier
-        init = asKind(val("int64_t{0}", "int"), kind, ERROR_AS_PLUS, s.line)
+        init = asKind(cxx("int64_t{0}", "int"), kind, ERROR_AS_PLUS, s.line)
     }
     else
     {
@@ -1150,7 +1150,7 @@ fun varStatement(s, depth, out)
     push(out, pad + cxxType(kind) + " " + localName(s.key) + " = " + init + ";")
     // A list or table specifier converts in place where it is declared
     var listOrTableSpec = typeOf(s.spec) == "string" and (startsWith(s.spec, "[") or startsWith(s.spec, "{"))
-    if (kind == "ref" and listOrTableSpec and s.value != none and s.value.t != s.spec)
+    if (kind == "owned" and listOrTableSpec and s.value != none and s.value.t != s.spec)
     {
         push(out, pad + "{ pg::Value converted = " + localName(s.key) + ".get(); pg::aot::convertArg(vm, converted, *" + typeName(s.spec) +
                 "); }")
@@ -1208,7 +1208,7 @@ fun returnStatement(s, depth, out)
         }
         else
         {
-            push(out, pad + "return " + asKind(val("pg::aot::Ref()", "ref"), kind, ERROR_AS_PLUS, s.line) + ";")
+            push(out, pad + "return " + asKind(cxx("pg::aot::Ref()", "owned"), kind, ERROR_AS_PLUS, s.line) + ";")
         }
         return none
     }
@@ -1249,7 +1249,7 @@ fun forIn(s, depth, out)
     }
     else
     {
-        push(out, inner + "const pg::aot::Ref walked" + n + " = " + asKind(expression(s.iter), "ref", ERROR_AS_PLUS, s.line) + ";")
+        push(out, inner + "const pg::aot::Ref walked" + n + " = " + asKind(expression(s.iter), "owned", ERROR_AS_PLUS, s.line) + ";")
         list = "walked" + n + ".get()"
     }
 
@@ -1289,7 +1289,7 @@ fun forIn(s, depth, out)
     {
         element = "pg::aot::boolOf(vm, " + read + ")"
     }
-    if (kind == "ref")
+    if (kind == "owned")
     {
         element = "pg::aot::Ref(vm, " + read + ")"
     }
@@ -1341,7 +1341,7 @@ fun signature(f)
     {
         var kind = kindOf(p["type"])
         var declared = cxxType(kind) + " " + localName(p.key)
-        if (kind == "ref" and not assigns(f.body, p.key))
+        if (kind == "owned" and not assigns(f.body, p.key))
         {
             declared = "const pg::aot::Ref& " + localName(p.key)
         }
@@ -1422,7 +1422,7 @@ fun defineFunction(f, out)
     }
     // Falling off the end gives none: what a typed return makes of it
     var kind = kindOf(f.returns)
-    if (kind == "ref")
+    if (kind == "owned")
     {
         push(out, "        return pg::aot::Ref();")
     }
@@ -1520,7 +1520,7 @@ fun entryArguments(entry)
         {
             listed = listed + ", pg::AS_BOOL(" + arg + ")"
         }
-        if (kind == "ref")
+        if (kind == "owned")
         {
             listed = listed + ", pg::aot::Ref(vm, " + arg + ")"
         }
@@ -1549,7 +1549,7 @@ fun entryResult(kind, call, out)
     {
         push(out, "            return pg::makeBoolValue(" + call + ");")
     }
-    if (kind == "ref")
+    if (kind == "owned")
     {
         push(out, "            const pg::aot::Ref result = " + call + ";")
         push(out, "            return vm->retainValue(result.get());")
