@@ -17,6 +17,10 @@
  * in BodyIR::closures with what it captures. An outer local a closure assigns is unknown in the
  * outer body once the closure is made: a call of it may change the local at any time.
  *
+ * A read `t[i]` in the body of `for (var i = 0; i < len(t); i++)` that assigns neither i nor t is marked
+ * with that loop (Node::inRangeOf, BodyIR::countedLoops): it reads an entry t holds unless the loop changes
+ * t's length, which only the program's writes say.
+ *
  * A table made by a literal of the body is followed field by field while it is only read and
  * written with constant keys: a field read after a write is the value written. Any other use
  * (handed to a call, stored, returned, joined) and any loop entered end that for the rest of the
@@ -74,6 +78,22 @@ namespace pg
                 // A call of a value that is no field (`g(a)`, g a local): the value called, its last operand.
                 // NoValue for any other node, and for `x.m(a)`, whose receiver is its last operand
                 ValueId callee = NoValue;
+
+                // A read `t[i]` in the body of a counted loop over t (BodyIR::countedLoops): t, its base, and the
+                // loop, its index there plus one. The read is of an entry t holds unless the loop changes t's
+                // length, which only the whole program says (ProgramEffects::inRange). NoValue and 0 for any other
+                ValueId inRangeOf = NoValue;
+                uint32_t loopId = 0;
+            };
+
+            // A loop `for (var i = 0; i < len(t); i++)` of a body whose body reads `t[i]`, i and t never assigned in
+            // it: the nodes and the stores made in it (its condition, body and increment), as ranges of ids
+            struct CountedLoop
+            {
+                ValueId firstNode = 0;
+                ValueId endNode = 0;
+                size_t firstStore = 0;
+                size_t endStore = 0;
             };
 
             // An outer local a closure reads or assigns, and what the outer body gives it: the join of every
@@ -123,6 +143,7 @@ namespace pg
                 std::vector<std::shared_ptr<const TypeSpec>> paramTypes;
                 std::string thisClass;                                   // a method's: the class of `this` (parameter 0); "" when not known
                 std::vector<MadeClosure> closures;                       // the closures it makes, each its site once
+                std::vector<CountedLoop> countedLoops;                   // by Node::loopId less one
                 bool unknown = false;                                    // a class, `this` outside a method or a dprint inside
                 // What code not followed may reach besides what a call hands it: what a dprint prints, and what a
                 // local a closure assigns may hold (in the body that makes the closure, every value it is given there;

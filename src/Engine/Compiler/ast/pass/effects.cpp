@@ -2255,9 +2255,15 @@ namespace pg
                 return any;
             };
 
+            // A read of an entry in range: its none is that of an absent entry, the entry's own is in its slot
+            const bool entry = inRange(body, v);
+
             for (auto l : at)
             {
                 const RootKind kind = locs.rootKind(l);
+
+                if (kind == RootKind::None and entry)
+                    continue;
 
                 if (kind == RootKind::None)
                     bits |= HeldNone;
@@ -2308,6 +2314,80 @@ namespace pg
             out.mayBeNone = (bits & (HeldNone | HeldAnything)) != 0 or blind;
             out.surelyInstance = surely and bits == 0 and not blind;
             return out;
+        }
+
+        bool ProgramEffects::inRange(const BodyIR& body, ValueId v) const
+        {
+            const Summary* summary = summaryOfBody(body);
+
+            if (not summary or v >= body.nodes.size())
+                return false;
+
+            const Node& read = body.nodes[v];
+
+            if (read.op != Op::Field or read.inRangeOf == NoValue or read.loopId == 0 or read.loopId > summary->countedLoopWrites.size() or
+                read.inRangeOf >= summary->valueLocs.size())
+                return false;
+
+            // A site of a list made by a literal: a native's may be a table, whose int keys need not run from 0
+            auto list = [this](LocId site) { return locs.siteKind(site) == SiteKind::List; };
+
+            // The objects t may be, each a list of the program. A none or a plain value has no entry to read: len
+            // of it raises, or it is a string, whose reads are never none
+            ObjectSet lists;
+
+            for (auto l : summary->valueLocs[read.inRangeOf])
+            {
+                if (locs.isValueOnly(l))
+                    continue;
+
+                // A parameter is not known, nor what code not followed gave
+                if (locs.rootKind(locs.rootOf(l)) == RootKind::Param or locs.rootKind(l) == RootKind::Unknown)
+                    return false;
+
+                for (auto o : objectsAt(l))
+                {
+                    if (locs.rootKind(o) == RootKind::Unknown or isInput(o))
+                        return false;
+
+                    if (locs.rootKind(o) == RootKind::Site and locs.depth(o) == 0)
+                    {
+                        if (not list(o))
+                            return false;
+                    }
+                    else
+                    {
+                        // An object named by where it is stored: the sites it stands for. A global's own value has none
+                        auto named = heap.sitesNamed.find(o);
+
+                        if (named == heap.sitesNamed.end() or not std::all_of(named->second.begin(), named->second.end(), list))
+                            return false;
+                    }
+
+                    lists.insert(o);
+                }
+            }
+
+            if (lists.empty())
+                return false;
+
+            const bool escaped = std::any_of(lists.begin(), lists.end(), [this](LocId o) { return escapedObject(o); });
+
+            for (auto w : summary->countedLoopWrites[read.loopId - 1])
+            {
+                // A parameter of the body may be one of the lists, made by an earlier call of it
+                if (locs.rootKind(locs.rootOf(w)) == RootKind::Param)
+                    return false;
+
+                for (auto o : objectsOf(w))
+                {
+                    // Code not followed may change the length of what escaped
+                    if (lists.count(o) or (locs.rootKind(o) == RootKind::Unknown and escaped))
+                        return false;
+                }
+            }
+
+            return true;
         }
 
         std::vector<std::string> ProgramEffects::regionsOf(const std::string& global) const

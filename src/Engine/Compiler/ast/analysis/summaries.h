@@ -108,6 +108,10 @@ namespace pg
                 // What each value of the body may be, by ValueId: the evaluation's points-to sets. Not in the digest
                 std::vector<std::vector<LocId>> valueLocs;
 
+                // By counted loop of the body (BodyIR::countedLoops): the locations written while it runs, by its
+                // nodes and stores and by what the body writes as a whole (`?`). Sorted, unique. Not in the digest
+                std::vector<std::vector<LocId>> countedLoopWrites;
+
                 // A text of the whole summary, the same from one compile to the next
                 std::string digest(const Locations& locs) const;
             };

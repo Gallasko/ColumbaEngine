@@ -202,6 +202,60 @@ namespace pg
                     ValueId phi;
                 };
 
+                // A counted loop whose body is being built: a read of `list` at `counter` in it is one of its entries
+                struct OpenRange
+                {
+                    ValueId list;     // t
+                    ValueId counter;  // i: its phi at the loop's header
+                    uint32_t loopId;  // Node::loopId
+                };
+
+                bool isIntAtom(const ExprPtr& e, int value)
+                {
+                    if (not e or e->kind() != AstKind::Atom)
+                        return false;
+
+                    const auto& v = std::static_pointer_cast<Atom>(e)->value;
+                    return v.type == UnionType::INT and v.get<int>() == value;
+                }
+
+                // `i++`, `++i` or `i += 1`
+                bool countsUp(const ExprPtr& e, const std::string& i)
+                {
+                    if (not e)
+                        return false;
+
+                    switch (e->kind())
+                    {
+                        case AstKind::PostFixExpression:
+                        {
+                            auto p = std::static_pointer_cast<PostFixExpression>(e);
+                            return p->op.type == TokenType::INCREMENT and p->name.text == i;
+                        }
+
+                        case AstKind::PreFixExpression:
+                        {
+                            auto p = std::static_pointer_cast<PreFixExpression>(e);
+                            return p->op.type == TokenType::INCREMENT and p->name.text == i;
+                        }
+
+                        case AstKind::Assign:
+                        {
+                            auto a = std::static_pointer_cast<Assign>(e);
+
+                            if (a->name.text != i or not a->expr or a->expr->kind() != AstKind::BinaryExpression)
+                                return false;
+
+                            auto b = std::static_pointer_cast<BinaryExpression>(a->expr);
+                            return b->op.type == TokenType::PLUS and b->leftExpr and b->leftExpr->kind() == AstKind::Var and
+                                   std::static_pointer_cast<Var>(b->leftExpr)->name.text == i and isIntAtom(b->rightExpr, 1);
+                        }
+
+                        default:
+                            return false;
+                    }
+                }
+
                 // Whether a body takes `this` as its first parameter (a method) or only its own
                 enum class Receiver { None, This };
 
@@ -342,6 +396,9 @@ namespace pg
                     BodyIR ir;
                     Env env;
                     std::vector<Loop> loops;
+
+                    // The counted loops whose body is being built, innermost last
+                    std::vector<OpenRange> ranges;
 
                     // The tables no longer tracked field by field
                     std::set<ValueId> escaped;
@@ -776,11 +833,15 @@ namespace pg
                     }
 
                     // A loop: phis at its header for the locals it assigns, fed by the end of the body and
-                    // each continue; after it, its exit and each break joined
-                    void loop(const ExprPtr& condition, const StatementPtr& body, const ExprPtr& increment)
+                    // each continue; after it, its exit and each break joined. `counted`: the for statement it
+                    // is, whose reads `t[i]` may be marked (countedLoop)
+                    void loop(const ExprPtr& condition, const StatementPtr& body, const ExprPtr& increment, const ForStatement* counted = nullptr)
                     {
                         // A table tracked until now may be written by a later turn before an earlier read
                         untrackAll();
+
+                        const auto firstNode = static_cast<ValueId>(ir.nodes.size());
+                        const size_t firstStore = ir.stores.size();
 
                         std::set<std::string> assigned;
                         assignedIn(condition, assigned);
@@ -793,12 +854,20 @@ namespace pg
                         if (condition)
                             expr(condition);
 
+                        const std::optional<OpenRange> range = counted ? countedLoop(*counted, headers) : std::nullopt;
+
+                        if (range)
+                            ranges.push_back(*range);
+
                         Env exit = env;
 
                         loops.push_back(Loop{depth, {}, {}});
                         stmt(body);
                         Loop done = std::move(loops.back());
                         loops.pop_back();
+
+                        if (range)
+                            ranges.pop_back();
 
                         std::vector<Env> back;
 
@@ -825,6 +894,16 @@ namespace pg
                         {
                             if (closureAssigned.count(h.name))
                                 ir.nodes[h.phi].in.push_back(make(Op::Unknown, {}, nullptr));
+                        }
+
+                        // What the loop made, its increment included: a write among them may change t's length
+                        if (range)
+                        {
+                            CountedLoop& made = ir.countedLoops[range->loopId - 1];
+                            made.firstNode = firstNode;
+                            made.endNode = static_cast<ValueId>(ir.nodes.size());
+                            made.firstStore = firstStore;
+                            made.endStore = ir.stores.size();
                         }
 
                         std::vector<Env> outs{exit};
@@ -883,6 +962,89 @@ namespace pg
 
                                 escape(it->second);
                                 ir.nodes[h.phi].in.push_back(it->second);
+                            }
+                        }
+                    }
+
+                    // What an expression was built to, NoValue when it was not built
+                    ValueId builtTo(const ExprPtr& e) const
+                    {
+                        auto it = e ? ir.valueOf.find(e.get()) : ir.valueOf.end();
+                        return it == ir.valueOf.end() ? NoValue : it->second;
+                    }
+
+                    // `for (var i = 0; i < B; i++)`, its condition built: B `len(t)` or a local given it before the loop,
+                    // the increment `i++`, `++i` or `i += 1`, i assigned nowhere else in the loop and t not at all.
+                    // In its body, i is then an index of t, as long as nothing changes t's length: which the body
+                    // may do is only known once the program is evaluated. The loop gets its CountedLoop; nullopt
+                    // for any other loop
+                    std::optional<OpenRange> countedLoop(const ForStatement& f, const std::vector<HeaderPhi>& headers)
+                    {
+                        if (not f.initializer or f.initializer->kind() != AstKind::VariableStatement)
+                            return std::nullopt;
+
+                        auto init = std::static_pointer_cast<VariableStatement>(f.initializer);
+                        const std::string& i = init->name.text;
+
+                        if (not isIntAtom(init->expr, 0) or not countsUp(f.increment, i))
+                            return std::nullopt;
+
+                        std::set<std::string> assigned;
+                        assignedIn(f.condition, assigned);
+                        assignedIn(f.body, assigned);
+
+                        if (assigned.count(i))
+                            return std::nullopt;
+
+                        // The counter: its header phi, first given the 0
+                        auto counter = std::find_if(headers.begin(), headers.end(), [&](const HeaderPhi& h) { return h.name == i; });
+
+                        if (counter == headers.end() or ir.nodes[counter->phi].in.empty() or ir.nodes[counter->phi].in[0] != builtTo(init->expr))
+                            return std::nullopt;
+
+                        if (not f.condition or f.condition->kind() != AstKind::BinaryExpression)
+                            return std::nullopt;
+
+                        auto c = std::static_pointer_cast<BinaryExpression>(f.condition);
+
+                        if (c->op.type != TokenType::INF or builtTo(c->leftExpr) != counter->phi)
+                            return std::nullopt;
+
+                        // A local given `len(t)` is that call's node
+                        const ValueId bound = builtTo(c->rightExpr);
+
+                        if (bound == NoValue)
+                            return std::nullopt;
+
+                        const Node& measured = ir.nodes[bound];
+
+                        if (measured.op != Op::Native or (measured.name != "len" and measured.name != "__len") or measured.in.size() != 1)
+                            return std::nullopt;
+
+                        const ValueId t = measured.in[0];
+
+                        // Assigned in the loop, t is a header phi
+                        if (std::any_of(headers.begin(), headers.end(), [&](const HeaderPhi& h) { return h.phi == t; }))
+                            return std::nullopt;
+
+                        ir.countedLoops.emplace_back();
+                        return OpenRange{t, counter->phi, static_cast<uint32_t>(ir.countedLoops.size())};
+                    }
+
+                    // A read `t[i]` in the body of a counted loop over t, i its counter: marked with t and the loop
+                    void markInRange(ValueId read, ValueId base, ValueId index)
+                    {
+                        // A new read only: a field tracked is the value written
+                        if (read + 1 != ir.nodes.size() or ir.nodes[read].op != Op::Field)
+                            return;
+
+                        for (auto r = ranges.rbegin(); r != ranges.rend(); ++r)
+                        {
+                            if (r->list == base and r->counter == index)
+                            {
+                                ir.nodes[read].inRangeOf = base;
+                                ir.nodes[read].loopId = r->loopId;
+                                return;
                             }
                         }
                     }
@@ -1216,8 +1378,10 @@ namespace pg
                             {
                                 auto g = std::static_pointer_cast<IndexGet>(e);
                                 const ValueId base = expr(g->object);
-                                const KeyId key = keyOf(expr(g->index));
-                                return readField(base, key, e.get());
+                                const ValueId index = expr(g->index);
+                                const ValueId read = readField(base, keyOf(index), e.get());
+                                markInRange(read, base, index);
+                                return read;
                             }
 
                             case AstKind::Set:
@@ -1356,7 +1520,7 @@ namespace pg
                                 auto f = std::static_pointer_cast<ForStatement>(s);
                                 env.scopes.emplace_back();
                                 stmt(f->initializer);
-                                loop(f->condition, f->body, f->increment);
+                                loop(f->condition, f->body, f->increment, f.get());
                                 env.scopes.pop_back();
                                 return;
                             }

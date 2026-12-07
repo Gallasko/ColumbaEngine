@@ -185,6 +185,7 @@ namespace pg
                         out.reachesAnything = reachesAnything;
 
                         decideWrites(out);
+                        out.countedLoopWrites = countedLoopWrites();
                         out.valueLocs = std::move(pts);
                         return out;
                     }
@@ -200,6 +201,7 @@ namespace pg
                         size_t store = 0;        // Store: its index in the body's stores
                         ValueId call = 0;        // Call: the call node
                         Idempotence callee;      // Call: the callee's, its params not yet put in place
+                        ValueId node = NoValue;  // Of a store, and of what the body writes as a whole: NoValue; else the node that writes
                     };
 
                     Locations& locs;
@@ -764,6 +766,31 @@ namespace pg
                         return out;
                     }
 
+                    // What each counted loop of the body writes while it runs (Summary::countedLoopWrites): the writes
+                    // of its nodes and of its stores, and what the body writes as a whole, which may be anywhere
+                    std::vector<LocSet> countedLoopWrites() const
+                    {
+                        std::vector<LocSet> out(body.countedLoops.size());
+
+                        for (size_t k = 0; k < body.countedLoops.size(); ++k)
+                        {
+                            const CountedLoop& loop = body.countedLoops[k];
+
+                            for (const auto& p : pending)
+                            {
+                                const bool inLoop = p.from == Pending::From::Store ? p.store >= loop.firstStore and p.store < loop.endStore :
+                                                    p.node == NoValue or (p.node >= loop.firstNode and p.node < loop.endNode);
+
+                                if (inLoop)
+                                    out[k].push_back(p.at);
+                            }
+
+                            sortUnique(out[k]);
+                        }
+
+                        return out;
+                    }
+
                     // A write whose idempotence is never decided: the world it writes into is not known
                     void writeNeverIdempotent(LocId at)
                     {
@@ -1085,6 +1112,7 @@ namespace pg
                         for (ValueId v = 0; v < body.nodes.size(); ++v)
                         {
                             const Node& n = body.nodes[v];
+                            const size_t before = pending.size();
 
                             if (n.op == Op::Global)
                                 reads.insert(n.name);
@@ -1127,6 +1155,10 @@ namespace pg
                                     }
                                 }
                             }
+
+                            // The writes this node makes: a counted loop it is in makes them
+                            for (size_t i = before; i < pending.size(); ++i)
+                                pending[i].node = v;
                         }
 
                         // A value only has no field: a store into one writes nothing

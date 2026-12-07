@@ -3,7 +3,9 @@
 #include "Compiler/ast/analysis/locations.h"
 #include "Compiler/ast/analysis/ssa.h"
 #include "Compiler/ast/analysis/summaries.h"
+#include "Compiler/ast/pass/ast_analysis.h"
 #include "Compiler/ast/pass/effects.h"
+#include "Compiler/ast/pass/list_methods.h"
 
 #include "Interpreter/lexer.h"
 #include "Interpreter/parser.h"
@@ -1027,6 +1029,11 @@ namespace pg
                 bool usable = false;
 
                 explicit Analyzed(const std::string& source) : statements(parsed(source))
+                {
+                    usable = effects.analyze({statements}, {}, {}, NativeFacts(nullptr));
+                }
+
+                explicit Analyzed(std::vector<StatementPtr> given) : statements(std::move(given))
                 {
                     usable = effects.analyze({statements}, {}, {}, NativeFacts(nullptr));
                 }
@@ -3004,6 +3011,213 @@ namespace pg
             ASSERT_NE(body, nullptr);
 
             EXPECT_FALSE(p.effects.kindsOf(*body, loopVarValue(loop, *body, "e")).surelyInstance);
+        }
+
+        // ---- the counted-loop range fact -------------------------------------------------------
+
+        namespace
+        {
+            // The value a `var` or a `const` anywhere in a top-level statement is given, by its name
+            ValueId namedVarValue(const StatementPtr& statement, const BodyIR& body, const std::string& name)
+            {
+                ValueId out = NoValue;
+
+                ast::eachStatement(statement, [&](const StatementPtr& s) {
+                    if (out != NoValue or s->kind() != AstKind::VariableStatement)
+                        return;
+
+                    const auto v = std::static_pointer_cast<VariableStatement>(s);
+
+                    if (v->name.text != name)
+                        return;
+
+                    const auto it = body.valueOf.find(v->expr.get());
+
+                    if (it != body.valueOf.end())
+                        out = it->second;
+                });
+
+                if (out == NoValue)
+                    ADD_FAILURE() << "no value for `" << name << "`";
+
+                return out;
+            }
+
+            // The source with `what` replaced by `with`, which must be in it
+            std::string replaced(std::string source, const std::string& what, const std::string& with)
+            {
+                const size_t at = source.find(what);
+
+                if (at == std::string::npos)
+                {
+                    ADD_FAILURE() << "`" << what << "` is not in the source";
+                    return source;
+                }
+
+                return source.replace(at, what.size(), with);
+            }
+
+            // The top-level statements of a source as the analysis is given them: ListMethodsPass runs before it,
+            // `xs.push(x)` is `__push(xs, x)`
+            std::vector<StatementPtr> compiled(const std::string& source)
+            {
+                Lexer lexer;
+                lexer.readFromText(source);
+
+                Parser parser(lexer.getTokens());
+                auto statements = parser.parse();
+
+                EXPECT_FALSE(parser.hasError()) << "test source failed to parse";
+
+                ListMethodsPass methods;
+                methods.runPass(nullptr, statements);
+
+                std::vector<StatementPtr> out;
+
+                for (const auto& s : ast::listOf(statements))
+                {
+                    if (s)
+                        out.push_back(s);
+                }
+
+                return out;
+            }
+
+            // kPairs' top-level loop over the rounds
+            StatementPtr roundsOf(const Analyzed& p)
+            {
+                for (const auto& s : p.statements)
+                {
+                    if (s->kind() == AstKind::ForInStatement)
+                        return s;
+                }
+
+                ADD_FAILURE() << "no loop over the rounds";
+                return p.statements.front();
+            }
+
+            // The kinds of a const of kPairs' loop, the source changed as given
+            ast::ProgramEffects::ObjectKinds pairsKinds(const std::string& source, const std::string& name)
+            {
+                Analyzed p(compiled(source));
+                EXPECT_TRUE(p.usable) << p.effects.refusal();
+
+                const StatementPtr loop = roundsOf(p);
+                const BodyIR* body = p.usable ? p.effects.bodyOf(loop) : nullptr;
+
+                if (not body)
+                {
+                    ADD_FAILURE() << "no body for the rounds";
+                    return {};
+                }
+
+                return p.effects.kindsOf(*body, namedVarValue(loop, *body, name));
+            }
+
+            const std::string kOuterBody = "    for (var i = 0; i < len(points); i++)\n    {\n";
+        }
+
+        TEST(RangeFact, ACountedLoopReadIsAnElement)
+        {
+            const auto p1 = pairsKinds(kPairs, "p1");
+            EXPECT_TRUE(p1.surelyInstance);
+            EXPECT_FALSE(p1.mayBeNone);
+            EXPECT_EQ(p1.classes, Classes{"Point"});
+
+            // The inner loop's own read
+            const auto p2 = pairsKinds(kPairs, "p2");
+            EXPECT_TRUE(p2.surelyInstance);
+            EXPECT_EQ(p2.classes, Classes{"Point"});
+        }
+
+        TEST(RangeFact, TheHoistedLengthCounts)
+        {
+            const std::string source = replaced(kPairs, kOuterBody, "    var n = len(points)\n    for (var i = 0; i < n; i++)\n    {\n");
+            const auto p1 = pairsKinds(source, "p1");
+            EXPECT_TRUE(p1.surelyInstance);
+            EXPECT_EQ(p1.classes, Classes{"Point"});
+        }
+
+        TEST(RangeFact, APushInTheBodyDrops)
+        {
+            const auto p1 = pairsKinds(replaced(kPairs, kOuterBody, kOuterBody + "        points.push(Point(0, 0))\n"), "p1");
+            EXPECT_FALSE(p1.surelyInstance);
+            EXPECT_TRUE(p1.mayBeNone);
+        }
+
+        TEST(RangeFact, APushInACalledFunctionDrops)
+        {
+            const std::string source = "fun add(l)\n{\n    l.push(Point(0, 0))\n}\n\n" +
+                                       replaced(kPairs, kOuterBody, kOuterBody + "        add(points)\n");
+            const auto p1 = pairsKinds(source, "p1");
+            EXPECT_FALSE(p1.surelyInstance);
+            EXPECT_TRUE(p1.mayBeNone);
+        }
+
+        TEST(RangeFact, CodeNotFollowedDropsOnlyWhatEscaped)
+        {
+            // h runs code not followed in the loop: it may change the length of the list once a global holds it
+            for (const bool kept : {false, true})
+            {
+                const std::string source = "fun h(f)\n{\n    f()\n}\n\nvar keep = none\n\n" +
+                                           replaced(kPairs, kOuterBody, std::string(kept ? "    keep = points\n" : "") + kOuterBody + "        h(0)\n");
+                Analyzed p(compiled(source));
+                ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+                const StatementPtr loop = roundsOf(p);
+                const BodyIR* body = p.effects.bodyOf(loop);
+                ASSERT_NE(body, nullptr);
+
+                const ValueId p1 = namedVarValue(loop, *body, "p1");
+                EXPECT_EQ(p.effects.inRange(*body, p1), not kept) << kept;
+                EXPECT_EQ(p.effects.kindsOf(*body, p1).surelyInstance, not kept) << kept;
+            }
+        }
+
+        TEST(RangeFact, AnIndexAssignedInTheBodyDrops)
+        {
+            const auto p1 = pairsKinds(replaced(kPairs, kOuterBody, kOuterBody + "        i += 1\n"), "p1");
+            EXPECT_FALSE(p1.surelyInstance);
+            EXPECT_TRUE(p1.mayBeNone);
+        }
+
+        TEST(RangeFact, AWhileLoopHasNone)
+        {
+            std::string source = replaced(kPairs, kOuterBody, "    var i = 0\n    while (i < len(points))\n    {\n        i++\n");
+            const auto p1 = pairsKinds(source, "p1");
+            EXPECT_FALSE(p1.surelyInstance);
+            EXPECT_TRUE(p1.mayBeNone);
+        }
+
+        TEST(RangeFact, AStartOtherThanZeroHasNone)
+        {
+            const auto p1 = pairsKinds(replaced(kPairs, kOuterBody, "    for (var i = 1; i < len(points); i++)\n    {\n"), "p1");
+            EXPECT_FALSE(p1.surelyInstance);
+        }
+
+        TEST(RangeFact, NoneCarriedFromAnotherListIsStillNone)
+        {
+            // t's entries are what u held, none among them: a read of t in range may still be none. A list copy
+            // makes is a native's (it may be a table): no read of it is in range
+            for (const std::string fill : {"var t = copy(u)\n", "var t = []\n    t.push(u[0])\n"})
+            {
+                const std::string source = "class P { init() { this.x = 1 } }\nvar res = 0\n"
+                                           "for (var r : [1])\n{\n    var u = [none, P()]\n    " + fill +
+                                           "    for (var i = 0; i < len(t); i++)\n    {\n        const e = t[i]\n        res += 1\n    }\n}\n";
+                Analyzed p(compiled(source));
+                ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+                const StatementPtr& loop = p.statements[2];
+                const BodyIR* body = p.effects.bodyOf(loop);
+                ASSERT_NE(body, nullptr);
+
+                const ValueId e = namedVarValue(loop, *body, "e");
+                EXPECT_EQ(p.effects.inRange(*body, e), fill.find("copy") == std::string::npos) << fill;
+
+                const auto kinds = p.effects.kindsOf(*body, e);
+                EXPECT_FALSE(kinds.surelyInstance) << fill;
+                EXPECT_TRUE(kinds.mayBeNone) << fill;
+            }
         }
     }
 }

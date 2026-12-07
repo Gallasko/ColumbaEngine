@@ -204,6 +204,11 @@ namespace pg
             // table, "{}", for `{T}`). Nothing surely for a body the analysis did not evaluate
             ObjectKinds kindsOf(const analysis::BodyIR& body, analysis::ValueId v) const;
 
+            // A read `t[i]` of a counted loop (analysis::Node::inRangeOf) reads an entry t holds: t is only lists of
+            // the program, and nothing the loop writes is a slot of one, `?` included when one escaped. kindsOf
+            // then leaves out the none of an absent entry. False for any other value
+            bool inRange(const analysis::BodyIR& body, analysis::ValueId v) const;
+
             // Values that hit their guard, now the unknown: sound, reported only
             size_t collapsed() const { return decisions.collapsedValues; }
 
