@@ -44,6 +44,8 @@
 #include "Compiler/ast/analysis/ssa.h"
 #include "Compiler/ast/analysis/typer.h"
 #include "Compiler/ast/pass/program_view.h"
+#include "Compiler/ast/pass/effects.h"
+#include "Compiler/ast/pass/list_methods.h"
 #include "Interpreter/parser.h"
 #include "Interpreter/statement.h"
 
@@ -64,10 +66,13 @@ namespace {
             LOG_ERROR(DOM, "Failed to write the typed natives to '" << path << "'");
     }
 
-    // --dump-ssa: the SSA the effects analysis builds for each function and method of the file, as
-    // parsed (/src/Engine/Compiler/ast/analysis/ssa.h), each value with the type the inference pass
-    // gives it (/src/Engine/Compiler/ast/analysis/typer.h; a parameter without a specifier is unknown).
-    // Imported files are not shown
+    // --dump-ssa: the SSA the effects analysis builds for each top-level statement, function and method
+    // of the file (/src/Engine/Compiler/ast/analysis/ssa.h), once ListMethodsPass ran as it does in a
+    // compile. Each value has the type the inference pass gives it (/src/Engine/Compiler/ast/analysis/
+    // typer.h; a parameter without a specifier is unknown). Under each body, what the whole-program
+    // analysis proves of its values (ProgramEffects::kindsOf, inRange): the classes of the objects a value
+    // may be, whether it is surely an instance, whether it may be none. When the analysis refuses the
+    // program, each function is built alone and nothing is proved. Imported files are not shown
     void dumpSsa(VM* vm, const std::string& fileName)
     {
         Lexer lexer;
@@ -78,6 +83,9 @@ namespace {
 
         if (parser.hasError())
             return;
+
+        ListMethodsPass methods;
+        methods.runPass(vm, statements);
 
         std::set<std::string> defined;
 
@@ -109,13 +117,56 @@ namespace {
             return found ? joined.text() : "";
         };
 
-        auto print = [&typeOf](const std::string& title, const ast::analysis::BodyIR& ir) {
-            std::cout << "== " << title << " ==" << std::endl << ir.dump(typeOf) << std::endl;
-        };
-
         for (auto scan = statements; not scan.empty(); scan.pop())
             if (scan.front() and scan.front()->kind() == AstKind::FunctionStatement)
                 types.typeOf(*std::static_pointer_cast<FunctionStatement>(scan.front()), {});
+
+        const ast::ProgramFiles files = ast::readProgramFiles(vm, statements);
+        ast::ProgramEffects effects;
+        const bool usable = files.complete and effects.analyze(files.files, files.imports, files.origins, natives);
+
+        if (not usable)
+            std::cout << "(the analysis refused the program: " << (files.complete ? effects.refusal() : "it cannot be read whole")
+                      << "; each function is built alone, nothing is proved)" << std::endl << std::endl;
+
+        // A body, then the values something is known of: `instance of {P}` when surely one, the classes it
+        // may be otherwise, `in range` for a counted loop's read of an entry
+        auto print = [&](const std::string& title, const ast::analysis::BodyIR& ir, bool proved) {
+            std::cout << "== " << title << " ==" << std::endl << ir.dump(typeOf);
+
+            if (proved)
+            {
+                std::string facts;
+
+                for (ast::analysis::ValueId v = 0; v < ir.nodes.size(); ++v)
+                {
+                    const auto kinds = effects.kindsOf(ir, v);
+                    const bool inRange = effects.inRange(ir, v);
+
+                    if (kinds.classes.empty() and not inRange)
+                        continue;
+
+                    std::string classes;
+
+                    for (const auto& c : kinds.classes)
+                        classes += (classes.empty() ? "" : ", ") + c;
+
+                    facts += "  %" + std::to_string(v) + ": " + (kinds.surelyInstance ? "instance of {" : "may be {") + classes + "}";
+
+                    if (not kinds.surelyInstance)
+                        facts += kinds.mayBeNone ? " or none or other" : " or other";
+
+                    facts += inRange ? ", in range\n" : "\n";
+                }
+
+                if (not facts.empty())
+                    std::cout << "-- proved --" << std::endl << facts;
+            }
+
+            std::cout << std::endl;
+        };
+
+        size_t topLevel = 0;
 
         for (auto scan = statements; not scan.empty(); scan.pop())
         {
@@ -127,21 +178,37 @@ namespace {
             if (s->kind() == AstKind::FunctionStatement)
             {
                 auto f = std::static_pointer_cast<FunctionStatement>(s);
-                ast::analysis::Locations locs;
+                const std::string title = (f->isNative ? "native fun " : "fun ") + f->name.text;
 
-                print((f->isNative ? "native fun " : "fun ") + f->name.text, ast::analysis::buildFunction(*f, locs, isNative, natives));
+                if (const auto* ir = usable ? effects.bodyOf(f->name.text) : nullptr)
+                    print(title, *ir, true);
+                else
+                {
+                    ast::analysis::Locations locs;
+                    print(title, ast::analysis::buildFunction(*f, locs, isNative, natives), false);
+                }
             }
             else if (s->kind() == AstKind::ClassStatement)
             {
                 auto c = std::static_pointer_cast<ClassStatement>(s);
 
-                for (auto methods = c->methods; not methods.empty(); methods.pop())
+                for (auto ms = c->methods; not ms.empty(); ms.pop())
                 {
-                    ast::analysis::Locations locs;
+                    const std::string name = ast::analysis::ClassModel::functionOf(c->name.text, ms.front()->name.text);
 
-                    print("method " + c->name.text + "." + methods.front()->name.text,
-                          ast::analysis::buildMethod(*methods.front(), locs, isNative, natives, nullptr));
+                    if (const auto* ir = usable ? effects.bodyOf(name) : nullptr)
+                        print("method " + name, *ir, true);
+                    else
+                    {
+                        ast::analysis::Locations locs;
+                        print("method " + name, ast::analysis::buildMethod(*ms.front(), locs, isNative, natives, nullptr), false);
+                    }
                 }
+            }
+            else if (const auto* ir = usable ? effects.bodyOf(s) : nullptr)
+            {
+                ++topLevel;
+                print("top level " + std::to_string(topLevel) + " (line " + std::to_string(s->line) + ")", *ir, true);
             }
         }
     }
