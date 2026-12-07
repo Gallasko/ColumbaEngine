@@ -275,6 +275,10 @@ namespace pg
                 // any. `escapedAll`: what it reaches is not known (Summary::reachesAnything), every object
                 ObjectSet escaped;
                 bool escapedAll = false;
+
+                // Once `escaped` is known: what is stored in `?` is in a field of an escaped object only. While the
+                // heap is made, it is in every field, so a slot given what such a field holds has it in its own
+                bool anywhereContained = false;
             };
 
             // What the analysis settled, and why it gave up when it did

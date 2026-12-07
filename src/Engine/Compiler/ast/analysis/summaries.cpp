@@ -248,6 +248,7 @@ namespace pg
                         std::vector<std::pair<const MadeClosure*, const Summary*>> closures;
                         std::vector<const Summary*> functions;
                         std::vector<std::string> functionNames;
+                        std::vector<const MadeClosure*> notFollowed;  // Closures of the body among `other`: too big, or not summed up
                         bool other = false;
                     };
 
@@ -438,6 +439,8 @@ namespace pg
                                     runs.closures.emplace_back(c, &it->second);
                                     continue;
                                 }
+
+                                runs.notFollowed.push_back(c);
                             }
 
                             if (byName and locs.depth(l) == 0 and locs.rootKind(l) == RootKind::Global and followed(locs.nameOfRoot(l)))
@@ -882,6 +885,25 @@ namespace pg
                         }
                     }
 
+                    // A closure of the body run as code not followed (its summary too big, or not made): what it
+                    // writes through its captures is `?`, they escape
+                    void escapeCaptures(const Runs& runs)
+                    {
+                        for (const MadeClosure* c : runs.notFollowed)
+                        {
+                            for (const auto& capture : c->captures)
+                            {
+                                if (capture.outer == NoValue)
+                                    reachesAnything = true;
+                                else
+                                {
+                                    for (auto l : pts[capture.outer])
+                                        escape(l);
+                                }
+                            }
+                        }
+                    }
+
                     // A call of a value: each closure of this body it may be runs; anything else, as a call
                     // not followed
                     void callValue(ValueId v)
@@ -899,6 +921,8 @@ namespace pg
 
                         if (runs.other)
                             unknownCall(n);
+
+                        escapeCaptures(runs);
                     }
 
                     // A native that calls arguments: its own effects on what it is handed, then each function it
@@ -938,6 +962,8 @@ namespace pg
                                 unknown = true;
                                 writeNeverIdempotent(locs.unknown());
                             }
+
+                            escapeCaptures(runs);
                         }
                     }
 

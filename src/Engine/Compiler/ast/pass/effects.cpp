@@ -456,7 +456,11 @@ namespace pg
                 }
 
                 out = memoField->second;
-                out.insert(heap.anywhere);
+
+                // What is stored in `?` is in a field of what escaped, or of what is not known
+                if (not heap.anywhereContained or parents.empty() or
+                    std::any_of(parents.begin(), parents.end(), [this](LocId o) { return escapedObject(o); }))
+                    out.insert(heap.anywhere);
 
                 if (locs.deep(l))
                     out = reachableFrom(out);
@@ -846,6 +850,14 @@ namespace pg
             }
 
             heap.escaped = reachableFrom(ObjectSet(std::move(start)));
+
+            // From here on, what is stored in `?` is held by the fields of what escaped only: every slot given what
+            // such a field held has it in its own fields already (spread read it there)
+            heap.anywhereContained = true;
+            caches.objectsMemo.clear();
+            caches.reachableMemo.clear();
+            caches.reachableOfSet.clear();
+            caches.fieldOfSet.clear();
         }
 
         bool ProgramEffects::staysInOwnTables(LocId write, const std::vector<Edge>& edges) const

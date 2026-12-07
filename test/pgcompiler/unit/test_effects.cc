@@ -2930,6 +2930,55 @@ namespace pg
             EXPECT_TRUE(holds(written, siteText(p, *body, loopVarValue(loop, *body, "q")) + ".*")) << ::testing::PrintToString(written);
         }
 
+        TEST(Containment, AClosureNotFollowedEscapesItsCaptures)
+        {
+            // No summary of the closure is made: called, or handed to sort, it runs as code not followed, and
+            // what it writes through l is `?`
+            const std::vector<std::string> sources = {
+                "for (var r : [1]) { var l = [1]\nvar k = fun() { l[0] = 2 }\nk() }\n",
+                "for (var r : [1]) { var l = [1]\nvar m = [1]\nsort(m, fun(a, b) { l[0] = 2\nreturn true }) }\n",
+            };
+
+            for (const auto& source : sources)
+            {
+                Locations locs;
+                auto statements = parsed(source);
+                ASSERT_EQ(statements.size(), 1u);
+
+                const std::map<std::string, Summary> none;
+                auto no = [](const std::string&) { return false; };
+                const NativeFacts natives(nullptr);
+
+                const BodyIR ir = buildTopLevel(statements[0], locs, [](const std::string&) { return true; }, natives);
+                const Summary s = Evaluator(locs, none, no, no, natives).evaluate(ir);
+
+                const auto& l = s.valueLocs[loopVarValue(statements[0], ir, "l")];
+                ASSERT_EQ(l.size(), 1u) << source;
+                EXPECT_TRUE(std::find(s.escapes.begin(), s.escapes.end(), l[0]) != s.escapes.end()) << source;
+            }
+        }
+
+        TEST(Containment, WhatIsStoredInTheUnknownStaysInWhatEscaped)
+        {
+            // f(f()) hands `?` to code not followed: `?` is stored in `?`. A list only the loop holds is in no field of it
+            Analyzed p("class P { init() { this.x = 1 } }\nfun g(f) { f(f()) }\nvar t = 0\ng(t)\n"
+                       "for (var r : [1]) { var l = [P()]\nvar e = l[0]\ne.x = 2 }\n");
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            const StatementPtr& loop = p.statements[4];
+            const BodyIR* body = p.effects.bodyOf(loop);
+            ASSERT_NE(body, nullptr);
+
+            const auto kinds = p.effects.kindsOf(*body, loopVarValue(loop, *body, "e"));
+            EXPECT_EQ(kinds.classes, Classes{"P"});
+            EXPECT_TRUE(kinds.mayBeNone);  // the entry may be absent
+
+            // The write through e is of a P the list holds, nothing that escaped
+            const Texts written = p.effects.writtenTexts(loop);
+            EXPECT_FALSE(holds(written, "?")) << ::testing::PrintToString(written);
+            EXPECT_FALSE(anyStartsWith(written, "g:")) << ::testing::PrintToString(written);
+        }
+
         TEST(Containment, ThisOutsideAMethodLeavesNothingContained)
         {
             Analyzed p("for (var r : [1]) { var o = {a: 1}\nvar x = this\nvar e = o }\n");
