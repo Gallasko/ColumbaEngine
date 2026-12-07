@@ -97,6 +97,7 @@ namespace
 #include "Compiler/ast/pass/native_overloads.h"
 #include "Compiler/ast/pass/row_hoisting.h"
 #include "Compiler/ast/pass/field_hoisting.h"
+#include "Compiler/ast/pass/field_reuse.h"
 #include "Compiler/ast/pass/run_once.h"
 #include "Compiler/ast/pass/program_consts.h"
 #include "Compiler/ast/pass/type_inference.h"
@@ -1199,11 +1200,18 @@ namespace pg
             vm.addAstPass(std::make_unique<StaticLoopEvaluationPass>());
             vm.addAstPass(std::make_unique<LengthHoistingPass>());
             vm.addAstPass(std::make_unique<LoopInvariantHoistingPass>());
-            vm.addAstPass(std::make_unique<RowHoistingPass>());
+
+            // The rows read the whole program for the field passes after them too: once a compile
+            auto program = std::make_shared<ast::ProgramFacts>();
+            vm.addAstPass(std::make_unique<RowHoistingPass>(program));
 
             // An instance's field the loop reads over and over, read once before it (O3: by the analysis's marks,
             // without them it does nothing). After the rows: what they hoisted it reads through
-            vm.addAstPass(std::make_unique<FieldHoistingPass>());
+            vm.addAstPass(std::make_unique<FieldHoistingPass>(program));
+
+            // A field of a local read again with nothing between that could change it, read once: by the marks
+            // at O3, by what the writes name below. After the loops: what is left in them
+            vm.addAstPass(std::make_unique<FieldReusePass>(program));
 
             // Last: it marks what the others leave of the top level to be run once a VM. The fills of
             // the consts are ProgramConstsPass's when it runs: one walk decides them

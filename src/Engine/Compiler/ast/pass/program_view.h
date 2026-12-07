@@ -48,6 +48,19 @@ namespace pg
 
         ProgramView readProgram(VM* vm, const std::queue<StatementPtr>& statements);
 
+        // What the passes that read a row or a field once rest on of the whole program: the names that may
+        // hold script code, whether every file could be read, whether one names a metamethod. One pass reads
+        // it for a compile and the passes after it take it as read (RowHoisting, then the field passes)
+        struct ProgramFacts
+        {
+            std::set<std::string> scriptNames;
+            bool complete = false;
+            bool metamethods = false;
+
+            // Read anew for the outermost script: a module compiled while it is (deeper) belongs to that program
+            void readFor(VM* vm, const std::queue<StatementPtr>& statements);
+        };
+
         // __get, __set, __iter, __next: code that runs behind a field read or a loop, which no body
         // shows as a call. A table takes them too: `t.__get = f`
         bool isMetamethod(const std::string& name);

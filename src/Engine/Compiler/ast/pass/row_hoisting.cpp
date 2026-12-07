@@ -195,43 +195,16 @@ namespace pg
             return std::make_shared<BlockStatement>(block);
         }
 
-        // The read a condition makes before anything else: down the left operands to a path. A path
-        // only reads names, so nothing runs before it
-        ExprPtr firstRead(const ExprPtr& e)
-        {
-            if (not e)
-                return nullptr;
-
-            const AstKind type = e->kind();
-
-            if (type == AstKind::IndexGet)
-                return pathOf(e).empty() ? nullptr : e;
-
-            if (type == AstKind::BinaryExpression)
-                return firstRead(std::static_pointer_cast<BinaryExpression>(e)->leftExpr);
-
-            if (type == AstKind::LogicExpression)
-                return firstRead(std::static_pointer_cast<LogicExpression>(e)->leftExpr);
-
-            if (type == AstKind::UnaryExpression)
-                return firstRead(std::static_pointer_cast<UnaryExpression>(e)->expr);
-
-            if (type == AstKind::CompoundAtom)
-                return firstRead(std::static_pointer_cast<CompoundAtom>(e)->expr);
-
-            return nullptr;
-        }
-
         // `if (t[a][b] != none) s += t[a][b]`: the condition reads a path first, and the statement reads
         // it again with nothing between that could change it. Read once, where it was read first: what
         // could stop the script stops it at the same place
         StatementPtr readOnceIf(const StatementPtr& s, Rows& ctx)
         {
             auto i = std::static_pointer_cast<IfStatement>(s);
-            auto read = firstRead(i->condition);
+            auto read = firstOperand(i->condition);
 
-            // A row of a name is one instruction already
-            if (not read or std::static_pointer_cast<IndexGet>(read)->object->kind() != AstKind::IndexGet)
+            // A path only reads names, so nothing runs before it. A row of a name is one instruction already
+            if (not read or read->kind() != AstKind::IndexGet or pathOf(read).empty() or std::static_pointer_cast<IndexGet>(read)->object->kind() != AstKind::IndexGet)
                 return s;
 
             const std::string path = pathOf(read);
@@ -603,25 +576,17 @@ namespace pg
 
     bool RowHoistingPass::runPass(VM* vm, std::queue<StatementPtr>& statements)
     {
-        // The whole program: the script compiled (outermost) and every module it imports. A module
-        // compiled while it is (deeper) belongs to that program
-        if (not vm or vm->astCompileDepth <= 1)
-        {
-            const ProgramView program = readProgram(vm, statements);
-
-            scriptNames = program.scriptNames();
-            programComplete = program.complete;
-            metamethods = program.namesMetamethod;
-        }
+        // The whole program: the script compiled (outermost) and every module it imports
+        program->readFor(vm, statements);
 
         const analysis::NativeFacts natives(vm);
         listNatives = natives.listMethodNatives();
 
         // A module read as bytecode only could define `len` or `push`. A read may run code
-        if (not programComplete or metamethods)
+        if (not program->complete or program->metamethods)
             return false;
 
-        Rows ctx{{scriptNames, &natives}};
+        Rows ctx{{program->scriptNames, &natives}};
         std::vector<StatementPtr> out;
 
         // Hidden locals at top level are the script's, and so are the lists of its nested blocks (a
@@ -651,6 +616,6 @@ namespace pg
 
     std::string RowHoistingPass::factsAbout(const std::set<std::string>& names, std::vector<std::shared_ptr<const void>>&) const
     {
-        return (metamethods ? "metamethods;" : "") + listNativeFacts(listNatives, names, scriptNames, programComplete);
+        return (program->metamethods ? "metamethods;" : "") + listNativeFacts(listNatives, names, program->scriptNames, program->complete);
     }
 }

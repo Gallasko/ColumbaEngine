@@ -46,6 +46,9 @@
 
 #include "../ast_pass.h"
 
+#include "program_view.h"
+
+#include <memory>
 #include <set>
 
 namespace pg
@@ -53,6 +56,9 @@ namespace pg
     class RowHoistingPass : public AstPass
     {
     public:
+        // `program`: where it puts what it reads of the whole program, for the passes after it to take
+        explicit RowHoistingPass(std::shared_ptr<ast::ProgramFacts> program = std::make_shared<ast::ProgramFacts>()) : program(std::move(program)) {}
+
         std::string getName() const override { return "RowHoisting"; }
 
         bool runPass(VM* vm, std::queue<StatementPtr>& statements) override;
@@ -66,9 +72,7 @@ namespace pg
         long hoisted = 0;
 
         // Of the program being compiled: read anew for each outermost script
-        std::set<std::string> scriptNames;
-        bool programComplete = false;
-        bool metamethods = false;
+        std::shared_ptr<ast::ProgramFacts> program;
 
         // The natives taken for a list's (NativeFacts::listMethodNatives), of the last run
         std::set<std::string> listNatives;

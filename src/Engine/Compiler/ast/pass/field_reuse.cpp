@@ -1,0 +1,444 @@
+#include "stdafx.h"
+
+#include "field_reuse.h"
+
+#include "ast_analysis.h"
+#include "field_hoisting.h"
+#include "loop_ownership.h"
+
+#include "Compiler/vm.h"
+#include "logger.h"
+
+#include <algorithm>
+#include <map>
+#include <memory>
+
+namespace pg
+{
+    namespace
+    {
+        using namespace ast;
+
+        const char* DOM = "FieldReuse";
+
+        struct Reuse : FunctionScope
+        {
+            std::set<std::string> closureAssigned;  // Assigned by a function the function defines
+            std::set<std::string> inScope;          // The locals declared where the walk stands
+            std::set<const Expression*> taken;      // Reads a pair of a block outside already holds
+            bool inMethod = false;                  // `this` is followed only in a method
+
+            int fields = 0;                         // The hidden names' numbers, from those the program holds
+            long reused = 0;
+        };
+
+        // The reads of a field of a local, from the first: the first evaluated by the statement at `at`
+        struct Pair
+        {
+            std::string x;
+            std::string f;
+            size_t at = 0;
+            std::shared_ptr<Get> first;
+            std::vector<const Expression*> reads;
+        };
+
+        // A native that only reads its arguments and nothing outside them: it runs no code and writes nothing,
+        // not even what a field of a native object reads (Outside)
+        bool writesNothing(const std::string& callee, const Reuse& ctx)
+        {
+            if (callee.empty() or not ctx.isNative(callee) or not ctx.natives->readOnly(callee))
+                return false;
+
+            const auto& shapes = ctx.natives->shapes(callee);
+
+            return std::none_of(shapes.begin(), shapes.end(), [](const analysis::NativeShape& shape) { return shape.spec->flags & Outside; });
+        }
+
+        // What a statement may write, but the calls of natives that write nothing
+        RegionWrites writesOf(const StatementPtr& s, const Reuse& ctx)
+        {
+            RegionWrites w = ast::writesOf(s, ctx.inMethod);
+
+            w.calls.erase(std::remove_if(w.calls.begin(), w.calls.end(), [&ctx](const std::shared_ptr<CallExpression>& c) {
+                return writesNothing(varName(c->caller), ctx);
+            }), w.calls.end());
+
+            return w;
+        }
+
+        // Whether a statement may change what a pair reads: x given another value, or field f of what it holds
+        // written. A write with no mark is read as what it names (as at O2, where none has one)
+        bool changes(const RegionWrites& w, const Pair& p)
+        {
+            if (w.anything or w.assigned.count(p.x) or w.declared.count(p.x))
+                return true;
+
+            return w.reachField(p.first->instanceClasses.get(), p.f, RegionWrites::Unmarked::ByName);
+        }
+
+        // The field reads of a statement of the locals in sight, in the order they are met (each before what
+        // it holds: the first evaluated first), not in the functions it defines. Not in what a call calls: a
+        // method called is no read, and a hidden local does not go there
+        std::vector<std::shared_ptr<Get>> readsOf(const StatementPtr& s, const Reuse& ctx)
+        {
+            std::vector<std::shared_ptr<Get>> out;
+            std::set<const Expression*> callers;
+
+            eachExpr(s, [&](const ExprPtr& e) {
+                if (e->kind() == AstKind::CallExpression)
+                    eachExpr(std::static_pointer_cast<CallExpression>(e)->caller, [&callers](const ExprPtr& c) { callers.insert(c.get()); });
+                else if (e->kind() == AstKind::Get and not callers.count(e.get()) and not ctx.taken.count(e.get()))
+                {
+                    auto g = std::static_pointer_cast<Get>(e);
+                    const std::string x = varName(g->object);
+
+                    if (not x.empty() and ctx.inScope.count(x) and not ctx.closureAssigned.count(x))
+                        out.push_back(g);
+                }
+            });
+
+            return out;
+        }
+
+        // What a statement evaluates before anything else, nullptr for a statement that runs something first
+        // (a for's initializer, say)
+        ExprPtr firstOf(const StatementPtr& s)
+        {
+            switch (s->kind())
+            {
+                case AstKind::VariableStatement: return firstOperand(std::static_pointer_cast<VariableStatement>(s)->expr, true);
+                case AstKind::ExpressionStatement: return firstOperand(std::static_pointer_cast<ExpressionStatement>(s)->expr, true);
+                case AstKind::ReturnStatement: return firstOperand(std::static_pointer_cast<ReturnStatement>(s)->value, true);
+                case AstKind::IfStatement: return firstOperand(std::static_pointer_cast<IfStatement>(s)->condition, true);
+                case AstKind::WhileStatement: return firstOperand(std::static_pointer_cast<WhileStatement>(s)->condition, true);
+                default: return nullptr;
+            }
+        }
+
+        void transform(const StatementPtr& s, Reuse& ctx);
+
+        // A block statement by statement: the pairs it holds read once, then the blocks inside it
+        void reuseBlock(const std::shared_ptr<BlockStatement>& b, Reuse& ctx)
+        {
+            std::vector<StatementPtr> out = listOf(b->statements);
+            const std::set<std::string> savedScope = ctx.inScope;
+            const std::set<const Expression*> savedTaken = ctx.taken;
+
+            std::map<std::string, Pair> open;
+            std::vector<Pair> done;
+
+            auto close = [&](std::map<std::string, Pair>::iterator it) {
+                if (it->second.reads.size() >= 2)
+                    done.push_back(it->second);
+
+                return open.erase(it);
+            };
+
+            for (size_t k = 0; k < out.size(); ++k)
+            {
+                const StatementPtr& s = out[k];
+
+                if (not s)
+                    continue;
+
+                const RegionWrites w = writesOf(s, ctx);
+
+                // What the statement may change is closed before it: its own reads may come after the write
+                std::set<std::string> closed;
+
+                for (auto it = open.begin(); it != open.end(); )
+                {
+                    if (changes(w, it->second))
+                    {
+                        closed.insert(it->first);
+                        it = close(it);
+                    }
+                    else
+                        ++it;
+                }
+
+                const ExprPtr first = firstOf(s);
+
+                for (const auto& g : readsOf(s, ctx))
+                {
+                    const std::string x = varName(g->object);
+                    const std::string key = x + "." + g->name.text;
+
+                    if (closed.count(key))
+                        continue;
+
+                    auto it = open.find(key);
+
+                    if (it == open.end())
+                    {
+                        Pair p{x, g->name.text, k, g, {}};
+
+                        if (g != first or changes(w, p))
+                        {
+                            closed.insert(key);
+                            continue;
+                        }
+
+                        it = open.emplace(key, p).first;
+                    }
+
+                    it->second.reads.push_back(g.get());
+                    ctx.taken.insert(g.get());
+                }
+
+                transform(s, ctx);
+
+                // A local from here on: at top level a `var` is a global, and the walk takes no top-level block
+                if (s->kind() == AstKind::VariableStatement)
+                    ctx.inScope.insert(std::static_pointer_cast<VariableStatement>(s)->name.text);
+                else if (s->kind() == AstKind::FunctionStatement)
+                    ctx.inScope.insert(std::static_pointer_cast<FunctionStatement>(s)->name.text);
+            }
+
+            for (auto it = open.begin(); it != open.end(); )
+                it = close(it);
+
+            ctx.inScope = savedScope;
+            ctx.taken = savedTaken;
+
+            if (done.empty())
+                return;
+
+            // A hidden name each, as many as the slots allow, declared right before the statement of the first read
+            std::map<std::string, std::string> hidden;
+            std::map<const Expression*, std::string> nameOfRead;
+            std::map<size_t, std::vector<StatementPtr>> before;
+
+            for (const auto& p : done)
+            {
+                if (ctx.slotsUsed + 1 > kMaxLocalSlots)
+                    break;
+
+                ++ctx.slotsUsed;
+
+                const std::string name = "@field" + std::to_string(ctx.fields++);
+                hidden[name] = name;
+
+                for (auto r : p.reads)
+                    nameOfRead[r] = name;
+
+                // The read itself: what stops the script says the same, on the same line
+                before[p.at].push_back(std::make_shared<VariableStatement>(Token(TokenType::EXPRESSION, name, lineOf(p.first), 0), p.first));
+
+                ++ctx.reused;
+            }
+
+            Replace replace{hidden, [&](const ExprPtr& e) -> std::string {
+                auto it = nameOfRead.find(e.get());
+                return it == nameOfRead.end() ? "" : it->second;
+            }};
+
+            for (const auto& s : out)
+                replace.stmt(s);
+
+            std::vector<StatementPtr> rewritten;
+
+            for (size_t k = 0; k < out.size(); ++k)
+            {
+                auto it = before.find(k);
+
+                if (it != before.end())
+                    rewritten.insert(rewritten.end(), it->second.begin(), it->second.end());
+
+                rewritten.push_back(out[k]);
+            }
+
+            b->statements = queueOf(rewritten);
+        }
+
+        void transformFunction(const std::queue<ExprPtr>& parameters, StatementPtr& body, Reuse& ctx, int extraSlots, bool method)
+        {
+            const std::set<std::string> savedLocals = ctx.locals;
+            const std::set<std::string> savedAssigned = ctx.closureAssigned;
+            const std::set<std::string> savedScope = ctx.inScope;
+            const std::set<const Expression*> savedTaken = ctx.taken;
+            const bool savedIn = ctx.inFunction;
+            const bool savedMethod = ctx.inMethod;
+            const int savedSlots = ctx.slotsUsed;
+
+            ctx.locals.clear();
+            ctx.inScope.clear();
+            ctx.taken.clear();
+
+            for (const auto& p : listOf(parameters))
+            {
+                ctx.locals.insert(p->getName());
+                ctx.inScope.insert(p->getName());
+            }
+
+            declsOf(body, ctx.locals);
+
+            ctx.closureAssigned = assignedByFunctions(body);
+            ctx.inFunction = true;
+            ctx.inMethod = method;
+            ctx.slotsUsed = extraSlots + static_cast<int>(parameters.size()) + countLocalSlots(body);
+
+            transform(body, ctx);
+
+            ctx.locals = savedLocals;
+            ctx.closureAssigned = savedAssigned;
+            ctx.inScope = savedScope;
+            ctx.taken = savedTaken;
+            ctx.inFunction = savedIn;
+            ctx.inMethod = savedMethod;
+            ctx.slotsUsed = savedSlots;
+        }
+
+        // Functions defined inside expressions have blocks of their own
+        template <typename Where>
+        void transformFunctionsIn(const Where& where, Reuse& ctx)
+        {
+            eachExpr(where, [&](const ExprPtr& e) {
+                if (e->kind() == AstKind::AnonymousFunction)
+                {
+                    auto f = std::static_pointer_cast<AnonymousFunction>(e);
+                    transformFunction(f->parameters, f->body, ctx, 0, false);
+                }
+            });
+        }
+
+        // The blocks a statement holds, and the functions it defines
+        void transform(const StatementPtr& s, Reuse& ctx)
+        {
+            if (not s)
+                return;
+
+            const std::set<std::string> savedScope = ctx.inScope;
+
+            switch (s->kind())
+            {
+                case AstKind::BlockStatement:
+                    reuseBlock(std::static_pointer_cast<BlockStatement>(s), ctx);
+                    break;
+
+                case AstKind::IfStatement:
+                {
+                    auto i = std::static_pointer_cast<IfStatement>(s);
+                    transformFunctionsIn(i->condition, ctx);
+                    transform(i->thenBranch, ctx);
+                    transform(i->elseBranch, ctx);
+                    break;
+                }
+
+                case AstKind::WhileStatement:
+                {
+                    auto w = std::static_pointer_cast<WhileStatement>(s);
+                    transformFunctionsIn(w->condition, ctx);
+                    transform(w->body, ctx);
+                    break;
+                }
+
+                case AstKind::ForStatement:
+                {
+                    auto f = std::static_pointer_cast<ForStatement>(s);
+                    transform(f->initializer, ctx);
+
+                    if (f->initializer and f->initializer->kind() == AstKind::VariableStatement)
+                        ctx.inScope.insert(std::static_pointer_cast<VariableStatement>(f->initializer)->name.text);
+
+                    transformFunctionsIn(f->condition, ctx);
+                    transformFunctionsIn(f->increment, ctx);
+                    transform(f->body, ctx);
+                    break;
+                }
+
+                case AstKind::ForInStatement:
+                {
+                    auto f = std::static_pointer_cast<ForInStatement>(s);
+                    transformFunctionsIn(f->iterable, ctx);
+                    ctx.inScope.insert(f->varName.text);
+                    transform(f->body, ctx);
+                    break;
+                }
+
+                case AstKind::FunctionStatement:
+                {
+                    auto f = std::static_pointer_cast<FunctionStatement>(s);
+                    transformFunction(f->parameters, f->body, ctx, 0, false);
+                    break;
+                }
+
+                case AstKind::ClassStatement:
+                {
+                    // (+1 for 'this')
+                    for (const auto& m : listOf(std::static_pointer_cast<ClassStatement>(s)->methods))
+                        transformFunction(m->parameters, m->body, ctx, 1, true);
+
+                    break;
+                }
+
+                default:
+                    transformFunctionsIn(s, ctx);
+            }
+
+            ctx.inScope = savedScope;
+        }
+    }
+
+    FieldReusePass::FieldReusePass(std::shared_ptr<const ProgramFacts> readBefore)
+        : own(readBefore ? nullptr : std::make_shared<ProgramFacts>()), program(readBefore ? std::move(readBefore) : own)
+    {
+    }
+
+    bool FieldReusePass::runPass(VM* vm, std::queue<StatementPtr>& statements)
+    {
+        reused = 0;
+
+        // The whole program: the script compiled (outermost) and every module it imports
+        if (own)
+            own->readFor(vm, statements);
+
+        // A module read as bytecode only could define a native's name. A read may run code
+        if (not program->complete or program->metamethods)
+            return false;
+
+        const analysis::NativeFacts natives(vm);
+
+        Reuse ctx{{program->scriptNames, &natives}};
+
+        // The hidden names go on from those the other passes gave: a read of theirs is never one of mine
+        ctx.fields = nextHidden(statements, "@field");
+
+        // The locals of the script's nested blocks are its own, its top-level names globals (a function could
+        // change them). A function or a class of the top level sees the globals only
+        for (const auto& s : listOf(statements))
+        {
+            if (not s)
+                continue;
+
+            const AstKind type = s->kind();
+
+            if (type != AstKind::VariableStatement and type != AstKind::FunctionStatement and type != AstKind::ClassStatement)
+                declsOf(s, ctx.locals);
+
+            if (type != AstKind::FunctionStatement and type != AstKind::ClassStatement)
+            {
+                const std::set<std::string> assigned = assignedByFunctions(s);
+                ctx.closureAssigned.insert(assigned.begin(), assigned.end());
+            }
+
+            ctx.slotsUsed += countLocalSlots(s);
+        }
+
+        ctx.scriptRead = true;
+
+        for (const auto& s : listOf(statements))
+            transform(s, ctx);
+
+        LOG_INFO(DOM, "Reused " << ctx.reused << " field reads");
+
+        reused = ctx.reused;
+
+        return reused > 0;
+    }
+
+    std::string FieldReusePass::factsAbout(const std::set<std::string>& names, std::vector<std::shared_ptr<const void>>&) const
+    {
+        return (program->metamethods ? "metamethods;" : "") + listNativeFacts({}, names, program->scriptNames, program->complete);
+    }
+}

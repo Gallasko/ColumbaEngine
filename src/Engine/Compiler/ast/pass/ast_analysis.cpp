@@ -405,6 +405,33 @@ namespace pg
             return *inner;
         }
 
+        ExprPtr firstOperand(const ExprPtr& e, bool pastNames)
+        {
+            if (not e)
+                return nullptr;
+
+            switch (e->kind())
+            {
+                case AstKind::BinaryExpression:
+                {
+                    auto b = std::static_pointer_cast<BinaryExpression>(e);
+                    const AstKind left = b->leftExpr ? unwrapParens(b->leftExpr)->kind() : AstKind::NoneAtom;
+
+                    if (pastNames and (left == AstKind::Var or left == AstKind::Atom))
+                        return firstOperand(b->rightExpr, pastNames);
+
+                    return firstOperand(b->leftExpr, pastNames);
+                }
+
+                // The right side may not be evaluated
+                case AstKind::LogicExpression: return firstOperand(std::static_pointer_cast<LogicExpression>(e)->leftExpr, pastNames);
+                case AstKind::UnaryExpression: return firstOperand(std::static_pointer_cast<UnaryExpression>(e)->expr, pastNames);
+                case AstKind::CompoundAtom: return firstOperand(std::static_pointer_cast<CompoundAtom>(e)->expr, pastNames);
+                case AstKind::Assign: return pastNames ? firstOperand(std::static_pointer_cast<Assign>(e)->expr, pastNames) : e;
+                default: return e;
+            }
+        }
+
         IncrementParts incrementParts(const ExprPtr& e)
         {
             if (e->kind() == AstKind::PreFixExpression)

@@ -677,5 +677,17 @@ namespace pg
 
             return program;
         }
+
+        void ProgramFacts::readFor(VM* vm, const std::queue<StatementPtr>& statements)
+        {
+            if (vm and vm->astCompileDepth > 1)
+                return;
+
+            const ProgramView program = readProgram(vm, statements);
+
+            scriptNames = program.scriptNames();
+            complete = program.complete;
+            metamethods = program.namesMetamethod;
+        }
     }
 }

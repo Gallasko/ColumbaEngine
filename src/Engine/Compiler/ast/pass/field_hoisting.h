@@ -48,13 +48,61 @@
 
 #include "../ast_pass.h"
 
+#include "program_view.h"
+
+#include <map>
+#include <memory>
 #include <set>
+#include <string>
+#include <vector>
 
 namespace pg
 {
+    // What the field passes (FieldHoisting, FieldReuse) share
+    namespace ast
+    {
+        // The text of a constant string key; false for any other key
+        bool constantKey(const ExprPtr& e, std::string& out);
+
+        // The names the functions a body defines assign, theirs or captured alike: a call of one may change
+        // a local of the body at any time
+        std::set<std::string> assignedByFunctions(const StatementPtr& body);
+
+        // What a region may write, by the marks of its writes (not the functions it defines: a call of one is
+        // a call), and the names it declares and assigns
+        struct RegionWrites
+        {
+            bool anything = false;  // What the analysis did not follow is here
+            std::vector<std::shared_ptr<Set>> fields;
+            std::vector<std::shared_ptr<IndexSet>> indexes;
+            std::vector<std::shared_ptr<CallExpression>> calls;
+            std::map<std::string, int> declared;
+            std::set<std::string> assigned;
+
+            // How a field or index write with no mark is read: as one that may write anything, or as one that
+            // writes what it names of whatever it is given (a field write its field, an index write the field
+            // its key names, every field for a key not a constant string). A call with no mark may write anything
+            enum class Unmarked { Anything, ByName };
+
+            // Whether one may write field f of an instance of these classes (nullptr: of any class)
+            bool reachField(const std::set<std::string>* classes, const std::string& f, Unmarked unmarked = Unmarked::Anything) const;
+        };
+
+        // `inMethod`: `this` is followed only in a method, elsewhere it is code the analysis did not follow
+        RegionWrites writesOf(const StatementPtr& region, bool inMethod);
+
+        // One past the largest number of a hidden name of the prefix (`@field`) the statements read: a pass
+        // gives its own from there on, so they never shadow another pass's. A hidden local is always read
+        // (it replaced reads)
+        int nextHidden(const std::queue<StatementPtr>& statements, const std::string& prefix);
+    }
+
     class FieldHoistingPass : public AstPass
     {
     public:
+        // `readBefore`: the whole program as a pass before it read it for the same compile, nullptr to read it
+        explicit FieldHoistingPass(std::shared_ptr<const ast::ProgramFacts> readBefore = nullptr);
+
         std::string getName() const override { return "FieldHoisting"; }
 
         bool runPass(VM* vm, std::queue<StatementPtr>& statements) override;
@@ -67,10 +115,9 @@ namespace pg
     private:
         long hoisted = 0;
 
-        // Of the program being compiled: read anew for each outermost script
-        std::set<std::string> scriptNames;
-        bool programComplete = false;
-        bool metamethods = false;
+        // Of the program being compiled: read anew for each outermost script, by this pass when `own` is set
+        std::shared_ptr<ast::ProgramFacts> own;
+        std::shared_ptr<const ast::ProgramFacts> program;
 
         // The natives taken for a list's (NativeFacts::listMethodNatives), of the last run
         std::set<std::string> listNatives;

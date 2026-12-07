@@ -78,6 +78,12 @@ namespace pg
         // The expression inside its parentheses, as many as there are: `((xs))` is `xs`
         const ExprPtr& unwrapParens(const ExprPtr& e);
 
+        // The operand an expression evaluates before anything else: down the left operands of its operators
+        // to the first that is none (a read a condition makes first). With `pastNames`, on past a left operand
+        // that only reads a name or a literal, which cannot fail or run code, to the right one, and into the
+        // value an assignment stores: `res += a + p.x` reads p.x before anything that could
+        ExprPtr firstOperand(const ExprPtr& e, bool pastNames = false);
+
         // A ++ or -- of either form (PreFixExpression, PostFixExpression), read alike
         struct IncrementParts
         {

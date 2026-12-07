@@ -22,7 +22,41 @@ namespace pg
 
         const char* DOM = "FieldHoisting";
 
-        // The text of a constant string key; false for any other key
+        // Whether one of the classes written ("*": any) is one of these (nullptr: any class)
+        bool meets(const std::set<std::string>& written, const std::set<std::string>* classes)
+        {
+            return std::any_of(written.begin(), written.end(), [&](const std::string& c) { return c == "*" or not classes or classes->count(c) > 0; });
+        }
+
+        // The name a `x = ...`, `x++` or `--x` gives a value, "" for any other expression
+        std::string assignedName(const ExprPtr& e)
+        {
+            switch (e->kind())
+            {
+                case AstKind::Assign: return std::static_pointer_cast<Assign>(e)->name.text;
+                case AstKind::PreFixExpression: return std::static_pointer_cast<PreFixExpression>(e)->name.text;
+                case AstKind::PostFixExpression: return std::static_pointer_cast<PostFixExpression>(e)->name.text;
+                default: return "";
+            }
+        }
+
+        // The number after a prefix of a hidden name (`@row12`), -1 for another name
+        int numberAfter(const std::string& name, const std::string& prefix)
+        {
+            if (name.size() <= prefix.size() or name.compare(0, prefix.size(), prefix) != 0)
+                return -1;
+
+            const std::string digits = name.substr(prefix.size());
+
+            if (not std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' and c <= '9'; }) or digits.size() > 9)
+                return -1;
+
+            return std::stoi(digits);
+        }
+    }
+
+    namespace ast
+    {
         bool constantKey(const ExprPtr& e, std::string& out)
         {
             const ExprPtr& key = unwrapParens(e);
@@ -39,26 +73,6 @@ namespace pg
             return true;
         }
 
-        // Whether one of the classes written ("*": any) is one of these
-        bool meets(const std::set<std::string>& written, const std::set<std::string>& classes)
-        {
-            return std::any_of(written.begin(), written.end(), [&](const std::string& c) { return c == "*" or classes.count(c) > 0; });
-        }
-
-        // The name a `x = ...`, `x++` or `--x` gives a value, "" for any other expression
-        std::string assignedName(const ExprPtr& e)
-        {
-            switch (e->kind())
-            {
-                case AstKind::Assign: return std::static_pointer_cast<Assign>(e)->name.text;
-                case AstKind::PreFixExpression: return std::static_pointer_cast<PreFixExpression>(e)->name.text;
-                case AstKind::PostFixExpression: return std::static_pointer_cast<PostFixExpression>(e)->name.text;
-                default: return "";
-            }
-        }
-
-        // The names the functions a body defines assign, theirs or captured alike: a call of one may change
-        // a local of the body at any time
         std::set<std::string> assignedByFunctions(const StatementPtr& body)
         {
             std::set<std::string> out;
@@ -89,6 +103,107 @@ namespace pg
 
             return out;
         }
+
+        bool RegionWrites::reachField(const std::set<std::string>* classes, const std::string& f, Unmarked unmarked) const
+        {
+            if (anything)
+                return true;
+
+            const bool byName = unmarked == Unmarked::ByName;
+
+            for (const auto& s : fields)
+            {
+                if (s->name.text == f ? (not s->targetClasses or meets(*s->targetClasses, classes)) : (not s->targetClasses and not byName))
+                    return true;
+            }
+
+            for (const auto& s : indexes)
+            {
+                std::string key;
+                const bool named = not constantKey(s->index, key) or key == f;
+
+                if (named ? (not s->targetClasses or meets(*s->targetClasses, classes)) : (not s->targetClasses and not byName))
+                    return true;
+            }
+
+            for (const auto& c : calls)
+            {
+                if (not c->fieldWrites)
+                    return true;
+
+                for (const auto& w : *c->fieldWrites)
+                {
+                    if ((w.className == "*" or not classes or classes->count(w.className)) and (w.field == "*" or w.field == f))
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
+        RegionWrites writesOf(const StatementPtr& region, bool inMethod)
+        {
+            RegionWrites w;
+
+            eachStatement(region, [&w](const StatementPtr& s) {
+                switch (s->kind())
+                {
+                    case AstKind::VariableStatement: ++w.declared[std::static_pointer_cast<VariableStatement>(s)->name.text]; break;
+                    case AstKind::ForInStatement: ++w.declared[std::static_pointer_cast<ForInStatement>(s)->varName.text]; break;
+                    case AstKind::FunctionStatement: ++w.declared[std::static_pointer_cast<FunctionStatement>(s)->name.text]; break;
+
+                    // Code the analysis does not follow (a dprint may run a method), or a module
+                    case AstKind::DPrintStatement:
+                    case AstKind::ClassStatement:
+                    case AstKind::ImportStatement:
+                        w.anything = true;
+                        break;
+
+                    default: break;
+                }
+            });
+
+            eachExpr(region, [&](const ExprPtr& e) {
+                switch (e->kind())
+                {
+                    case AstKind::Set: w.fields.push_back(std::static_pointer_cast<Set>(e)); break;
+                    case AstKind::IndexSet: w.indexes.push_back(std::static_pointer_cast<IndexSet>(e)); break;
+                    case AstKind::CallExpression: w.calls.push_back(std::static_pointer_cast<CallExpression>(e)); break;
+                    case AstKind::This: w.anything = w.anything or not inMethod; break;
+                    default:
+                    {
+                        const std::string name = assignedName(e);
+
+                        if (not name.empty())
+                            w.assigned.insert(name);
+                    }
+                }
+            });
+
+            return w;
+        }
+
+        int nextHidden(const std::queue<StatementPtr>& statements, const std::string& prefix)
+        {
+            int next = 0;
+
+            for (const auto& s : listOf(statements))
+            {
+                eachExpr(s, [&](const ExprPtr& e) {
+                    const std::string name = varName(e);
+
+                    if (not name.empty() and name[0] == '@')
+                        next = std::max(next, numberAfter(name, prefix) + 1);
+                }, true);
+            }
+
+            return next;
+        }
+    }
+
+    namespace
+    {
+        using namespace ast;
 
         // A field read the analysis marked: of an instance surely
         bool markedRead(const ExprPtr& e)
@@ -160,123 +275,34 @@ namespace pg
             }
         };
 
-        // What a loop may write, by the marks of its writes (not the functions it defines: a call of one is
-        // a call), and the names it declares and assigns
-        struct Writes
+        // Whether a loop may write an entry of a list (an integer key of a table): a field write names a
+        // string, an index write may be any key unless it is never an integer
+        bool reachEntries(const RegionWrites& w, const Fields& ctx)
         {
-            bool anything = false;  // What the analysis did not follow is here
-            std::vector<std::shared_ptr<Set>> fields;
-            std::vector<std::shared_ptr<IndexSet>> indexes;
-            std::vector<std::shared_ptr<CallExpression>> calls;
-            std::map<std::string, int> declared;
-            std::set<std::string> assigned;
+            if (w.anything)
+                return true;
 
-            // Whether one may write field f of an instance of these classes
-            bool reachField(const std::set<std::string>& classes, const std::string& f) const
+            const std::set<std::string> tables{"{}"};
+
+            for (const auto& s : w.indexes)
             {
-                if (anything)
+                if (not ctx.neverAnInt(s->index) and (not s->targetClasses or meets(*s->targetClasses, &tables)))
                     return true;
-
-                for (const auto& s : fields)
-                {
-                    if (not s->targetClasses or (s->name.text == f and meets(*s->targetClasses, classes)))
-                        return true;
-                }
-
-                for (const auto& s : indexes)
-                {
-                    std::string key;
-
-                    if (not s->targetClasses or (meets(*s->targetClasses, classes) and (not constantKey(s->index, key) or key == f)))
-                        return true;
-                }
-
-                for (const auto& c : calls)
-                {
-                    if (not c->fieldWrites)
-                        return true;
-
-                    for (const auto& w : *c->fieldWrites)
-                    {
-                        if ((w.className == "*" or classes.count(w.className)) and (w.field == "*" or w.field == f))
-                            return true;
-                    }
-                }
-
-                return false;
             }
 
-            // Whether one may write an entry of a list (an integer key of a table): a field write names a
-            // string, an index write may be any key unless it is never an integer
-            bool reachEntries(const Fields& ctx) const
+            for (const auto& c : w.calls)
             {
-                if (anything)
+                if (not c->fieldWrites)
                     return true;
 
-                const std::set<std::string> tables{"{}"};
-
-                for (const auto& s : indexes)
+                for (const auto& f : *c->fieldWrites)
                 {
-                    if (not ctx.neverAnInt(s->index) and (not s->targetClasses or meets(*s->targetClasses, tables)))
+                    if (f.className == "*" or f.className == "{}")
                         return true;
                 }
-
-                for (const auto& c : calls)
-                {
-                    if (not c->fieldWrites)
-                        return true;
-
-                    for (const auto& w : *c->fieldWrites)
-                    {
-                        if (w.className == "*" or w.className == "{}")
-                            return true;
-                    }
-                }
-
-                return false;
             }
-        };
 
-        Writes writesOf(const StatementPtr& loop, const Fields& ctx)
-        {
-            Writes w;
-
-            eachStatement(loop, [&w](const StatementPtr& s) {
-                switch (s->kind())
-                {
-                    case AstKind::VariableStatement: ++w.declared[std::static_pointer_cast<VariableStatement>(s)->name.text]; break;
-                    case AstKind::ForInStatement: ++w.declared[std::static_pointer_cast<ForInStatement>(s)->varName.text]; break;
-                    case AstKind::FunctionStatement: ++w.declared[std::static_pointer_cast<FunctionStatement>(s)->name.text]; break;
-
-                    // Code the analysis does not follow (a dprint may run a method), or a module
-                    case AstKind::DPrintStatement:
-                    case AstKind::ClassStatement:
-                    case AstKind::ImportStatement:
-                        w.anything = true;
-                        break;
-
-                    default: break;
-                }
-            });
-
-            eachExpr(loop, [&](const ExprPtr& e) {
-                switch (e->kind())
-                {
-                    case AstKind::Set: w.fields.push_back(std::static_pointer_cast<Set>(e)); break;
-                    case AstKind::IndexSet: w.indexes.push_back(std::static_pointer_cast<IndexSet>(e)); break;
-                    case AstKind::CallExpression: w.calls.push_back(std::static_pointer_cast<CallExpression>(e)); break;
-                    case AstKind::This: w.anything = w.anything or not ctx.inMethod; break;
-                    default:
-                    {
-                        const std::string name = assignedName(e);
-
-                        if (not name.empty())
-                            w.assigned.insert(name);
-                    }
-                }
-            });
-
-            return w;
+            return false;
         }
 
         // Each declaration of a body that runs with it (in its blocks and branches, not in the loops nor the
@@ -328,7 +354,7 @@ namespace pg
             if (not ctx.marked or (not ctx.inFunction and not ctx.scriptRead) or not readsMarked(loop))
                 return {};
 
-            const Writes w = writesOf(loop, ctx);
+            const RegionWrites w = writesOf(loop, ctx.inMethod);
 
             if (w.anything)
                 return {};
@@ -357,7 +383,7 @@ namespace pg
             auto take = [&](const ExprPtr& e, const std::string& base) {
                 auto g = std::static_pointer_cast<Get>(e);
 
-                if (w.reachField(*g->instanceClasses, g->name.text))
+                if (w.reachField(g->instanceClasses.get(), g->name.text))
                     return;
 
                 Group& group = groups[base + "." + g->name.text];
@@ -411,7 +437,7 @@ namespace pg
                         return;
 
                     if (entriesLeft < 0)
-                        entriesLeft = w.reachEntries(ctx) ? 0 : 1;
+                        entriesLeft = reachEntries(w, ctx) ? 0 : 1;
 
                     if (entriesLeft == 0)
                         return;
@@ -718,60 +744,33 @@ namespace pg
 
             return s;
         }
+    }
 
-        // The number after a prefix of a hidden name (`@row12`), -1 for another name
-        int numberAfter(const std::string& name, const std::string& prefix)
-        {
-            if (name.size() <= prefix.size() or name.compare(0, prefix.size(), prefix) != 0)
-                return -1;
-
-            const std::string digits = name.substr(prefix.size());
-
-            if (not std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' and c <= '9'; }) or digits.size() > 9)
-                return -1;
-
-            return std::stoi(digits);
-        }
+    FieldHoistingPass::FieldHoistingPass(std::shared_ptr<const ProgramFacts> readBefore)
+        : own(readBefore ? nullptr : std::make_shared<ProgramFacts>()), program(readBefore ? std::move(readBefore) : own)
+    {
     }
 
     bool FieldHoistingPass::runPass(VM* vm, std::queue<StatementPtr>& statements)
     {
         hoisted = 0;
 
-        // The whole program: the script compiled (outermost) and every module it imports. A module
-        // compiled while it is (deeper) belongs to that program
-        if (not vm or vm->astCompileDepth <= 1)
-        {
-            const ProgramView program = readProgram(vm, statements);
-
-            scriptNames = program.scriptNames();
-            programComplete = program.complete;
-            metamethods = program.namesMetamethod;
-        }
+        // The whole program: the script compiled (outermost) and every module it imports
+        if (own)
+            own->readFor(vm, statements);
 
         const analysis::NativeFacts natives(vm);
         listNatives = natives.listMethodNatives();
 
         // A module read as bytecode only could define `len` or `push`. A read may run code
-        if (not programComplete or metamethods)
+        if (not program->complete or program->metamethods)
             return false;
 
-        Fields ctx{{scriptNames, &natives}};
+        Fields ctx{{program->scriptNames, &natives}};
 
-        // The hidden names go on from those the other passes gave: a read of theirs is never one of mine.
-        // A hidden local is always read (it replaced reads)
-        for (const auto& s : listOf(statements))
-        {
-            eachExpr(s, [&ctx](const ExprPtr& e) {
-                const std::string name = varName(e);
-
-                if (name.empty() or name[0] != '@')
-                    return;
-
-                ctx.rows = std::max(ctx.rows, numberAfter(name, "@row") + 1);
-                ctx.fields = std::max(ctx.fields, numberAfter(name, "@field") + 1);
-            }, true);
-        }
+        // The hidden names go on from those the other passes gave: a read of theirs is never one of mine
+        ctx.rows = nextHidden(statements, "@row");
+        ctx.fields = nextHidden(statements, "@field");
 
         // Hidden locals at top level are the script's, and so are the locals of its nested blocks (a
         // global's are not: a function could reach it)
@@ -828,6 +827,6 @@ namespace pg
 
     std::string FieldHoistingPass::factsAbout(const std::set<std::string>& names, std::vector<std::shared_ptr<const void>>&) const
     {
-        return (metamethods ? "metamethods;" : "") + listNativeFacts(listNatives, names, scriptNames, programComplete);
+        return (program->metamethods ? "metamethods;" : "") + listNativeFacts(listNatives, names, program->scriptNames, program->complete);
     }
 }

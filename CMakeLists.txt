@@ -62,6 +62,7 @@ function(pg_unity_build target)
         src/Engine/Compiler/ast/pass/list_methods.cpp       # using namespace ast
         src/Engine/Compiler/ast/pass/row_hoisting.cpp       # using namespace ast
         src/Engine/Compiler/ast/pass/field_hoisting.cpp     # using namespace ast
+        src/Engine/Compiler/ast/pass/field_reuse.cpp        # using namespace ast
         src/Engine/Compiler/ast/pass/effects.cpp            # using namespace analysis
         PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
     )
@@ -279,6 +280,7 @@ set(MINIMAL_ENGINESOURCE
     src/Engine/Compiler/ast/pass/native_overloads.cpp
     src/Engine/Compiler/ast/pass/row_hoisting.cpp
     src/Engine/Compiler/ast/pass/field_hoisting.cpp
+    src/Engine/Compiler/ast/pass/field_reuse.cpp
     src/Engine/Compiler/ast/pass/program_view.cpp
     src/Engine/Compiler/ast/pass/run_once.cpp
     src/Engine/Compiler/ast/pass/program_consts.cpp
@@ -402,6 +404,7 @@ set(ENGINESOURCE
     src/Engine/Compiler/ast/pass/native_overloads.cpp
     src/Engine/Compiler/ast/pass/row_hoisting.cpp
     src/Engine/Compiler/ast/pass/field_hoisting.cpp
+    src/Engine/Compiler/ast/pass/field_reuse.cpp
     src/Engine/Compiler/ast/pass/program_view.cpp
     src/Engine/Compiler/ast/pass/run_once.cpp
     src/Engine/Compiler/ast/pass/program_consts.cpp

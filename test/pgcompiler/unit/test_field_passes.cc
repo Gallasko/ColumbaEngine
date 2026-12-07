@@ -2,6 +2,7 @@
 
 #include "Compiler/vm.h"
 #include "Compiler/ast/pass/field_hoisting.h"
+#include "Compiler/ast/pass/field_reuse.h"
 #include "Compiler/ast/pass/length_hoisting.h"
 #include "Compiler/ast/pass/list_methods.h"
 #include "Compiler/ast/pass/loop_invariant_hoisting.h"
@@ -13,6 +14,9 @@
 #include "Interpreter/lexer.h"
 #include "Interpreter/parser.h"
 
+#include "logger.h"
+
+#include <mutex>
 #include <string>
 
 namespace pg
@@ -46,9 +50,16 @@ namespace pg
 
             const std::string kPairs = pairsWith("", "");
 
-            // How many field reads FieldHoisting hoists out of the source, run after the passes before it in
-            // their own order, on a parse (no VM: no module is read, nothing is inlined)
-            long fieldsHoisted(const std::string& source)
+            // What the field passes did to the source, run after the passes before them in their own order, on a
+            // parse (no VM: no module is read, nothing is inlined). `analysis`: as at O3, with the marks of the
+            // whole-program analysis; else as at O2, without
+            struct FieldCounts
+            {
+                long hoisted = 0;
+                long reused = 0;
+            };
+
+            FieldCounts fieldPasses(const std::string& source, bool analysis = true)
             {
                 Lexer lexer;
                 lexer.readFromText(source);
@@ -61,7 +72,7 @@ namespace pg
                 ListMethodsPass methods;
                 methods.runPass(nullptr, statements);
 
-                ProgramConstsPass consts(true);
+                ProgramConstsPass consts(analysis);
                 consts.runPass(nullptr, statements);
 
                 LengthHoistingPass lengths;
@@ -76,8 +87,52 @@ namespace pg
                 FieldHoistingPass fields;
                 fields.runPass(nullptr, statements);
 
-                return fields.hoistedReads();
+                FieldReusePass reuse;
+                reuse.runPass(nullptr, statements);
+
+                return {fields.hoistedReads(), reuse.reusedReads()};
             }
+
+            // How many field reads FieldHoisting hoists out of the source
+            long fieldsHoisted(const std::string& source)
+            {
+                return fieldPasses(source).hoisted;
+            }
+
+            // How many field reads FieldReuse reads once
+            long fieldsReused(const std::string& source, bool analysis = true)
+            {
+                return fieldPasses(source, analysis).reused;
+            }
+
+            // A loop over the points of a round, `p2` the point of the turn, and the lines the turn runs after
+            std::string readsWith(const std::string& lines, const std::string& top = "", const std::string& made = "make(4)")
+            {
+                return
+                    "class Point\n{\n    init(x, y)\n    {\n        this.x = x\n        this.y = y\n    }\n}\n\n"
+                    "fun make(n)\n{\n    var points = []\n    for (var i = 0; i < n; i++)\n        points.push(Point(i, i * 2))\n    return points\n}\n\n"
+                    + top +
+                    "var res = 0\n"
+                    "for (var round : [1, 2])\n{\n    var points = " + made + "\n"
+                    "    for (var j = 0; j < len(points); j++)\n    {\n"
+                    "        const p2 = points[j]\n"
+                    + lines +
+                    "    }\n}\n"
+                    "__dprint(res)\n";
+            }
+
+            // Every message logged while it lives, for an error told over several
+            struct AllMessages : public Logger::LogSink
+            {
+                void processLog(const Logger::Info& log) override
+                {
+                    std::lock_guard<std::mutex> guard(lock);
+                    text += log.message + "\n";
+                }
+
+                std::string text;
+                std::mutex lock;
+            };
 
             // How it ends and what it prints, at every level: a script that stops must stop just the same
             void expectSameEnd(const std::string& source)
@@ -242,6 +297,154 @@ namespace pg
 
             EXPECT_EQ(fieldsHoisted(source), 0);
             expectSameEnd(source);
+        }
+    
+        TEST(FieldReuse, ReadsTheWorkedExampleOnce)
+        {
+            // p2.x, read twice by the last line; p1's fields FieldHoisting took
+            EXPECT_EQ(fieldsReused(kPairs), 1);
+            expectSameEnd(kPairs);
+
+            // As day 3 reads them: each field first in a line, again in a later one
+            const std::string lines = readsWith("        const dx = p2.x - j\n        const dy = p2.y - j\n        res += p2.x - dy + p2.y + dx\n");
+            EXPECT_EQ(fieldsReused(lines), 2);
+            EXPECT_EQ(fieldsReused(lines, false), 2);
+            expectSameEnd(lines);
+        }
+
+        TEST(FieldReuse, ASingleReadStays)
+        {
+            const std::string source = readsWith("        res += p2.y\n");
+
+            EXPECT_EQ(fieldsReused(source), 0);
+            expectSameEnd(source);
+        }
+
+        TEST(FieldReuse, AFieldWriteBetweenCloses)
+        {
+            const std::string source = readsWith("        const a = p2.x\n        p2.x = 5\n        res += a + p2.x\n");
+
+            EXPECT_EQ(fieldsReused(source), 0);
+            EXPECT_EQ(fieldsReused(source, false), 0);
+            expectSameEnd(source);
+
+            // A write of another field leaves it
+            const std::string other = readsWith("        const a = p2.x\n        p2.y = 5\n        res += a + p2.x\n");
+
+            EXPECT_EQ(fieldsReused(other), 1);
+            EXPECT_EQ(fieldsReused(other, false), 1);
+            expectSameEnd(other);
+        }
+
+        TEST(FieldReuse, ACallBetweenClosesAtO2)
+        {
+            // Without the marks a call of script code may write any field; with them, foo writes none
+            const std::string source = readsWith("        const a = p2.x\n        foo()\n        res += a + p2.x\n", "fun foo() { return 1 }\n");
+
+            EXPECT_EQ(fieldsReused(source, false), 0);
+            EXPECT_EQ(fieldsReused(source), 1);
+            expectSameEnd(source);
+
+            // A native that only reads its arguments, at either level
+            const std::string native = readsWith("        const a = p2.x\n        const s = toString(j)\n        res += a + p2.x\n");
+
+            EXPECT_EQ(fieldsReused(native, false), 1);
+            EXPECT_EQ(fieldsReused(native), 1);
+            expectSameEnd(native);
+
+            // One that writes it
+            const std::string writes = readsWith("        const a = p2.x\n        bump(p2)\n        res += a + p2.x\n", "fun bump(p) { p.x = 1 }\n");
+
+            EXPECT_EQ(fieldsReused(writes), 0);
+            expectSameEnd(writes);
+        }
+
+        TEST(FieldReuse, AReadAfterACallStays)
+        {
+            // foo runs before the first read: the read cannot go before the line
+            const std::string source = readsWith("        const a = foo() + p2.x\n        res += a + p2.x\n", "fun foo() { return 1 }\n");
+
+            EXPECT_EQ(fieldsReused(source), 0);
+            expectSameEnd(source);
+        }
+
+        TEST(FieldReuse, AFirstReadUnderABranchOpensNothing)
+        {
+            // The right side of `and` may not run
+            const std::string source = readsWith("        if (j > 1 and p2.x > 2)\n            res += p2.x\n");
+
+            EXPECT_EQ(fieldsReused(source), 0);
+            expectSameEnd(source);
+
+            // A second read under a branch: the first ran before it
+            const std::string second = readsWith("        const a = p2.x\n        if (a > 2)\n            res += p2.x\n");
+
+            EXPECT_EQ(fieldsReused(second), 1);
+            EXPECT_EQ(fieldsReused(second, false), 1);
+            expectSameEnd(second);
+        }
+
+        TEST(FieldReuse, ALocalAssignedBetweenCloses)
+        {
+            const std::string assigned = readsWith("        var q = p2\n        const a = q.x\n        q = Point(9, 9)\n        res += a + q.x\n");
+
+            EXPECT_EQ(fieldsReused(assigned), 0);
+            expectSameEnd(assigned);
+
+            // A closure that assigns it, called between
+            const std::string closure = readsWith("        var q = p2\n        var swap = fun() { q = points[0] }\n        const a = q.x\n        swap()\n        res += a + q.x\n");
+
+            EXPECT_EQ(fieldsReused(closure), 0);
+            expectSameEnd(closure);
+        }
+
+        TEST(FieldReuse, AGlobalStays)
+        {
+            // A function could give it another value at any time
+            const std::string source = readsWith("        res += g.x * g.x\n", "var g = Point(3, 4)\n");
+
+            EXPECT_EQ(fieldsReused(source), 0);
+            expectSameEnd(source);
+        }
+
+        TEST(FieldReuse, NothingWithAMetamethod)
+        {
+            const std::string source = readsWith("        res += p2.x * p2.x\n", "class M\n{\n    __get(k) { return 1 }\n}\n");
+
+            EXPECT_EQ(fieldsReused(source), 0);
+            expectSameEnd(source);
+        }
+
+        TEST(FieldReuse, NoneStopsAtTheSamePlace)
+        {
+            // The third point is none: its first read stops the script, where it stood (line 33, with the imports)
+            const std::string source = readsWith("        const a = p2.x - j\n        res += a + p2.x\n", "fun withNone(n)\n{\n    var points = make(n)\n    points.push(none)\n    return points\n}\n", "withNone(2)");
+
+            EXPECT_EQ(fieldsReused(source, false), 1);
+            EXPECT_EQ(fieldsReused(source), 1);
+
+            const VmOptimizationLevel levels[3] = {VmOptimizationLevel::O0, VmOptimizationLevel::O2, VmOptimizationLevel::O3};
+
+            for (const auto level : levels)
+            {
+                auto sink = Logger::registerSink<AllMessages>();
+
+                {
+                    EntitySystem ecs;
+                    ecs.setVMOptimizationLevel(level);
+                    ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+                    VM vm;
+                    ecs.setupVm(vm);
+
+                    EXPECT_EQ(vm.interpretFromText("import \"algorithm\"\nimport \"string\"\n" + source), InterpretResult::RUNTIME_ERROR);
+                }
+
+                const std::string text = std::static_pointer_cast<AllMessages>(sink)->text;
+                Logger::removeSink(sink);
+
+                EXPECT_NE(text.find("Only instances have properties.\n[line 33] in <script"), std::string::npos) << text;
+            }
         }
     }
 }
