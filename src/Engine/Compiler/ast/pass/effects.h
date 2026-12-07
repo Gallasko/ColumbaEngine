@@ -22,7 +22,10 @@
  * - The region of a global is the objects it may reach. A write touches a global when it writes
  *   into one of them.
  * - A global the program never defines is an input: what it holds is not known and changes from
- *   run to run. `?` is any object: stored in it, a value may be anywhere.
+ *   run to run. `?` is any object that escaped (`heap.escaped`): what a global may reach, what was
+ *   handed to code not followed or stored in `?`, the inputs, all reachable from those. Code not
+ *   followed reaches nothing else: a table only the program's own code holds keeps what it was given.
+ *   Stored in `?`, a value may be in any of them.
  * - A none or a plain value is no object: its edges are kept apart (Summary::valueEdges), so the heap,
  *   the regions and the writes never hold one.
  * - A site knows what made it (analysis::SiteKind) and a class called its class; named by the one place
@@ -267,6 +270,11 @@ namespace pg
 
                 std::map<std::string, ObjectSet> regions;              // Global -> objects it may reach
                 std::unordered_map<analysis::LocId, std::set<std::string>> reachedBy;
+
+                // What code not followed may reach, `?` among them: a `?` write writes each, a `?` value may be
+                // any. `escapedAll`: what it reaches is not known (Summary::reachesAnything), every object
+                ObjectSet escaped;
+                bool escapedAll = false;
             };
 
             // What the analysis settled, and why it gave up when it did
@@ -294,8 +302,10 @@ namespace pg
                 bool made = false;
                 std::unordered_map<analysis::LocId, uint8_t> own;  // A global or an input: what it is given itself
                 std::unordered_map<analysis::LocId, std::unordered_map<analysis::KeyId, uint8_t>> fields;  // Object -> field -> what it may hold
-                uint8_t anywhere = 0;  // Stored in `?`: any field may hold it
-                bool tainted = false;  // Code not followed writes `?` (or a summary is wide): no value is proved
+                uint8_t anywhere = 0;  // Stored in `?`: any field of an object that escaped may hold it
+                // Code not followed writes `?` (or a summary is wide): what escaped may hold anything, and a
+                // global be given anything; when it reaches anything (heap.escapedAll), no value is proved
+                bool tainted = false;
             };
 
             // Made where first needed, questions included, and only ever read back
@@ -366,6 +376,9 @@ namespace pg
 
             bool isInput(analysis::LocId l) const;
 
+            // Code not followed may reach the object: it escaped, is an input or `?`
+            bool escapedObject(analysis::LocId object) const;
+
             // True for any name the program does not define (`defined`): an engine native, which sees only
             // what it is handed, or a name no code defines
             bool isNotDefined(const std::string& name) const { return defs.defined.count(name) == 0; }
@@ -415,7 +428,7 @@ namespace pg
             // All that is reachable from what a location may hold
             const ObjectSet& reachableAt(analysis::LocId l) const;
 
-            // The objects a write writes into, and those of every write
+            // The objects a write writes into, and those of every write. A write of `?` writes all that escaped
             ObjectSet objectsOf(analysis::LocId write) const;
             ObjectSet written(const std::vector<analysis::LocId>& writes) const;
 
@@ -438,6 +451,8 @@ namespace pg
                 std::vector<std::string> names;                         // By writer: what to call it
                 std::unordered_map<const Statement*, size_t> writerOf;  // A statement's writer
                 std::vector<analysis::Edge> edges;
+                std::vector<analysis::LocId> escapes;                   // What code not followed may reach (Summary::escapes)
+                bool reachesAnything = false;                           // Code not followed of a writer reaches what is not known
                 size_t statements = 0;                                  // How many writers are statements
                 std::vector<std::set<analysis::LocId>> inOwnTables;     // By function: the writes that stay in what it made
             };
@@ -508,6 +523,10 @@ namespace pg
 
             // What each global may reach (`heap.regions`, `heap.reachedBy`)
             void findRegions();
+
+            // What code not followed may reach (`heap.escaped`): the regions, `?` and what is stored in it, the
+            // inputs, what the writers hand to such code (`escapes`), all reachable from those
+            void findEscaped(const std::vector<analysis::LocId>& escapes, bool anything);
 
             // A slot of a table a call makes is written in that table, no table of the program: stored in
             // one, that is the store's write. A function's writes into what it made itself are dropped. Only a

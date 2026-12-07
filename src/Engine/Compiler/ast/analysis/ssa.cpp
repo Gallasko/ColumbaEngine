@@ -289,13 +289,16 @@ namespace pg
 
                         // A closure's captures, in the scope around its parameters: a parameter of the
                         // name hides the outer local
+                        std::vector<std::pair<std::string, ValueId>> captures;
+
                         for (const auto& name : captured)
                         {
                             Node n;
                             n.op = Op::Param;
                             n.param = i++;
 
-                            bind(env.scopes.front(), name, add(std::move(n)));
+                            captures.emplace_back(name, add(std::move(n)));
+                            bind(env.scopes.front(), name, captures.back().second);
                             ir.paramTypes.push_back(nullptr);
                         }
 
@@ -305,6 +308,17 @@ namespace pg
 
                         ir.endsWithoutReturn = env.live;
                         joinCaptures();
+
+                        // What the closure gives an outer local: the body that made it reads the local as unknown
+                        // after a call of it, and it may be any of these
+                        for (const auto& [name, param] : captures)
+                        {
+                            for (auto v : given[name])
+                            {
+                                if (v != param)
+                                    ir.handed.push_back(v);
+                            }
+                        }
 
                         return std::move(ir);
                     }
@@ -430,6 +444,10 @@ namespace pg
                                     values.push_back(make(Op::Unknown, {}, nullptr));
 
                                 capture.outer = phi(values, nullptr);
+
+                                // Read as unknown once a closure assigns it, it may still be any of them
+                                if (closureAssigned.count(capture.name))
+                                    ir.handed.push_back(capture.outer);
                             }
                         }
                     }
@@ -519,11 +537,17 @@ namespace pg
                         env.fields.clear();
                     }
 
-                    void markUnknown()
+                    // Code not followed is here. `handed`: what it is given, NoValue when what it may reach is not known
+                    void markUnknown(ValueId handed = NoValue)
                     {
                         ir.unknown = true;
                         tracking = false;
                         untrackAll();
+
+                        if (handed == NoValue)
+                            ir.unknownAnything = true;
+                        else
+                            ir.handed.push_back(handed);
                     }
 
                     bool isTracked(ValueId t) const { return tracking and not escaped.count(t) and env.fields.count(t); }
@@ -1378,8 +1402,7 @@ namespace pg
                             }
 
                             case AstKind::DPrintStatement:
-                                expr(std::static_pointer_cast<DPrintStatement>(s)->expr);
-                                markUnknown();
+                                markUnknown(expr(std::static_pointer_cast<DPrintStatement>(s)->expr));
                                 return;
 
                             default:

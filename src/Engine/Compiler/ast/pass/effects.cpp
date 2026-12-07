@@ -255,6 +255,11 @@ namespace pg
             return locs.rootKind(root) == RootKind::Input or (locs.rootKind(root) == RootKind::Global and defs.definedRoots.count(root) == 0);
         }
 
+        bool ProgramEffects::escapedObject(LocId object) const
+        {
+            return heap.escapedAll or locs.rootKind(object) == RootKind::Unknown or isInput(object) or heap.escaped.count(object) > 0;
+        }
+
         void ProgramEffects::findHolders(const std::vector<Edge>& edges)
         {
             std::map<LocId, std::set<LocId>> storedAt;
@@ -473,13 +478,24 @@ namespace pg
         ObjectSet ProgramEffects::objectsOf(LocId write) const
         {
             if (locs.depth(write) == 0)
-                return {write};
+            {
+                ObjectSet objects{write};
+
+                if (locs.rootKind(write) == RootKind::Unknown)
+                    objects.insert(heap.escaped);
+
+                return objects;
+            }
 
             ObjectSet objects = reachesAll(write) ? reachableAt(locs.parent(write)) : objectsAt(locs.parent(write));
 
             // A slot of no object known: of a parameter, or of a value no table is seen in
             if (objects.empty())
                 objects.insert(locs.rootOf(write));
+
+            // Any object code not followed may reach
+            if (objects.count(locs.unknown()))
+                objects.insert(heap.escaped);
 
             return objects;
         }
@@ -788,6 +804,48 @@ namespace pg
 
                 heap.regions[name] = std::move(reached);
             }
+        }
+
+        void ProgramEffects::findEscaped(const std::vector<LocId>& escapes, bool anything)
+        {
+            heap.escapedAll = anything;
+
+            std::vector<LocId> start{locs.unknown()};
+            start.insert(start.end(), heap.anywhere.begin(), heap.anywhere.end());
+
+            for (const auto& [name, region] : heap.regions)
+                start.insert(start.end(), region.begin(), region.end());
+
+            for (auto e : escapes)
+            {
+                const ObjectSet& reached = reachableAt(e);
+                start.insert(start.end(), reached.begin(), reached.end());
+            }
+
+            // The inputs the heap holds: nothing is known of them, the engine may hand them anywhere
+            auto input = [&](LocId o)
+            {
+                if (isInput(o))
+                    start.push_back(o);
+            };
+
+            for (const auto& [o, held] : heap.successors)
+            {
+                input(o);
+
+                for (auto h : held)
+                    input(h);
+            }
+
+            for (const auto& [root, held] : heap.holds)
+            {
+                input(root);
+
+                for (auto h : held)
+                    input(h);
+            }
+
+            heap.escaped = reachableFrom(ObjectSet(std::move(start)));
         }
 
         bool ProgramEffects::staysInOwnTables(LocId write, const std::vector<Edge>& edges) const
@@ -1619,6 +1677,8 @@ namespace pg
                     writers.ownWrites.back().push_back(w.at);
 
                 writers.edges.insert(writers.edges.end(), summary.edges.begin(), summary.edges.end());
+                writers.escapes.insert(writers.escapes.end(), summary.escapes.begin(), summary.escapes.end());
+                writers.reachesAnything = writers.reachesAnything or summary.reachesAnything;
                 bodies.topLevel.emplace(statement, std::move(summary));
             }
 
@@ -1650,6 +1710,15 @@ namespace pg
                     if (notAParameter(e.at) and notAParameter(e.value))
                         writers.edges.push_back(e);
                 }
+
+                // What a parameter is given escaped already where a host calls it
+                for (auto e : summary.escapes)
+                {
+                    if (notAParameter(e))
+                        writers.escapes.push_back(e);
+                }
+
+                writers.reachesAnything = writers.reachesAnything or summary.reachesAnything;
             };
 
             for (const auto& [name, summary] : bodies.summaries)
@@ -1748,6 +1817,7 @@ namespace pg
 
             resolveEdges(writers.edges);
             findRegions();
+            findEscaped(writers.escapes, writers.reachesAnything);
 
             dropWritesInOwnTables(writers);
 
@@ -1817,8 +1887,8 @@ namespace pg
                     std::any_of(targets.begin(), targets.end(), [&](const std::string& t) { return reached->second.count(t) > 0; }))
                     continue;
 
-                // Else made by itself: reached by no global
-                if (kind != RootKind::Site or reached != heap.reachedBy.end() or heap.reachedBy.count(locs.unknown()) > 0)
+                // Else made by itself: reached by no global, not even as a `?` one holds
+                if (kind != RootKind::Site or reached != heap.reachedBy.end() or (heap.reachedBy.count(locs.unknown()) > 0 and escapedObject(object)))
                     return false;
             }
 
@@ -1869,10 +1939,11 @@ namespace pg
 
             for (auto w : writes)
             {
-                if (locs.depth(w) == 0)
+                // `?` is any slot of what escaped
+                if (locs.depth(w) == 0 and locs.rootKind(w) != RootKind::Unknown)
                     continue;
 
-                const KeyId key = reachesAll(w) ? Locations::AnyKey : locs.keyOf(w);
+                const KeyId key = locs.depth(w) == 0 or reachesAll(w) ? Locations::AnyKey : locs.keyOf(w);
 
                 for (auto object : objectsOf(w))
                     all.push_back(locs.rootKind(object) == RootKind::Unknown ? object : locs.child(object, key));
@@ -1976,7 +2047,7 @@ namespace pg
                 return HeldAnything;
 
             const KeyId key = locs.isParamKey(locs.keyOf(l)) ? Locations::AnyKey : locs.keyOf(l);
-            uint8_t bits = held.anywhere;
+            uint8_t bits = 0;
 
             for (auto o : parents)
             {
@@ -1985,6 +2056,10 @@ namespace pg
                     bits |= HeldAnything;
                     continue;
                 }
+
+                // What was stored in `?` is in a field of what escaped
+                if (escapedObject(o))
+                    bits |= held.anywhere;
 
                 auto fields = held.fields.find(o);
 
@@ -2014,8 +2089,8 @@ namespace pg
 
             auto take = [&](const Summary& summary, bool ofFunction)
             {
-                // Code the analysis does not follow writes `?` and leaves no edge of what it stores: for now that
-                // taints the whole program (containment to what that code can reach is still to come)
+                // Code the analysis does not follow writes `?` and leaves no edge of what it stores: what it reaches
+                // (heap.escaped) may hold anything
                 held.tainted = held.tainted or summary.wide or std::any_of(summary.writes.begin(), summary.writes.end(), [this](const Write& w)
                 {
                     return locs.rootKind(w.at) == RootKind::Unknown;
@@ -2053,8 +2128,16 @@ namespace pg
             for (const auto& summary : bodies.otherSummaries)
                 take(summary, true);
 
-            if (held.tainted)
+            if (held.tainted and heap.escapedAll)
                 held.anywhere |= HeldAnything;
+            else if (held.tainted)
+            {
+                for (auto o : heap.escaped)
+                {
+                    if (locs.rootKind(o) != RootKind::Unknown)
+                        held.fields[o][Locations::AnyKey] |= HeldAnything;
+                }
+            }
 
             for (const Edge* e : values)
                 hold(e->at, locs.rootKind(e->value) == RootKind::None ? HeldNone : HeldPlain);
@@ -2192,8 +2275,11 @@ namespace pg
                 }
             }
 
-            out.mayBeNone = (bits & (HeldNone | HeldAnything)) != 0 or caches.held.tainted;
-            out.surelyInstance = surely and bits == 0 and not caches.held.tainted;
+            // What code not followed reaches is not known: nothing is proved
+            const bool blind = caches.held.tainted and heap.escapedAll;
+
+            out.mayBeNone = (bits & (HeldNone | HeldAnything)) != 0 or blind;
+            out.surelyInstance = surely and bits == 0 and not blind;
             return out;
         }
 

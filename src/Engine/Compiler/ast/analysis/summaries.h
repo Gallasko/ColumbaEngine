@@ -20,6 +20,10 @@
  * else (handed to code not followed, stored, returned, captured) makes the body write `?`, as code not
  * followed does.
  *
+ * `?` is not every object: code not followed reaches only what escaped to it (`escapes`), all reachable
+ * from it, and the globals. What it is handed escapes, and so does what an escaping closure captures and
+ * what a set joins with `?` (the set is `?` from then on, which must still stand for it).
+ *
  * A value that is no object is `none` or `plain` (Locations::isValueOnly): a constant, arithmetic, a
  * native's number or string, and the none a field read may give (the field may be unset). They flow
  * as objects do, through phis, returns and stores, but have no field, are never written, and an edge
@@ -93,6 +97,13 @@ namespace pg
                 bool unknown = false;               // calls what is not followed, or holds a closure
                 bool wide = false;                  // grew past MaxCycleSummaryEntries: it writes and returns anything
                                                     // (`?`), a call of it is one not followed; reads and rebinds stay
+
+                // What code not followed may reach, all that is reachable from it included: what is handed to it,
+                // what an escaping closure captures, what was joined with the unknown (a set holding `?` and more, a
+                // set past its guard). Sorted, unique, objects only and never `?`: the unknown is all of these.
+                // `reachesAnything`: what it reaches is not known (`this` outside a method): nothing is contained
+                std::vector<LocId> escapes;
+                bool reachesAnything = false;
 
                 // What each value of the body may be, by ValueId: the evaluation's points-to sets. Not in the digest
                 std::vector<std::vector<LocId>> valueLocs;

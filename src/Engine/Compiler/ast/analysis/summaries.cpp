@@ -100,6 +100,11 @@ namespace pg
                     out.unknown = a.unknown or b.unknown;
                     out.wide = a.wide or b.wide;
 
+                    out.escapes = a.escapes;
+                    out.escapes.insert(out.escapes.end(), b.escapes.begin(), b.escapes.end());
+                    sortUnique(out.escapes);
+                    out.reachesAnything = a.reachesAnything or b.reachesAnything;
+
                     // The values of the later evaluation: it read the summaries the earlier one did, grown
                     out.valueLocs = b.valueLocs;
                     return out;
@@ -175,6 +180,10 @@ namespace pg
                         out.valueEdges = std::move(valueEdges);
                         sortUniqueEdges(out.valueEdges);
 
+                        sortUnique(escapes);
+                        out.escapes = std::move(escapes);
+                        out.reachesAnything = reachesAnything;
+
                         decideWrites(out);
                         out.valueLocs = std::move(pts);
                         return out;
@@ -211,6 +220,10 @@ namespace pg
                     std::set<std::string> rebinds;
                     bool unknown = false;
 
+                    // What code not followed may reach (Summary::escapes), and whether that is not known
+                    LocSet escapes;
+                    bool reachesAnything = false;
+
                     // By call node of a native that calls arguments (NativeFacts::callArgumentsOf): by operand, what
                     // it is called with, empty for an operand it does not call
                     std::unordered_map<ValueId, std::vector<std::vector<std::pair<size_t, Given>>>> calledArguments;
@@ -245,6 +258,17 @@ namespace pg
                     // value only: it has none, callers skip it
                     LocId childOf(LocId l, KeyId k) { return isUnknown(l) ? locs.unknown() : locs.child(l, k); }
 
+                    // What code not followed may reach from a location: of a slot, the objects that hold it, all
+                    // reachable from them included. Neither a value only nor `?`, all that escaped already
+                    void escape(LocId l)
+                    {
+                        if (isValueOnly(l) or isUnknown(l))
+                            return;
+
+                        escapes.push_back(locs.depth(l) > 0 ? locs.parent(l) : l);
+                    }
+
+                    // A set that names `?` is `?`: what else it named escapes, `?` stands for it from then on
                     void normalize(LocSet& s)
                     {
                         sortUnique(s);
@@ -253,6 +277,9 @@ namespace pg
                         {
                             if (isUnknown(l))
                             {
+                                for (auto other : s)
+                                    escape(other);
+
                                 s = {locs.unknown()};
                                 return;
                             }
@@ -264,8 +291,14 @@ namespace pg
                     {
                         LocSet& cur = pts[v];
 
+                        // `?` already: what it would have named besides escapes, `?` stands for it
                         if (cur.size() == 1 and isUnknown(cur[0]))
+                        {
+                            for (auto l : next)
+                                escape(l);
+
                             return false;
+                        }
 
                         next.insert(next.end(), cur.begin(), cur.end());
                         normalize(next);
@@ -274,6 +307,9 @@ namespace pg
 
                         if (next.size() - static_cast<size_t>(values) > MaxLocsPerValue)
                         {
+                            for (auto l : next)
+                                escape(l);
+
                             next = {locs.unknown()};
                             collapsedValues.insert(v);
                         }
@@ -767,6 +803,9 @@ namespace pg
                             if (isValueOnly(a))
                                 continue;
 
+                            // What it is handed it may keep, where other code not followed finds it
+                            escape(a);
+
                             const LocId inside = childOf(a, Locations::AnyKey);
                             writeNeverIdempotent(inside);
 
@@ -809,6 +848,13 @@ namespace pg
                         reads.insert(callee.reads.begin(), callee.reads.end());
                         rebinds.insert(callee.rebinds.begin(), callee.rebinds.end());
                         unknown = unknown or callee.unknown;
+                        reachesAnything = reachesAnything or callee.reachesAnything;
+
+                        for (auto e : callee.escapes)
+                        {
+                            for (auto at : substitute(e, b))
+                                escape(at);
+                        }
 
                         for (const auto& w : callee.writes)
                         {
@@ -970,6 +1016,43 @@ namespace pg
                         return false;
                     }
 
+                    // The closures of the body may run where they are not followed: what they capture escapes, and
+                    // what each would hand code not followed when it runs (its own parameters are what that code
+                    // gives it, which escaped already)
+                    void escapeClosures()
+                    {
+                        for (const auto& c : body.closures)
+                        {
+                            for (const auto& capture : c.captures)
+                            {
+                                if (capture.outer != NoValue)
+                                {
+                                    for (auto l : pts[capture.outer])
+                                        escape(l);
+                                }
+                            }
+
+                            auto summary = summaries.find(c.name);
+
+                            if (summary == summaries.end())
+                            {
+                                reachesAnything = true;
+                                continue;
+                            }
+
+                            reachesAnything = reachesAnything or summary->second.reachesAnything;
+
+                            Binding b;
+                            bindClosure(c, b);
+
+                            for (auto e : summary->second.escapes)
+                            {
+                                for (auto at : substitute(e, b))
+                                    escape(at);
+                            }
+                        }
+                    }
+
                     // What the body does to the world, once the points-to sets are known
                     void effects()
                     {
@@ -1030,11 +1113,32 @@ namespace pg
                             }
                         }
 
-                        if (body.unknown or closureEscapes())
+                        const bool closuresEscape = closureEscapes();
+
+                        if (body.unknown or closuresEscape)
                         {
                             unknown = true;
                             writeNeverIdempotent(locs.unknown());
                         }
+
+                        reachesAnything = reachesAnything or body.unknownAnything;
+
+                        // A capture whose value is not known is bound to `?` where the closure is called: it may be
+                        // a table no code not followed reaches
+                        for (const auto& c : body.closures)
+                        {
+                            for (const auto& capture : c.captures)
+                                reachesAnything = reachesAnything or capture.outer == NoValue;
+                        }
+
+                        for (auto v : body.handed)
+                        {
+                            for (auto l : pts[v])
+                                escape(l);
+                        }
+
+                        if (closuresEscape)
+                            escapeClosures();
 
                         // Every write of the body is known: what depends on them may be decided
                         for (const auto& p : pending)
@@ -1448,6 +1552,20 @@ namespace pg
                 out << "arity " << arity << "; returns " << listed(returned) << "; writes " << listed(written) << "; edges " << listed(stored)
                     << "; values " << listed(held) << "; reads " << listed({reads.begin(), reads.end()}) << "; rebinds " << listed({rebinds.begin(), rebinds.end()})
                     << (unknown ? "; unknown" : "") << (wide ? "; wide" : "");
+
+                if (not escapes.empty())
+                {
+                    std::vector<std::string> escaped;
+
+                    for (auto l : escapes)
+                        escaped.push_back(locs.text(l));
+
+                    out << "; escapes " << listed(escaped);
+                }
+
+                if (reachesAnything)
+                    out << "; reaches anything";
+
                 return out.str();
             }
 

@@ -1349,9 +1349,14 @@ namespace pg
             Analyzed p("var cb = 1\nvar held = cb()\nvar rows = {a: 1}\nrows.a = 2\n");
             EXPECT_TRUE(holds(p.effects.regionsOf("held"), "?"));
 
-            // Any table may be in it: none is made by a statement alone
+            // Any table that escaped may be in it, no other: one no code not followed reaches is made by the statement alone
             Analyzed fresh("var cb = 1\nvar held = cb()\nfor (var i = 0; i < 2; i++)\n{\n    var mine = {}\n    mine.x = i\n}\n");
-            EXPECT_FALSE(fresh.effects.onlyMakes(fresh.effects.effectsOf(fresh.statements.back()), {"held"}));
+            EXPECT_TRUE(fresh.effects.onlyMakes(fresh.effects.effectsOf(fresh.statements.back()), {"held"}));
+
+            // A table of a site another statement hands to such code may be in it
+            Analyzed handed("var cb = 1\nvar held = cb()\nfun mk() { var t = {}\nt.x = 1\nreturn t }\nstash(mk())\n"
+                            "for (var i = 0; i < 2; i++)\n{\n    var mine = mk()\n}\n");
+            EXPECT_FALSE(handed.effects.onlyMakes(handed.effects.effectsOf(handed.statements.back()), {"held"}));
         }
 
         TEST(ProgramEffects, AnEdgeHoldsAtEveryAliasOfItsLocation)
@@ -2701,6 +2706,240 @@ namespace pg
                           "fun f() { var t = [P(), P()]\nsort(t, fun(a, b) { res[\"k\"] = a\nreturn true }) }\nf()\nvar q = res.k\n");
             ASSERT_TRUE(list.usable) << list.effects.refusal();
             EXPECT_EQ(definedKinds(list, 4).classes, (std::set<std::string>{"P"}));
+        }
+
+        // ---- containment -----------------------------------------------------------------------
+
+        namespace
+        {
+            // The value a `var` of a top-level loop's body is given, by its name
+            ValueId loopVarValue(const StatementPtr& loop, const BodyIR& body, const std::string& name)
+            {
+                StatementPtr block;
+
+                if (loop->kind() == AstKind::ForInStatement)
+                    block = std::static_pointer_cast<ForInStatement>(loop)->body;
+                else if (loop->kind() == AstKind::ForStatement)
+                    block = std::static_pointer_cast<ForStatement>(loop)->body;
+
+                if (not block or block->kind() != AstKind::BlockStatement)
+                {
+                    ADD_FAILURE() << "no loop block";
+                    return 0;
+                }
+
+                for (auto statements = std::static_pointer_cast<BlockStatement>(block)->statements; not statements.empty(); statements.pop())
+                {
+                    const auto& s = statements.front();
+
+                    if (s->kind() != AstKind::VariableStatement or std::static_pointer_cast<VariableStatement>(s)->name.text != name)
+                        continue;
+
+                    const auto it = body.valueOf.find(std::static_pointer_cast<VariableStatement>(s)->expr.get());
+
+                    if (it != body.valueOf.end())
+                        return it->second;
+                }
+
+                ADD_FAILURE() << "no value for `" << name << "`";
+                return 0;
+            }
+
+            // The one site a value of a body is, as text ("@3")
+            std::string siteText(const Analyzed& p, const BodyIR& body, ValueId v)
+            {
+                const Texts texts = p.effects.valueTexts(body, v);
+
+                if (texts.size() != 1 or texts[0].rfind("@", 0) != 0)
+                {
+                    ADD_FAILURE() << "not one site: " << ::testing::PrintToString(texts);
+                    return "@none";
+                }
+
+                return texts[0];
+            }
+
+            // A location written is the site's or below it, besides its entries, `@n.*`: a literal whose entries
+            // are not constant writes them as it is made
+            bool writesUnder(const Texts& written, const std::string& site)
+            {
+                return std::any_of(written.begin(), written.end(), [&](const std::string& t) {
+                    return t != site + ".*" and (t == site or t.rfind(site + ".", 0) == 0);
+                });
+            }
+        }
+
+        TEST(Containment, ALocalListNoUnknownReachesKeepsItsFacts)
+        {
+            Analyzed p("fun g(f) { f() }\nvar t = 0\nfor (var r : [1]) { var l = [{a: 1}]\nvar e = l[0]\ng(t) }\n");
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            const StatementPtr& loop = p.statements[2];
+            const BodyIR* body = p.effects.bodyOf(loop);
+            ASSERT_NE(body, nullptr);
+
+            EXPECT_EQ(p.effects.kindsOf(*body, loopVarValue(loop, *body, "e")).classes, Classes{"{}"});
+
+            // g runs code not followed: it reaches what escaped, not l
+            const Texts written = p.effects.writtenTexts(loop);
+            EXPECT_TRUE(holds(written, "?"));
+            EXPECT_FALSE(writesUnder(written, siteText(p, *body, loopVarValue(loop, *body, "l")))) << ::testing::PrintToString(written);
+        }
+
+        TEST(Containment, AListHandedToUnknownCodeIsReached)
+        {
+            Analyzed p("fun g(f) { f() }\nvar t = 0\nfor (var r : [1]) { var l = [{a: 1}]\nvar e = l[0]\ng(l) }\n");
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            const StatementPtr& loop = p.statements[2];
+            const BodyIR* body = p.effects.bodyOf(loop);
+            ASSERT_NE(body, nullptr);
+
+            const Texts written = p.effects.writtenTexts(loop);
+            EXPECT_TRUE(writesUnder(written, siteText(p, *body, loopVarValue(loop, *body, "l")))) << ::testing::PrintToString(written);
+        }
+
+        TEST(Containment, AGlobalIsReached)
+        {
+            Analyzed p("var t = [{a: 1}]\nfun h(f) { f() }\nh(0)\n");
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            const Texts written = p.effects.writtenTexts(p.statements[2]);
+            EXPECT_TRUE(anyStartsWith(written, "g:t.")) << ::testing::PrintToString(written);
+        }
+
+        TEST(Containment, ExistingRefusalsUnchanged)
+        {
+            Analyzed p("var x = {a: 1}\nvar f = none\nf()\n");
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+            EXPECT_FALSE(p.inferred("x"));
+        }
+
+        TEST(Containment, ALocalTableBesideUnknownCodeIsSurelyAnInstance)
+        {
+            // Code not followed runs in the loop, and could not change what a local holds
+            for (const std::string handed : {"t", "o"})
+            {
+                Analyzed p("fun g(f) { f() }\nvar t = 0\nfor (var r : [1]) { var o = {a: 1}\nvar e = o\ng(" + handed + ") }\n");
+                ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+                const StatementPtr& loop = p.statements[2];
+                const BodyIR* body = p.effects.bodyOf(loop);
+                ASSERT_NE(body, nullptr);
+
+                const auto kinds = p.effects.kindsOf(*body, loopVarValue(loop, *body, "e"));
+                EXPECT_TRUE(kinds.surelyInstance) << handed;
+                EXPECT_FALSE(kinds.mayBeNone) << handed;
+            }
+        }
+
+        TEST(Containment, WhatAnEscapingClosureCapturesIsReached)
+        {
+            Analyzed p("for (var r : [1]) { var l = [{a: 1}]\nvar k = fun() { var x = l }\nstash(k) }\n");
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            const BodyIR* body = p.effects.bodyOf(p.statements[0]);
+            ASSERT_NE(body, nullptr);
+
+            const Texts written = p.effects.writtenTexts(p.statements[0]);
+            EXPECT_TRUE(holds(written, "?"));
+            EXPECT_TRUE(writesUnder(written, siteText(p, *body, loopVarValue(p.statements[0], *body, "l")))) << ::testing::PrintToString(written);
+
+            // Never handed out, it reaches nothing
+            Analyzed kept("fun g(f) { f() }\nfor (var r : [1]) { var l = [{a: 1}]\nvar k = fun() { var x = l }\nk()\ng(0) }\n");
+            ASSERT_TRUE(kept.usable) << kept.effects.refusal();
+
+            const BodyIR* keptBody = kept.effects.bodyOf(kept.statements[1]);
+            ASSERT_NE(keptBody, nullptr);
+
+            const Texts keptWritten = kept.effects.writtenTexts(kept.statements[1]);
+            EXPECT_TRUE(holds(keptWritten, "?"));
+            EXPECT_FALSE(writesUnder(keptWritten, siteText(kept, *keptBody, loopVarValue(kept.statements[1], *keptBody, "l"))))
+                << ::testing::PrintToString(keptWritten);
+        }
+
+        TEST(Containment, WhatADprintPrintsIsReached)
+        {
+            for (const std::string printed : {"l", "0"})
+            {
+                Analyzed p("for (var r : [1]) { var l = [{a: 1}]\n__dprint(" + printed + ") }\n");
+                ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+                const BodyIR* body = p.effects.bodyOf(p.statements[0]);
+                ASSERT_NE(body, nullptr);
+
+                const Texts written = p.effects.writtenTexts(p.statements[0]);
+                EXPECT_TRUE(holds(written, "?"));
+                EXPECT_EQ(writesUnder(written, siteText(p, *body, loopVarValue(p.statements[0], *body, "l"))), printed == "l")
+                    << ::testing::PrintToString(written);
+            }
+        }
+
+        TEST(Containment, AnObjectJoinedWithTheUnknownIsReached)
+        {
+            // m may be l or what code not followed gave: a write through it reaches both
+            Analyzed p("fun g(f) { return f() }\nfor (var r : [1]) { var l = [{a: 1}]\nvar m = l\nif (r == 1) m = g(0)\nm[0] = 5 }\n");
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            const BodyIR* body = p.effects.bodyOf(p.statements[1]);
+            ASSERT_NE(body, nullptr);
+
+            const Texts written = p.effects.writtenTexts(p.statements[1]);
+            EXPECT_TRUE(writesUnder(written, siteText(p, *body, loopVarValue(p.statements[1], *body, "l")))) << ::testing::PrintToString(written);
+        }
+
+        TEST(Containment, AnObjectJoinedWithTheUnknownOnALaterTurnIsReached)
+        {
+            // m is `?` before a later turn sees the list the loop gives it: a write through it reaches the list
+            Analyzed p("fun g(f) { return f() }\nfun h() { var m = g(0)\nfor (var i = 0; i < 2; i++) { m[0] = 5\nm = [1] } }\nh()\n");
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            const BodyIR* h = p.effects.bodyOf("h");
+            ASSERT_NE(h, nullptr);
+
+            std::vector<std::string> sites;
+
+            for (const auto& n : h->nodes)
+            {
+                if (n.op == Op::Literal)
+                    sites.push_back(n.name);
+            }
+
+            ASSERT_EQ(sites.size(), 1u);
+
+            // A list of constant entries: making it writes nothing
+            const Texts written = p.effects.writtenTexts(p.statements[2]);
+            EXPECT_TRUE(holds(written, "?"));
+            EXPECT_TRUE(holds(written, sites[0] + ".*")) << ::testing::PrintToString(written);
+        }
+
+        TEST(Containment, WhatALocalAClosureAssignsMayHoldIsReached)
+        {
+            // After k is made, p is unknown: it may be its own table or q's
+            Analyzed p("for (var r : [1]) { var p = {a: 1}\nvar q = {b: 1}\nvar k = fun() { p = q }\nk()\np.a = 2 }\n");
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            const StatementPtr& loop = p.statements[0];
+            const BodyIR* body = p.effects.bodyOf(loop);
+            ASSERT_NE(body, nullptr);
+
+            // Tables of constant entries: making them writes nothing
+            const Texts written = p.effects.writtenTexts(loop);
+            EXPECT_TRUE(holds(written, "?"));
+            EXPECT_TRUE(holds(written, siteText(p, *body, loopVarValue(loop, *body, "p")) + ".*")) << ::testing::PrintToString(written);
+            EXPECT_TRUE(holds(written, siteText(p, *body, loopVarValue(loop, *body, "q")) + ".*")) << ::testing::PrintToString(written);
+        }
+
+        TEST(Containment, ThisOutsideAMethodLeavesNothingContained)
+        {
+            Analyzed p("for (var r : [1]) { var o = {a: 1}\nvar x = this\nvar e = o }\n");
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            const StatementPtr& loop = p.statements[0];
+            const BodyIR* body = p.effects.bodyOf(loop);
+            ASSERT_NE(body, nullptr);
+
+            EXPECT_FALSE(p.effects.kindsOf(*body, loopVarValue(loop, *body, "e")).surelyInstance);
         }
     }
 }

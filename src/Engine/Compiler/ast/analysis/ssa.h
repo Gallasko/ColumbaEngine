@@ -9,7 +9,8 @@
  * calls, and the phis where branches and loops join. Locals are not kept: a local is the node it
  * holds at each point. What the body does to the world is listed beside: the fields written
  * (`stores`), the globals assigned (`rebinds`), the values returned, and `unknown` when the body
- * holds what is not followed (a class below the top level, `this` outside a method, a dprint).
+ * holds what is not followed (a class below the top level, `this` outside a method, a dprint), with
+ * what that may reach (`handed`, or `unknownAnything`).
  *
  * A closure (an anonymous function, a fun nested in a body) is a body of its own, built by
  * buildClosure and summed up as a function is; where it is made, its value is a Closure site, listed
@@ -123,6 +124,11 @@ namespace pg
                 std::string thisClass;                                   // a method's: the class of `this` (parameter 0); "" when not known
                 std::vector<MadeClosure> closures;                       // the closures it makes, each its site once
                 bool unknown = false;                                    // a class, `this` outside a method or a dprint inside
+                // What code not followed may reach besides what a call hands it: what a dprint prints, and what a
+                // local a closure assigns may hold (in the body that makes the closure, every value it is given there;
+                // in the closure, every value it gives the local). Of a call of the closure, it may be any of them
+                std::vector<ValueId> handed;
+                bool unknownAnything = false;                            // `this` outside a method or a class inside: what it reaches is not known
                 std::unordered_map<const Expression*, ValueId> valueOf;  // the IR mapped back to the AST
                 std::unordered_map<KeyId, std::string> keyNames;         // the text of each key used, for dump()
 
