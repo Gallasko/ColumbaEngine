@@ -2260,5 +2260,225 @@ namespace pg
             ASSERT_EQ(u.edges.size(), 1u);  // the define only
             EXPECT_EQ(locs.text(u.edges[0].value), "@2");
         }
+
+        namespace
+        {
+            using Classes = std::set<std::string>;
+
+            // What the value a top-level statement defines may be
+            ast::ProgramEffects::ObjectKinds definedKinds(const Analyzed& p, size_t statement)
+            {
+                const BodyIR* body = p.effects.bodyOf(p.statements[statement]);
+
+                if (not body or body->defines.size() != 1)
+                {
+                    ADD_FAILURE() << "statement " << statement << " defines no one value";
+                    return {};
+                }
+
+                return p.effects.kindsOf(*body, body->defines[0].second);
+            }
+
+            // The value of a function's parameter
+            ValueId paramValue(const BodyIR& body, uint32_t param)
+            {
+                for (ValueId v = 0; v < body.nodes.size(); ++v)
+                {
+                    if (body.nodes[v].op == Op::Param and body.nodes[v].param == param)
+                        return v;
+                }
+
+                ADD_FAILURE() << "no parameter " << param;
+                return 0;
+            }
+
+            const std::string pointsSource =
+                "class Point\n{\n    init(x, y)\n    {\n        this.x = x\n        this.y = y\n    }\n}\n"
+                "fun make(n)\n{\n    var points = []\n    for (var i = 0; i < n; i++)\n        points.push(Point(i, i * 2))\n    return points\n}\n"
+                "var points = make(4)\n"
+                "var p = points[0]\n";
+        }
+
+        TEST(SiteKinds, ASiteSaysWhatMadeIt)
+        {
+            Locations l;
+            int a, b, c, d;
+            const LocId instance = l.site(&a, SiteKind::Instance, "P");
+            const LocId table = l.site(&b, SiteKind::Table);
+            const LocId native = l.site(&c);
+            EXPECT_EQ(l.siteKind(instance), SiteKind::Instance);
+            EXPECT_EQ(l.siteClass(instance), "P");
+            EXPECT_EQ(l.siteKind(table), SiteKind::Table);
+            EXPECT_EQ(l.siteClass(table), "");
+            EXPECT_EQ(l.siteKind(native), SiteKind::Native);
+            EXPECT_EQ(l.siteClass(native), "");
+
+            // Seen again by one that does not know: what made it stays
+            EXPECT_EQ(l.site(&a), instance);
+            EXPECT_EQ(l.siteKind(instance), SiteKind::Instance);
+            EXPECT_EQ(l.siteKind(l.site(&d, SiteKind::List)), SiteKind::List);
+        }
+
+        TEST(SiteKinds, AClassCallIsAnInstanceOfItsClass)
+        {
+            Analyzed p("class P { init() { this.x = 1 } }\nvar p = P()\nvar q = p\n");
+            ASSERT_TRUE(p.usable);
+
+            const auto kinds = definedKinds(p, 2);
+            EXPECT_TRUE(kinds.surelyInstance);
+            EXPECT_FALSE(kinds.mayBeNone);
+            EXPECT_EQ(kinds.classes, Classes{"P"});
+        }
+
+        TEST(SiteKinds, ATableLiteralIsAnInstance)
+        {
+            Analyzed p("var t = {a: 1}\n");
+            ASSERT_TRUE(p.usable);
+
+            const auto kinds = definedKinds(p, 0);
+            EXPECT_TRUE(kinds.surelyInstance);
+            EXPECT_EQ(kinds.classes, Classes{"{}"});
+        }
+
+        TEST(SiteKinds, AListIsNoInstance)
+        {
+            Analyzed p("var l = [1]\n");
+            ASSERT_TRUE(p.usable);
+
+            const auto kinds = definedKinds(p, 0);
+            EXPECT_FALSE(kinds.surelyInstance);
+            EXPECT_TRUE(kinds.classes.empty());
+        }
+
+        TEST(SiteKinds, AnElementKeepsItsClassThroughAFunction)
+        {
+            Analyzed p(pointsSource);
+            ASSERT_TRUE(p.usable);
+
+            // The Point is stored in the list only: it goes by `g:points.*`, and is still a Point
+            const auto kinds = definedKinds(p, 3);
+            EXPECT_FALSE(kinds.surelyInstance);  // the entry may be absent
+            EXPECT_TRUE(kinds.mayBeNone);
+            EXPECT_EQ(kinds.classes, Classes{"Point"});
+        }
+
+        TEST(SiteKinds, AParameterIsNotKnown)
+        {
+            Analyzed p("fun f(a) { var b = a }\n");
+            ASSERT_TRUE(p.usable);
+
+            const BodyIR* f = p.effects.bodyOf("f");
+            ASSERT_NE(f, nullptr);
+
+            const auto kinds = p.effects.kindsOf(*f, paramValue(*f, 0));
+            EXPECT_FALSE(kinds.surelyInstance);
+            EXPECT_TRUE(kinds.mayBeNone);
+            EXPECT_TRUE(kinds.classes.empty());
+        }
+
+        TEST(SiteKinds, ThisIsAnInstanceOfItsClass)
+        {
+            Analyzed p("class P { init() { this.x = 1 }\n get() { var s = this\n return s.x } }\n");
+            ASSERT_TRUE(p.usable);
+
+            const BodyIR* get = p.effects.bodyOf("P.get");
+            ASSERT_NE(get, nullptr);
+            ASSERT_EQ(get->returns.size(), 1u);
+
+            // `s.x` is what is returned: its base is s
+            const Node& read = get->nodes[get->returns[0]];
+            ASSERT_EQ(read.op, Op::Field);
+
+            const auto kinds = p.effects.kindsOf(*get, read.in[0]);
+            EXPECT_TRUE(kinds.surelyInstance);
+            EXPECT_FALSE(kinds.mayBeNone);
+            EXPECT_EQ(kinds.classes, Classes{"P"});
+
+            // A field of it may be unset
+            EXPECT_FALSE(p.effects.kindsOf(*get, get->returns[0]).surelyInstance);
+        }
+
+        TEST(SiteKinds, AnAnnotatedListParameterIsNotNone)
+        {
+            Analyzed p("fun f(b: [[int]]) { var c = b }\n");
+            ASSERT_TRUE(p.usable);
+
+            const BodyIR* f = p.effects.bodyOf("f");
+            ASSERT_NE(f, nullptr);
+
+            const auto kinds = p.effects.kindsOf(*f, paramValue(*f, 0));
+            EXPECT_FALSE(kinds.surelyInstance);
+            EXPECT_FALSE(kinds.mayBeNone);
+            EXPECT_TRUE(kinds.classes.empty());
+        }
+
+        TEST(SiteKinds, AnAnnotatedTableParameterIsATable)
+        {
+            Analyzed p("fun f(t: {int}, u: {int}?, v: any) { var c = t }\n");
+            ASSERT_TRUE(p.usable);
+
+            const BodyIR* f = p.effects.bodyOf("f");
+            ASSERT_NE(f, nullptr);
+
+            const auto t = p.effects.kindsOf(*f, paramValue(*f, 0));
+            EXPECT_TRUE(t.surelyInstance);
+            EXPECT_EQ(t.classes, Classes{"{}"});
+
+            // `T?` takes none as it is; `any` takes anything
+            EXPECT_TRUE(p.effects.kindsOf(*f, paramValue(*f, 1)).mayBeNone);
+            EXPECT_FALSE(p.effects.kindsOf(*f, paramValue(*f, 1)).surelyInstance);
+            EXPECT_FALSE(p.effects.kindsOf(*f, paramValue(*f, 2)).surelyInstance);
+            EXPECT_TRUE(p.effects.kindsOf(*f, paramValue(*f, 2)).mayBeNone);
+        }
+
+        TEST(SiteKinds, AGlobalGivenANumberIsNotSurely)
+        {
+            Analyzed p("class P { init() { this.x = 1 } }\nvar p = P()\np = 1\nvar q = p\n");
+            ASSERT_TRUE(p.usable);
+
+            const auto kinds = definedKinds(p, 3);
+            EXPECT_FALSE(kinds.surelyInstance);
+            EXPECT_EQ(kinds.classes, Classes{"P"});
+        }
+
+        TEST(SiteKinds, NoneStoredInAFieldIsSeenThroughTheHeap)
+        {
+            // The field read adds none anyway, and t.a is given none
+            Analyzed p("class P { init() { this.x = 1 } }\nvar t = {a: P()}\nt.a = none\nvar q = t.a\nvar u = [P(), none]\nvar w = u\nvar n = none\nvar m = n\n");
+            ASSERT_TRUE(p.usable);
+
+            const auto q = definedKinds(p, 3);
+            EXPECT_FALSE(q.surelyInstance);
+            EXPECT_TRUE(q.mayBeNone);
+            EXPECT_EQ(q.classes, Classes{"P"});
+
+            const auto w = definedKinds(p, 5);
+            EXPECT_FALSE(w.surelyInstance);  // a list
+            EXPECT_FALSE(w.mayBeNone);
+
+            // m holds what n holds: none, though no field is read
+            EXPECT_TRUE(definedKinds(p, 7).mayBeNone);
+        }
+
+        TEST(SiteKinds, AFunctionThatEndsWithoutAReturnGivesNone)
+        {
+            Analyzed p("class P { init() { this.x = 1 } }\nfun f() { var a = 1 }\nvar p = P()\np = f()\nvar q = p\n");
+            ASSERT_TRUE(p.usable);
+
+            const auto kinds = definedKinds(p, 4);
+            EXPECT_FALSE(kinds.surelyInstance);
+            EXPECT_TRUE(kinds.mayBeNone);
+            EXPECT_EQ(kinds.classes, Classes{"P"});
+        }
+
+        TEST(SiteKinds, AnInputOrAnUnknownIsNeverSurely)
+        {
+            Analyzed p("var a = cfg\nvar b = cfg.x\n");
+            ASSERT_TRUE(p.usable);
+
+            EXPECT_FALSE(definedKinds(p, 0).surelyInstance);
+            EXPECT_TRUE(definedKinds(p, 0).mayBeNone);
+            EXPECT_FALSE(definedKinds(p, 1).surelyInstance);
+        }
     }
 }

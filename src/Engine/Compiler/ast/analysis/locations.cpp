@@ -99,15 +99,42 @@ namespace pg
 
             LocId Locations::site(const void* node)
             {
+                return site(node, SiteKind::Native);
+            }
+
+            LocId Locations::site(const void* node, SiteKind kind, const std::string& className)
+            {
                 auto it = sites.find(node);
 
                 if (it != sites.end())
+                {
+                    SiteInfo& info = siteInfos[nodes[it->second].key];
+
+                    if (info.kind == SiteKind::Native and kind != SiteKind::Native)
+                        info = {kind, className};
+
                     return it->second;
+                }
 
                 const uint32_t order = static_cast<uint32_t>(sites.size());
                 const LocId loc = addRoot(RootKind::Site, order);
                 sites[node] = loc;
+                siteInfos.push_back({kind, className});
                 return loc;
+            }
+
+            SiteKind Locations::siteKind(LocId l) const
+            {
+                const Node& root = nodes[nodes[l].root];
+                assert(root.kind == RootKind::Site);
+                return siteInfos[root.key].kind;
+            }
+
+            const std::string& Locations::siteClass(LocId l) const
+            {
+                const Node& root = nodes[nodes[l].root];
+                assert(root.kind == RootKind::Site);
+                return siteInfos[root.key].className;
             }
 
             LocId Locations::unknown()

@@ -25,6 +25,10 @@
  *   run to run. `?` is any object: stored in it, a value may be anywhere.
  * - A none or a plain value is no object: its edges are kept apart (Summary::valueEdges), so the heap,
  *   the regions and the writes never hold one.
+ * - A site knows what made it (analysis::SiteKind) and a class called its class; named by the one place
+ *   it is stored in (`g:points.*`), it is still that site. kindsOf says what made the objects a value
+ *   may be and whether it may be none, through the heap: the none and plain values a slot was given
+ *   are looked at beside its objects.
  *
  * What a top-level statement does (StatementEffects) is what it and every call it makes do: the
  * whole program runs from its top levels.
@@ -182,6 +186,21 @@ namespace pg
             // What a global may reach, as sorted texts
             std::vector<std::string> regionsOf(const std::string& global) const;
 
+            // What made the objects a value may be
+            struct ObjectKinds
+            {
+                // Every object an Instance or a Table site: no none, no plain, no `?`, no input, no parameter not known
+                bool surelyInstance = false;
+                std::set<std::string> classes;  // the classes of the Instance sites; a Table site adds "{}"
+                bool mayBeNone = true;          // false when none is shown not to be among what it may be
+            };
+
+            // What a value of a top-level statement or function may be, resolved through the heap: the objects
+            // its locations name and the values stored where they point. A parameter is not known, unless it is
+            // `this` (an instance of its method's class) or has a type specifier (never none unless `T?`; a
+            // table, "{}", for `{T}`). Nothing surely for a body the analysis did not evaluate
+            ObjectKinds kindsOf(const analysis::BodyIR& body, analysis::ValueId v) const;
+
             // Values that hit their guard, now the unknown: sound, reported only
             size_t collapsed() const { return decisions.collapsedValues; }
 
@@ -240,6 +259,7 @@ namespace pg
                 std::unordered_map<analysis::LocId, ObjectSet> successors;  // Object -> what any of its fields may hold
                 std::unordered_map<analysis::LocId, ObjectSet> holds;  // Global -> objects it may hold
                 std::unordered_map<analysis::LocId, analysis::LocId> holderOf;  // A site stored in one place: that place
+                std::unordered_map<analysis::LocId, std::vector<analysis::LocId>> sitesNamed;  // An object sites go by (holderOf): those sites
                 ObjectSet anywhere;                                    // Stored in `?`: any field may hold them
                 std::unordered_set<analysis::LocId> reachingAll;       // Locations that stand for all that is reachable
 
@@ -263,9 +283,23 @@ namespace pg
                 std::string refused;
             };
 
+            // What a slot may hold besides objects, the heap whole: made by the first kindsOf. Bits of
+            // HeldNone, HeldPlain, HeldAnything
+            static constexpr uint8_t HeldNone = 1, HeldPlain = 2, HeldAnything = 4;
+
+            struct HeldValues
+            {
+                bool made = false;
+                std::unordered_map<analysis::LocId, uint8_t> own;  // A global or an input: what it is given itself
+                std::unordered_map<analysis::LocId, std::unordered_map<analysis::KeyId, uint8_t>> fields;  // Object -> field -> what it may hold
+                uint8_t anywhere = 0;  // Stored in `?`: any field may hold it
+            };
+
             // Made where first needed, questions included, and only ever read back
             struct Caches
             {
+                std::unordered_map<const analysis::BodyIR*, const analysis::Summary*> summaryOfBody;  // Every body evaluated, once asked
+                HeldValues held;
                 std::unordered_map<analysis::LocId, ObjectSet> objectsMemo;
                 std::unordered_map<analysis::LocId, ObjectSet> reachableMemo;
                 std::map<ObjectSet, ObjectSet> reachableOfSet;                              // Many locations hold the same objects
@@ -333,6 +367,8 @@ namespace pg
             // what it is handed, or a name no code defines
             bool isNotDefined(const std::string& name) const { return defs.defined.count(name) == 0; }
 
+            // The holder of each site stored in one place only (`heap.holderOf`), and the sites each
+            // object a site goes by names (`heap.sitesNamed`)
             void findHolders(const std::vector<analysis::Edge>& edges);
             analysis::LocId objectNamed(analysis::LocId site) const;
 
@@ -359,6 +395,19 @@ namespace pg
 
             // The objects a location may hold
             const ObjectSet& objectsAt(analysis::LocId l) const;
+
+            // The summary of a body of the program the analysis evaluated, nullptr for any other
+            const analysis::Summary* summaryOfBody(const analysis::BodyIR& body) const;
+
+            // What none and plain values reach (`caches.held`): every value edge held at the objects its
+            // location names, then what a slot copies from another, until nothing is added
+            void findHeldValues() const;
+
+            // Held at every object `at` may name, as spread does an edge. True when something was added
+            bool hold(analysis::LocId at, uint8_t bits) const;
+
+            // What the slot a location names may hold besides objects (a location below a root)
+            uint8_t heldInSlot(analysis::LocId l) const;
 
             // All that is reachable from what a location may hold
             const ObjectSet& reachableAt(analysis::LocId l) const;

@@ -177,7 +177,8 @@ namespace pg
                         ir.keyNames[Locations::AnyKey] = "*";
                     }
 
-                    BodyIR function(const FunctionStatement& f, Receiver receiver = Receiver::None)
+                    // `className`: of a method, the class `this` is an instance of
+                    BodyIR function(const FunctionStatement& f, Receiver receiver = Receiver::None, const std::string& className = "")
                     {
                         env.scopes.emplace_back();
 
@@ -191,6 +192,8 @@ namespace pg
 
                             self = add(std::move(n));
                             inMethod = true;
+                            ir.paramTypes.push_back(nullptr);
+                            ir.thisClass = className;
                         }
 
                         size_t index = 0;
@@ -212,6 +215,7 @@ namespace pg
 
                             const TypeSpecPtr type = index < f.parameterTypes.size() ? f.parameterTypes[index] : nullptr;
 
+                            ir.paramTypes.push_back(type);
                             convertedBy(v, type);
 
                             if (type and p and p->kind() == AstKind::Var)
@@ -223,6 +227,9 @@ namespace pg
                         returnType = f.returnType;
 
                         stmt(f.body);
+
+                        ir.endsWithoutReturn = env.live;
+
                         return std::move(ir);
                     }
 
@@ -276,12 +283,12 @@ namespace pg
 
                     ValueId constant(const std::string& text, const void* origin) { return make(Op::Const, {}, origin, text); }
 
-                    // A new table made at `origin` (a literal, a class called): its own allocation site
-                    ValueId newSite(const void* origin)
+                    // A new list or table made at `origin` (a literal, a class called): its own allocation site
+                    ValueId newSite(const void* origin, SiteKind kind, const std::string& className = "")
                     {
                         Node n;
                         n.op = Op::Literal;
-                        n.site = locs.site(origin);
+                        n.site = locs.site(origin, kind, className);
                         n.name = locs.text(n.site);
                         n.origin = origin;
                         return add(std::move(n));
@@ -680,7 +687,7 @@ namespace pg
 
                     ValueId literal(const std::shared_ptr<List>& list)
                     {
-                        const ValueId made = newSite(list.get());
+                        const ValueId made = newSite(list.get(), list->braceForm or list->hasExplicitKeys ? SiteKind::Table : SiteKind::List);
 
                         // Tracked when every entry has a name for a key, outside any loop
                         bool named = tracking and loops.empty();
@@ -801,7 +808,7 @@ namespace pg
                     ValueId construct(const std::shared_ptr<CallExpression>& c, const std::string& name, const std::vector<ExprPtr>& args)
                     {
                         std::vector<ValueId> in = argumentsOf(args);
-                        const ValueId made = newSite(c.get());
+                        const ValueId made = newSite(c.get(), SiteKind::Instance, name);
                         in.insert(in.begin(), made);
 
                         for (auto v : in)
@@ -1202,9 +1209,10 @@ namespace pg
             }
 
             BodyIR buildMethod(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNotDefined,
-                               const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals)
+                               const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals,
+                               const std::string& className)
             {
-                return Builder(locs, isNotDefined, natives, classes, typedGlobals).function(f, Receiver::This);
+                return Builder(locs, isNotDefined, natives, classes, typedGlobals).function(f, Receiver::This, className);
             }
 
             BodyIR buildTopLevel(const std::shared_ptr<Statement>& s, Locations& locs, const std::function<bool(const std::string&)>& isNotDefined,

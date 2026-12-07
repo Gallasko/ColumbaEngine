@@ -160,6 +160,10 @@ namespace pg
                         for (auto r : body.returns)
                             out.returns.insert(out.returns.end(), pts[r].begin(), pts[r].end());
 
+                        // A function that ends without a return gives none there
+                        if (body.endsWithoutReturn)
+                            out.returns.push_back(locs.noneValue());
+
                         sortUnique(out.returns);
 
                         out.edges = std::move(edges);
@@ -267,7 +271,8 @@ namespace pg
                         return n.name.empty() or followed(n.name) or defined(n.name);
                     }
 
-                    LocId siteOf(const Node& n) { return locs.site(n.origin ? n.origin : static_cast<const void*>(&n)); }
+                    // A native's list or table: which of the two is not known
+                    LocId siteOf(const Node& n) { return locs.site(n.origin ? n.origin : static_cast<const void*>(&n), SiteKind::Native); }
 
                     // Every location of every operand of a node
                     LocSet operandLocs(const Node& n) const

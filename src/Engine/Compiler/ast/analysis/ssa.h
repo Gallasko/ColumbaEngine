@@ -82,6 +82,10 @@ namespace pg
                 std::vector<std::pair<std::string, ValueId>> rebinds;    // a global assigned (name, value)
                 std::vector<std::pair<std::string, ValueId>> defines;    // a top-level var or const (name, value)
                 std::vector<ValueId> returns;
+                bool endsWithoutReturn = false;                          // a function's end is reached: it returns none there
+                // A function's, by parameter: its type specifier, nullptr for none and for `this`
+                std::vector<std::shared_ptr<const TypeSpec>> paramTypes;
+                std::string thisClass;                                   // a method's: the class of `this` (parameter 0); "" when not known
                 bool unknown = false;                                    // a closure, nested fun, class, `this` or dprint inside
                 std::unordered_map<const Expression*, ValueId> valueOf;  // the IR mapped back to the AST
                 std::unordered_map<KeyId, std::string> keyNames;         // the text of each key used, for dump()
@@ -111,8 +115,10 @@ namespace pg
             // of them with a list or table type converts what it is given in place
             BodyIR buildFunction(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNotDefined,
                                  const NativeFacts& natives, const ClassModel* classes = nullptr, const TypedNames* typedGlobals = nullptr);
+            // `className`: the class of the method, which `this` is an instance of ("" when not known)
             BodyIR buildMethod(const FunctionStatement& f, Locations& locs, const std::function<bool(const std::string&)>& isNotDefined,
-                               const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals = nullptr);
+                               const NativeFacts& natives, const ClassModel* classes, const TypedNames* typedGlobals = nullptr,
+                               const std::string& className = "");
             BodyIR buildTopLevel(const std::shared_ptr<Statement>& s, Locations& locs, const std::function<bool(const std::string&)>& isNotDefined,
                                  const NativeFacts& natives, const ClassModel* classes = nullptr, const TypedNames* typedGlobals = nullptr);
         }

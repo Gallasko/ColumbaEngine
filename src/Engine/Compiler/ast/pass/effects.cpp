@@ -5,6 +5,7 @@
 #include "ast_analysis.h"
 
 #include "Compiler/ast/analysis/graph.h"
+#include "Interpreter/typespec.h"
 #include "logger.h"
 
 #include <algorithm>
@@ -287,6 +288,10 @@ namespace pg
                     }
                 }
             }
+
+            // Renamed, a site is still what made it
+            for (const auto& [site, holder] : heap.holderOf)
+                heap.sitesNamed[objectNamed(site)].push_back(site);
         }
 
         LocId ProgramEffects::objectNamed(LocId site) const
@@ -1510,7 +1515,7 @@ namespace pg
                                 const auto& m = methods.front();
 
                                 functionBodies.emplace_back(ClassModel::functionOf(c->name.text, m->name.text),
-                                                            buildMethod(*m, locs, notDefined, natives, &classes, &typed));
+                                                            buildMethod(*m, locs, notDefined, natives, &classes, &typed, c->name.text));
                                 noteRebinds(functionBodies.back().second);
                             }
                         }
@@ -1835,37 +1840,301 @@ namespace pg
             return textsOf(locs, all);
         }
 
+        const Summary* ProgramEffects::summaryOfBody(const BodyIR& body) const
+        {
+            if (not decisions.usable)
+                return nullptr;
+
+            auto& map = caches.summaryOfBody;
+
+            if (map.empty())
+            {
+                for (const auto& [statement, ir] : bodies.statementBodies)
+                {
+                    auto found = bodies.topLevel.find(statement);
+
+                    if (found != bodies.topLevel.end())
+                        map[&ir] = &found->second;
+                }
+
+                for (const auto& [name, ir] : bodies.followedBodies)
+                    map[&ir] = summaryOf(name);
+
+                for (size_t i = 0; i < bodies.otherSummaries.size(); ++i)
+                    map[&bodies.otherBodies[i].second] = &bodies.otherSummaries[i];
+            }
+
+            auto found = map.find(&body);
+            return found == map.end() ? nullptr : found->second;
+        }
+
         std::vector<std::string> ProgramEffects::valueTexts(const BodyIR& body, ValueId v) const
         {
-            const Summary* summary = nullptr;
-
-            for (const auto& [statement, ir] : bodies.statementBodies)
-            {
-                if (&ir != &body)
-                    continue;
-
-                auto found = bodies.topLevel.find(statement);
-
-                if (found != bodies.topLevel.end())
-                    summary = &found->second;
-            }
-
-            for (const auto& [name, ir] : bodies.followedBodies)
-            {
-                if (&ir == &body)
-                    summary = summaryOf(name);
-            }
-
-            for (size_t i = 0; i < bodies.otherSummaries.size(); ++i)
-            {
-                if (&bodies.otherBodies[i].second == &body)
-                    summary = &bodies.otherSummaries[i];
-            }
+            const Summary* summary = summaryOfBody(body);
 
             if (not summary or v >= summary->valueLocs.size())
                 return {};
 
             return textsOf(locs, summary->valueLocs[v]);
+        }
+
+        bool ProgramEffects::hold(LocId at, uint8_t bits) const
+        {
+            HeldValues& held = caches.held;
+
+            auto add = [](uint8_t& to, uint8_t more)
+            {
+                const uint8_t before = to;
+                to |= more;
+                return to != before;
+            };
+
+            if (bits == 0)
+                return false;
+
+            if (locs.rootKind(at) == RootKind::Unknown)
+                return add(held.anywhere, bits);
+
+            if (locs.depth(at) == 0)
+                return add(held.own[at], bits);
+
+            const bool all = reachesAll(at);
+            const KeyId key = all or locs.isParamKey(locs.keyOf(at)) ? Locations::AnyKey : locs.keyOf(at);
+
+            // As spread: no object known, it is in the root the path starts from
+            ObjectSet parents = all ? reachableAt(locs.parent(at)) : objectsAt(locs.parent(at));
+
+            if (parents.empty())
+                parents.insert(locs.rootOf(at));
+
+            bool grew = false;
+
+            for (auto o : parents)
+            {
+                if (locs.rootKind(o) == RootKind::Unknown)
+                    grew = add(held.anywhere, bits) or grew;
+                else
+                    grew = add(held.fields[o][key], bits) or grew;
+            }
+
+            return grew;
+        }
+
+        uint8_t ProgramEffects::heldInSlot(LocId l) const
+        {
+            const HeldValues& held = caches.held;
+
+            if (locs.deep(l) or locs.rootKind(l) == RootKind::Unknown)
+                return HeldAnything;
+
+            const ObjectSet& parents = objectsAt(locs.parent(l));
+
+            // A field of nothing known
+            if (parents.empty())
+                return HeldAnything;
+
+            const KeyId key = locs.isParamKey(locs.keyOf(l)) ? Locations::AnyKey : locs.keyOf(l);
+            uint8_t bits = held.anywhere;
+
+            for (auto o : parents)
+            {
+                if (locs.rootKind(o) == RootKind::Unknown or isInput(o))
+                {
+                    bits |= HeldAnything;
+                    continue;
+                }
+
+                auto fields = held.fields.find(o);
+
+                if (fields == held.fields.end())
+                    continue;
+
+                // Any key reads every field; a field, itself and what was stored under any key
+                for (const auto& [k, inSlot] : fields->second)
+                {
+                    if (key == Locations::AnyKey or k == key or k == Locations::AnyKey)
+                        bits |= inSlot;
+                }
+            }
+
+            return bits;
+        }
+
+        void ProgramEffects::findHeldValues() const
+        {
+            HeldValues& held = caches.held;
+            held.made = true;
+
+            // The edges of the program, as the writers have them: a function's of its parameters are only
+            // known at a call, where its caller's summary has them
+            std::vector<const Edge*> values;
+            std::vector<const Edge*> copies;
+
+            auto take = [&](const Summary& summary, bool ofFunction)
+            {
+                auto mine = [&](const Edge& e)
+                {
+                    return not ofFunction or (locs.rootKind(e.at) != RootKind::Param and locs.rootKind(e.value) != RootKind::Param);
+                };
+
+                for (const auto& e : summary.valueEdges)
+                {
+                    if (mine(e))
+                        values.push_back(&e);
+                }
+
+                // A slot given what another holds: what it holds besides objects goes along
+                for (const auto& e : summary.edges)
+                {
+                    if (mine(e) and locs.depth(e.value) > 0)
+                        copies.push_back(&e);
+                }
+            };
+
+            for (const auto& [statement, summary] : bodies.topLevel)
+                take(summary, false);
+
+            for (const auto& [name, summary] : bodies.summaries)
+                take(summary, true);
+
+            for (const auto& summary : bodies.otherSummaries)
+                take(summary, true);
+
+            for (const Edge* e : values)
+                hold(e->at, locs.rootKind(e->value) == RootKind::None ? HeldNone : HeldPlain);
+
+            bool grew = true;
+
+            while (grew)
+            {
+                grew = false;
+
+                for (const Edge* e : copies)
+                    grew = hold(e->at, heldInSlot(e->value)) or grew;
+            }
+        }
+
+        ProgramEffects::ObjectKinds ProgramEffects::kindsOf(const BodyIR& body, ValueId v) const
+        {
+            ObjectKinds out;
+            const Summary* summary = summaryOfBody(body);
+
+            if (not summary or v >= summary->valueLocs.size())
+                return out;
+
+            if (not caches.held.made)
+                findHeldValues();
+
+            const auto& at = summary->valueLocs[v];
+
+            bool surely = not at.empty();  // Nothing known of a value that names nothing
+            uint8_t bits = 0;
+
+            // A list, a native's list or table, a closure: no instance
+            auto addSite = [&](LocId site)
+            {
+                switch (locs.siteKind(site))
+                {
+                    case SiteKind::Instance: out.classes.insert(locs.siteClass(site)); break;
+                    case SiteKind::Table: out.classes.insert("{}"); break;
+                    default: surely = false; break;
+                }
+
+                return true;
+            };
+
+            // `this` is an instance of its method's class. A type specifier converts what the call is given
+            // or stops the script: none only for `T?`, an instance only for a table
+            auto paramKinds = [&](LocId l) -> uint8_t
+            {
+                if (locs.depth(l) > 0)
+                    return HeldAnything;
+
+                const uint32_t param = locs.keyOf(l);  // Of a parameter's root: its index
+
+                if (param == 0 and not body.thisClass.empty())
+                {
+                    out.classes.insert(body.thisClass);
+                    return 0;
+                }
+
+                const TypeSpec* type = param < body.paramTypes.size() ? body.paramTypes[param].get() : nullptr;
+
+                if (not type or type->kind == TypeSpec::Kind::Any)
+                    return HeldAnything;
+
+                if (type->kind == TypeSpec::Kind::Table)
+                    out.classes.insert("{}");
+                else
+                    surely = false;
+
+                return type->optional ? HeldNone : 0;
+            };
+
+            // The sites an object is: itself, or those that go by its name
+            auto addSitesOf = [&](LocId object)
+            {
+                if (locs.rootKind(object) == RootKind::Site and locs.depth(object) == 0)
+                    return addSite(object);
+
+                auto named = heap.sitesNamed.find(object);
+                bool any = false;
+
+                if (named != heap.sitesNamed.end())
+                {
+                    for (auto site : named->second)
+                        any = addSite(site) or any;
+                }
+
+                return any;
+            };
+
+            for (auto l : at)
+            {
+                const RootKind kind = locs.rootKind(l);
+
+                if (kind == RootKind::None)
+                    bits |= HeldNone;
+                else if (kind == RootKind::Plain)
+                    bits |= HeldPlain;
+                else if (kind == RootKind::Unknown)
+                    bits |= HeldAnything;
+                else if (kind == RootKind::Param)
+                    bits |= paramKinds(l);
+                else
+                {
+                    const uint8_t inSlot = locs.depth(l) > 0 ? heldInSlot(l) : 0;
+                    const ObjectSet& objects = objectsAt(l);
+
+                    // A slot that holds nothing seen
+                    bits |= objects.empty() and inSlot == 0 ? HeldAnything : inSlot;
+
+                    for (auto o : objects)
+                    {
+                        if (locs.rootKind(o) == RootKind::Unknown or isInput(o))
+                        {
+                            bits |= HeldAnything;
+                            continue;
+                        }
+
+                        if (locs.depth(o) == 0)
+                        {
+                            auto own = caches.held.own.find(o);
+
+                            if (own != caches.held.own.end())
+                                bits |= own->second;
+                        }
+
+                        // A global's own value, no site: not an instance seen
+                        if (not addSitesOf(o))
+                            surely = false;
+                    }
+                }
+            }
+
+            out.mayBeNone = (bits & (HeldNone | HeldAnything)) != 0;
+            out.surelyInstance = surely and bits == 0;
+            return out;
         }
 
         std::vector<std::string> ProgramEffects::regionsOf(const std::string& global) const

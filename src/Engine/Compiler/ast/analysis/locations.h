@@ -6,8 +6,9 @@
  *
  * A location is a root and a path of keys below it: a global (`g:name`), an input of the script
  * (`in:name`), a parameter of the function summarized (`#i`), an allocation site (`@n`) or the
- * unknown (`?`). Two roots are values, never objects: `none` and `plain` (a number, a string, a
- * bool, a function or a handle). They have no field, are never written and reach nothing. A key is
+ * unknown (`?`). A site knows what made it (SiteKind), and an Instance its class. Two roots are
+ * values, never objects: `none` and `plain` (a number, a string, a bool, a function or a handle).
+ * They have no field, are never written and reach nothing. A key is
  * a field name, `*` (AnyKey: a key not known when compiled, a list's entries) or `[#k]` (the field
  * named by parameter k, in summaries only). Every location is interned, so two ids are equal when
  * the paths are. A path deeper than MaxDepth is folded into its ancestor at MaxDepth, which is then
@@ -30,6 +31,10 @@ namespace pg
 
             enum class RootKind : uint8_t { Global, Input, Param, Site, Unknown, None, Plain };
 
+            // What made a site: a list literal, a table literal, a class called, a native (a list or a
+            // table, which is not known) or a closure
+            enum class SiteKind : uint8_t { List, Table, Instance, Native, Closure };
+
             constexpr uint8_t MaxDepth = 6;
 
             class Locations
@@ -48,7 +53,12 @@ namespace pg
                 LocId global(const std::string& name);  // "g:name"
                 LocId input(const std::string& name);   // "in:name"
                 LocId param(uint32_t i);                // "#i"
-                LocId site(const void* node);           // "@n", n = order of first sight
+                LocId site(const void* node);           // "@n", n = order of first sight; made by what is not known: Native
+                // "@n", made by `kind`; `className` of an Instance. A site first seen as Native takes the kind it is
+                // seen with later, any other keeps its own
+                LocId site(const void* node, SiteKind kind, const std::string& className = "");
+                SiteKind siteKind(LocId site) const;             // Of a site's root
+                const std::string& siteClass(LocId site) const;  // Of a site's root: its class, "" unless Instance
                 LocId unknown();                        // "?": anything, none and plain included
                 LocId noneValue();                      // "none": a value, no object
                 LocId plainValue();                     // "plain": a number, string, bool, function or handle; no object
@@ -95,6 +105,14 @@ namespace pg
                 std::unordered_map<KeyId, LocId> globals, inputs;
                 std::unordered_map<uint32_t, LocId> params;
                 std::unordered_map<const void*, LocId> sites;
+
+                struct SiteInfo
+                {
+                    SiteKind kind;
+                    std::string className;
+                };
+
+                std::vector<SiteInfo> siteInfos;  // By the site's order
                 LocId unknownLoc = NoParent;
                 LocId noneLoc = NoParent;
                 LocId plainLoc = NoParent;
