@@ -3,6 +3,9 @@
 #include <cstdint>
 #include <memory>
 #include <queue>
+#include <set>
+#include <string>
+#include <vector>
 
 #include "token.h"
 #include "Memory/elementtype.h"
@@ -49,6 +52,24 @@ namespace pg
     };
 
     typedef std::shared_ptr<Expression> ExprPtr;
+
+    // What the whole-program analysis found of an expression, marked on it by ProgramConstsPass (O3 only). A mark
+    // not set means nothing is known: an expression a pass makes has none, a copy of one too
+
+    // Classes by name, "{}" for a table or a list made by a literal; nullptr: not known
+    using ClassSet = std::shared_ptr<const std::set<std::string>>;
+
+    // A field a call may write: of an instance of `className` ("*": of any class), `field` ("*": every field)
+    struct FieldWrite
+    {
+        std::string className;
+        std::string field;
+
+        bool operator==(const FieldWrite& other) const { return className == other.className and field == other.field; }
+        bool operator<(const FieldWrite& other) const { return className != other.className ? className < other.className : field < other.field; }
+    };
+
+    using FieldWrites = std::shared_ptr<const std::vector<FieldWrite>>;  // nullptr: may write anything
 
     struct ListElement
     {
@@ -249,6 +270,9 @@ namespace pg
 
         /** Equivalent 'object.at(index)' call for the tree-walking path */
         ExprPtr desugared;
+
+        // Marked: a read of a counted loop that reads an entry the list holds (ast::ProgramEffects::inRange)
+        bool inRange = false;
     };
 
     /**
@@ -281,6 +305,10 @@ namespace pg
 
         /** Equivalent 'object.set(index, value)' call for the tree-walking path */
         ExprPtr desugared;
+
+        // Marked: the classes of the objects it may write into (every field of them, unless the key is a constant
+        // string); nullptr: any object
+        ClassSet targetClasses;
     };
 
     struct This : public Expression
@@ -340,6 +368,9 @@ namespace pg
         ExprPtr caller;
         Token paren;
         std::queue<ExprPtr> args;
+
+        // Marked: the fields of the instances it may write, what it runs included; nullptr: anything
+        FieldWrites fieldWrites;
     };
 
     struct Get : public Expression
@@ -355,6 +386,9 @@ namespace pg
 
         ExprPtr object;
         Token name;
+
+        // Marked: the object read is surely an instance of one of these; nullptr: not known
+        ClassSet instanceClasses;
     };
 
     struct Set : public Expression
@@ -377,5 +411,8 @@ namespace pg
 
         // Written by `t.n++` or `t.n--` (compound): what it leaves is the value read, not the one written
         bool postfix = false;
+
+        // Marked: the classes of the objects it may write into; nullptr: any object
+        ClassSet targetClasses;
     };
 }

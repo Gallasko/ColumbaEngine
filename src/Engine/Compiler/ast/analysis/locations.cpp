@@ -189,6 +189,13 @@ namespace pg
             LocId Locations::parent(LocId l) const { return nodes[l].parent; }
             KeyId Locations::keyOf(LocId l) const { return nodes[l].key; }
             uint8_t Locations::depth(LocId l) const { return nodes[l].depth; }
+
+            const std::string& Locations::keyName(KeyId k) const
+            {
+                assert(not isParamKey(k));
+                return keyNames[k];
+            }
+
             RootKind Locations::rootKind(LocId l) const { return nodes[l].kind; }
             LocId Locations::rootOf(LocId l) const { return nodes[l].root; }
             bool Locations::deep(LocId l) const { return nodes[l].depth == MaxDepth; }

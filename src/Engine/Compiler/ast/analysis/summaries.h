@@ -112,6 +112,10 @@ namespace pg
                 // nodes and stores and by what the body writes as a whole (`?`). Sorted, unique. Not in the digest
                 std::vector<std::vector<LocId>> countedLoopWrites;
 
+                // By call node of the body (a Call, a Native): the locations it writes, what it runs included (a callee's
+                // summary, a closure called, `?` for code not followed). Sorted, unique. Not in the digest
+                std::map<ValueId, std::vector<LocId>> callWrites;
+
                 // A text of the whole summary, the same from one compile to the next
                 std::string digest(const Locations& locs) const;
             };

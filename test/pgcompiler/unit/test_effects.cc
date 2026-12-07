@@ -6,11 +6,17 @@
 #include "Compiler/ast/pass/ast_analysis.h"
 #include "Compiler/ast/pass/effects.h"
 #include "Compiler/ast/pass/list_methods.h"
+#include "Compiler/ast/pass/program_consts.h"
+#include "Compiler/vm.h"
+#include "ECS/entitysystem.h"
 
 #include "Interpreter/lexer.h"
 #include "Interpreter/parser.h"
 
 #include <algorithm>
+#include <atomic>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <set>
@@ -3250,6 +3256,296 @@ namespace pg
                 EXPECT_FALSE(kinds.surelyInstance) << fill;
                 EXPECT_TRUE(kinds.mayBeNone) << fill;
             }
+        }
+
+        // ---- the facts marked on the AST -------------------------------------------------------
+
+        namespace
+        {
+            std::queue<StatementPtr> parsedQueue(const std::string& source)
+            {
+                Lexer lexer;
+                lexer.readFromText(source);
+
+                Parser parser(lexer.getTokens());
+                auto statements = parser.parse();
+
+                EXPECT_FALSE(parser.hasError()) << "test source failed to parse";
+
+                return statements;
+            }
+
+            std::vector<StatementPtr> nonEmpty(std::queue<StatementPtr> statements)
+            {
+                std::vector<StatementPtr> out;
+
+                for (const auto& s : ast::listOf(statements))
+                {
+                    if (s)
+                        out.push_back(s);
+                }
+
+                return out;
+            }
+
+            // A source through ListMethodsPass and ProgramConstsPass, as a compile with no file runs them
+            std::vector<StatementPtr> marked(const std::string& source, bool everything = true)
+            {
+                auto statements = parsedQueue(source);
+
+                ListMethodsPass methods;
+                methods.runPass(nullptr, statements);
+
+                ProgramConstsPass consts(everything);
+                consts.runPass(nullptr, statements);
+
+                return nonEmpty(statements);
+            }
+
+            // Every expression of a kind in the statements, functions and kept fills included, in walk order
+            template <typename T>
+            std::vector<std::shared_ptr<T>> allOf(const std::vector<StatementPtr>& statements, AstKind kind)
+            {
+                std::vector<std::shared_ptr<T>> out;
+
+                for (const auto& s : statements)
+                {
+                    ast::eachExpr(s, [&](const ExprPtr& e) {
+                        if (e->kind() == kind)
+                            out.push_back(std::static_pointer_cast<T>(e));
+                    }, true, ast::KeptFills::Walk);
+                }
+
+                return out;
+            }
+
+            // A field read as written, `p1.x`; `?` for an object that is no name
+            std::string readText(const Get& g)
+            {
+                const bool named = g.object and g.object->kind() == AstKind::Var;
+                return (named ? std::static_pointer_cast<Var>(g.object)->name.text : "?") + "." + g.name.text;
+            }
+
+            // The call of a name among the statements, nullptr when there is none
+            std::shared_ptr<CallExpression> callOf(const std::vector<StatementPtr>& statements, const std::string& name)
+            {
+                for (const auto& c : allOf<CallExpression>(statements, AstKind::CallExpression))
+                {
+                    if (c->caller and c->caller->kind() == AstKind::Var and std::static_pointer_cast<Var>(c->caller)->name.text == name)
+                        return c;
+                }
+
+                ADD_FAILURE() << "no call of `" << name << "`";
+                return nullptr;
+            }
+
+            // Whether any expression of the statements carries a mark
+            bool anyMarked(const std::vector<StatementPtr>& statements)
+            {
+                bool any = false;
+
+                for (const auto& s : statements)
+                {
+                    ast::eachExpr(s, [&](const ExprPtr& e) {
+                        switch (e->kind())
+                        {
+                            case AstKind::Get: any = any or std::static_pointer_cast<Get>(e)->instanceClasses != nullptr; break;
+                            case AstKind::IndexGet: any = any or std::static_pointer_cast<IndexGet>(e)->inRange; break;
+                            case AstKind::Set: any = any or std::static_pointer_cast<Set>(e)->targetClasses != nullptr; break;
+                            case AstKind::IndexSet: any = any or std::static_pointer_cast<IndexSet>(e)->targetClasses != nullptr; break;
+                            case AstKind::CallExpression: any = any or std::static_pointer_cast<CallExpression>(e)->fieldWrites != nullptr; break;
+                            default: break;
+                        }
+                    }, true, ast::KeptFills::Walk);
+                }
+
+                return any;
+            }
+
+            std::atomic<uint64_t> markDirs{0};
+
+            // A script importing `m`, passed as a compile does: the script at depth 1, then the module from a parse of its
+            // own, of `compiled`, at depth 2. The module's statements after ProgramConstsPass
+            std::vector<StatementPtr> moduleMarked(const std::string& module, const std::string& compiled)
+            {
+                namespace fs = std::filesystem;
+                const fs::path dir = fs::temp_directory_path() / ("pg_marks_module_" + std::to_string(markDirs.fetch_add(1)));
+                fs::remove_all(dir);
+                fs::create_directories(dir);
+
+                const std::string script = "import m\nvar out = 1\n";
+
+                std::ofstream((dir / "main.pg").string()) << script;
+                std::ofstream((dir / "m.pg").string()) << module;
+
+                // The engine's natives registered: the analysis knows a native by its VM's specs
+                EntitySystem ecs;
+                VM vm;
+                ecs.setupVm(vm);
+                ListMethodsPass methods;
+                ProgramConstsPass consts;
+                vm.currentFileName = (dir / "main.pg").string();
+
+                auto statements = parsedQueue(script);
+                vm.astCompileDepth = 1;
+                methods.runPass(&vm, statements);
+                consts.runPass(&vm, statements);
+
+                auto own = parsedQueue(compiled);
+                vm.astCompileDepth = 2;
+                methods.runPass(&vm, own);
+                consts.runPass(&vm, own);
+                vm.astCompileDepth = 0;
+
+                std::error_code ec;
+                fs::remove_all(dir, ec);
+
+                return nonEmpty(own);
+            }
+
+            const std::string kMarkedModule = "class P\n{\n    init() { this.x = 0 }\n}\nvar a = P()\nvar r = a.x\n";
+        }
+
+        TEST(Marks, AFieldReadOfAnElementIsMarked)
+        {
+            const auto statements = marked(kPairs);
+            std::map<std::string, size_t> seen;
+
+            for (const auto& g : allOf<Get>(statements, AstKind::Get))
+            {
+                const std::string text = readText(*g);
+
+                if (text != "p1.x" and text != "p1.y" and text != "p2.x")
+                    continue;
+
+                ++seen[text];
+                ASSERT_NE(g->instanceClasses, nullptr) << text;
+                EXPECT_EQ(*g->instanceClasses, Classes{"Point"}) << text;
+            }
+
+            EXPECT_EQ(seen["p1.x"], 1u);
+            EXPECT_EQ(seen["p1.y"], 1u);
+            EXPECT_EQ(seen["p2.x"], 2u);
+
+            // points[i] and points[j], each read of its counted loop
+            const auto reads = allOf<IndexGet>(statements, AstKind::IndexGet);
+            EXPECT_EQ(std::count_if(reads.begin(), reads.end(), [](const std::shared_ptr<IndexGet>& g) { return g->inRange; }), 2);
+
+            // make(4) writes the entries of the list it made, and through Point's init the fields of each Point
+            const auto make = callOf(statements, "make");
+            ASSERT_NE(make, nullptr);
+            ASSERT_NE(make->fieldWrites, nullptr);
+
+            std::set<std::string> written;
+
+            for (const auto& w : *make->fieldWrites)
+                written.insert(w.className + "." + w.field);
+
+            EXPECT_EQ(written, (std::set<std::string>{"{}.*", "Point.x", "Point.y"}));
+        }
+
+        TEST(Marks, ACallMarksItsFieldWrites)
+        {
+            const auto statements = marked("class P { init() { this.x = 0 } }\nfun bump(p) { p.x = 1 }\nvar a = P()\nbump(a)\n");
+
+            const auto bump = callOf(statements, "bump");
+            ASSERT_NE(bump, nullptr);
+            ASSERT_NE(bump->fieldWrites, nullptr);
+            ASSERT_EQ(bump->fieldWrites->size(), 1u);
+            EXPECT_EQ(bump->fieldWrites->front().className, "P");
+            EXPECT_EQ(bump->fieldWrites->front().field, "x");
+
+            // A parameter may be any object; `this` is an instance of its method's class
+            for (const auto& s : allOf<Set>(statements, AstKind::Set))
+            {
+                if (s->object->kind() == AstKind::This)
+                {
+                    ASSERT_NE(s->targetClasses, nullptr);
+                    EXPECT_EQ(*s->targetClasses, Classes{"P"});
+                }
+                else
+                    EXPECT_EQ(s->targetClasses, nullptr);
+            }
+        }
+
+        TEST(Marks, AConstructorWritesOnlyItsNewObject)
+        {
+            const auto statements = marked("class P { init() { this.x = 0\nthis.y = {}\nthis.y.z = 1 } }\nvar a = P()\n");
+
+            // `this.x` is a field of the object the call made, which nothing held before it; `this.y.z` may not be
+            const auto made = callOf(statements, "P");
+            ASSERT_NE(made, nullptr);
+            ASSERT_NE(made->fieldWrites, nullptr);
+
+            std::set<std::string> written;
+
+            for (const auto& w : *made->fieldWrites)
+                written.insert(w.className + "." + w.field);
+
+            EXPECT_EQ(written, (std::set<std::string>{"{}.z"}));
+        }
+
+        TEST(Marks, AnUnknownCallIsNull)
+        {
+            const auto statements = marked("var f = none\nf()\nfun g() { return 1 }\ng()\n");
+
+            const auto f = callOf(statements, "f");
+            ASSERT_NE(f, nullptr);
+            EXPECT_EQ(f->fieldWrites, nullptr);
+
+            // A call known to write nothing
+            const auto g = callOf(statements, "g");
+            ASSERT_NE(g, nullptr);
+            ASSERT_NE(g->fieldWrites, nullptr);
+            EXPECT_TRUE(g->fieldWrites->empty());
+        }
+
+        TEST(Marks, NothingBelowO3)
+        {
+            EXPECT_TRUE(anyMarked(marked(kPairs)));
+            EXPECT_FALSE(anyMarked(marked(kPairs, false)));
+        }
+
+        TEST(Marks, AModuleThatDoesNotLineUpGetsNoMarks)
+        {
+            // Its own parse, the same source: marked as the file analyzed
+            const auto same = moduleMarked(kMarkedModule, kMarkedModule);
+            const auto reads = allOf<Get>(same, AstKind::Get);
+            ASSERT_EQ(reads.size(), 1u);
+            ASSERT_NE(reads[0]->instanceClasses, nullptr);
+            EXPECT_EQ(*reads[0]->instanceClasses, Classes{"P"});
+
+            // One statement more: not that file
+            EXPECT_FALSE(anyMarked(moduleMarked(kMarkedModule, kMarkedModule + "var s = 1\n")));
+
+            // The same statements by kind and name, an expression inside one not the same
+            EXPECT_FALSE(anyMarked(moduleMarked(kMarkedModule, replaced(kMarkedModule, "var r = a.x\n", "var r = a.x + 0\n"))));
+
+            // As many expressions, one of another kind
+            EXPECT_FALSE(anyMarked(moduleMarked(kMarkedModule, replaced(kMarkedModule, "var r = a.x\n", "var r = -a\n"))));
+        }
+
+        TEST(Marks, AModuleListMethodsRewroteIsMarked)
+        {
+            // The file analyzed is the source as written, `l.push(2)`; the module's own parse has `__push(l, 2)`
+            const std::string module = kMarkedModule + "fun f()\n{\n    var p = P()\n    var l = [1]\n    l.push(2)\n    return p.x\n}\n";
+            const auto own = moduleMarked(module, module);
+
+            ASSERT_NE(callOf(own, "__push"), nullptr);
+
+            bool found = false;
+
+            for (const auto& g : allOf<Get>(own, AstKind::Get))
+            {
+                if (readText(*g) != "p.x")
+                    continue;
+
+                found = true;
+                ASSERT_NE(g->instanceClasses, nullptr);
+                EXPECT_EQ(*g->instanceClasses, Classes{"P"});
+            }
+
+            EXPECT_TRUE(found);
         }
     }
 }

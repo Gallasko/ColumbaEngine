@@ -32,6 +32,10 @@
  *   it is stored in (`g:points.*`), it is still that site. kindsOf says what made the objects a value
  *   may be and whether it may be none, through the heap: the none and plain values a slot was given
  *   are looked at beside its objects.
+ * - What is found of each expression (findMarks: the classes of what a field read reads or a field write
+ *   writes into, an element read in range, the fields of the instances a call may write) is what
+ *   ProgramConstsPass marks on the AST. A mark names classes, not objects: a write into Point objects is
+ *   into no table made by a literal, nor into an instance of another class.
  *
  * What a top-level statement does (StatementEffects) is what it and every call it makes do: the
  * whole program runs from its top levels.
@@ -209,6 +213,40 @@ namespace pg
             // then leaves out the none of an absent entry. False for any other value
             bool inRange(const analysis::BodyIR& body, analysis::ValueId v) const;
 
+            // What a write into a value of a top-level statement or function writes into: the classes of the objects
+            // it may be, a table or a list made by a literal "{}" (ObjectKinds::classes). nullptr when that is not
+            // known: `?`, an input, a parameter but `this` (an instance of its method's class), a native's table,
+            // a slot code not followed may have filled, a global's own value no site goes by
+            ClassSet targetClassesOf(const analysis::BodyIR& body, analysis::ValueId object) const;
+
+            // The fields of the instances a call of a body (an expression BodyIR::valueOf holds) may write, what it
+            // runs included, as (class, field): field "*" for a key not known, class "*" for a native's table.
+            // nullptr when it may write anything: through `?`, an input or a parameter (but a field of `this`), or
+            // an object targetClassesOf would not know. The fields of the object a class called makes are left out:
+            // nothing held it before the call
+            FieldWrites fieldWritesOf(const analysis::BodyIR& body, const Expression* call) const;
+
+            // What the analysis found of an expression, for ProgramConstsPass to mark on it (the fields of the same
+            // names on Get, IndexGet, Set, IndexSet and CallExpression)
+            struct Marks
+            {
+                ClassSet instanceClasses;  // Get: kindsOf its object, when surely an instance
+                bool inRange = false;      // IndexGet: inRange
+                ClassSet targetClasses;    // Set, IndexSet: targetClassesOf its object
+                FieldWrites fieldWrites;   // CallExpression: fieldWritesOf
+            };
+
+            // The marks of the expressions of every body the analysis evaluated, closures included, found once: an
+            // expression of two bodies gets what holds in both. From then on factsOf tells them too. Nothing when
+            // the analysis is not usable
+            void findMarks();
+
+            // The marks of an expression of the program's files, nullptr when nothing is known of it
+            const Marks* marksOf(const Expression* e) const;
+
+            // A file of the program as the analysis read it, the parser's empty statements included
+            const std::vector<StatementPtr>& statementsOf(size_t file) const { return bodies.programFiles[file]; }
+
             // Values that hit their guard, now the unknown: sound, reported only
             size_t collapsed() const { return decisions.collapsedValues; }
 
@@ -302,6 +340,14 @@ namespace pg
                 std::string refused;
             };
 
+            // The facts marked on the AST (findMarks)
+            struct FoundMarks
+            {
+                bool found = false;
+                std::unordered_map<const Expression*, Marks> of;
+                std::vector<std::string> byFile;  // By file: what factsOf tells of its marks, "" for none
+            };
+
             // What a slot may hold besides objects, the heap whole: made by the first kindsOf. Bits of
             // HeldNone, HeldPlain, HeldAnything
             static constexpr uint8_t HeldNone = 1, HeldPlain = 2, HeldAnything = 4;
@@ -328,6 +374,7 @@ namespace pg
                 std::map<std::pair<ObjectSet, analysis::KeyId>, ObjectSet> fieldOfSet;      // And are the same field of them
                 std::unordered_map<analysis::LocId, analysis::LocId> namedObjects;
                 std::map<std::pair<const analysis::BodyIR*, analysis::ValueId>, bool> inRange;  // By read marked in range
+                std::map<std::set<std::string>, ClassSet> classSets;  // Each set of classes marked once
                 analysis::Summary anything;  // What a statement not of the program does, once asked
                 std::vector<uint32_t> addedAt;  // By location: the last round that added it
                 uint32_t addRound = 0;
@@ -366,6 +413,7 @@ namespace pg
             Bodies bodies;
             Heap heap;
             Decisions decisions;
+            FoundMarks marks;
 
             // What the natives do, by their specs: a copy, the questions come after analyze returns
             analysis::NativeFacts natives{nullptr};
@@ -427,6 +475,24 @@ namespace pg
 
             // inRange of a read marked, its summary found: worked out once (caches.inRange)
             bool entryInRange(const analysis::Summary& summary, const analysis::Node& read) const;
+
+            // Code not followed reaches what is not known, and may have stored anything: no value is proved
+            bool blind() const;
+
+            // The classes an object may be of, added to `into` (a native's table adds "*"): false when that is not
+            // known (`?`, an input, a global code not followed may have given anything, no site it goes by)
+            bool classesOfObject(analysis::LocId object, std::set<std::string>& into) const;
+
+            // A set of classes, shared by every mark of the same
+            ClassSet classSetOf(const std::set<std::string>& classes) const;
+
+            // What the nodes a call expression made write (fieldWritesOf): its calls, and the new object of a class
+            // called, whose own fields it leaves out
+            FieldWrites fieldWritesOfMade(const analysis::BodyIR& body, const analysis::Summary& summary,
+                                          const std::vector<analysis::ValueId>& made) const;
+
+            // The marks of every expression a body evaluated (`marks.of`)
+            void markBody(const analysis::BodyIR& body, const analysis::Summary& summary);
 
             // What none and plain values reach (`caches.held`): every value edge held at the objects its
             // location names, then what a slot copies from another, until nothing is added

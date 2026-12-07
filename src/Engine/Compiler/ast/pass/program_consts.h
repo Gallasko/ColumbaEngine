@@ -14,8 +14,14 @@
  *   (VariableStatement::keptFills): it is part of making it. The passes after this one do not see
  *   it: it runs once.
  *
+ * - At O3, what the analysis found of an expression is marked on it (ProgramEffects::Marks): a field
+ *   read of what is surely an instance, an element read of a counted loop in range, the classes a field
+ *   write may write into, the fields a call may write. The passes after read them; a mark not set means
+ *   nothing is known.
+ *
  * A module is compiled from a parse of its own, of the same source as the one analyzed: what was
- * decided is applied by index. A file that does not line up has nothing applied.
+ * decided is applied by index, the marks by the order of a walk of the expressions. A file that does
+ * not line up has nothing applied, nor marked.
  *
  * A `constexpr` is a promise the compiler checks, and what a program means rests on what joins it. So
  * the pass runs at every level: below O3 (`everything` off) it reads the program for a constexpr, and
@@ -51,6 +57,7 @@ namespace pg
         // What the program's code reads and writes (when it could be read whole)
         ast::ProgramEffects effects;
         bool analyzed = false;
+        bool marking = false;  // At O3: the facts found are marked on the expressions (ProgramEffects::findMarks)
         bool everything;
         bool enabled = true;  // Whether this program is to be changed
         std::vector<std::string> errors;

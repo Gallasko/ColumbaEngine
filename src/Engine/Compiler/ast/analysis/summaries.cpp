@@ -107,6 +107,7 @@ namespace pg
 
                     // The values of the later evaluation: it read the summaries the earlier one did, grown
                     out.valueLocs = b.valueLocs;
+                    out.callWrites = b.callWrites;
                     return out;
                 }
 
@@ -186,6 +187,7 @@ namespace pg
 
                         decideWrites(out);
                         out.countedLoopWrites = countedLoopWrites();
+                        out.callWrites = callWrites();
                         out.valueLocs = std::move(pts);
                         return out;
                     }
@@ -787,6 +789,23 @@ namespace pg
 
                             sortUnique(out[k]);
                         }
+
+                        return out;
+                    }
+
+                    // What each call of the body writes (Summary::callWrites): the writes its node made
+                    std::map<ValueId, LocSet> callWrites() const
+                    {
+                        std::map<ValueId, LocSet> out;
+
+                        for (const auto& p : pending)
+                        {
+                            if (p.node != NoValue and (body.nodes[p.node].op == Op::Call or body.nodes[p.node].op == Op::Native))
+                                out[p.node].push_back(p.at);
+                        }
+
+                        for (auto& [node, at] : out)
+                            sortUnique(at);
 
                         return out;
                     }

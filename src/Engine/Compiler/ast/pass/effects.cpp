@@ -2400,6 +2400,413 @@ namespace pg
             return true;
         }
 
+        bool ProgramEffects::blind() const
+        {
+            if (not caches.held.made)
+                findHeldValues();
+
+            return caches.held.tainted and heap.escapedAll;
+        }
+
+        bool ProgramEffects::classesOfObject(LocId object, std::set<std::string>& into) const
+        {
+            if (locs.rootKind(object) == RootKind::Unknown or isInput(object))
+                return false;
+
+            // A global may have been given anything by code not followed
+            if (locs.depth(object) == 0 and locs.rootKind(object) == RootKind::Global and caches.held.tainted)
+                return false;
+
+            // A list is a table: what has no field, a closure, adds nothing
+            auto add = [&](LocId site)
+            {
+                switch (locs.siteKind(site))
+                {
+                    case SiteKind::Instance: into.insert(locs.siteClass(site)); break;
+                    case SiteKind::Table:
+                    case SiteKind::List: into.insert("{}"); break;
+                    case SiteKind::Native: into.insert("*"); break;
+                    case SiteKind::Closure: break;
+                }
+            };
+
+            if (locs.rootKind(object) == RootKind::Site and locs.depth(object) == 0)
+            {
+                add(object);
+                return true;
+            }
+
+            // The sites that go by its name; a global's own value has none
+            auto named = heap.sitesNamed.find(object);
+
+            if (named == heap.sitesNamed.end() or named->second.empty())
+                return false;
+
+            for (auto site : named->second)
+                add(site);
+
+            return true;
+        }
+
+        ClassSet ProgramEffects::classSetOf(const std::set<std::string>& classes) const
+        {
+            auto [it, added] = caches.classSets.try_emplace(classes);
+
+            if (added)
+                it->second = std::make_shared<const std::set<std::string>>(classes);
+
+            return it->second;
+        }
+
+        ClassSet ProgramEffects::targetClassesOf(const BodyIR& body, ValueId object) const
+        {
+            const Summary* summary = summaryOfBody(body);
+
+            if (not summary or object >= summary->valueLocs.size() or blind())
+                return nullptr;
+
+            std::set<std::string> classes;
+
+            for (auto l : summary->valueLocs[object])
+            {
+                const RootKind kind = locs.rootKind(l);
+
+                // None or a plain value has no field: the write stops the script
+                if (locs.isValueOnly(l))
+                    continue;
+
+                if (kind == RootKind::Unknown or kind == RootKind::Input)
+                    return nullptr;
+
+                if (kind == RootKind::Param)
+                {
+                    // `this`, whose root's key is its index
+                    if (locs.depth(l) == 0 and locs.keyOf(l) == 0 and not body.thisClass.empty())
+                    {
+                        classes.insert(body.thisClass);
+                        continue;
+                    }
+
+                    return nullptr;
+                }
+
+                // A slot code not followed may have filled, or one nothing is seen in
+                if (locs.depth(l) > 0 and (heldInSlot(l) & HeldAnything))
+                    return nullptr;
+
+                const ObjectSet& objects = objectsAt(l);
+
+                if (objects.empty())
+                    return nullptr;
+
+                for (auto o : objects)
+                {
+                    if (not classesOfObject(o, classes))
+                        return nullptr;
+                }
+            }
+
+            return classes.count("*") ? nullptr : classSetOf(classes);
+        }
+
+        FieldWrites ProgramEffects::fieldWritesOf(const BodyIR& body, const Expression* call) const
+        {
+            const Summary* summary = summaryOfBody(body);
+
+            if (not summary or not call or not body.valueOf.count(call))
+                return nullptr;
+
+            std::vector<ValueId> made;
+
+            for (ValueId v = 0; v < body.nodes.size(); ++v)
+            {
+                if (body.nodes[v].origin == call)
+                    made.push_back(v);
+            }
+
+            return fieldWritesOfMade(body, *summary, made);
+        }
+
+        FieldWrites ProgramEffects::fieldWritesOfMade(const BodyIR& body, const Summary& summary, const std::vector<ValueId>& made) const
+        {
+            if (blind())
+                return nullptr;
+
+            // A field the location names, "*" for any
+            auto fieldOf = [this](LocId w) -> std::string
+            {
+                const KeyId key = locs.keyOf(w);
+                return reachesAll(w) or key == Locations::AnyKey or locs.isParamKey(key) ? "*" : locs.keyName(key);
+            };
+
+            // A named field of the root itself, not all that is reachable from it
+            auto ownField = [this](LocId w)
+            {
+                return locs.depth(w) == 1 and not reachesAll(w) and locs.keyOf(w) != Locations::AnyKey and not locs.isParamKey(locs.keyOf(w));
+            };
+
+            // The object a class called makes: nothing held it before the call
+            std::set<LocId> fresh;
+
+            for (auto v : made)
+            {
+                const Node& n = body.nodes[v];
+
+                if (n.op == Op::Literal and locs.siteKind(n.site) == SiteKind::Instance)
+                    fresh.insert(n.site);
+            }
+
+            std::vector<FieldWrite> out;
+
+            for (auto v : made)
+            {
+                auto written = summary.callWrites.find(v);
+
+                if (written == summary.callWrites.end())
+                    continue;
+
+                for (auto w : written->second)
+                {
+                    const LocId root = locs.rootOf(w);
+                    const RootKind kind = locs.rootKind(w);
+
+                    if (fresh.count(root) and ownField(w))
+                        continue;
+
+                    if (kind == RootKind::Unknown or kind == RootKind::Input or locs.depth(w) == 0)
+                        return nullptr;
+
+                    if (kind == RootKind::Param)
+                    {
+                        // A field of `this`, whose root's key is its index
+                        if (locs.keyOf(root) == 0 and not body.thisClass.empty() and ownField(w))
+                        {
+                            out.push_back(FieldWrite{body.thisClass, fieldOf(w)});
+                            continue;
+                        }
+
+                        return nullptr;
+                    }
+
+                    // Through a slot code not followed may have filled, or one nothing is seen in
+                    if (locs.depth(w) > 1 and (heldInSlot(locs.parent(w)) & HeldAnything))
+                        return nullptr;
+
+                    std::set<std::string> classes;
+
+                    for (auto o : objectsOf(w))
+                    {
+                        if (not classesOfObject(o, classes))
+                            return nullptr;
+                    }
+
+                    const std::string field = fieldOf(w);
+
+                    for (const auto& c : classes)
+                        out.push_back(FieldWrite{c, field});
+                }
+            }
+
+            sortUnique(out);
+            return std::make_shared<const std::vector<FieldWrite>>(std::move(out));
+        }
+
+        void ProgramEffects::markBody(const BodyIR& body, const Summary& summary)
+        {
+            // The nodes each call expression made: its calls, the object of a class called
+            std::unordered_map<const void*, std::vector<ValueId>> madeBy;
+
+            for (ValueId v = 0; v < body.nodes.size(); ++v)
+            {
+                const Node& n = body.nodes[v];
+
+                if (n.origin and (n.op == Op::Call or n.op == Op::Native or n.op == Op::Literal))
+                    madeBy[n.origin].push_back(v);
+            }
+
+            // A field called is no field read: a method, or a function a table holds, run with its receiver
+            std::unordered_set<const Expression*> called;
+
+            for (const auto& [e, v] : body.valueOf)
+            {
+                if (e->kind() == AstKind::CallExpression)
+                    called.insert(static_cast<const CallExpression*>(e)->caller.get());
+            }
+
+            auto valueOf = [&body](const ExprPtr& e)
+            {
+                auto it = body.valueOf.find(e.get());
+                return it == body.valueOf.end() ? NoValue : it->second;
+            };
+
+            auto join = [this](const ClassSet& a, const ClassSet& b) -> ClassSet
+            {
+                if (not a or not b)
+                    return nullptr;
+
+                std::set<std::string> both = *a;
+                both.insert(b->begin(), b->end());
+                return classSetOf(both);
+            };
+
+            for (const auto& [e, v] : body.valueOf)
+            {
+                Marks found;
+
+                switch (e->kind())
+                {
+                    case AstKind::Get:
+                    {
+                        if (called.count(e))
+                            continue;
+
+                        const ValueId object = valueOf(static_cast<const Get*>(e)->object);
+
+                        if (object == NoValue)
+                            break;
+
+                        const ObjectKinds kinds = kindsOf(body, object);
+
+                        if (kinds.surelyInstance and not kinds.classes.empty())
+                            found.instanceClasses = classSetOf(kinds.classes);
+
+                        break;
+                    }
+
+                    case AstKind::IndexGet:
+                        found.inRange = inRange(body, v);
+                        break;
+
+                    case AstKind::Set:
+                    case AstKind::IndexSet:
+                    {
+                        const ExprPtr& target = e->kind() == AstKind::Set ? static_cast<const Set*>(e)->object : static_cast<const IndexSet*>(e)->object;
+                        const ValueId object = valueOf(target);
+
+                        if (object != NoValue)
+                            found.targetClasses = targetClassesOf(body, object);
+
+                        break;
+                    }
+
+                    case AstKind::CallExpression:
+                    {
+                        auto it = madeBy.find(e);
+                        found.fieldWrites = fieldWritesOfMade(body, summary, it == madeBy.end() ? std::vector<ValueId>{} : it->second);
+                        break;
+                    }
+
+                    default:
+                        continue;
+                }
+
+                auto [at, added] = marks.of.try_emplace(e, found);
+
+                if (added)
+                    continue;
+
+                // Of two bodies: what holds in both
+                Marks& m = at->second;
+                m.instanceClasses = join(m.instanceClasses, found.instanceClasses);
+                m.inRange = m.inRange and found.inRange;
+                m.targetClasses = join(m.targetClasses, found.targetClasses);
+
+                if (not m.fieldWrites or not found.fieldWrites)
+                    m.fieldWrites = nullptr;
+                else
+                {
+                    std::vector<FieldWrite> both = *m.fieldWrites;
+                    both.insert(both.end(), found.fieldWrites->begin(), found.fieldWrites->end());
+                    sortUnique(both);
+                    m.fieldWrites = std::make_shared<const std::vector<FieldWrite>>(std::move(both));
+                }
+            }
+        }
+
+        void ProgramEffects::findMarks()
+        {
+            if (marks.found)
+                return;
+
+            marks.found = true;
+
+            if (not decisions.usable)
+                return;
+
+            auto mark = [this](const BodyIR& body)
+            {
+                if (const Summary* summary = summaryOfBody(body))
+                    markBody(body, *summary);
+            };
+
+            for (const auto& [statement, body] : bodies.statementBodies)
+                mark(body);
+
+            for (const auto& [name, body] : bodies.followedBodies)
+                mark(body);
+
+            for (const auto& [name, body] : bodies.otherBodies)
+                mark(body);
+
+            // By file, its marks in the order of a walk: what a module compiled with them is told apart by
+            marks.byFile.assign(bodies.programFiles.size(), "");
+
+            for (size_t f = 0; f < bodies.programFiles.size(); ++f)
+            {
+                std::string text;
+                size_t index = 0;
+
+                auto classesText = [](const ClassSet& classes)
+                {
+                    std::string out = "{";
+
+                    for (const auto& c : *classes)
+                        out += c + ",";
+
+                    return out + "}";
+                };
+
+                for (const auto& s : bodies.programFiles[f])
+                {
+                    eachExpr(s, [&](const ExprPtr& e) {
+                        const Marks* m = marksOf(e.get());
+                        const std::string at = std::to_string(index++);
+
+                        if (not m)
+                            return;
+
+                        if (m->instanceClasses)
+                            text += at + "g" + classesText(m->instanceClasses);
+
+                        if (m->inRange)
+                            text += at + "r";
+
+                        if (m->targetClasses)
+                            text += at + "s" + classesText(m->targetClasses);
+
+                        if (m->fieldWrites)
+                        {
+                            text += at + "c[";
+
+                            for (const auto& w : *m->fieldWrites)
+                                text += w.className + "." + w.field + ",";
+
+                            text += "]";
+                        }
+                    }, true);
+                }
+
+                if (not text.empty())
+                    marks.byFile[f] = "marks " + std::to_string(text.size()) + "." + std::to_string(std::hash<std::string>{}(text)) + ";";
+            }
+        }
+
+        const ProgramEffects::Marks* ProgramEffects::marksOf(const Expression* e) const
+        {
+            auto it = marks.of.find(e);
+            return it == marks.of.end() ? nullptr : &it->second;
+        }
+
         std::vector<std::string> ProgramEffects::regionsOf(const std::string& global) const
         {
             auto it = heap.regions.find(global);
@@ -2445,7 +2852,16 @@ namespace pg
 
             for (size_t f = 0; f < bodies.programFiles.size(); ++f)
             {
-                if (decisions.decidedText[f].empty())
+                // What the marks of its expressions are (findMarks): a module compiled with them is told apart by them
+                const std::string marked = f < marks.byFile.size() ? marks.byFile[f] : "";
+
+                // A file that declares nothing, marked, can only be told by its origin; the script itself is no module
+                std::string line = decisions.decidedText[f];
+
+                if (line.empty() and not marked.empty() and f > 0)
+                    line = (f < bodies.origins.size() ? bodies.origins[f] : "") + ":";
+
+                if (line.empty())
                     continue;
 
                 const bool held = std::all_of(bodies.programFiles[f].begin(), bodies.programFiles[f].end(), [&](const StatementPtr& s)
@@ -2455,7 +2871,7 @@ namespace pg
                 });
 
                 if (held)
-                    told.push_back(decisions.decidedText[f]);
+                    told.push_back(line + marked);
             }
 
             std::sort(told.begin(), told.end());
