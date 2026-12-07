@@ -54,7 +54,8 @@ namespace pg
     class FieldReusePass : public AstPass
     {
     public:
-        // `readBefore`: the whole program as a pass before it read it for the same compile, nullptr to read it
+        // `readBefore`: the whole program as a pass before it read it for the same compile (RowHoisting, given the
+        // same facts: it must run first, this pass does not read them again), nullptr to read it
         explicit FieldReusePass(std::shared_ptr<const ast::ProgramFacts> readBefore = nullptr);
 
         std::string getName() const override { return "FieldReuse"; }

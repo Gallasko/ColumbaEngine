@@ -199,7 +199,10 @@ namespace pg
                 // Every object an Instance or a Table site: no none, no plain, no `?`, no input, no parameter not known
                 bool surelyInstance = false;
                 std::set<std::string> classes;  // the classes of the Instance sites; a Table site adds "{}"
-                bool mayBeNone = true;          // false when none is shown not to be among what it may be
+                // false when none is shown not to be among what it may be. Told, not relied on (the marks take
+                // surelyInstance alone): a native's fresh value that is no table is taken as plain, though the
+                // native may give none
+                bool mayBeNone = true;
             };
 
             // What a value of a top-level statement or function may be, resolved through the heap: the objects
@@ -217,8 +220,8 @@ namespace pg
             // it may be, a table or a list made by a literal "{}" (ObjectKinds::classes). nullptr when that is not
             // known: `?`, an input, a parameter but `this` (an instance of its method's class), a native's table,
             // a slot code not followed may have filled, a global's own value no site goes by, a slot no object is
-            // seen in. A value that is only none or plain, or nothing at all, gives the empty set: the write stops
-            // the script, or never runs, and writes into nothing
+            // seen in, a value that names nothing. A value that is only none or plain gives the empty set: the write
+            // stops the script, and writes into nothing
             ClassSet targetClassesOf(const analysis::BodyIR& body, analysis::ValueId object) const;
 
             // The fields of the instances a call of a body (an expression BodyIR::valueOf holds) may write, what it

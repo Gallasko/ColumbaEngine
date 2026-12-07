@@ -1201,7 +1201,8 @@ namespace pg
             vm.addAstPass(std::make_unique<LengthHoistingPass>());
             vm.addAstPass(std::make_unique<LoopInvariantHoistingPass>());
 
-            // The rows read the whole program for the field passes after them too: once a compile
+            // The rows read the whole program for the field passes after them too: once a compile. The field
+            // passes only take what RowHoisting filled earlier in the same compile: they must stay after it
             auto program = std::make_shared<ast::ProgramFacts>();
             vm.addAstPass(std::make_unique<RowHoistingPass>(program));
 

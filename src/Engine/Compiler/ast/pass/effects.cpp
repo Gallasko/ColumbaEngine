@@ -2789,7 +2789,8 @@ namespace pg
         {
             const Summary* summary = summaryOfBody(body);
 
-            if (not summary or object >= summary->valueLocs.size() or blind())
+            // A value that names nothing: nothing is known of it
+            if (not summary or object >= summary->valueLocs.size() or summary->valueLocs[object].empty() or blind())
                 return nullptr;
 
             std::set<std::string> classes;
