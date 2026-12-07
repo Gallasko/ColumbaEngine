@@ -162,6 +162,24 @@ fun boxed(v)
     return "(" + v.code + ").get()"
 }
 
+// A kind with its article, for the problem text of a conversion that has no rule
+fun kindPhrase(kind)
+{
+    if (kind == "int")
+    {
+        return "an int"
+    }
+    if (kind == "owned")
+    {
+        return "an owned value"
+    }
+    if (kind == "borrowed")
+    {
+        return "a borrowed value"
+    }
+    return "a " + kind
+}
+
 // `v` as a value of `kind`; `op` names the operation whose error a boxed operand raises
 fun asKind(v, kind, op, line)
 {
@@ -217,7 +235,7 @@ fun asKind(v, kind, op, line)
     {
         return "pg::aot::truthy(vm, " + boxed(v) + ")"
     }
-    problem(line, "a " + v.kind + " where a " + kind + " is needed")
+    problem(line, kindPhrase(v.kind) + " where " + kindPhrase(kind) + " is needed")
     return "{}"
 }
 
