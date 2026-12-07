@@ -718,8 +718,8 @@ namespace pg
 
             const CallFact* sort = t.call("sort");
             ASSERT_NE(sort, nullptr);
-            EXPECT_EQ(sort->what, CallFact::What::Native);
-            EXPECT_EQ(sort->why, "");
+            EXPECT_EQ(sort->target, CallFact::Target::Native);
+            EXPECT_EQ(sort->reason, "");
         }
 
         TEST(NativeShapesTyped, PushWidensTheSite)
@@ -730,7 +730,7 @@ namespace pg
 
             const CallFact* push = t.call("push");
             ASSERT_NE(push, nullptr);
-            EXPECT_EQ(push->what, CallFact::What::ListNative);
+            EXPECT_EQ(push->target, CallFact::Target::ListNative);
         }
 
         TEST(NativeShapesTyped, PopIsTheElementOrNone)
@@ -838,14 +838,14 @@ namespace pg
         {
             const Type numbers = Type::listOf(Type::of(Type::Int | Type::Float));
 
-            EXPECT_TRUE(ProgramTypes::fits(numbers, Type::listOf(Type::of(Type::Int))));
-            EXPECT_FALSE(ProgramTypes::fits(numbers, Type::listOf(Type::of(Type::String))));
-            EXPECT_FALSE(ProgramTypes::fits(Type::listOf(Type::of(Type::Int)), Type::listOf(Type::of(Type::Unknown))));
+            EXPECT_TRUE(ProgramTypes::writeFitsElement(numbers, Type::listOf(Type::of(Type::Int))));
+            EXPECT_FALSE(ProgramTypes::writeFitsElement(numbers, Type::listOf(Type::of(Type::String))));
+            EXPECT_FALSE(ProgramTypes::writeFitsElement(Type::listOf(Type::of(Type::Int)), Type::listOf(Type::of(Type::Unknown))));
 
             // Nothing proved yet, a none not declared, an int where a float is: none fits
-            EXPECT_FALSE(ProgramTypes::fits(numbers, Type::listOf(Type())));
-            EXPECT_FALSE(ProgramTypes::fits(numbers, Type::listOf(Type::of(Type::Int)).join(Type::of(Type::None))));
-            EXPECT_FALSE(ProgramTypes::fits(Type::of(Type::Float), Type::of(Type::Int)));
+            EXPECT_FALSE(ProgramTypes::writeFitsElement(numbers, Type::listOf(Type())));
+            EXPECT_FALSE(ProgramTypes::writeFitsElement(numbers, Type::listOf(Type::of(Type::Int)).join(Type::of(Type::None))));
+            EXPECT_FALSE(ProgramTypes::writeFitsElement(Type::of(Type::Float), Type::of(Type::Int)));
         }
 
         TEST(NativeShapesTyped, InstantiateBindsFromTheFirstKnownArgument)
