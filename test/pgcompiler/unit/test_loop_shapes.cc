@@ -349,7 +349,7 @@ TEST_F(LoopShapes, AFieldOfALocalIsOneInstruction)
     EXPECT_EQ(output, "12\n");
 
     // p.x once, before the loop (FieldHoisting: sum() writes no field), this.x and this.y on each call
-    EXPECT_GE(runs(counts, "FUSED_GetProperty(L)"), 7u);
+    EXPECT_EQ(runs(counts, "FUSED_GetProperty(L)"), 7u);
     EXPECT_EQ(runs(counts, "OP_Get_Property"), 0u);
 }
 

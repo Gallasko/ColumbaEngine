@@ -135,6 +135,29 @@ namespace pg
                 std::mutex lock;
             };
 
+            // What the passes of a compile at O3 told (the info log, as the CLI's -i shows it), the script run in
+            // the pipeline of an EntitySystem with a VM: its passes, in its order
+            std::string toldAtO3(const std::string& source)
+            {
+                auto sink = Logger::registerSink<AllMessages>();
+
+                {
+                    EntitySystem ecs;
+                    ecs.setVMOptimizationLevel(VmOptimizationLevel::O3);
+                    ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+                    VM vm;
+                    ecs.setupVm(vm);
+
+                    EXPECT_EQ(vm.interpretFromText(source), InterpretResult::OK);
+                }
+
+                const std::string text = std::static_pointer_cast<AllMessages>(sink)->text;
+                Logger::removeSink(sink);
+
+                return text;
+            }
+
             // How it ends and what it prints, at every level: a script that stops must stop just the same
             void expectSameEnd(const std::string& source)
             {
@@ -169,6 +192,16 @@ namespace pg
             // p1.x and p1.y; p2 changes with j
             EXPECT_EQ(fieldsHoisted(kPairs), 2);
             expectSameEnd(kPairs);
+        }
+
+        TEST(FieldHoisting, HoistsTheWorkedExampleInTheVmPipeline)
+        {
+            // Not only on a parse: the passes before them run with a VM (modules read, functions inlined)
+            const std::string text = toldAtO3("import \"algorithm\"\n" + kPairs);
+
+            EXPECT_NE(text.find("Hoisted 2 field reads\n"), std::string::npos) << text;
+            EXPECT_NE(text.find("Dropped 1 declarations no longer read\n"), std::string::npos) << text;
+            EXPECT_NE(text.find("Reused 1 field reads\n"), std::string::npos) << text;
         }
 
         TEST(FieldHoisting, DropsADeclarationNoReadIsLeftOf)
