@@ -49,19 +49,19 @@ draw("value-kinds", {
     direction: "right",
     title: "Values that are not objects: plain and none, joined like any other",
     nodes: [
-        {id: "const", label: "3, \"a\", true", note: "a constant or arithmetic: the pseudo-root plain"},
-        {id: "none", label: "none", note: "the pseudo-root none"},
+        {id: "const", label: "3, \"a\", true", note: "a constant or arithmetic: the pseudo-root plain, never an object"},
+        {id: "none", label: "none", note: "the pseudo-root none, never an object"},
         {id: "read", label: "t[i]", note: "a list read: t.* plus none, the slot may be empty"},
-        {id: "phi", label: "phi", note: "a join: the set {plain, none, t.*}"},
-        {id: "push", label: "t.push(none)", note: "stores none: the edge t.* -> none"},
-        {id: "skip", label: "never an object", note: "no child, never written, never reached through"}
+        {id: "pseudo", label: "pseudo-roots plain and none", note: "values, never objects: no child, never written, never reached through"},
+        {id: "phi", label: "phi", note: "a join: the set {plain, none, t.*}; t.* is an object, the other two are not"},
+        {id: "push", label: "t.push(none)", note: "adds the edge t.* -> none, so a read of t.* sees none"},
     ],
     edges: [
-        {"from": "const", to: "phi"},
-        {"from": "none", to: "phi"},
-        {"from": "read", to: "phi"},
+        {"from": "const", to: "pseudo"},
+        {"from": "none", to: "pseudo"},
         {"from": "push", to: "read"},
-        {"from": "phi", to: "skip"}
+        {"from": "pseudo", to: "phi"},
+        {"from": "read", to: "phi"}
     ]
 })
 
@@ -99,7 +99,7 @@ draw("closures", {
     ],
     edges: [
         {"from": "call", to: "spec"},
-        {"from": "call", to: "site"},
+        {"from": "spec", to: "site"},
         {"from": "spec", to: "args"},
         {"from": "site", to: "apply"},
         {"from": "args", to: "apply"}
@@ -138,7 +138,7 @@ draw("range", {
     edges: [
         {"from": "loop", to: "cand"},
         {"from": "body", to: "cand"},
-        {"from": "len", to: "fact"},
+        {"from": "len", to: "cand"},
         {"from": "cand", to: "fact"}
     ]
 })
@@ -176,16 +176,18 @@ draw("hoisting", {
         {id: "inst", label: "x surely an instance?", note: "the mark is there"},
         {id: "write", label: "any write reaches (class, f)?", note: "a Set, an IndexSet or a call whose fieldWrites meets it"},
         {id: "hoist", label: "hoist", note: "var @fieldN = x.f before the loop; the read becomes @fieldN"},
-        {id: "keep", label: "keep", note: "the read stays where it is"}
+        {id: "keep1", label: "keep", note: "the read stays where it is"},
+        {id: "keep2", label: "keep", note: "the read stays where it is"},
+        {id: "keep3", label: "keep", note: "the read stays where it is"}
     ],
     edges: [
         {"from": "read", to: "inv"},
         {"from": "inv", to: "inst", label: "yes"},
-        {"from": "inv", to: "keep", label: "no"},
+        {"from": "inv", to: "keep1", label: "no"},
         {"from": "inst", to: "write", label: "yes"},
-        {"from": "inst", to: "keep", label: "no"},
+        {"from": "inst", to: "keep2", label: "no"},
         {"from": "write", to: "hoist", label: "none does"},
-        {"from": "write", to: "keep", label: "one does"}
+        {"from": "write", to: "keep3", label: "one does"}
     ]
 })
 
