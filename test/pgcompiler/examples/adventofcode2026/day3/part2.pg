@@ -8,7 +8,7 @@ var path = "test/pgcompiler/examples/adventofcode2026/day3/"
 // var files = ["t15"]
 var files = []
 
-for (var i = 1; i < 16; i++)
+for (var i = 1; i < 17; i++)
 {
     files.push("t" + toString(i))
 }
@@ -180,7 +180,10 @@ fun checkPoint(board: [[int]], p1, p2, reenter, oldP1, deg)
 
     var p3 = pointAt(p2, b + toRad(deg), a)
 
-    if (p3.x < 0 or p3.y < 0 or p3.x >= len(board) or p3.y >= len(board[0]))
+    // print("checkPoint: " + toS"t16"tring(p1.x) + " " + toString(p1.y) + " " + toString(p2.x) + " " + toString(p2.y) + " " + toString(p3.x) + " " + toString(p3.y))
+
+    // todo here -0 failed the inequality (but -0 should not be < 0)
+    if (p3.x < -0.1 or p3.y < -0.1 or p3.x >= len(board) or p3.y >= len(board[0]))
     {
         return none
     }
@@ -218,10 +221,12 @@ for (var file : files)
     var board = createTable(lines)
     var points = createPoints(board)
 
-    res = []
+    res = 0
 
-    const degs = [-90, 90]
+    const width = len(board[0])
+    const height = len(board)
 
+    // Every ordered pair as an edge, turned one way only: each square is found once per edge, 4 times
     for (var i = 0; i < len(points); i++)
     {
         for (var j = 0; j < len(points); j++)
@@ -229,35 +234,26 @@ for (var file : files)
             if (i == j)
                 continue
 
-            for (var deg : degs)
-            {
-                var val = checkPoint(board, points[i], points[j], false, none, deg)
+            const p1 = points[i]
+            const p2 = points[j]
+            const dx = p2.x - p1.x
+            const dy = p2.y - p1.y
 
-                if (val)
-                {
-                    // Todo this should work
-                    // if (not res.has(val))
-                    //     res.push(val)
+            // The other two corners: the edge (dx, dy) turned by 90 degrees is (-dy, dx)
+            const x3 = p2.x - dy
+            const y3 = p2.y + dx
+            const x4 = p1.x - dy
+            const y4 = p1.y + dx
 
-                    for (var r : res)
-                    {
-                        if (r.equal(val))
-                        {
-                            val = none
-                            break
-                        }
-                    }
+            if (x3 < 0 or y3 < 0 or x4 < 0 or y4 < 0 or x3 >= height or x4 >= height or y3 >= width or y4 >= width)
+                continue
 
-                    if (val)
-                    {
-                        res.push(val)
-                    }
-                }
-            }
+            if (board[x3][y3] == 1 and board[x4][y4] == 1)
+                res++
         }
     }
 
-    print(len(res))
+    print(res / 4)
 
 
     // var res = 0
