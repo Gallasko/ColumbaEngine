@@ -9,6 +9,7 @@
 #include "Compiler/vm.h"
 #include "logger.h"
 
+#include <algorithm>
 #include <map>
 #include <memory>
 
@@ -29,6 +30,18 @@ namespace pg
             bool inMethod = false;                  // `this` is followed only in a method
 
             int fields = 0;                         // The hidden names' numbers, from those the program holds
+            const std::queue<StatementPtr>* script = nullptr;
+            bool numbered = false;
+
+            // The numbers, found when the first name is given: nothing is replaced before, the program is as it
+            // came. The hidden names go on from those the other passes gave: a read of theirs is never one of mine
+            void number()
+            {
+                if (not numbered)
+                    fields = nextHidden(*script, {"@field"})[0];
+
+                numbered = true;
+            }
             long reused = 0;
         };
 
@@ -114,12 +127,32 @@ namespace pg
                 return open.erase(it);
             };
 
+            // The blocks inside, then a local from here on: at top level a `var` is a global, and the walk takes
+            // no top-level block
+            auto pass = [&ctx](const StatementPtr& s) {
+                transform(s, ctx);
+
+                if (s->kind() == AstKind::VariableStatement)
+                    ctx.inScope.insert(std::static_pointer_cast<VariableStatement>(s)->name.text);
+                else if (s->kind() == AstKind::FunctionStatement)
+                    ctx.inScope.insert(std::static_pointer_cast<FunctionStatement>(s)->name.text);
+            };
+
+            // Only a marked read opens a pair: with none in the block, only the functions it defines are seen to
+            const bool marked = readsMarkedField(b, false);
+
             for (size_t k = 0; k < out.size(); ++k)
             {
                 const StatementPtr& s = out[k];
 
                 if (not s)
                     continue;
+
+                if (not marked)
+                {
+                    pass(s);
+                    continue;
+                }
 
                 const RegionWrites w = writesOf(s, ctx.inMethod);
 
@@ -168,13 +201,7 @@ namespace pg
                     ctx.taken.insert(g.get());
                 }
 
-                transform(s, ctx);
-
-                // A local from here on: at top level a `var` is a global, and the walk takes no top-level block
-                if (s->kind() == AstKind::VariableStatement)
-                    ctx.inScope.insert(std::static_pointer_cast<VariableStatement>(s)->name.text);
-                else if (s->kind() == AstKind::FunctionStatement)
-                    ctx.inScope.insert(std::static_pointer_cast<FunctionStatement>(s)->name.text);
+                pass(s);
             }
 
             for (auto it = open.begin(); it != open.end(); )
@@ -185,6 +212,8 @@ namespace pg
 
             if (done.empty())
                 return;
+
+            ctx.number();
 
             // A hidden name each, as many as the slots allow, declared right before the statement of the first read
             std::map<std::string, std::string> hidden;
@@ -235,6 +264,10 @@ namespace pg
 
         void transformFunction(const std::queue<ExprPtr>& parameters, StatementPtr& body, Reuse& ctx, int extraSlots, bool method)
         {
+            // Only a marked read is reused: none here, in the functions it defines either
+            if (not readsMarkedField(body, true))
+                return;
+
             const std::set<std::string> savedLocals = ctx.locals;
             const std::set<std::string> savedAssigned = ctx.closureAssigned;
             const std::set<std::string> savedScope = ctx.inScope;
@@ -293,8 +326,6 @@ namespace pg
             if (not s)
                 return;
 
-            const std::set<std::string> savedScope = ctx.inScope;
-
             switch (s->kind())
             {
                 case AstKind::BlockStatement:
@@ -320,6 +351,9 @@ namespace pg
 
                 case AstKind::ForStatement:
                 {
+                    // Its variable is a local of the loop alone
+                    const std::set<std::string> savedScope = ctx.inScope;
+
                     auto f = std::static_pointer_cast<ForStatement>(s);
                     transform(f->initializer, ctx);
 
@@ -329,15 +363,21 @@ namespace pg
                     transformFunctionsIn(f->condition, ctx);
                     transformFunctionsIn(f->increment, ctx);
                     transform(f->body, ctx);
+
+                    ctx.inScope = savedScope;
                     break;
                 }
 
                 case AstKind::ForInStatement:
                 {
+                    const std::set<std::string> savedScope = ctx.inScope;
+
                     auto f = std::static_pointer_cast<ForInStatement>(s);
                     transformFunctionsIn(f->iterable, ctx);
                     ctx.inScope.insert(f->varName.text);
                     transform(f->body, ctx);
+
+                    ctx.inScope = savedScope;
                     break;
                 }
 
@@ -360,8 +400,6 @@ namespace pg
                 default:
                     transformFunctionsIn(s, ctx);
             }
-
-            ctx.inScope = savedScope;
         }
     }
 
@@ -382,12 +420,20 @@ namespace pg
         if (not program->complete or program->metamethods)
             return false;
 
+        // Only a marked read is reused
+        const std::vector<StatementPtr> all = listOf(statements);
+
+        if (std::none_of(all.begin(), all.end(), [](const StatementPtr& s) { return s and readsMarkedField(s, true); }))
+        {
+            LOG_INFO(DOM, "Reused 0 field reads");
+            return false;
+        }
+
         const analysis::NativeFacts natives(vm);
 
         Reuse ctx{{program->scriptNames, &natives}};
 
-        // The hidden names go on from those the other passes gave: a read of theirs is never one of mine
-        ctx.fields = nextHidden(statements, "@field");
+        ctx.script = &statements;
 
         // The locals of the script's nested blocks are its own, its top-level names globals (a function could
         // change them). A function or a class of the top level sees the globals only

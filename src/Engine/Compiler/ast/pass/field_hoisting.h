@@ -87,10 +87,14 @@ namespace pg
         // `inMethod`: `this` is followed only in a method, elsewhere it is code the analysis did not follow
         RegionWrites writesOf(const StatementPtr& region, bool inMethod);
 
-        // One past the largest number of a hidden name of the prefix (`@field`) the statements read: a pass
+        // Whether a statement reads a field the analysis marked surely of an instance (Get::instanceClasses),
+        // in the functions it defines too with `intoFunctions`: where none is, the field passes change nothing
+        bool readsMarkedField(const StatementPtr& s, bool intoFunctions);
+
+        // By prefix (`@field`), one past the largest number of a hidden name of it the statements read: a pass
         // gives its own from there on, so they never shadow another pass's. A hidden local is always read
         // (it replaced reads)
-        int nextHidden(const std::queue<StatementPtr>& statements, const std::string& prefix);
+        std::vector<int> nextHidden(const std::queue<StatementPtr>& statements, const std::vector<std::string>& prefixes);
     }
 
     class FieldHoistingPass : public AstPass

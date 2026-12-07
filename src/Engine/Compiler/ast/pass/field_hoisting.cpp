@@ -180,17 +180,34 @@ namespace pg
             return w;
         }
 
-        int nextHidden(const std::queue<StatementPtr>& statements, const std::string& prefix)
+        bool readsMarkedField(const StatementPtr& s, bool intoFunctions)
         {
-            int next = 0;
+            bool found = false;
+
+            eachExpr(s, [&found](const ExprPtr& e) {
+                found = found or (e->kind() == AstKind::Get and static_cast<const Get*>(e.get())->instanceClasses);
+            }, intoFunctions, KeptFills::Walk);
+
+            return found;
+        }
+
+        std::vector<int> nextHidden(const std::queue<StatementPtr>& statements, const std::vector<std::string>& prefixes)
+        {
+            std::vector<int> next(prefixes.size(), 0);
 
             for (const auto& s : listOf(statements))
             {
                 eachExpr(s, [&](const ExprPtr& e) {
-                    const std::string name = varName(e);
+                    if (e->kind() != AstKind::Var)
+                        return;
 
-                    if (not name.empty() and name[0] == '@')
-                        next = std::max(next, numberAfter(name, prefix) + 1);
+                    const std::string& name = static_cast<const Var*>(e.get())->name.text;
+
+                    if (name.empty() or name[0] != '@')
+                        return;
+
+                    for (size_t p = 0; p < prefixes.size(); ++p)
+                        next[p] = std::max(next[p], numberAfter(name, prefixes[p]) + 1);
                 }, true);
             }
 
@@ -223,10 +240,26 @@ namespace pg
             std::set<std::string> closureAssigned;  // Assigned by a function the function defines
             std::set<std::string> globals;          // At top level: the script's own names, a function may change them
             bool inMethod = false;                  // `this` is followed only in a method
-            bool marked = false;                    // The function reads a field marked: else nothing moves
+            bool marked = false;                    // A loop of the function reads a field marked: else nothing moves
 
             int rows = 0;                           // The hidden names' numbers, from those the program holds
             int fields = 0;
+            const std::queue<StatementPtr>* script = nullptr;
+            bool numbered = false;
+
+            // The numbers, found when the first name is given: nothing is replaced before, the program is as it
+            // came. The hidden names go on from those the other passes gave: a read of theirs is never one of mine
+            void number()
+            {
+                if (numbered)
+                    return;
+
+                numbered = true;
+
+                const std::vector<int> next = nextHidden(*script, {"@row", "@field"});
+                rows = next[0];
+                fields = next[1];
+            }
 
             // Holds the same value all through a loop that leaves `mutated` alone
             bool steady(const std::string& name, const LoopFacts& facts) const
@@ -344,6 +377,17 @@ namespace pg
             return s and (s->kind() == AstKind::WhileStatement or s->kind() == AstKind::ForStatement or s->kind() == AstKind::ForInStatement);
         }
 
+        // Whether a loop of a statement (not in the functions it defines) reads a field marked: else no loop
+        // there moves anything
+        bool loopReadsMarked(const StatementPtr& s)
+        {
+            bool found = false;
+
+            eachStatement(s, [&found](const StatementPtr& st) { found = found or (isLoop(st) and readsMarked(st)); });
+
+            return found;
+        }
+
         // The field reads of a loop that hold for all of it, a hidden local each, and the rows they are read
         // through: the declarations to put right before it
         std::vector<StatementPtr> hoistLoop(const StatementPtr& loop, Fields& ctx)
@@ -459,6 +503,8 @@ namespace pg
 
             if (groups.empty())
                 return {};
+
+            ctx.number();
 
             // A hidden name each, as many as the slots allow (a row read through takes one too)
             std::map<std::string, std::string> hiddenFields;
@@ -595,6 +641,10 @@ namespace pg
 
         void transformFunction(const std::queue<ExprPtr>& parameters, StatementPtr& body, Fields& ctx, int extraSlots, bool method)
         {
+            // Nothing moves where no read is marked, in the functions it defines either
+            if (not readsMarkedField(body, true))
+                return;
+
             const std::set<std::string> savedLocals = ctx.locals;
             const std::set<std::string> savedAssigned = ctx.closureAssigned;
             const std::set<std::string> savedGlobals = ctx.globals;
@@ -614,7 +664,7 @@ namespace pg
             ctx.globals.clear();
             ctx.inFunction = true;
             ctx.inMethod = method;
-            ctx.marked = readsMarked(body);
+            ctx.marked = loopReadsMarked(body);
             ctx.slotsUsed = extraSlots + static_cast<int>(parameters.size()) + countLocalSlots(body);
 
             // Only what a function that may move something needs
@@ -763,11 +813,18 @@ namespace pg
         if (not program->complete or program->metamethods)
             return false;
 
+        // Nothing moves where no read is marked
+        const std::vector<StatementPtr> all = listOf(statements);
+
+        if (std::none_of(all.begin(), all.end(), [](const StatementPtr& s) { return s and readsMarkedField(s, true); }))
+        {
+            LOG_INFO(DOM, "Hoisted 0 field reads");
+            return false;
+        }
+
         Fields ctx{{program->scriptNames, &natives}};
 
-        // The hidden names go on from those the other passes gave: a read of theirs is never one of mine
-        ctx.rows = nextHidden(statements, "@row");
-        ctx.fields = nextHidden(statements, "@field");
+        ctx.script = &statements;
 
         // Hidden locals at top level are the script's, and so are the locals of its nested blocks (a
         // global's are not: a function could reach it)
@@ -790,7 +847,7 @@ namespace pg
                 declsOf(s, ctx.locals);
 
             ctx.slotsUsed += countLocalSlots(s);
-            ctx.marked = ctx.marked or readsMarked(s);
+            ctx.marked = ctx.marked or loopReadsMarked(s);
         }
 
         if (ctx.marked)

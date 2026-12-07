@@ -33,33 +33,34 @@ namespace pg
         }
 
         // A mark found by the analysis, on the expression of a parse it is about
-        void mark(const ExprPtr& e, const ast::ProgramEffects::Marks& m)
+        void mark(Expression* e, const ast::ProgramEffects::Marks& m)
         {
             switch (e->kind())
             {
-                case AstKind::Get: std::static_pointer_cast<Get>(e)->instanceClasses = m.instanceClasses; break;
-                case AstKind::IndexGet: std::static_pointer_cast<IndexGet>(e)->inRange = m.inRange; break;
-                case AstKind::Set: std::static_pointer_cast<Set>(e)->targetClasses = m.targetClasses; break;
-                case AstKind::IndexSet: std::static_pointer_cast<IndexSet>(e)->targetClasses = m.targetClasses; break;
-                case AstKind::CallExpression: std::static_pointer_cast<CallExpression>(e)->fieldWrites = m.fieldWrites; break;
+                case AstKind::Get: static_cast<Get*>(e)->instanceClasses = m.instanceClasses; break;
+                case AstKind::IndexGet: static_cast<IndexGet*>(e)->inRange = m.inRange; break;
+                case AstKind::Set: static_cast<Set*>(e)->targetClasses = m.targetClasses; break;
+                case AstKind::IndexSet: static_cast<IndexSet*>(e)->targetClasses = m.targetClasses; break;
+                case AstKind::CallExpression: static_cast<CallExpression*>(e)->fieldWrites = m.fieldWrites; break;
                 default: break;
             }
         }
 
-        // Every expression of the statements, functions and classes included, in the order of a walk
-        std::vector<ExprPtr> expressionsOf(const std::vector<StatementPtr>& statements)
+        // Every expression of the statements, functions and classes included, in the order of a walk (the
+        // statements hold them)
+        std::vector<Expression*> expressionsOf(const std::vector<StatementPtr>& statements)
         {
-            std::vector<ExprPtr> out;
+            std::vector<Expression*> out;
 
             for (const auto& s : statements)
-                ast::eachExpr(s, [&out](const ExprPtr& e) { out.push_back(e); }, true);
+                ast::eachExpr(s, [&out](const ExprPtr& e) { out.push_back(e.get()); }, true);
 
             return out;
         }
 
         // The same expression in two parses of a source: of the same kind, or the caller of a list's method call
         // ListMethodsPass rewrote in one (`xs.push(x)`, `__push(xs, x)`: the same walk but for the caller)
-        bool sameExpression(const std::vector<ExprPtr>& analyzed, const std::vector<ExprPtr>& own, size_t i)
+        bool sameExpression(const std::vector<Expression*>& analyzed, const std::vector<Expression*>& own, size_t i)
         {
             if (analyzed[i]->kind() == own[i]->kind())
                 return true;
@@ -67,10 +68,10 @@ namespace pg
             if (i == 0 or analyzed[i]->kind() != AstKind::Get or own[i]->kind() != AstKind::Var or analyzed[i - 1]->kind() != AstKind::CallExpression)
                 return false;
 
-            const auto call = std::static_pointer_cast<CallExpression>(analyzed[i - 1]);
-            const auto method = std::static_pointer_cast<Get>(analyzed[i]);
+            const auto* call = static_cast<const CallExpression*>(analyzed[i - 1]);
+            const auto* method = static_cast<const Get*>(analyzed[i]);
 
-            return call->caller == analyzed[i] and std::static_pointer_cast<Var>(own[i])->name.text == ast::analysis::listNativeName(method->name.text);
+            return call->caller.get() == analyzed[i] and static_cast<const Var*>(own[i])->name.text == ast::analysis::listNativeName(method->name.text);
         }
 
         // What the analysis found of a file of the program, marked on a parse of it (the file itself for the script):
@@ -78,8 +79,8 @@ namespace pg
         // marked. The number of expressions marked, -1 when they do not line up
         long markParse(const ast::ProgramEffects& effects, size_t file, const std::vector<StatementPtr>& own)
         {
-            const std::vector<ExprPtr> analyzed = expressionsOf(effects.statementsOf(file));
-            const std::vector<ExprPtr> mine = expressionsOf(own);
+            const std::vector<Expression*> analyzed = expressionsOf(effects.statementsOf(file));
+            const std::vector<Expression*> mine = expressionsOf(own);
 
             if (analyzed.size() != mine.size())
                 return -1;
@@ -94,7 +95,7 @@ namespace pg
 
             for (size_t i = 0; i < analyzed.size(); ++i)
             {
-                if (const auto* m = effects.marksOf(analyzed[i].get()))
+                if (const auto* m = effects.marksOf(analyzed[i]))
                 {
                     mark(mine[i], *m);
                     ++marked;
