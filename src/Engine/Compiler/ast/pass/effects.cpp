@@ -255,6 +255,138 @@ namespace pg
             return locs.rootKind(root) == RootKind::Input or (locs.rootKind(root) == RootKind::Global and defs.definedRoots.count(root) == 0);
         }
 
+        bool ProgramEffects::madeOutside(LocId object) const
+        {
+            if (locs.rootKind(object) == RootKind::Unknown or isInput(object))
+                return true;
+
+            if (locs.rootKind(object) == RootKind::Site and locs.depth(object) == 0)
+                return locs.siteKind(object) == SiteKind::Native;
+
+            // The sites that go by its name; a global's own value has none
+            auto named = heap.sitesNamed.find(object);
+
+            return named == heap.sitesNamed.end() or named->second.empty() or
+                   std::any_of(named->second.begin(), named->second.end(), [this](LocId site) { return locs.siteKind(site) == SiteKind::Native; });
+        }
+
+        bool ProgramEffects::heldBelow(const std::string& className, LocId l) const
+        {
+            // The path from `this` down to l, its keys in order
+            std::vector<KeyId> keys;
+
+            for (LocId at = l; locs.depth(at) > 0; at = locs.parent(at))
+                keys.push_back(locs.isParamKey(locs.keyOf(at)) ? Locations::AnyKey : locs.keyOf(at));
+
+            std::reverse(keys.begin(), keys.end());
+
+            // Every object the heap holds fields of that may be an instance of the class
+            std::set<LocId> objects;
+
+            for (const auto& [o, fields] : heap.fields)
+            {
+                std::set<std::string> classes;
+
+                if (not classesOfObject(o, classes) or classes.count(className) or classes.count("*"))
+                    objects.insert(o);
+            }
+
+            for (const KeyId key : keys)
+            {
+                std::set<LocId> next;
+
+                for (auto o : objects)
+                {
+                    if (madeOutside(o))
+                        return true;
+
+                    auto fields = heap.fields.find(o);
+
+                    if (fields == heap.fields.end())
+                        continue;
+
+                    for (const auto& [k, held] : fields->second)
+                    {
+                        if (key == Locations::AnyKey or k == key or k == Locations::AnyKey)
+                            next.insert(held.begin(), held.end());
+                    }
+                }
+
+                objects = std::move(next);
+            }
+
+            // Nothing seen there is not known either
+            return objects.empty() or std::any_of(objects.begin(), objects.end(), [this](LocId o) { return madeOutside(o); });
+        }
+
+        bool ProgramEffects::writesIntoOutside() const
+        {
+            auto intoOutside = [this](const BodyIR& body)
+            {
+                const Summary* summary = summaryOfBody(body);
+
+                if (not summary)
+                    return false;
+
+                for (const auto& store : body.stores)
+                {
+                    if (store.base >= summary->valueLocs.size())
+                        return true;
+
+                    for (auto l : summary->valueLocs[store.base])
+                    {
+                        if (locs.isValueOnly(l))
+                            continue;
+
+                        const RootKind kind = locs.rootKind(l);
+
+                        if (kind == RootKind::Unknown)
+                            return true;
+
+                        if (kind == RootKind::Param)
+                        {
+                            // A parameter may be given one; `this` is an instance of its method's class, and below it
+                            // is what that class's instances hold
+                            if (locs.keyOf(locs.rootOf(l)) != 0 or body.thisClass.empty())
+                                return true;
+
+                            if (locs.depth(l) > 0 and heldBelow(body.thisClass, l))
+                                return true;
+
+                            continue;
+                        }
+
+                        const ObjectSet& objects = objectsAt(l);
+
+                        if (objects.empty() or std::any_of(objects.begin(), objects.end(), [this](LocId o) { return madeOutside(o); }))
+                            return true;
+                    }
+                }
+
+                return false;
+            };
+
+            for (const auto& [statement, ir] : bodies.statementBodies)
+            {
+                if (intoOutside(ir))
+                    return true;
+            }
+
+            for (const auto& [name, ir] : bodies.followedBodies)
+            {
+                if (intoOutside(ir))
+                    return true;
+            }
+
+            for (const auto& [name, ir] : bodies.otherBodies)
+            {
+                if (intoOutside(ir))
+                    return true;
+            }
+
+            return false;
+        }
+
         bool ProgramEffects::escapedObject(LocId object) const
         {
             return heap.escapedAll or locs.rootKind(object) == RootKind::Unknown or isInput(object) or heap.escaped.count(object) > 0;
@@ -2155,9 +2287,13 @@ namespace pg
             for (const auto& summary : bodies.otherSummaries)
                 take(summary, true);
 
-            if (held.tainted and heap.escapedAll)
+            // A write into an object the program did not make may run listeners of the program: as a `?` write,
+            // what escaped may hold anything (a global given anything stays code not followed's alone)
+            const bool reached = held.tainted or writesIntoOutside();
+
+            if (reached and heap.escapedAll)
                 held.anywhere |= HeldAnything;
-            else if (held.tainted)
+            else if (reached)
             {
                 for (auto o : heap.escaped)
                 {
@@ -2391,8 +2527,9 @@ namespace pg
 
                 for (auto o : objectsOf(w))
                 {
-                    // Code not followed may change the length of what escaped
-                    if (lists.count(o) or (locs.rootKind(o) == RootKind::Unknown and escaped))
+                    // Code not followed may change the length of what escaped, and so may listeners a write into an
+                    // object the program did not make runs (a component's proxy)
+                    if (lists.count(o) or (madeOutside(o) and escaped))
                         return false;
                 }
             }
@@ -2654,8 +2791,10 @@ namespace pg
 
                     const std::string field = fieldOf(w);
 
+                    // An object of no class known (a native's, a component's proxy, say) may run listeners when
+                    // written: any field
                     for (const auto& c : classes)
-                        out.push_back(FieldWrite{c, field});
+                        out.push_back(FieldWrite{c, c == "*" ? "*" : field});
                 }
             }
 

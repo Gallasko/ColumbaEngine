@@ -79,13 +79,9 @@ namespace pg
             std::map<std::string, int> declared;
             std::set<std::string> assigned;
 
-            // How a field or index write with no mark is read: as one that may write anything, or as one that
-            // writes what it names of whatever it is given (a field write its field, an index write the field
-            // its key names, every field for a key not a constant string). A call with no mark may write anything
-            enum class Unmarked { Anything, ByName };
-
-            // Whether one may write field f of an instance of these classes (nullptr: of any class)
-            bool reachField(const std::set<std::string>* classes, const std::string& f, Unmarked unmarked = Unmarked::Anything) const;
+            // Whether one may write field f of an instance of these classes (nullptr: of any class). A write with
+            // no mark may write anything: into a component's proxy, its setter may send an event handled at once
+            bool reachField(const std::set<std::string>* classes, const std::string& f) const;
         };
 
         // `inMethod`: `this` is followed only in a method, elsewhere it is code the analysis did not follow

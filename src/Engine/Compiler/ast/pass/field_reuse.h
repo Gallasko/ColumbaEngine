@@ -34,9 +34,9 @@
  * - A later read takes the hidden local, in a branch or a loop of a later statement too (the first ran
  *   before it), as long as no statement from the first on (that one too) could change the field: x
  *   assigned or declared, code the analysis does not follow (a dprint, a class, an import, `this` outside
- *   a method), a write that may reach field f of x. By class as FieldHoisting reads the marks; a field or
- *   index write a pass made (no mark) by what it names: a field write named f, an index write whose key
- *   may be f; a call with no mark may write anything.
+ *   a method), a write that may reach field f of x, by class as FieldHoisting reads the marks. A write or a
+ *   call with no mark may write anything: a write into what the analysis does not know (a component's proxy)
+ *   runs a setter that may send an event handled at once, whose listeners write what they reach.
  * - Only two reads or more: a single one stays.
  * - A program that names a metamethod anywhere is left alone, as RowHoisting leaves it: a field read
  *   could run code.

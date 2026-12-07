@@ -104,25 +104,22 @@ namespace pg
             return out;
         }
 
-        bool RegionWrites::reachField(const std::set<std::string>* classes, const std::string& f, Unmarked unmarked) const
+        bool RegionWrites::reachField(const std::set<std::string>* classes, const std::string& f) const
         {
             if (anything)
                 return true;
 
-            const bool byName = unmarked == Unmarked::ByName;
-
             for (const auto& s : fields)
             {
-                if (s->name.text == f ? (not s->targetClasses or meets(*s->targetClasses, classes)) : (not s->targetClasses and not byName))
+                if (not s->targetClasses or (s->name.text == f and meets(*s->targetClasses, classes)))
                     return true;
             }
 
             for (const auto& s : indexes)
             {
                 std::string key;
-                const bool named = not constantKey(s->index, key) or key == f;
 
-                if (named ? (not s->targetClasses or meets(*s->targetClasses, classes)) : (not s->targetClasses and not byName))
+                if (not s->targetClasses or (meets(*s->targetClasses, classes) and (not constantKey(s->index, key) or key == f)))
                     return true;
             }
 

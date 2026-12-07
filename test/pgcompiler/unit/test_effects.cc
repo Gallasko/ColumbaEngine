@@ -3212,6 +3212,77 @@ namespace pg
             }
         }
 
+        TEST(RangeFact, AWriteIntoAnObjectNotMadeLeavesWhatEscapedNotProved)
+        {
+            // poke's write may be into a component's proxy: its setter may send an event whose listeners write what
+            // escaped, as code not followed does. A list a global holds escaped, a local one did not
+            auto source = [](bool kept, bool poked) {
+                return std::string("class Point\n{\n    init(x, y)\n    {\n        this.x = x\n        this.y = y\n    }\n}\n\n") +
+                       (poked ? "fun poke(c)\n{\n    c.y = 5\n}\n\n" : "") + "var keep = none\nvar res = 0\n"
+                       "for (var r : [1])\n{\n    var points = [Point(1, 2), Point(3, 4)]\n" + (kept ? "    keep = points\n" : "") +
+                       "    for (var i = 0; i < len(points); i++)\n    {\n        const e = points[i]\n        res += e.x\n    }\n}\n" +
+                       (poked ? "poke(Point(0, 0))\n" : "");
+            };
+
+            for (const bool kept : {false, true})
+            {
+                for (const bool poked : {false, true})
+                {
+                    Analyzed p(compiled(source(kept, poked)));
+                    ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+                    const StatementPtr loop = roundsOf(p);
+                    const BodyIR* body = p.effects.bodyOf(loop);
+                    ASSERT_NE(body, nullptr);
+
+                    const auto kinds = p.effects.kindsOf(*body, namedVarValue(loop, *body, "e"));
+                    EXPECT_EQ(kinds.surelyInstance, not (kept and poked)) << kept << poked;
+
+                    if (not (kept and poked))
+                        EXPECT_EQ(kinds.classes, Classes{"Point"}) << kept << poked;
+                }
+            }
+        }
+
+        TEST(RangeFact, AWriteIntoAnObjectNotMadeInTheLoopDropsWhatEscaped)
+        {
+            // An input written in the loop: its setter's listeners may change the length of a list that escaped
+            for (const bool kept : {false, true})
+            {
+                const std::string source = "var keep = none\n\n" +
+                                           replaced(kPairs, kOuterBody, std::string(kept ? "    keep = points\n" : "") + kOuterBody + "        cfg.y = 5\n");
+                Analyzed p(compiled(source));
+                ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+                const StatementPtr loop = roundsOf(p);
+                const BodyIR* body = p.effects.bodyOf(loop);
+                ASSERT_NE(body, nullptr);
+
+                EXPECT_EQ(p.effects.inRange(*body, namedVarValue(loop, *body, "p1")), not kept) << kept;
+            }
+
+            // A parameter written in the loop, of a function whose list escaped
+            Analyzed p(compiled("class P { init() { this.x = 1 } }\nvar keep = none\n"
+                                "fun scan(c)\n{\n    var points = [P(), P()]\n    keep = points\n    var res = 0\n"
+                                "    for (var i = 0; i < len(points); i++)\n    {\n        const e = points[i]\n        c.y = 5\n        res += e.x\n    }\n"
+                                "    return res\n}\nscan(P())\n"));
+            ASSERT_TRUE(p.usable) << p.effects.refusal();
+
+            const BodyIR* body = p.effects.bodyOf("scan");
+            ASSERT_NE(body, nullptr);
+
+            StatementPtr holder;
+
+            for (const auto& s : p.statements)
+            {
+                if (s->kind() == AstKind::FunctionStatement)
+                    holder = std::static_pointer_cast<FunctionStatement>(s)->body;
+            }
+
+            ASSERT_NE(holder, nullptr);
+            EXPECT_FALSE(p.effects.inRange(*body, namedVarValue(holder, *body, "e")));
+        }
+
         TEST(RangeFact, AnIndexAssignedInTheBodyDrops)
         {
             const auto p1 = pairsKinds(replaced(kPairs, kOuterBody, kOuterBody + "        i += 1\n"), "p1");
@@ -3516,6 +3587,23 @@ namespace pg
             ASSERT_NE(g, nullptr);
             ASSERT_NE(g->fieldWrites, nullptr);
             EXPECT_TRUE(g->fieldWrites->empty());
+        }
+
+        TEST(Marks, AWriteIntoANativesObjectMayWriteAnyField)
+        {
+            // What split made is of no class known: a component's proxy, say, whose setter may run listeners
+            const auto statements = marked("fun setY(t) { t.y = 1 }\nvar t = split(\"a,b\", \",\")\nsetY(t)\n");
+
+            const auto call = callOf(statements, "setY");
+            ASSERT_NE(call, nullptr);
+            ASSERT_NE(call->fieldWrites, nullptr);
+
+            std::set<std::string> written;
+
+            for (const auto& w : *call->fieldWrites)
+                written.insert(w.className + "." + w.field);
+
+            EXPECT_EQ(written, (std::set<std::string>{"*.*"}));
         }
 
         TEST(Marks, NothingBelowO3)

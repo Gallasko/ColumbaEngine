@@ -399,6 +399,17 @@ namespace pg
             expectSameEnd(closure);
         }
 
+        TEST(FieldReuse, AWriteIntoAnObjectNotKnownCloses)
+        {
+            // c may be a component's proxy: its setter may send an event whose listeners write p's field
+            const std::string source = "class Point\n{\n    init(x, y)\n    {\n        this.x = x\n        this.y = y\n    }\n}\n\n"
+                                       "fun run(c)\n{\n    var p = Point(1, 2)\n    const a = p.x\n    c.y = 5\n    return a + p.x\n}\n"
+                                       "__dprint(run(Point(0, 0)))\n";
+
+            EXPECT_EQ(fieldsReused(source), 0);
+            expectSameEnd(source);
+        }
+
         TEST(FieldReuse, AGlobalStays)
         {
             // A function could give it another value at any time

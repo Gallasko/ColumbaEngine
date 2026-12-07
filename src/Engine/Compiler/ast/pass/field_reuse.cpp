@@ -43,14 +43,14 @@ namespace pg
         };
 
         // Whether a statement may change what a pair reads: x given another value, or field f of what it holds
-        // written. A field or index write with no mark (a pass made it) is read as what it names, a call with
-        // none may write anything
+        // written. A write with no mark may write anything: into a component's proxy, its setter may send an event
+        // handled at once, whose listeners write what they reach
         bool changes(const RegionWrites& w, const Pair& p)
         {
             if (w.anything or w.assigned.count(p.x) or w.declared.count(p.x))
                 return true;
 
-            return w.reachField(p.first->instanceClasses.get(), p.f, RegionWrites::Unmarked::ByName);
+            return w.reachField(p.first->instanceClasses.get(), p.f);
         }
 
         // The field reads of a statement of the locals in sight, in the order they are met (each before what

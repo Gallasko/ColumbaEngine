@@ -439,6 +439,18 @@ namespace pg
             // Code not followed may reach the object: it escaped, is an input or `?`
             bool escapedObject(analysis::LocId object) const;
 
+            // An object the program did not make: an input, `?`, a native's (a component's proxy, say), a global's
+            // own value. A write into one may run its setter, which may send an event handled at once: listeners
+            // of the program run, and write what they reach
+            bool madeOutside(analysis::LocId object) const;
+
+            // Whether a field or index write of the program may be into an object it did not make (madeOutside),
+            // or into a parameter, which may be one. As a `?` write does, it may change what escaped
+            bool writesIntoOutside() const;
+
+            // Whether what an instance of the class holds at l (a path below `this`) may be made outside the program
+            bool heldBelow(const std::string& className, analysis::LocId l) const;
+
             // True for any name the program does not define (`defined`): an engine native, which sees only
             // what it is handed, or a name no code defines
             bool isNotDefined(const std::string& name) const { return defs.defined.count(name) == 0; }
