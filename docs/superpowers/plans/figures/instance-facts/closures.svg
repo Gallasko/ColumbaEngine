@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1471.8 178" role="img" class="fig" style="max-width: 1471.8px">
+<style>:root{--bg-primary:#fff;--bg-card:#fff;--text-primary:#1a1a1a;--text-secondary:#6c757d;--text-muted:#adb5bd;--border:#e9ecef;--accent:#6366f1;--fig-1:#6366f1;--fig-2:#10b981;--fig-3:#f59e0b;--fig-4:#ef4444}body{font-family:sans-serif}svg.fig{display:block;width:100%;height:auto}.fig text{fill:var(--text-primary);font-size:13px}.fig .fig-label,.fig .fig-legend,.fig .fig-value,.fig .fig-note,.fig .fig-edge-label{fill:var(--text-secondary);font-size:11px}.fig .fig-heading{font-weight:600}.fig .fig-grid{stroke:var(--border)}.fig .fig-axis{stroke:var(--text-muted)}.fig .s1{fill:var(--fig-1)}.fig .s2{fill:var(--fig-2)}.fig .s3{fill:var(--fig-3)}.fig .s4{fill:var(--fig-4)}.fig .fig-line{fill:none;stroke-width:2}.fig .fig-line.s1{stroke:var(--fig-1)}.fig .fig-line.s2{stroke:var(--fig-2)}.fig .fig-line.s3{stroke:var(--fig-3)}.fig .fig-line.s4{stroke:var(--fig-4)}.fig .fig-node{fill:var(--bg-card);stroke:var(--accent);stroke-width:1.5}.fig .fig-edge{fill:none;stroke:var(--text-secondary);stroke-width:1.5}.fig .fig-arrowhead{fill:var(--text-secondary)}.fig .fig-edge-label-bg{fill:var(--bg-primary)}.fig .fig-ink{fill:var(--text-primary)}.fig .fig-ink-line{stroke:var(--text-primary)}.fig .fig-muted{fill:var(--text-secondary)}.fig .fig-accent{fill:var(--accent)}.fig .fig-paper{fill:var(--bg-primary)}.fig .fig-paper-line{stroke:var(--bg-primary)}</style>
+<title>A closure handed to a native: its summary is applied</title>
+<text x="8" y="18" class="fig-heading" text-anchor="start">A closure handed to a native: its summary is applied</text>
+<defs><marker id="fig-arrow-319243" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fig-arrowhead"/></marker></defs>
+<path d="M237.3 96 C267.3 96 267.3 62 297.3 62" class="fig-edge" marker-end="url(#fig-arrow-319243)"/>
+<path d="M237.3 96 C285.2 96 285.2 130 333.1 130" class="fig-edge" marker-end="url(#fig-arrow-319243)"/>
+<path d="M653.1 62 C683.1 62 683.1 96 713.1 96" class="fig-edge" marker-end="url(#fig-arrow-319243)"/>
+<path d="M617.3 130 C832.7 130 832.7 96 1048.1 96" class="fig-edge" marker-end="url(#fig-arrow-319243)"/>
+<path d="M988.1 96 C1018.1 96 1018.1 96 1048.1 96" class="fig-edge" marker-end="url(#fig-arrow-319243)"/>
+<rect x="14" y="72" width="223.3" height="48" rx="6" class="fig-node"/>
+<text x="125.7" y="94" class="fig-node-text" text-anchor="middle">sort(t, fun(a, b) ...)</text>
+<text x="125.7" y="108" class="fig-note" text-anchor="middle">a native that calls its argument 1</text>
+<rect x="297.3" y="38" width="355.8" height="48" rx="6" class="fig-node"/>
+<text x="475.2" y="60" class="fig-node-text" text-anchor="middle">callsArgument(sort, 1)</text>
+<text x="475.2" y="74" class="fig-note" text-anchor="middle">native_spec: calls argument 1 with entries of argument 0</text>
+<rect x="333.1" y="106" width="284.3" height="48" rx="6" class="fig-node"/>
+<text x="475.2" y="128" class="fig-node-text" text-anchor="middle">closure site</text>
+<text x="475.2" y="142" class="fig-note" text-anchor="middle">SiteKind::Closure, mapped to its own summary</text>
+<rect x="713.1" y="72" width="275" height="48" rx="6" class="fig-node"/>
+<text x="850.6" y="94" class="fig-node-text" text-anchor="middle">a, b = t.*</text>
+<text x="850.6" y="108" class="fig-note" text-anchor="middle">the entries of t stand for the parameters</text>
+<rect x="1048.1" y="72" width="409.7" height="48" rx="6" class="fig-node"/>
+<text x="1252.9" y="94" class="fig-node-text" text-anchor="middle">summary applied</text>
+<text x="1252.9" y="108" class="fig-note" text-anchor="middle">its reads and writes, with those arguments, then the native's own</text>
+</svg>

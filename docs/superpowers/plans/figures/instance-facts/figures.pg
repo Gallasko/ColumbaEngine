@@ -1,0 +1,222 @@
+// The figures of /docs/superpowers/plans/2026-12-07-pgscript-instance-facts-and-field-hoisting.md,
+// drawn with the Writer's flow diagrams. Run from the repo root:
+//   release/PgCompilerBootstrap docs/superpowers/plans/figures/instance-facts/figures.pg
+
+import "string"
+import "algorithm"
+import "file"
+import "../../../../../tools/writer/lib/util"
+import "../../../../../tools/writer/lib/svg"
+import "../../../../../tools/writer/lib/charts"
+import "../../../../../tools/writer/lib/flow"
+import "../../../../../tools/writer/lib/figurefix"
+
+var HERE = "docs/superpowers/plans/figures/instance-facts/"
+
+// The SVG with the Writer's figure styles inside, so it reads the same outside the site
+fun standalone(svg)
+{
+    var cut = indexOf(svg, "\n")
+    return substring(svg, 0, cut) + "\n<style>" + FIGURE_CSS + "</style>" + substring(svg, cut, len(svg))
+}
+
+fun draw(name, d)
+{
+    var problem = checkFlow(d)
+    if (problem != none)
+    {
+        print(name + ": " + problem)
+        return none
+    }
+    writeFile(HERE + name + ".svg", standalone(drawFlow(d)))
+    print("wrote " + HERE + name + ".svg")
+}
+
+fun drawChart(name, d)
+{
+    var problem = checkDescription(d)
+    if (problem != none)
+    {
+        print(name + ": " + problem)
+        return none
+    }
+    writeFile(HERE + name + ".svg", standalone(drawBar(d)))
+    print("wrote " + HERE + name + ".svg")
+}
+
+// Task 1: what a value can be, besides an object
+draw("value-kinds", {
+    direction: "right",
+    title: "Values that are not objects: plain and none, joined like any other",
+    nodes: [
+        {id: "const", label: "3, \"a\", true", note: "a constant or arithmetic: the pseudo-root plain"},
+        {id: "none", label: "none", note: "the pseudo-root none"},
+        {id: "read", label: "t[i]", note: "a list read: t.* plus none, the slot may be empty"},
+        {id: "phi", label: "phi", note: "a join: the set {plain, none, t.*}"},
+        {id: "push", label: "t.push(none)", note: "stores none: the edge t.* -> none"},
+        {id: "skip", label: "never an object", note: "no child, never written, never reached through"}
+    ],
+    edges: [
+        {"from": "const", to: "phi"},
+        {"from": "none", to: "phi"},
+        {"from": "read", to: "phi"},
+        {"from": "push", to: "read"},
+        {"from": "phi", to: "skip"}
+    ]
+})
+
+// Task 2: a site keeps what made it
+draw("sites", {
+    direction: "right",
+    title: "A site remembers its kind and class, whatever it is named later",
+    nodes: [
+        {id: "call", label: "Point(i, j)", note: "a class call: construct, with its class"},
+        {id: "site", label: "site @4", note: "kind Instance, class Point"},
+        {id: "store", label: "points.push(p)", note: "stored once, in a global list"},
+        {id: "named", label: "g:points.*", note: "holderOf renames @4, the class is kept"},
+        {id: "lit", label: "{a: 1} or [1, 2]", note: "literals: kind Table or List, no class"},
+        {id: "nat", label: "a native result", note: "kind Native: a list or table, not known which"}
+    ],
+    edges: [
+        {"from": "call", to: "site"},
+        {"from": "site", to: "store"},
+        {"from": "store", to: "named"},
+        {"from": "lit", to: "site"},
+        {"from": "nat", to: "site"}
+    ]
+})
+
+// Task 3: a closure is a body like any function
+draw("closures", {
+    direction: "right",
+    title: "A closure handed to a native: its summary is applied",
+    nodes: [
+        {id: "call", label: "sort(t, fun(a, b) ...)", note: "a native that calls its argument 1"},
+        {id: "spec", label: "callsArgument(sort, 1)", note: "native_spec: calls argument 1 with entries of argument 0"},
+        {id: "site", label: "closure site", note: "SiteKind::Closure, mapped to its own summary"},
+        {id: "args", label: "a, b = t.*", note: "the entries of t stand for the parameters"},
+        {id: "apply", label: "summary applied", note: "its reads and writes, with those arguments, then the native's own"}
+    ],
+    edges: [
+        {"from": "call", to: "spec"},
+        {"from": "call", to: "site"},
+        {"from": "spec", to: "args"},
+        {"from": "site", to: "apply"},
+        {"from": "args", to: "apply"}
+    ]
+})
+
+// Task 4: unknown code reaches what escaped only
+draw("containment", {
+    direction: "right",
+    title: "Unknown code reaches only the objects that escaped",
+    nodes: [
+        {id: "global", label: "a global", note: "what it may reach is escaped"},
+        {id: "unknown", label: "an unknown call", note: "its operands and what they reach are escaped"},
+        {id: "esc", label: "escaped", note: "any ? write may touch these"},
+        {id: "local", label: "a local list, never handed out", note: "no global, no closure captures it, no call gets it"},
+        {id: "kept", label: "kept", note: "an unknown call cannot write it, so its facts stand"}
+    ],
+    edges: [
+        {"from": "global", to: "esc"},
+        {"from": "unknown", to: "esc"},
+        {"from": "local", to: "kept"}
+    ]
+})
+
+// Task 5: the counted loop
+draw("range", {
+    direction: "right",
+    title: "A counted loop: t[i] is never none",
+    nodes: [
+        {id: "loop", label: "for (i = 0; i < len(t); i++)", note: "starts at 0, below the length, steps by 1"},
+        {id: "body", label: "the body", note: "assigns neither i nor t"},
+        {id: "len", label: "no length change", note: "no push, pop, insert, removeAt, no call writing t.*"},
+        {id: "cand", label: "t[i] is a candidate", note: "the builder records inRangeOf = t"},
+        {id: "fact", label: "t[i] without none", note: "the evaluator leaves none out of that read"}
+    ],
+    edges: [
+        {"from": "loop", to: "cand"},
+        {"from": "body", to: "cand"},
+        {"from": "len", to: "fact"},
+        {"from": "cand", to: "fact"}
+    ]
+})
+
+// Task 6: the analysis written on the tree
+draw("marks", {
+    direction: "right",
+    title: "The analysis written on the AST, node by node",
+    nodes: [
+        {id: "vals", label: "BodyIR::valueOf", note: "the value of each expression, after the joins"},
+        {id: "walk", label: "ProgramConstsPass", note: "walks the analysed bodies in step with the tree"},
+        {id: "get", label: "Get x.f", note: "instanceClasses: x is surely an instance of these"},
+        {id: "idx", label: "IndexGet t[i]", note: "inRange: the loop fact held"},
+        {id: "set", label: "Set, IndexSet", note: "targetClasses: whose objects it writes"},
+        {id: "call", label: "CallExpression", note: "fieldWrites: the (class, field) pairs it may write"},
+        {id: "mod", label: "a module", note: "matched by walk order, one mismatched node drops the file's marks"}
+    ],
+    edges: [
+        {"from": "vals", to: "walk"},
+        {"from": "walk", to: "get"},
+        {"from": "walk", to: "idx"},
+        {"from": "walk", to: "set"},
+        {"from": "walk", to: "call"},
+        {"from": "walk", to: "mod"}
+    ]
+})
+
+// Task 7: one decision a read
+draw("hoisting", {
+    direction: "down",
+    title: "FieldHoisting: three questions for each x.f in a loop",
+    nodes: [
+        {id: "read", label: "x.f in the loop", note: "marked instanceClasses"},
+        {id: "inv", label: "x invariant?", note: "a local not assigned in the loop, or a const row hoisted first"},
+        {id: "inst", label: "x surely an instance?", note: "the mark is there"},
+        {id: "write", label: "any write reaches (class, f)?", note: "a Set, an IndexSet or a call whose fieldWrites meets it"},
+        {id: "hoist", label: "hoist", note: "var @fieldN = x.f before the loop; the read becomes @fieldN"},
+        {id: "keep", label: "keep", note: "the read stays where it is"}
+    ],
+    edges: [
+        {"from": "read", to: "inv"},
+        {"from": "inv", to: "inst", label: "yes"},
+        {"from": "inv", to: "keep", label: "no"},
+        {"from": "inst", to: "write", label: "yes"},
+        {"from": "inst", to: "keep", label: "no"},
+        {"from": "write", to: "hoist", label: "none does"},
+        {"from": "write", to: "keep", label: "one does"}
+    ]
+})
+
+// Task 8: two reads, one variable
+draw("reuse", {
+    direction: "right",
+    title: "FieldReuse: two reads of x.f with nothing between that may change it",
+    nodes: [
+        {id: "first", label: "first read of x.f", note: "the first thing its statement evaluates"},
+        {id: "open", label: "open pair (x, f)", note: "counts the reads while it stays open"},
+        {id: "close", label: "what closes it", note: "x assigned, or a write that may reach f of x (any script call at O2)"},
+        {id: "second", label: "second read of x.f", note: "same pair, still open"},
+        {id: "var", label: "var @fieldN = x.f", note: "put right before the first statement"},
+        {id: "all", label: "every read of the pair", note: "reads @fieldN; a single read is left alone"}
+    ],
+    edges: [
+        {"from": "first", to: "open"},
+        {"from": "close", to: "open"},
+        {"from": "open", to: "second"},
+        {"from": "second", to: "var"},
+        {"from": "var", to: "all"}
+    ]
+})
+
+// Task 9: instructions of day 3 part 2 (10^9), by the three source forms; the measured bar comes later
+drawChart("measure", {
+    kind: "bar",
+    title: "Day 3 part 2: instructions",
+    unit: "G",
+    categories: ["as written", "fields read once", "plus hoisted above the j loop"],
+    series: [
+        {name: "instructions (G)", values: [2.70, 2.40, 1.99]}
+    ]
+})

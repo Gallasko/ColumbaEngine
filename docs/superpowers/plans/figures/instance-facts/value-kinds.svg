@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1324.8 246" role="img" class="fig" style="max-width: 1324.8px">
+<style>:root{--bg-primary:#fff;--bg-card:#fff;--text-primary:#1a1a1a;--text-secondary:#6c757d;--text-muted:#adb5bd;--border:#e9ecef;--accent:#6366f1;--fig-1:#6366f1;--fig-2:#10b981;--fig-3:#f59e0b;--fig-4:#ef4444}body{font-family:sans-serif}svg.fig{display:block;width:100%;height:auto}.fig text{fill:var(--text-primary);font-size:13px}.fig .fig-label,.fig .fig-legend,.fig .fig-value,.fig .fig-note,.fig .fig-edge-label{fill:var(--text-secondary);font-size:11px}.fig .fig-heading{font-weight:600}.fig .fig-grid{stroke:var(--border)}.fig .fig-axis{stroke:var(--text-muted)}.fig .s1{fill:var(--fig-1)}.fig .s2{fill:var(--fig-2)}.fig .s3{fill:var(--fig-3)}.fig .s4{fill:var(--fig-4)}.fig .fig-line{fill:none;stroke-width:2}.fig .fig-line.s1{stroke:var(--fig-1)}.fig .fig-line.s2{stroke:var(--fig-2)}.fig .fig-line.s3{stroke:var(--fig-3)}.fig .fig-line.s4{stroke:var(--fig-4)}.fig .fig-node{fill:var(--bg-card);stroke:var(--accent);stroke-width:1.5}.fig .fig-edge{fill:none;stroke:var(--text-secondary);stroke-width:1.5}.fig .fig-arrowhead{fill:var(--text-secondary)}.fig .fig-edge-label-bg{fill:var(--bg-primary)}.fig .fig-ink{fill:var(--text-primary)}.fig .fig-ink-line{stroke:var(--text-primary)}.fig .fig-muted{fill:var(--text-secondary)}.fig .fig-accent{fill:var(--accent)}.fig .fig-paper{fill:var(--bg-primary)}.fig .fig-paper-line{stroke:var(--bg-primary)}</style>
+<title>Values that are not objects: plain and none, joined like any other</title>
+<text x="8" y="18" class="fig-heading" text-anchor="start">Values that are not objects: plain and none, joined like any other</text>
+<defs><marker id="fig-arrow-865633" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fig-arrowhead"/></marker></defs>
+<path d="M314.5 62 C528.8 62 528.8 130 743 130" class="fig-edge" marker-end="url(#fig-arrow-865633)"/>
+<path d="M237.9 130 C490.4 130 490.4 130 743 130" class="fig-edge" marker-end="url(#fig-arrow-865633)"/>
+<path d="M683 130 C713 130 713 130 743 130" class="fig-edge" marker-end="url(#fig-arrow-865633)"/>
+<path d="M275 198 C324.8 198 324.8 130 374.5 130" class="fig-edge" marker-end="url(#fig-arrow-865633)"/>
+<path d="M956.4 130 C986.4 130 986.4 130 1016.4 130" class="fig-edge" marker-end="url(#fig-arrow-865633)"/>
+<rect x="14" y="38" width="300.5" height="48" rx="6" class="fig-node"/>
+<text x="164.3" y="60" class="fig-node-text" text-anchor="middle">3, &quot;a&quot;, true</text>
+<text x="164.3" y="74" class="fig-note" text-anchor="middle">a constant or arithmetic: the pseudo-root plain</text>
+<rect x="90.7" y="106" width="147.2" height="48" rx="6" class="fig-node"/>
+<text x="164.3" y="128" class="fig-node-text" text-anchor="middle">none</text>
+<text x="164.3" y="142" class="fig-note" text-anchor="middle">the pseudo-root none</text>
+<rect x="374.5" y="106" width="308.5" height="48" rx="6" class="fig-node"/>
+<text x="528.8" y="128" class="fig-node-text" text-anchor="middle">t[i]</text>
+<text x="528.8" y="142" class="fig-note" text-anchor="middle">a list read: t.* plus none, the slot may be empty</text>
+<rect x="743" y="106" width="213.4" height="48" rx="6" class="fig-node"/>
+<text x="849.7" y="128" class="fig-node-text" text-anchor="middle">phi</text>
+<text x="849.7" y="142" class="fig-note" text-anchor="middle">a join: the set {plain, none, t.*}</text>
+<rect x="53.5" y="174" width="221.6" height="48" rx="6" class="fig-node"/>
+<text x="164.3" y="196" class="fig-node-text" text-anchor="middle">t.push(none)</text>
+<text x="164.3" y="210" class="fig-note" text-anchor="middle">stores none: the edge t.* -&gt; none</text>
+<rect x="1016.4" y="106" width="294.4" height="48" rx="6" class="fig-node"/>
+<text x="1163.6" y="128" class="fig-node-text" text-anchor="middle">never an object</text>
+<text x="1163.6" y="142" class="fig-note" text-anchor="middle">no child, never written, never reached through</text>
+</svg>

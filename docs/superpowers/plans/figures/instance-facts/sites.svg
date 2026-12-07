@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1104.1 246" role="img" class="fig" style="max-width: 1104.1px">
+<style>:root{--bg-primary:#fff;--bg-card:#fff;--text-primary:#1a1a1a;--text-secondary:#6c757d;--text-muted:#adb5bd;--border:#e9ecef;--accent:#6366f1;--fig-1:#6366f1;--fig-2:#10b981;--fig-3:#f59e0b;--fig-4:#ef4444}body{font-family:sans-serif}svg.fig{display:block;width:100%;height:auto}.fig text{fill:var(--text-primary);font-size:13px}.fig .fig-label,.fig .fig-legend,.fig .fig-value,.fig .fig-note,.fig .fig-edge-label{fill:var(--text-secondary);font-size:11px}.fig .fig-heading{font-weight:600}.fig .fig-grid{stroke:var(--border)}.fig .fig-axis{stroke:var(--text-muted)}.fig .s1{fill:var(--fig-1)}.fig .s2{fill:var(--fig-2)}.fig .s3{fill:var(--fig-3)}.fig .s4{fill:var(--fig-4)}.fig .fig-line{fill:none;stroke-width:2}.fig .fig-line.s1{stroke:var(--fig-1)}.fig .fig-line.s2{stroke:var(--fig-2)}.fig .fig-line.s3{stroke:var(--fig-3)}.fig .fig-line.s4{stroke:var(--fig-4)}.fig .fig-node{fill:var(--bg-card);stroke:var(--accent);stroke-width:1.5}.fig .fig-edge{fill:none;stroke:var(--text-secondary);stroke-width:1.5}.fig .fig-arrowhead{fill:var(--text-secondary)}.fig .fig-edge-label-bg{fill:var(--bg-primary)}.fig .fig-ink{fill:var(--text-primary)}.fig .fig-ink-line{stroke:var(--text-primary)}.fig .fig-muted{fill:var(--text-secondary)}.fig .fig-accent{fill:var(--accent)}.fig .fig-paper{fill:var(--bg-primary)}.fig .fig-paper-line{stroke:var(--bg-primary)}</style>
+<title>A site remembers its kind and class, whatever it is named later</title>
+<text x="8" y="18" class="fig-heading" text-anchor="start">A site remembers its kind and class, whatever it is named later</text>
+<defs><marker id="fig-arrow-125387" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fig-arrowhead"/></marker></defs>
+<path d="M276.5 62 C316.4 62 316.4 130 356.3 130" class="fig-edge" marker-end="url(#fig-arrow-125387)"/>
+<path d="M531.6 130 C561.6 130 561.6 130 591.6 130" class="fig-edge" marker-end="url(#fig-arrow-125387)"/>
+<path d="M777.1 130 C807.1 130 807.1 130 837.1 130" class="fig-edge" marker-end="url(#fig-arrow-125387)"/>
+<path d="M272.6 130 C314.5 130 314.5 130 356.3 130" class="fig-edge" marker-end="url(#fig-arrow-125387)"/>
+<path d="M296.3 198 C326.3 198 326.3 130 356.3 130" class="fig-edge" marker-end="url(#fig-arrow-125387)"/>
+<rect x="33.8" y="38" width="242.7" height="48" rx="6" class="fig-node"/>
+<text x="155.1" y="60" class="fig-node-text" text-anchor="middle">Point(i, j)</text>
+<text x="155.1" y="74" class="fig-note" text-anchor="middle">a class call: construct, with its class</text>
+<rect x="356.3" y="106" width="175.4" height="48" rx="6" class="fig-node"/>
+<text x="444" y="128" class="fig-node-text" text-anchor="middle">site @4</text>
+<text x="444" y="142" class="fig-note" text-anchor="middle">kind Instance, class Point</text>
+<rect x="591.6" y="106" width="185.5" height="48" rx="6" class="fig-node"/>
+<text x="684.4" y="128" class="fig-node-text" text-anchor="middle">points.push(p)</text>
+<text x="684.4" y="142" class="fig-note" text-anchor="middle">stored once, in a global list</text>
+<rect x="837.1" y="106" width="253" height="48" rx="6" class="fig-node"/>
+<text x="963.6" y="128" class="fig-node-text" text-anchor="middle">g:points.*</text>
+<text x="963.6" y="142" class="fig-note" text-anchor="middle">holderOf renames @4, the class is kept</text>
+<rect x="37.6" y="106" width="235" height="48" rx="6" class="fig-node"/>
+<text x="155.1" y="128" class="fig-node-text" text-anchor="middle">{a: 1} or [1, 2]</text>
+<text x="155.1" y="142" class="fig-note" text-anchor="middle">literals: kind Table or List, no class</text>
+<rect x="14" y="174" width="282.3" height="48" rx="6" class="fig-node"/>
+<text x="155.1" y="196" class="fig-node-text" text-anchor="middle">a native result</text>
+<text x="155.1" y="210" class="fig-note" text-anchor="middle">kind Native: a list or table, not known which</text>
+</svg>

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1153.5 382" role="img" class="fig" style="max-width: 1153.5px">
+<style>:root{--bg-primary:#fff;--bg-card:#fff;--text-primary:#1a1a1a;--text-secondary:#6c757d;--text-muted:#adb5bd;--border:#e9ecef;--accent:#6366f1;--fig-1:#6366f1;--fig-2:#10b981;--fig-3:#f59e0b;--fig-4:#ef4444}body{font-family:sans-serif}svg.fig{display:block;width:100%;height:auto}.fig text{fill:var(--text-primary);font-size:13px}.fig .fig-label,.fig .fig-legend,.fig .fig-value,.fig .fig-note,.fig .fig-edge-label{fill:var(--text-secondary);font-size:11px}.fig .fig-heading{font-weight:600}.fig .fig-grid{stroke:var(--border)}.fig .fig-axis{stroke:var(--text-muted)}.fig .s1{fill:var(--fig-1)}.fig .s2{fill:var(--fig-2)}.fig .s3{fill:var(--fig-3)}.fig .s4{fill:var(--fig-4)}.fig .fig-line{fill:none;stroke-width:2}.fig .fig-line.s1{stroke:var(--fig-1)}.fig .fig-line.s2{stroke:var(--fig-2)}.fig .fig-line.s3{stroke:var(--fig-3)}.fig .fig-line.s4{stroke:var(--fig-4)}.fig .fig-node{fill:var(--bg-card);stroke:var(--accent);stroke-width:1.5}.fig .fig-edge{fill:none;stroke:var(--text-secondary);stroke-width:1.5}.fig .fig-arrowhead{fill:var(--text-secondary)}.fig .fig-edge-label-bg{fill:var(--bg-primary)}.fig .fig-ink{fill:var(--text-primary)}.fig .fig-ink-line{stroke:var(--text-primary)}.fig .fig-muted{fill:var(--text-secondary)}.fig .fig-accent{fill:var(--accent)}.fig .fig-paper{fill:var(--bg-primary)}.fig .fig-paper-line{stroke:var(--bg-primary)}</style>
+<title>The analysis written on the AST, node by node</title>
+<text x="8" y="18" class="fig-heading" text-anchor="start">The analysis written on the AST, node by node</text>
+<defs><marker id="fig-arrow-368474" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fig-arrowhead"/></marker></defs>
+<path d="M303.8 198 C333.8 198 333.8 198 363.8 198" class="fig-edge" marker-end="url(#fig-arrow-368474)"/>
+<path d="M665.6 198 C721.6 198 721.6 62 777.5 62" class="fig-edge" marker-end="url(#fig-arrow-368474)"/>
+<path d="M665.6 198 C754 198 754 130 842.4 130" class="fig-edge" marker-end="url(#fig-arrow-368474)"/>
+<path d="M665.6 198 C736.4 198 736.4 198 807.2 198" class="fig-edge" marker-end="url(#fig-arrow-368474)"/>
+<path d="M665.6 198 C722.3 198 722.3 266 779.1 266" class="fig-edge" marker-end="url(#fig-arrow-368474)"/>
+<path d="M665.6 198 C695.6 198 695.6 334 725.6 334" class="fig-edge" marker-end="url(#fig-arrow-368474)"/>
+<rect x="14" y="174" width="289.8" height="48" rx="6" class="fig-node"/>
+<text x="158.9" y="196" class="fig-node-text" text-anchor="middle">BodyIR::valueOf</text>
+<text x="158.9" y="210" class="fig-note" text-anchor="middle">the value of each expression, after the joins</text>
+<rect x="363.8" y="174" width="301.9" height="48" rx="6" class="fig-node"/>
+<text x="514.7" y="196" class="fig-node-text" text-anchor="middle">ProgramConstsPass</text>
+<text x="514.7" y="210" class="fig-note" text-anchor="middle">walks the analysed bodies in step with the tree</text>
+<rect x="777.5" y="38" width="310" height="48" rx="6" class="fig-node"/>
+<text x="932.5" y="60" class="fig-node-text" text-anchor="middle">Get x.f</text>
+<text x="932.5" y="74" class="fig-note" text-anchor="middle">instanceClasses: x is surely an instance of these</text>
+<rect x="842.4" y="106" width="180.2" height="48" rx="6" class="fig-node"/>
+<text x="932.5" y="128" class="fig-node-text" text-anchor="middle">IndexGet t[i]</text>
+<text x="932.5" y="142" class="fig-note" text-anchor="middle">inRange: the loop fact held</text>
+<rect x="807.2" y="174" width="250.6" height="48" rx="6" class="fig-node"/>
+<text x="932.5" y="196" class="fig-node-text" text-anchor="middle">Set, IndexSet</text>
+<text x="932.5" y="210" class="fig-note" text-anchor="middle">targetClasses: whose objects it writes</text>
+<rect x="779.1" y="242" width="306.9" height="48" rx="6" class="fig-node"/>
+<text x="932.5" y="264" class="fig-node-text" text-anchor="middle">CallExpression</text>
+<text x="932.5" y="278" class="fig-note" text-anchor="middle">fieldWrites: the (class, field) pairs it may write</text>
+<rect x="725.6" y="310" width="413.8" height="48" rx="6" class="fig-node"/>
+<text x="932.5" y="332" class="fig-node-text" text-anchor="middle">a module</text>
+<text x="932.5" y="346" class="fig-note" text-anchor="middle">matched by walk order, one mismatched node drops the file's marks</text>
+</svg>

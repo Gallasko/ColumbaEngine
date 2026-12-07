@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1598.1 178" role="img" class="fig" style="max-width: 1598.1px">
+<style>:root{--bg-primary:#fff;--bg-card:#fff;--text-primary:#1a1a1a;--text-secondary:#6c757d;--text-muted:#adb5bd;--border:#e9ecef;--accent:#6366f1;--fig-1:#6366f1;--fig-2:#10b981;--fig-3:#f59e0b;--fig-4:#ef4444}body{font-family:sans-serif}svg.fig{display:block;width:100%;height:auto}.fig text{fill:var(--text-primary);font-size:13px}.fig .fig-label,.fig .fig-legend,.fig .fig-value,.fig .fig-note,.fig .fig-edge-label{fill:var(--text-secondary);font-size:11px}.fig .fig-heading{font-weight:600}.fig .fig-grid{stroke:var(--border)}.fig .fig-axis{stroke:var(--text-muted)}.fig .s1{fill:var(--fig-1)}.fig .s2{fill:var(--fig-2)}.fig .s3{fill:var(--fig-3)}.fig .s4{fill:var(--fig-4)}.fig .fig-line{fill:none;stroke-width:2}.fig .fig-line.s1{stroke:var(--fig-1)}.fig .fig-line.s2{stroke:var(--fig-2)}.fig .fig-line.s3{stroke:var(--fig-3)}.fig .fig-line.s4{stroke:var(--fig-4)}.fig .fig-node{fill:var(--bg-card);stroke:var(--accent);stroke-width:1.5}.fig .fig-edge{fill:none;stroke:var(--text-secondary);stroke-width:1.5}.fig .fig-arrowhead{fill:var(--text-secondary)}.fig .fig-edge-label-bg{fill:var(--bg-primary)}.fig .fig-ink{fill:var(--text-primary)}.fig .fig-ink-line{stroke:var(--text-primary)}.fig .fig-muted{fill:var(--text-secondary)}.fig .fig-accent{fill:var(--accent)}.fig .fig-paper{fill:var(--bg-primary)}.fig .fig-paper-line{stroke:var(--bg-primary)}</style>
+<title>FieldReuse: two reads of x.f with nothing between that may change it</title>
+<text x="8" y="18" class="fig-heading" text-anchor="start">FieldReuse: two reads of x.f with nothing between that may change it</text>
+<defs><marker id="fig-arrow-300835" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fig-arrowhead"/></marker></defs>
+<path d="M355.9 62 C429.8 62 429.8 96 503.7 96" class="fig-edge" marker-end="url(#fig-arrow-300835)"/>
+<path d="M443.7 130 C473.7 130 473.7 96 503.7 96" class="fig-edge" marker-end="url(#fig-arrow-300835)"/>
+<path d="M742.2 96 C772.2 96 772.2 96 802.2 96" class="fig-edge" marker-end="url(#fig-arrow-300835)"/>
+<path d="M957.8 96 C987.8 96 987.8 96 1017.8 96" class="fig-edge" marker-end="url(#fig-arrow-300835)"/>
+<path d="M1259.2 96 C1289.2 96 1289.2 96 1319.2 96" class="fig-edge" marker-end="url(#fig-arrow-300835)"/>
+<rect x="101.8" y="38" width="254.1" height="48" rx="6" class="fig-node"/>
+<text x="228.8" y="60" class="fig-node-text" text-anchor="middle">first read of x.f</text>
+<text x="228.8" y="74" class="fig-note" text-anchor="middle">the first thing its statement evaluates</text>
+<rect x="503.7" y="72" width="238.5" height="48" rx="6" class="fig-node"/>
+<text x="622.9" y="94" class="fig-node-text" text-anchor="middle">open pair (x, f)</text>
+<text x="622.9" y="108" class="fig-note" text-anchor="middle">counts the reads while it stays open</text>
+<rect x="14" y="106" width="429.7" height="48" rx="6" class="fig-node"/>
+<text x="228.8" y="128" class="fig-node-text" text-anchor="middle">what closes it</text>
+<text x="228.8" y="142" class="fig-note" text-anchor="middle">x assigned, or a write that may reach f of x (any script call at O2)</text>
+<rect x="802.2" y="72" width="155.7" height="48" rx="6" class="fig-node"/>
+<text x="880" y="94" class="fig-node-text" text-anchor="middle">second read of x.f</text>
+<text x="880" y="108" class="fig-note" text-anchor="middle">same pair, still open</text>
+<rect x="1017.8" y="72" width="241.4" height="48" rx="6" class="fig-node"/>
+<text x="1138.5" y="94" class="fig-node-text" text-anchor="middle">var @fieldN = x.f</text>
+<text x="1138.5" y="108" class="fig-note" text-anchor="middle">put right before the first statement</text>
+<rect x="1319.2" y="72" width="264.9" height="48" rx="6" class="fig-node"/>
+<text x="1451.7" y="94" class="fig-node-text" text-anchor="middle">every read of the pair</text>
+<text x="1451.7" y="108" class="fig-note" text-anchor="middle">reads @fieldN; a single read is left alone</text>
+</svg>

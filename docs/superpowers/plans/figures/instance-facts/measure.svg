@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" class="fig" style="max-width: 640px">
+<style>:root{--bg-primary:#fff;--bg-card:#fff;--text-primary:#1a1a1a;--text-secondary:#6c757d;--text-muted:#adb5bd;--border:#e9ecef;--accent:#6366f1;--fig-1:#6366f1;--fig-2:#10b981;--fig-3:#f59e0b;--fig-4:#ef4444}body{font-family:sans-serif}svg.fig{display:block;width:100%;height:auto}.fig text{fill:var(--text-primary);font-size:13px}.fig .fig-label,.fig .fig-legend,.fig .fig-value,.fig .fig-note,.fig .fig-edge-label{fill:var(--text-secondary);font-size:11px}.fig .fig-heading{font-weight:600}.fig .fig-grid{stroke:var(--border)}.fig .fig-axis{stroke:var(--text-muted)}.fig .s1{fill:var(--fig-1)}.fig .s2{fill:var(--fig-2)}.fig .s3{fill:var(--fig-3)}.fig .s4{fill:var(--fig-4)}.fig .fig-line{fill:none;stroke-width:2}.fig .fig-line.s1{stroke:var(--fig-1)}.fig .fig-line.s2{stroke:var(--fig-2)}.fig .fig-line.s3{stroke:var(--fig-3)}.fig .fig-line.s4{stroke:var(--fig-4)}.fig .fig-node{fill:var(--bg-card);stroke:var(--accent);stroke-width:1.5}.fig .fig-edge{fill:none;stroke:var(--text-secondary);stroke-width:1.5}.fig .fig-arrowhead{fill:var(--text-secondary)}.fig .fig-edge-label-bg{fill:var(--bg-primary)}.fig .fig-ink{fill:var(--text-primary)}.fig .fig-ink-line{stroke:var(--text-primary)}.fig .fig-muted{fill:var(--text-secondary)}.fig .fig-accent{fill:var(--accent)}.fig .fig-paper{fill:var(--bg-primary)}.fig .fig-paper-line{stroke:var(--bg-primary)}</style>
+<title>Day 3 part 2: instructions</title>
+<text x="8" y="18" class="fig-heading" text-anchor="start">Day 3 part 2: instructions</text>
+<text x="14.2" y="40" class="fig-label" text-anchor="end">G</text>
+<line x1="22.2" y1="330" x2="628" y2="330" class="fig-grid"/>
+<text x="16.2" y="334" class="fig-label" text-anchor="end">0</text>
+<line x1="22.2" y1="236.7" x2="628" y2="236.7" class="fig-grid"/>
+<text x="16.2" y="240.7" class="fig-label" text-anchor="end">1</text>
+<line x1="22.2" y1="143.3" x2="628" y2="143.3" class="fig-grid"/>
+<text x="16.2" y="147.3" class="fig-label" text-anchor="end">2</text>
+<line x1="22.2" y1="50" x2="628" y2="50" class="fig-grid"/>
+<text x="16.2" y="54" class="fig-label" text-anchor="end">3</text>
+<line x1="22.2" y1="330" x2="628" y2="330" class="fig-axis"/>
+<text x="123.1" y="348" class="fig-label" text-anchor="middle">as written</text>
+<rect x="52.5" y="78" width="141.4" height="252" class="fig-bar s1"/>
+<text x="123.1" y="73" class="fig-value" text-anchor="middle">2.7</text>
+<text x="325.1" y="348" class="fig-label" text-anchor="middle">fields read once</text>
+<rect x="254.4" y="106" width="141.4" height="224" class="fig-bar s1"/>
+<text x="325.1" y="101" class="fig-value" text-anchor="middle">2.4</text>
+<text x="527" y="348" class="fig-label" text-anchor="middle">plus hoisted above the j loop</text>
+<rect x="456.3" y="144.3" width="141.4" height="185.7" class="fig-bar s1"/>
+<text x="527" y="139.3" class="fig-value" text-anchor="middle">1.99</text>
+</svg>
