@@ -130,9 +130,9 @@ namespace pg
         inline double divFI(VM* vm, double a, int64_t b) { return b != 0 ? a / static_cast<double>(b) : divFISlow(vm, a, b); }
         inline double modFI(VM* vm, double a, int64_t b) { return b != 0 ? std::fmod(a, static_cast<double>(b)) : modFISlow(vm, a, b); }
 
-        // Float == and != are almost equal, as FEqual / FNotEqual
-        inline bool eqF(double a, double b) { return areAlmostEqual(static_cast<float>(a), static_cast<float>(b)); }
-        inline bool neF(double a, double b) { return areNotAlmostEqual(static_cast<float>(a), static_cast<float>(b)); }
+        // Float == and != are exact on doubles, as FEqual / FNotEqual
+        inline bool eqF(double a, double b) { return a == b; }
+        inline bool neF(double a, double b) { return a != b; }
 
         // ---- A T? value boxed: the number, or the VM's own error for this operation
 
