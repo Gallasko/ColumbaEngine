@@ -1972,6 +1972,13 @@ namespace pg
 
             auto take = [&](const Summary& summary, bool ofFunction)
             {
+                // Code the analysis does not follow writes `?` and leaves no edge of what it stores: for now that
+                // taints the whole program (containment to what that code can reach is still to come)
+                held.tainted = held.tainted or summary.wide or std::any_of(summary.writes.begin(), summary.writes.end(), [this](const Write& w)
+                {
+                    return locs.rootKind(w.at) == RootKind::Unknown;
+                });
+
                 auto mine = [&](const Edge& e)
                 {
                     return not ofFunction or (locs.rootKind(e.at) != RootKind::Param and locs.rootKind(e.value) != RootKind::Param);
@@ -1999,6 +2006,9 @@ namespace pg
 
             for (const auto& summary : bodies.otherSummaries)
                 take(summary, true);
+
+            if (held.tainted)
+                held.anywhere |= HeldAnything;
 
             for (const Edge* e : values)
                 hold(e->at, locs.rootKind(e->value) == RootKind::None ? HeldNone : HeldPlain);
@@ -2117,6 +2127,10 @@ namespace pg
                             continue;
                         }
 
+                        // A global may have been given anything by code not followed
+                        if (locs.depth(o) == 0 and locs.rootKind(o) == RootKind::Global and caches.held.tainted)
+                            bits |= HeldAnything;
+
                         if (locs.depth(o) == 0)
                         {
                             auto own = caches.held.own.find(o);
@@ -2132,8 +2146,8 @@ namespace pg
                 }
             }
 
-            out.mayBeNone = (bits & (HeldNone | HeldAnything)) != 0;
-            out.surelyInstance = surely and bits == 0;
+            out.mayBeNone = (bits & (HeldNone | HeldAnything)) != 0 or caches.held.tainted;
+            out.surelyInstance = surely and bits == 0 and not caches.held.tainted;
             return out;
         }
 

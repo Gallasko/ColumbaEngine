@@ -293,6 +293,7 @@ namespace pg
                 std::unordered_map<analysis::LocId, uint8_t> own;  // A global or an input: what it is given itself
                 std::unordered_map<analysis::LocId, std::unordered_map<analysis::KeyId, uint8_t>> fields;  // Object -> field -> what it may hold
                 uint8_t anywhere = 0;  // Stored in `?`: any field may hold it
+                bool tainted = false;  // Code not followed writes `?` (or a summary is wide): no value is proved
             };
 
             // Made where first needed, questions included, and only ever read back

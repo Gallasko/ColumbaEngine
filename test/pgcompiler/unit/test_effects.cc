@@ -2471,6 +2471,25 @@ namespace pg
             EXPECT_EQ(kinds.classes, Classes{"P"});
         }
 
+        TEST(SiteKinds, CodeNotFollowedLeavesNoInstanceProved)
+        {
+            // The closure is not followed: what it stores into p is seen by no edge
+            const std::vector<std::string> sources = {
+                "class P { init() { this.x = 1 } }\nvar p = P()\nvar h = fun() { p = none }\nh()\nvar q = p\n",
+                "class P { init() { this.x = 1 } }\nclass Q { init() { this.x = 2 } }\nvar p = P()\nvar h = fun() { p = Q() }\nh()\nvar q = p\n",
+            };
+
+            for (const auto& source : sources)
+            {
+                Analyzed p(source);
+                ASSERT_TRUE(p.usable) << source;
+
+                const auto kinds = definedKinds(p, p.statements.size() - 1);
+                EXPECT_FALSE(kinds.surelyInstance) << source;
+                EXPECT_TRUE(kinds.mayBeNone) << source;
+            }
+        }
+
         TEST(SiteKinds, AnInputOrAnUnknownIsNeverSurely)
         {
             Analyzed p("var a = cfg\nvar b = cfg.x\n");
