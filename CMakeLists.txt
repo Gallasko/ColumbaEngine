@@ -1536,6 +1536,83 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
 
         ###
 
+        # columba --export-web: the runner as a library each export links with its program and its natives,
+        # and the record a desktop columba reads to compile and link them as this tree does
+        add_library(ColumbaWebRunner STATIC
+            examples/Columba/application.cpp
+            examples/Columba/runneroptions.cpp
+            examples/Columba/webprogram.cpp
+            examples/Columba/webmain.cpp
+        )
+        target_include_directories(ColumbaWebRunner PUBLIC examples/Columba)
+        target_link_libraries(ColumbaWebRunner PUBLIC ColumbaEngine)
+
+        # A list as the .sz strings of a Vector, one a line
+        function(columba_sz_strings OUT)
+            set(text "")
+            foreach(item ${ARGN})
+                if(NOT text STREQUAL "")
+                    string(APPEND text ",\n")
+                endif()
+                string(APPEND text "\t\t__PGSA string {${item}}")
+            endforeach()
+            set(${OUT} "${text}" PARENT_SCOPE)
+        endfunction()
+
+        string(TOUPPER "${CMAKE_BUILD_TYPE}" COLUMBA_WEB_BUILD_TYPE)
+
+        # The compile: the tree's flags, then the runner's definitions and include folders (its engine's among
+        # them), each prefixed when there is one
+        separate_arguments(COLUMBA_WEB_CXX_FLAGS UNIX_COMMAND "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${COLUMBA_WEB_BUILD_TYPE}} ${CMAKE_CXX17_EXTENSION_COMPILE_OPTION}")
+        columba_sz_strings(COLUMBA_WEB_CXX_FLAGS_SZ ${COLUMBA_WEB_CXX_FLAGS})
+
+        set(COLUMBA_WEB_ITEM "$<COMMA>\n\t\t__PGSA string {")
+        set(COLUMBA_WEB_DEFINITIONS "$<TARGET_PROPERTY:ColumbaWebRunner,COMPILE_DEFINITIONS>")
+        set(COLUMBA_WEB_INCLUDES "$<TARGET_PROPERTY:ColumbaWebRunner,INCLUDE_DIRECTORIES>")
+        string(APPEND COLUMBA_WEB_CXX_FLAGS_SZ
+            "$<$<BOOL:${COLUMBA_WEB_DEFINITIONS}>:${COLUMBA_WEB_ITEM}-D$<JOIN:${COLUMBA_WEB_DEFINITIONS},}${COLUMBA_WEB_ITEM}-D>}>"
+            "$<$<BOOL:${COLUMBA_WEB_INCLUDES}>:${COLUMBA_WEB_ITEM}-I$<JOIN:${COLUMBA_WEB_INCLUDES},}${COLUMBA_WEB_ITEM}-I>}>")
+
+        # The link: what Chronicle links with, without SAFE_HEAP (a debugging aid that costs too much)
+        separate_arguments(COLUMBA_WEB_LINK_FLAGS UNIX_COMMAND
+            "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${COLUMBA_WEB_BUILD_TYPE}} ${CMAKE_EXE_LINKER_FLAGS} ${WEB_RUNTIME_LINK} -s ALLOW_MEMORY_GROWTH=1 -s USE_WEBGL2=1 -s FULL_ES3=1 -sSTACK_SIZE=1048576 -sDEFAULT_PTHREAD_STACK_SIZE=1048576 ${USE_FLAGS}")
+        columba_sz_strings(COLUMBA_WEB_LINK_FLAGS_SZ ${COLUMBA_WEB_LINK_FLAGS})
+
+        # The engine's files, packed under /engine where the web main looks for them
+        columba_sz_strings(COLUMBA_WEB_ENGINE_FILES_SZ
+            "${CMAKE_SOURCE_DIR}/examples/Columba/engine/res@/engine/res"
+            "${CMAKE_SOURCE_DIR}/res/None.png@/engine/res/None.png"
+            "${CMAKE_SOURCE_DIR}/res/font/Inter/static/Inter_24pt-Regular.ttf@/engine/res/font/Inter_24pt-Regular.ttf"
+            "${CMAKE_SOURCE_DIR}/shader@/engine/shader")
+
+        if(WEB_THREADS)
+            set(COLUMBA_WEB_THREADS true)
+        else()
+            set(COLUMBA_WEB_THREADS false)
+        endif()
+
+        file(GENERATE OUTPUT ${CMAKE_BINARY_DIR}/export/columba_web_toolchain.sz CONTENT
+"1.0.0
+toolchain: WebToolchain {
+\ttree: __PGSA string {${CMAKE_BINARY_DIR}},
+\tcompiler: __PGSA string {${CMAKE_CXX_COMPILER}},
+\tcompileFlags: Vector {
+${COLUMBA_WEB_CXX_FLAGS_SZ}
+\t},
+\tlinkInputs: Vector {
+\t\t__PGSA string {$<TARGET_FILE:ColumbaWebRunner>},
+\t\t__PGSA string {$<TARGET_FILE:ColumbaEngine>}
+\t},
+\tlinkFlags: Vector {
+${COLUMBA_WEB_LINK_FLAGS_SZ}
+\t},
+\tengineFiles: Vector {
+${COLUMBA_WEB_ENGINE_FILES_SZ}
+\t},
+\tthreads: __PGSA bool {${COLUMBA_WEB_THREADS}}
+}
+")
+
     else()
         if (BUILD_EDITOR)
             # The editor's logic with no window: project, undo history and its commands, asset import
@@ -1770,10 +1847,34 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             examples/Columba/application.cpp
             examples/Columba/runneroptions.cpp
             examples/Columba/webprogram.cpp
+            examples/Columba/webtoolchain.cpp
             src/Engine/Helpers/osmodule.cpp
             src/Engine/Helpers/process.cpp
         )
         target_link_libraries(Columba PRIVATE ColumbaEngine)
+
+        # columba --export-web: the web trees whose records (export/columba_web_toolchain.sz) it compiles and
+        # links with, and this tree's PgCompilerBootstrap that writes the natives' C++
+        set(COLUMBA_WEB_TREE "${CMAKE_SOURCE_DIR}/em" CACHE PATH "The web build tree with threads that columba --export-web links with")
+        set(COLUMBA_WEB_NOTHREADS_TREE "${CMAKE_SOURCE_DIR}/em-nothreads" CACHE PATH "The web build tree without threads that columba --export-web --no-threads links with")
+
+        # A cross-compiled tree (Android) has no PgCompilerBootstrap nor PgExportCore: its columba exports nothing
+        set(COLUMBA_EXPORT_DEFINITIONS "")
+        set(COLUMBA_EXPORT_LIBRARIES "")
+
+        if(TARGET PgCompilerBootstrap AND TARGET PgExportCore)
+            set(COLUMBA_EXPORT_DEFINITIONS
+                COLUMBA_WEB_EXPORT
+                COLUMBA_WEB_TREE="${COLUMBA_WEB_TREE}"
+                COLUMBA_WEB_NOTHREADS_TREE="${COLUMBA_WEB_NOTHREADS_TREE}"
+                COLUMBA_BOOTSTRAP="$<TARGET_FILE:PgCompilerBootstrap>"
+                COLUMBA_GEN_NATIVES="${CMAKE_SOURCE_DIR}/tools/gen_natives.pg"
+                PG_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+            set(COLUMBA_EXPORT_LIBRARIES PgExportCore)
+        endif()
+
+        target_compile_definitions(Columba PRIVATE ${COLUMBA_EXPORT_DEFINITIONS})
+        target_link_libraries(Columba PRIVATE ${COLUMBA_EXPORT_LIBRARIES})
         add_custom_command(TARGET Columba POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/examples/Columba/engine/res $<TARGET_FILE_DIR:Columba>/res
             COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/shader $<TARGET_FILE_DIR:Columba>/shader
@@ -1964,12 +2065,14 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/scriptattach.cc
             test/runneroptions.cc
             test/webprogram.cc
+            test/webtoolchain.cc
             test/standardsystem.cc
             test/functionhook.cc
             test/programapi.cc
             test/rendermodule.cc
             examples/Columba/runneroptions.cpp
             examples/Columba/webprogram.cpp
+            examples/Columba/webtoolchain.cpp
             test/ecssystem.cc
             test/filemanager.cc
             test/framelimiter.cc
@@ -2008,6 +2111,8 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
 
         target_include_directories(t1 PRIVATE examples/Columba)
         target_link_libraries(t1 PRIVATE gtest gtest_main ColumbaEngine)
+        target_compile_definitions(t1 PRIVATE ${COLUMBA_EXPORT_DEFINITIONS})
+        target_link_libraries(t1 PRIVATE ${COLUMBA_EXPORT_LIBRARIES})
 
         add_custom_command(TARGET t1 PRE_BUILD
                            COMMAND ${CMAKE_COMMAND} -E copy_directory

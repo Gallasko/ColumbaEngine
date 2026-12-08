@@ -1,0 +1,113 @@
+#include "stdafx.h"
+
+#include "gtest/gtest.h"
+
+#include "webtoolchain.h"
+
+#include <unistd.h>
+
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+namespace pg
+{
+    namespace test
+    {
+        namespace
+        {
+            namespace fs = std::filesystem;
+
+            struct Scratch
+            {
+                fs::path dir;
+
+                Scratch()
+                {
+                    const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
+                    dir = fs::temp_directory_path() / ("pg_webtoolchain_" + std::string(info->name()) + "_" + std::to_string(getpid()));
+                    fs::remove_all(dir);
+                    fs::create_directories(dir);
+                }
+
+                ~Scratch() { fs::remove_all(dir); }
+            };
+
+            // As CMake writes it in a web tree (file(GENERATE))
+            const char* const record =
+                "1.0.0\n"
+                "toolchain: WebToolchain {\n"
+                "\ttree: __PGSA string {/x/em-nothreads},\n"
+                "\tcompiler: __PGSA string {/emsdk/upstream/emscripten/em++},\n"
+                "\tcompileFlags: Vector {\n"
+                "\t\t__PGSA string {-O3},\n"
+                "\t\t__PGSA string {-I/repo/src/Engine}\n"
+                "\t},\n"
+                "\tlinkInputs: Vector {\n"
+                "\t\t__PGSA string {/x/em-nothreads/libColumbaWebRunner.a},\n"
+                "\t\t__PGSA string {/x/em-nothreads/libColumbaEngine.a}\n"
+                "\t},\n"
+                "\tlinkFlags: Vector {\n"
+                "\t\t__PGSA string {-sFORCE_FILESYSTEM=1}\n"
+                "\t},\n"
+                "\tengineFiles: Vector {\n"
+                "\t\t__PGSA string {/repo/shader@/engine/shader}\n"
+                "\t},\n"
+                "\tthreads: __PGSA bool {false}\n"
+                "}\n";
+        }
+
+        TEST(ReadWebToolchain, ReadWebToolchainReadsEveryField)
+        {
+            Scratch scratch;
+            fs::create_directories(scratch.dir / "export");
+            std::ofstream(scratch.dir / "export" / "columba_web_toolchain.sz") << record;
+
+            WebToolchain toolchain;
+            std::string error;
+
+            ASSERT_TRUE(readWebToolchain(scratch.dir.string(), toolchain, error)) << error;
+
+            EXPECT_EQ(toolchain.tree, "/x/em-nothreads");
+            EXPECT_EQ(toolchain.compiler, "/emsdk/upstream/emscripten/em++");
+            EXPECT_EQ(toolchain.compileFlags, (std::vector<std::string>{"-O3", "-I/repo/src/Engine"}));
+            EXPECT_EQ(toolchain.linkInputs, (std::vector<std::string>{"/x/em-nothreads/libColumbaWebRunner.a", "/x/em-nothreads/libColumbaEngine.a"}));
+            EXPECT_EQ(toolchain.linkFlags, (std::vector<std::string>{"-sFORCE_FILESYSTEM=1"}));
+            EXPECT_EQ(toolchain.engineFiles, (std::vector<std::string>{"/repo/shader@/engine/shader"}));
+            EXPECT_FALSE(toolchain.threads);
+        }
+
+        TEST(ReadWebToolchain, ReadWebToolchainMissingTellsWhatToBuild)
+        {
+            Scratch scratch;
+
+            WebToolchain toolchain;
+            std::string error;
+
+            EXPECT_FALSE(readWebToolchain(scratch.dir.string(), toolchain, error));
+            EXPECT_NE(error.find("run make ColumbaWebRunner in " + scratch.dir.string()), std::string::npos) << error;
+        }
+
+        // The trees this build was configured with: each one's record, once it is built
+        TEST(ReadWebToolchain, ReadWebToolchainOfTheRealTrees)
+        {
+            for (const auto& [tree, threads] : {std::pair<std::string, bool>{COLUMBA_WEB_TREE, true}, {COLUMBA_WEB_NOTHREADS_TREE, false}})
+            {
+                if (not fs::exists(fs::path(tree) / "export" / "columba_web_toolchain.sz"))
+                    GTEST_SKIP() << "no record in " << tree << ": make ColumbaWebRunner there";
+
+                WebToolchain toolchain;
+                std::string error;
+
+                ASSERT_TRUE(readWebToolchain(tree, toolchain, error)) << error;
+
+                EXPECT_EQ(toolchain.threads, threads) << tree;
+                EXPECT_FALSE(toolchain.compiler.empty()) << tree;
+                EXPECT_EQ(toolchain.linkInputs.size(), 2u) << tree;
+
+                for (const auto& input : toolchain.linkInputs)
+                    EXPECT_TRUE(fs::exists(input)) << input;
+            }
+        }
+    }
+}
