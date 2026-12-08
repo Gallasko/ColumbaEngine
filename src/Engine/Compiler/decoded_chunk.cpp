@@ -169,6 +169,7 @@ namespace pg
     static void resolveJumpTargets(DecodedChunk* decoded);
     static void resolveGlobalSlots(DecodedChunk* decoded, const Chunk& chunk, VM* vm);
     static void fuseLenCalls(DecodedChunk* decoded, VM* vm);
+    static void fuseLocalListPushes(DecodedChunk* decoded);
     static void fuseGlobalIndexReads(DecodedChunk* decoded);
     static void fuseForInHeads(DecodedChunk* decoded);
     static void pairInstructions(DecodedChunk* decoded, VM* vm);
@@ -192,9 +193,9 @@ namespace pg
         //     fused branches got theirs in step 4).
         //  7. resolveGlobalSlots: the global name constant becomes a slot in
         //     operands.dword. Before 8, which reads the slot or the handler it installs.
-        //  8. fuseLenCalls, fuseGlobalIndexReads, fuseForInHeads (only with
-        //     enableDecodeFusion). fuseForInHeads reads the jumpTargetPtr of
-        //     step 6.
+        //  8. fuseLenCalls, fuseLocalListPushes, fuseGlobalIndexReads,
+        //     fuseForInHeads (only with enableDecodeFusion). fuseForInHeads
+        //     reads the jumpTargetPtr of step 6.
         //  9. pairInstructions (not while profiling): runs last. Nothing
         //     moves instructions after compactElided, which the handlers
         //     that read their neighbours (see fusion_pairs.h) rely on.
@@ -254,6 +255,7 @@ namespace pg
         if (fuse)
         {
             fuseLenCalls(decoded, vm);
+            fuseLocalListPushes(decoded);
             fuseGlobalIndexReads(decoded);
             fuseForInHeads(decoded);
         }
@@ -1895,6 +1897,33 @@ namespace pg
 
         if (rewrites > 0)
             LOG_INFO("ChunkDecoder", "Fused " << rewrites << " len calls");
+    }
+
+    // `v.push(k)`, k a local: the Get_Local of k appends it itself while v holds a list and `__push`
+    // is the native push (fusion::fusedListPushLocal)
+    static void fuseLocalListPushes(DecodedChunk* decoded)
+    {
+        using namespace fusion;
+
+        const std::vector<DecodedInstruction>&     instructions = decoded->instructions;
+        const std::vector<DecodedInstructionMeta>& metas        = decoded->meta;
+        size_t rewrites = 0;
+
+        // The push stays behind the read: what jumps or falls to it runs it as it was
+        for (size_t i = 0; i + 1 < instructions.size(); ++i)
+        {
+            if (isMerged(metas[i]) or not hasOwnHandler(instructions[i], &op_get_local_decoded))
+                continue;
+
+            if (isMerged(metas[i + 1]) or not hasOwnHandler(instructions[i + 1], &op_list_push_decoded))
+                continue;
+
+            rewriteHandler(decoded, i, &fusedListPushLocal, internFusionName("FUSED_ListPush(L)"));
+            ++rewrites;
+        }
+
+        if (rewrites > 0)
+            LOG_INFO("ChunkDecoder", "Fused " << rewrites << " pushes of a local into a list");
     }
 
     // `xs[j]`, xs a global and j a local: the Get_Constant_Global reads the element itself while

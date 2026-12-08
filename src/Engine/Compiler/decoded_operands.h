@@ -37,6 +37,7 @@
 //   fusedLen<true>                         operands.dword = global slot of the callee; the next instruction's byte1 = target,
 //                                          byte2 = index (IndexOperands)
 //   fusedGetIndexGlobal                    operands.dword = global slot of the list; the next instruction's byte1 = index slot
+//   fusedListPushLocal                     operands.byte = slot of the value pushed; the next instruction's operands.byte = list slot
 //
 //   *  the signed 16-bit relative branch target of a branch whose union pointer holds a constant
 //      (setRelativeTarget / relativeTarget below); unused otherwise

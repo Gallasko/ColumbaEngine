@@ -2128,5 +2128,178 @@ TEST_F(LoopShapes, APushIntoTheWalkedListKeepsTheWalk)
     EXPECT_GT(listPushes(counts), 0u);
 }
 
+// `v.push(k)`, k a local: its read and the push in one dispatch
+TEST_F(LoopShapes, AListPushOfALocalIsOneInstruction)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "fun f()\n"
+        "{\n"
+        "    var v = []\n"
+        "    for (var k = 0; k < 10; k++)\n"
+        "        v.push(k)\n"
+        "    __dprint(v.len())\n"
+        "    __dprint(v[9])\n"
+        "}\n"
+        "f()\n";
+
+    std::string output;
+    const auto counts = run(source, output);
+
+    EXPECT_EQ(output, "10\n9\n");
+    EXPECT_EQ(runs(counts, "FUSED_ListPush(L)"), 10u);
+    EXPECT_EQ(runs(counts, "OP_List_Push"), 0u);
+}
+
+TEST_F(LoopShapes, AListPushOfAnIndexIsNotFused)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "fun f()\n"
+        "{\n"
+        "    var arr = [4, 5, 6]\n"
+        "    var v = []\n"
+        "    for (var j = 0; j < 3; j++)\n"
+        "        v.push(arr[j])\n"
+        "    __dprint(v[2])\n"
+        "}\n"
+        "f()\n";
+
+    std::string output;
+    const auto counts = run(source, output);
+
+    EXPECT_EQ(output, "6\n");
+    EXPECT_EQ(runs(counts, "FUSED_ListPush(L)"), 0u);
+    EXPECT_GT(runs(counts, "OP_List_Push"), 0u);
+}
+
+// The permutations of the plan's worked example: the same with the decoder's fusion and without
+TEST_F(LoopShapes, AListPushFusedOrNotPrintsTheSame)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "fun permutations(arr)\n"
+        "{\n"
+        "    var res = []\n"
+        "    if (arr.len() == 0)\n"
+        "    {\n"
+        "        res.push([])\n"
+        "        return res\n"
+        "    }\n"
+        "    for (var i = 0; i < arr.len(); i++)\n"
+        "    {\n"
+        "        var rest = []\n"
+        "        for (var j = 0; j < arr.len(); j++)\n"
+        "        {\n"
+        "            if (j != i)\n"
+        "                rest.push(arr[j])\n"
+        "        }\n"
+        "        for (var p : permutations(rest))\n"
+        "        {\n"
+        "            var perm = [arr[i]]\n"
+        "            for (var k : p)\n"
+        "            {\n"
+        "                perm.push(k)\n"
+        "            }\n"
+        "            res.push(perm)\n"
+        "        }\n"
+        "    }\n"
+        "    return res\n"
+        "}\n"
+        "__dprint(permutations([1, 2, 3, 4]).len())\n";
+
+    std::string fused, plain;
+    EXPECT_EQ(runScript(source, true, fused), InterpretResult::OK);
+    EXPECT_EQ(runScript(source, false, plain), InterpretResult::OK);
+
+    EXPECT_EQ(fused, "24\n");
+    EXPECT_EQ(plain, fused);
+
+    // The value's last read fused with the push, which the `and`'s jump lands on alone; the list
+    // pushed into itself
+    const std::string branches =
+        "fun f(c)\n"
+        "{\n"
+        "    var v = []\n"
+        "    var a = 1\n"
+        "    var k = 2\n"
+        "    for (var i = 0; i < 3; i++)\n"
+        "        v.push(c and a or k)\n"
+        "    v.push(v)\n"
+        "    __dprint(v[0])\n"
+        "    __dprint(v[3].len())\n"
+        "}\n"
+        "f(true)\n"
+        "f(false)\n";
+
+    EXPECT_EQ(runScript(branches, true, fused), InterpretResult::OK);
+    EXPECT_EQ(runScript(branches, false, plain), InterpretResult::OK);
+
+    EXPECT_EQ(fused, "1\n4\n2\n4\n");
+    EXPECT_EQ(plain, fused);
+    expectPrintsAtEveryLevel(branches, fused);
+
+    // f(true) reaches each push in the loop by the jump, f(false) by the fused read
+    std::string output;
+    const auto counts = run(branches, output);
+    EXPECT_EQ(runs(counts, "FUSED_ListPush(L)"), 5u);
+    EXPECT_EQ(runs(counts, "OP_List_Push"), 3u);
+}
+
+// A local pushed where the push cannot append: the call it was, fused or not
+TEST_F(LoopShapes, AListPushOfALocalThatCannotAppendIsTheCall)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string notAList =
+        "fun f()\n"
+        "{\n"
+        "    var v = 5\n"
+        "    var k = 1\n"
+        "    v.push(k)\n"
+        "}\n"
+        "f()\n";
+
+    for (const bool fusion : {true, false})
+    {
+        const std::string message = errorOf(notAList, fusion);
+        EXPECT_NE(message.find("push expects first argument to be an array"), std::string::npos) << message;
+        EXPECT_NE(message.find("[line 5] in f\n"), std::string::npos) << message;
+    }
+
+    const std::string reassigned =
+        "fun mine(a, b)\n"
+        "{\n"
+        "    __dprint(b)\n"
+        "}\n"
+        "__push = mine\n"
+        "fun f()\n"
+        "{\n"
+        "    var v = []\n"
+        "    var k = 3\n"
+        "    v.push(k)\n"
+        "    v.push(k)\n"
+        "    var after = 7\n"
+        "    __dprint(after)\n"
+        "    __dprint(v.len())\n"
+        "}\n"
+        "f()\n";
+
+    std::string fused, plain;
+    EXPECT_EQ(runScript(reassigned, true, fused), InterpretResult::OK);
+    EXPECT_EQ(runScript(reassigned, false, plain), InterpretResult::OK);
+
+    // A result left on the stack would stand where `after` is read
+    EXPECT_EQ(fused, "3\n3\n7\n0\n");
+    EXPECT_EQ(plain, fused);
+
+    std::string output;
+    EXPECT_EQ(runs(run(reassigned, output), "FUSED_ListPush(L)"), 2u);
+    EXPECT_EQ(output, fused);
+}
+
 } // namespace test
 } // namespace pg
