@@ -253,3 +253,37 @@ Gradle only packages: it never drives CMake. The native code is built by the use
 - **The writable folder as the current directory on Android**, so code that writes its own files needs no change.
 - **No CI job** for Android.
 - **The capability table** in Design 3, and which capability gates which Chronicle feature.
+
+## Results
+
+Measured 2026-12-08 on the desktop tree (`/release`, `make -j4`), Task 11 of the plan. Base commit 178544e9.
+
+**Suites** (all pass):
+
+| Suite | Count now | Note |
+|---|---|---|
+| t1 | 697 | 629 at Task 1 start; this plan added filemanager, overlay backend, renderer, audio, platform tests |
+| test_compiler | 1121 | 1114-1120 during the plan; other sessions' PgScript work adds to it |
+| test_aot | 29 | same as the previous plan |
+| test_chronicle | 769 | 764 at the base; +5 (PlatformOffers 4, one lifescene test) |
+
+**Rules unchanged.** `CHRONICLE_SOLVER_CACHE=0 ChronicleSolver <rules-base> rulecheck.pg` gives a 9,656,629 byte file, `cmp` identical to the base's. Both runs read the same copy of the rules sources taken at the base.
+
+**Import cost.** `perf stat -e instructions ChronicleRules <rules-base> <out>` (same rules copy, three runs):
+
+| | instructions |
+|---|---|
+| base | 6,701,766,339 |
+| after | 7,570,300,619 (7,568,315,823 and 7,573,776,432 on two reruns) |
+| change | +13.0%, well over the 1% bar |
+
+Not tuned, per the plan. The 39 commits since the base include other sessions' compiler changes (v.push opcode and fused pushes in the VM and decode, handler programs from bytecode, `src/Engine/Compiler` +2055 lines in all) as well as this plan's `exists` backend dispatch, so the split between them is not known; a bisect of the rules compile across those commits is the way to tell. Open for the user.
+
+**Pre-check (Task 9b).** 259 engine and game files compile clean against OpenGL ES 3 headers and NDK-like headers.
+
+**Unverified (to be run by the user).**
+
+- Web: `cd /em && make ChronicleWeb` and `cd /em-nothreads && make ChronicleWeb`, then the headless playtest starts a life.
+- Android: `cd /android && make` (and `/android-x86_64`), then `make EmptyAppInstall`, `make ChronicleInstall`, `make InvadersBreakerInstall`, and the device checklist in `/docs/android.md`.
+- APK sizes: not measured (no SDK on the build machine); the table in `/docs/android.md` is empty.
+- Signing and the release bundle (`bundleRelease`) were never run.

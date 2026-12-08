@@ -334,6 +334,16 @@ unzip -l Chronicle.apk | grep 'assets/examples/Chronicle/rules/'   # .pgc files 
 adb logcat -s SDL ColumbaEngine
 ```
 
+### APK sizes
+
+| Game | APK size |
+|---|---|
+| EmptyApp | not measured (no SDK on the build machine) |
+| Chronicle | not measured (no SDK on the build machine) |
+| InvadersBreaker | not measured (no SDK on the build machine) |
+
+Fill the table from `ls -l <tree>/<Game>.apk` after the first packs on a machine with the SDK.
+
 ### The device checklist
 
 On an emulator or a device, for each game:
