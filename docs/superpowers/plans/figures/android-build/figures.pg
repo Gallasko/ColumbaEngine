@@ -150,15 +150,15 @@ draw("startup", {
 // Task 9: the packing
 draw("pack", {
     direction: "down",
-    title: "<Game>Apk: from a template and the built libraries to a signed package",
+    title: "<Game>Apk: from a template and the built libraries to a package",
     nodes: [
         {id: "tpl", label: "templates/android", note: "the engine's own Gradle project, SDL's Java copied in at pack time"},
         {id: "fill", label: "manifest and Gradle filled, project assembled", note: "package, label, orientation, version from the options; libmain.so and assets laid in"},
         {id: "so", label: "libmain.so per ABI", note: "arm64-v8a and x86_64, SDL and freetype linked in, STL static"},
         {id: "assets", label: "assets and the index", note: "every packed file, plus pg-assets.index listing them"},
-        {id: "gradle", label: "Gradle", note: "assembleRelease and bundleRelease; signing keys read from the environment"},
+        {id: "gradle", label: "Gradle", note: "assembleDebug; with PG_ANDROID_KEYSTORE set, bundleRelease and assembleRelease, signed from the environment"},
         {id: "apk", label: ".apk", note: "to install on a device or the emulator"},
-        {id: "aab", label: ".aab", note: "the bundle a store takes"}
+        {id: "aab", label: ".aab", note: "only on a signed build: the bundle a store takes"}
     ],
     edges: [
         {"from": "tpl", to: "fill"},
