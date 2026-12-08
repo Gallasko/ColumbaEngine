@@ -456,6 +456,7 @@ set(ENGINESOURCE
     src/Engine/Helpers/openglobject.cpp
     src/Engine/Helpers/tinyfiledialogs.cpp
     src/Engine/Helpers/filedialog.cpp
+    src/Engine/Helpers/platform.cpp
     src/Engine/Input/input.cpp
     src/Engine/Input/clipboard.cpp
     src/Engine/Input/inputcomponent.cpp
@@ -1089,6 +1090,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         examples/Chronicle/Core/analytics.cpp
         examples/Chronicle/Core/bugreport.cpp
         examples/Chronicle/Core/bugsend.cpp
+        examples/Chronicle/Core/platformoffers.cpp
         examples/Chronicle/Core/logring.cpp
         examples/Chronicle/Core/screenshot.cpp
         examples/Chronicle/Scenes/lifesave.cpp
@@ -2075,6 +2077,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/chronicle/bugreport.cc
             test/chronicle/lifescene.cc
             test/chronicle/options.cc
+            test/chronicle/platformoffers.cc
             ${CHRONICLE_CORE}
         )
         target_link_libraries(test_chronicle PRIVATE gtest gtest_main ColumbaEngine)

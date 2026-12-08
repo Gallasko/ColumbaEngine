@@ -8,6 +8,7 @@
 #include <iterator>
 
 #include "logger.h"
+#include "platform.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -40,11 +41,7 @@ namespace pg
 
         bool hasNativeDialogs()
         {
-#ifdef __EMSCRIPTEN__
-            return false;
-#else
-            return true;
-#endif
+            return platformAbilities().nativeFileDialogs;
         }
 
         std::string askSavePath(const std::string& title, const std::string& defaultPath, const std::vector<std::string>& patterns, const std::string& description)

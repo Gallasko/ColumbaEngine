@@ -24,6 +24,8 @@
 #include "Core/analytics.h"
 #include "Core/bugreport.h"
 #include "Core/bugsend.h"
+#include "Core/platformoffers.h"
+#include "Helpers/platform.h"
 #include "Core/logring.h"
 #include "Core/screenshot.h"
 #include "UI/button.h"
@@ -181,6 +183,10 @@ namespace chronicle
 
     void LifeScene::makeReportButton()
     {
+        // Where a report can neither be sent nor opened by the player, there is no button
+        if (not offersBugReport(platformAbilities()))
+            return;
+
         auto window = ecsRef->getEntity("__MainWindow");
 
         if (not window or not reportButton.root.empty())

@@ -20,6 +20,8 @@
 #include "UI/themesystem.h"
 #include "Systems/gamefacts.h"
 #include "Helpers/filedialog.h"
+#include "Helpers/platform.h"
+#include "Core/platformoffers.h"
 
 #include "UI/label.h"
 #include "UI/mark.h"
@@ -528,6 +530,10 @@ namespace chronicle
 
     void LifeScene::exportSave()
     {
+        // The page does not build the button where nothing can carry the file
+        if (not offersSaveTransfer(platformAbilities()))
+            return;
+
         exportFailed.clear();
 
         // The chronicle written as it stands, then copied out: the file is the save of this moment
@@ -577,6 +583,9 @@ namespace chronicle
 
     void LifeScene::askLoad()
     {
+        if (not offersSaveTransfer(platformAbilities()))
+            return;
+
         loadFailed.clear();
 
         if (filedialog::hasNativeDialogs())

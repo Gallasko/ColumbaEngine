@@ -12,6 +12,7 @@
 
 #include <cctype>
 #include <algorithm>
+#include <set>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -28,6 +29,8 @@
 #include "2D/position.h"
 #include "2D/simple2dobject.h"
 #include "Core/analytics.h"
+#include "Core/platformoffers.h"
+#include "Helpers/platform.h"
 #include "UI/prefab.h"
 #include "UI/sizer.h"
 #include "UI/prefabloader.h"
@@ -353,6 +356,25 @@ namespace chronicle
         {
             if (node)
                 node->props[key] = value;
+        }
+
+        // What this platform cannot carry is not built: the Saves panel keeps what it says of the
+        // chronicle and loses Export and Load, with their dividers and notes, so no gap is left
+        void dropSaveTransfer(NodeSpec& node)
+        {
+            if (node.name == "savesPanel")
+            {
+                static const std::set<std::string> gone = {"chronicleLine", "exportHead", "exportRow", "exportNote", "exportFail", "loadHead", "loadRow", "loadNote"};
+
+                auto& kids = node.children;
+
+                kids.erase(std::remove_if(kids.begin(), kids.end(), [](const NodeSpec& kid) { return kid.kind == "Ornament" or gone.count(kid.name) > 0; }), kids.end());
+
+                return;
+            }
+
+            for (auto& kid : node.children)
+                dropSaveTransfer(kid);
         }
 
         // The three columns' page at a step: the fixed columns' widths, the margins and the gaps,
@@ -690,6 +712,9 @@ namespace chronicle
         for (const auto& e : errors)
             LOG_ERROR(DOM, file << ": " << e);
 
+        if (not offersSaveTransfer(platformAbilities()))
+            dropSaveTransfer(*spec);
+
         if (phonePage)
             shapePhone(*spec, width);
         else if (not compactPage)
@@ -770,7 +795,8 @@ namespace chronicle
 
         // The bug report's button, in the window's corner over every screen (lifereport.cpp): made
         // once with the scene, anchored to the window as the toasts are
-        makeReportButton();
+        if (offersBugReport(platformAbilities()))
+            makeReportButton();
 
         // The Options page's controls (lifeoptions.cpp)
         listenToEvent<SwitchToggledEvent>([this](const SwitchToggledEvent& e) {
@@ -6902,7 +6928,7 @@ namespace chronicle
         // Where the life stands, and which of the three pages it is read on
         analytics->note(Analytics::withFields(save.digest(namedWorks()), std::string("\"page\":\"") + (phone ? "phone" : compact ? "compact" : "full") + "\""));
 
-        if (not event.empty())
+        if (not event.empty() and sendsAnalytics(platformAbilities()))
             analytics->send(event);
     }
 
