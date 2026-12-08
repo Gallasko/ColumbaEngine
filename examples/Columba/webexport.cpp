@@ -388,6 +388,34 @@ namespace pg
             return command;
         }
 
+        std::string staleEngineReason(const std::vector<std::string>& libraries, const std::vector<fs::path>& headers, const std::string& tree)
+        {
+            const std::string stale = "the engine changed since ColumbaWebRunner was built: run make ColumbaWebRunner in " + tree;
+
+            std::error_code error;
+            auto oldest = fs::file_time_type::max();
+
+            for (const auto& library : libraries)
+            {
+                const auto time = fs::last_write_time(library, error);
+
+                if (error)
+                    return stale;
+
+                oldest = std::min(oldest, time);
+            }
+
+            for (const auto& header : headers)
+            {
+                const auto time = fs::last_write_time(header, error);
+
+                if (not error and time > oldest)
+                    return stale;
+            }
+
+            return "";
+        }
+
         std::string pageStamp(const fs::path& js, const fs::path& wasm, const fs::path& data)
         {
             return aot::hashOf(readText(js) + readText(wasm) + readText(data)).substr(0, 12);
@@ -597,9 +625,7 @@ namespace pg
             }
 
             // What the compile read must be what the libraries were built from
-            const std::vector<fs::path> libraries(toolchain.linkInputs.begin(), toolchain.linkInputs.end());
-            const auto stale = exporter::staleReason(libraries.front(), libraries, headers,
-                                                     "the engine changed since ColumbaWebRunner was built: run make ColumbaWebRunner in " + tree);
+            const auto stale = staleEngineReason(toolchain.linkInputs, headers, tree);
 
             if (not stale.empty())
                 return refuseAndClean(stale);

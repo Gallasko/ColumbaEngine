@@ -25,7 +25,7 @@ The export command itself exits 1 whenever it writes no `<out>`, and 0 when it d
 
 - Data files. The script reads them from where it runs, as before.
 - Other platforms. Linux only, built with the compiler your build tree was configured with.
-- The Columba form (windows, scenes, `columba` projects). Only plain scripts.
+- The Columba form (windows, scenes, `columba` projects). Only plain scripts. A Columba program goes to a web page with `columba --export-web` instead (/examples/Columba/README.md, Web).
 
 ## Natives that stay interpreted
 

@@ -1573,9 +1573,11 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             "$<$<BOOL:${COLUMBA_WEB_DEFINITIONS}>:${COLUMBA_WEB_ITEM}-D$<JOIN:${COLUMBA_WEB_DEFINITIONS},}${COLUMBA_WEB_ITEM}-D>}>"
             "$<$<BOOL:${COLUMBA_WEB_INCLUDES}>:${COLUMBA_WEB_ITEM}-I$<JOIN:${COLUMBA_WEB_INCLUDES},}${COLUMBA_WEB_ITEM}-I>}>")
 
-        # The link: what Chronicle links with, without SAFE_HEAP (a debugging aid that costs too much)
+        # The link: what Chronicle links with, without SAFE_HEAP (a debugging aid that costs too much). The stacks
+        # are a desktop thread's, 8 MB: a system built from main.pg runs its init hook (a VM set up and run) from
+        # inside main.pg's own run, deeper than 1 MB holds
         separate_arguments(COLUMBA_WEB_LINK_FLAGS UNIX_COMMAND
-            "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${COLUMBA_WEB_BUILD_TYPE}} ${CMAKE_EXE_LINKER_FLAGS} ${WEB_RUNTIME_LINK} -s ALLOW_MEMORY_GROWTH=1 -s USE_WEBGL2=1 -s FULL_ES3=1 -sSTACK_SIZE=1048576 -sDEFAULT_PTHREAD_STACK_SIZE=1048576 ${USE_FLAGS}")
+            "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${COLUMBA_WEB_BUILD_TYPE}} ${CMAKE_EXE_LINKER_FLAGS} ${WEB_RUNTIME_LINK} -s ALLOW_MEMORY_GROWTH=1 -s USE_WEBGL2=1 -s FULL_ES3=1 -sSTACK_SIZE=8388608 -sDEFAULT_PTHREAD_STACK_SIZE=8388608 ${USE_FLAGS}")
         columba_sz_strings(COLUMBA_WEB_LINK_FLAGS_SZ ${COLUMBA_WEB_LINK_FLAGS})
 
         # The engine's files, packed under /engine where the web main looks for them

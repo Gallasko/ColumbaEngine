@@ -1,0 +1,29 @@
+import "ecs"
+
+// Grid execute: every cell's colour from its place and the passes so far
+
+// 0 to 255, moving with the passes
+native fun shade(col: int, row: int, passes: int): int
+{
+    var v = col * 16 + row * 28 + passes * 2
+
+    return v - (v / 256) * 256
+}
+
+// Interpreted: an import inside a function has no typed form for the C++ writer
+native fun named(passes: int): int
+{
+    import "string"
+
+    return passes + 1
+}
+
+var passes = named(sysData.passes) - 1
+
+for (var cell : getEntities("Cell"))
+{
+    var place = cell["Cell"]
+    var s = shade(place.col, place.row, passes)
+
+    cell["Simple2DObject"].colors = [s, 120, 255 - s]
+}

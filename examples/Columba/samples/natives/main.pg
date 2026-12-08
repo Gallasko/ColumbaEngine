@@ -1,0 +1,87 @@
+// The natives sample: native funs, compiled to C++ by columba --export-web (to wasm in the page).
+//
+// One system, "Grid":
+//   - a grid of cells whose colour a hook file recomputes every pass with shade(), a native fun
+//     of that file
+//   - the cells breathe with pulse(), a native fun of this file, called from a handler function
+//   - named() stays interpreted: the C++ writer does not take an import inside a function
+//   - the passes are counted in sysData, which is saved: the count goes on from one run to the next
+//
+// Run it with `columba examples/Columba/samples/natives`, export it with
+// `columba --export-web <folder> examples/Columba/samples/natives` (see the README's Web section).
+
+import "ecs"
+import "renderer"
+import "string"
+
+const COLS = 16
+const ROWS = 9
+const SIZE = 60
+const GAP = 10
+
+// 0 to 1 and back to 0 every two seconds
+native fun pulse(t: float): float
+{
+    var cycle = t * 0.5
+
+    while (cycle >= 1.0)
+    {
+        cycle = cycle - 1.0
+    }
+
+    if (cycle < 0.5)
+    {
+        return cycle * 2.0
+    }
+
+    return 2.0 - cycle * 2.0
+}
+
+var grid = createSystem("Grid")
+
+grid.ownComponent("Cell", "col", 0, "row", 0)
+
+grid.onInit(fun()
+{
+    for (var row = 0; row < ROWS; row++)
+    {
+        for (var col = 0; col < COLS; col++)
+        {
+            var cell = createEntity()
+            cell.attachComp("Position", "x", 40 + col * (SIZE + GAP), "y", 40 + row * (SIZE + GAP), "width", SIZE, "height", SIZE)
+            cell.attachComp("Viewport")
+            cell.attachComp("Simple2DObject", "shape", "Square", "colors", [40, 40, 40])
+            cell.attachComp("Cell", "col", col, "row", row)
+        }
+    }
+
+    sysData.passes = 0
+    sysData.time = 0.0
+
+    print("natives sample: started")
+})
+
+// Runs after the init when saved passes were loaded
+grid.onLoad(fun()
+{
+    print("natives sample: passes so far " + toString(sysData.passes))
+})
+
+grid.onDelta(fun()
+{
+    sysData.time = sysData.time + deltaTime
+    sysData.passes = sysData.passes + 1
+
+    var size = SIZE * (0.6 + 0.4 * pulse(sysData.time))
+
+    for (var cell : getEntities("Cell"))
+    {
+        var pos = cell["PositionComponent"]
+        pos.width = size
+        pos.height = size
+    }
+})
+
+grid.onExecute("hooks/shade.pg")
+
+grid.build()

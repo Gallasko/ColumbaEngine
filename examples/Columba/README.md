@@ -8,7 +8,13 @@ usage: columba [options] <main.pg> [program arguments]
   -O0 -O1 -O2 -O3        script optimization level
   --no-watch             do not reload changed scripts
   --quit-after S         close the window after S seconds
+  --export-web OUT       write the program as a web page into the folder OUT, natives compiled to wasm
+  --no-threads           with --export-web: a page without threads (any host, any frame)
+  --temp DIR             with --export-web: keep the intermediate files in DIR
+  --verbose              with --export-web: each step, its time and its command
 ```
+
+Options go before the program: what follows `main.pg` is the program's own arguments.
 
 `columba` exits with code 1 if:
 - the script cannot be opened,
@@ -193,6 +199,26 @@ Build trees in `main.pg` or in an `onEvent` handler: their nodes exist at once, 
 
 An `onDelta` hook runs in a pass only when time has passed since its last run, so the passes between are short: when one is, `passMaxMs` is closer to a pass that ran it than `passMs` is.
 
+## Web
+
+`columba --export-web <out> path/to/main.pg` writes the program as a web page: the folder `<out>` with `index.html`, `columba.js`, `columba.wasm` and `columba.data`. Serve that folder as it is.
+
+- **Natives as wasm.** Each `native fun` the C++ writer handles, in `main.pg`, a hook file or a module, is compiled to wasm and linked with the runner. The others run as bytecode, and the export's last lines name each one and why.
+- **Bytecode, no source.** The export compiles every `.pg` of the program's folder, and the hook program of every function that can be a handler. The page holds that bytecode and the folder's other files: no `.pg` and no `.pgc` of the folder (the export makes its own), no `save/`. The page compiles nothing when it starts.
+- **Threads by default.** A threaded page needs a server that sends `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, and it cannot run inside another site's frame: put it on a page of its own (on the site, under `/demos/`). It says so, with an "Open in its own tab" link, when it is framed. For an article's `<iframe>`, export with `--no-threads`: that page runs on any static host and in any frame.
+- **Build the web trees first.** The export compiles and links with what `/em` (threads) and `/em-nothreads` built: run `make ColumbaWebRunner` in the one you need (`cmake .` first after a change of `CMakeLists.txt`). An export after an engine change is refused until it is built again. The trees are the cache settings `COLUMBA_WEB_TREE` and `COLUMBA_WEB_NOTHREADS_TREE` of the tree `columba` was built in.
+- **Saves.** Each exported program saves in `/save/<out's name>/` of the site's storage, apart from the other programs of the site. The threaded page keeps them in the browser's OPFS, the page without threads in IndexedDB. The engine saves when the page is hidden or closed. In IndexedDB, a save made while the page closes may be lost.
+- **Not on the web:** the `os` module (an import of it is refused at export), an import from outside the program's folder (refused), hot reload, and `args` (empty; `launchFolder` is `/program`).
+- **`?info`** at the end of the page's address prints what became of each native fun on the browser's console (`native fun 'shade': C++`).
+
+`samples/natives/` is the proving program, and `web/check.mjs` checks its two exports in headless Chrome (run it where `playwright-core` is installed):
+
+```
+columba --export-web /tmp/natives-web examples/Columba/samples/natives
+columba --export-web /tmp/natives-web-nt --no-threads examples/Columba/samples/natives
+node examples/Columba/web/check.mjs /tmp/natives-web /tmp/natives-web-nt
+```
+
 ## Projects
 
 A project is a folder the editor (`ColumbaEngineEditor`) makes and `columba` runs: `columba path/to/project`.
@@ -247,5 +273,11 @@ It starts with 2,000 boids. On the machine it was written on a step of the flock
 - the palette's buttons pick the tile;
 - the map is saved by the engine (the system's `sysData`) and comes back on the next run;
 - `E` writes it to `map.json` next to `main.pg`.
+
+`samples/natives/` shows `native fun`s, the sample of the Web section:
+- a grid of cells whose colour a hook file recomputes with `shade()`, a native fun of that file;
+- the cells breathe with `pulse()`, a native fun of `main.pg` called from a handler function;
+- `named()` stays interpreted (an import inside a function);
+- the passes are counted in `sysData`, saved from one run to the next.
 
 `samples/atlas/` is a frame picker for grid atlases, the engine's AtlasPicker tool written in PgScript: `columba examples/Columba/samples/atlas/main.pg sheet.png 16 16`. The sheet is shown as a grid of frames, and a click shows a frame's id (the `<id>` of `"atlas.<id>"`), its column and its row.

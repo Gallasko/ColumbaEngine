@@ -35,7 +35,8 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    pg::ColumbaApp app(options, mainPg, "/engine", project);
+    // Static: the browser runs the frames after main returns (exec returns at once), and they use the app
+    static pg::ColumbaApp app(options, mainPg, "/engine", project);
 
     return app.exec();
 }

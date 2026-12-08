@@ -71,6 +71,12 @@ namespace pg
         std::vector<std::string> linkCommand(const WebToolchain& toolchain, const std::vector<std::filesystem::path>& objects,
                                              const std::filesystem::path& shipped, const std::filesystem::path& output);
 
+        // "" when every library is there and every header is older than the oldest of them: each library was built
+        // from the headers the export's compile read. Otherwise the line telling to make ColumbaWebRunner in `tree`.
+        // The runner's archive may be older than its engine's (it is not remade when its objects did not change)
+        std::string staleEngineReason(const std::vector<std::string>& libraries, const std::vector<std::filesystem::path>& headers,
+                                      const std::string& tree);
+
         // 12 hex digits of aot::hashOf over the three files' bytes, in order: a new .wasm never meets an old .js
         std::string pageStamp(const std::filesystem::path& js, const std::filesystem::path& wasm, const std::filesystem::path& data);
 

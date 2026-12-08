@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -537,6 +538,46 @@ namespace pg
 
             // A title is text in the page, not markup
             EXPECT_NE(webexport::pageSource(page, "<b>&", "s", true).find("&lt;b&gt;&amp;"), std::string::npos);
+        }
+
+        // A web tree's libraries against the headers an export's compile read
+        TEST(StaleEngine, StaleEngineIgnoresARunnerOlderThanItsEngine)
+        {
+            Scratch scratch;
+            const auto runner = scratch.out() / "libColumbaWebRunner.a", engine = scratch.out() / "libColumbaEngine.a";
+            const auto header = scratch.out() / "entitysystem.h";
+
+            for (const auto& path : {runner, engine, header})
+                std::ofstream(path) << "x";
+
+            // The engine re-archived after the runner, whose objects did not change: current
+            const auto base = fs::file_time_type::clock::now() - std::chrono::hours(10);
+            fs::last_write_time(header, base);
+            fs::last_write_time(runner, base + std::chrono::hours(1));
+            fs::last_write_time(engine, base + std::chrono::hours(2));
+
+            EXPECT_EQ(webexport::staleEngineReason({runner.string(), engine.string()}, {header}, "/x/em"), "");
+        }
+
+        TEST(StaleEngine, StaleEngineSeesANewerHeader)
+        {
+            Scratch scratch;
+            const auto runner = scratch.out() / "libColumbaWebRunner.a", engine = scratch.out() / "libColumbaEngine.a";
+            const auto header = scratch.out() / "entitysystem.h";
+
+            for (const auto& path : {runner, engine, header})
+                std::ofstream(path) << "x";
+
+            // Edited after the runner was built, even if the engine was built since
+            const auto base = fs::file_time_type::clock::now() - std::chrono::hours(10);
+            fs::last_write_time(runner, base);
+            fs::last_write_time(header, base + std::chrono::hours(1));
+            fs::last_write_time(engine, base + std::chrono::hours(2));
+
+            const std::string stale = "the engine changed since ColumbaWebRunner was built: run make ColumbaWebRunner in /x/em";
+
+            EXPECT_EQ(webexport::staleEngineReason({runner.string(), engine.string()}, {header}, "/x/em"), stale);
+            EXPECT_EQ(webexport::staleEngineReason({runner.string(), (scratch.out() / "gone.a").string()}, {}, "/x/em"), stale);
         }
 
         TEST(PageStamp, PageStampChangesWithAFile)
