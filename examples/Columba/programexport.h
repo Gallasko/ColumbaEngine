@@ -22,6 +22,22 @@ namespace pg
      */
     namespace programexport
     {
+        // columba --export-web makes a page, columba --export a desktop folder: the same exporter
+        enum class Target { Web, Desktop };
+
+        // What differs between the targets, the rest is shared
+        struct TargetFacts
+        {
+            const char* record;       // the toolchain record in <tree>/export
+            const char* stamp;        // touched when its runner is built, in <tree>/export
+            const char* runner;       // the target that builds them
+            const char* marker;       // in an export of it
+            const char* tempMarker;   // in a --temp folder of it
+            bool allowsOs;            // a program of it may import os
+        };
+
+        TargetFacts factsOf(Target target);
+
         // Every .pg under folder, recursively, relative to it and sorted; none under folder/save, `out` or `temp`
         // (either may be empty)
         std::vector<std::filesystem::path> programScripts(const std::filesystem::path& folder, const std::filesystem::path& out,
@@ -50,11 +66,11 @@ namespace pg
             std::string error;
         };
 
-        // Each script of the stage compiled as a hook is (the runner's modules, a `sys` module, no `os`), with the
-        // stage as the current folder, and the hook program of each function of it that can be a handler. Writes
-        // natives.sz (every typed native) into dir, nothing into the stage
+        // Each script of the stage compiled as a hook is (the runner's modules, a `sys` module, `os` only when
+        // allowsOs), with the stage as the current folder, and the hook program of each function of it that can be
+        // a handler. Writes natives.sz (every typed native) into dir, nothing into the stage
         CompiledProgram compileScripts(const std::filesystem::path& stage, const std::vector<std::filesystem::path>& scripts,
-                                       VmOptimizationLevel level, const std::filesystem::path& dir);
+                                       VmOptimizationLevel level, const std::filesystem::path& dir, bool allowsOs = false);
 
         // <dir>/program, what the page packs at /program: the folder's files but its .pg, .pgc, save/, `out` and `temp`,
         // then the compiled files and handler programs at their paths. "" or what failed
@@ -77,12 +93,12 @@ namespace pg
         // A folder as given, absolute and normal, without a trailing slash: "page/" and "." name a folder of their own
         std::filesystem::path folderPath(const std::string& given);
 
-        // "" when every library and the tree's stamp (written when `make ColumbaWebRunner` ends) are there, and every
-        // header the export's compile read is older than the stamp and than `columba` (the compiler of the bytecode).
-        // Otherwise the line telling what to build: ColumbaWebRunner in `tree`, or Columba
+        // "" when every library and the tree's stamp (written when `make <runner>` ends) are there, and every header
+        // the export's compile read is older than the stamp and than `columba` (the compiler of the bytecode).
+        // Otherwise the line telling what to build: `runner` in `tree`, or Columba
         std::string staleEngineReason(const std::vector<std::string>& libraries, const std::filesystem::path& stamp,
                                       const std::vector<std::filesystem::path>& headers, const std::string& tree,
-                                      const std::filesystem::path& columba);
+                                      const std::filesystem::path& columba, const std::string& runner = "ColumbaWebRunner");
 
         // 12 hex digits of aot::hashOf over the three files' bytes, in order: a new .wasm never meets an old .js
         std::string pageStamp(const std::filesystem::path& js, const std::filesystem::path& wasm, const std::filesystem::path& data);
@@ -95,5 +111,8 @@ namespace pg
 
         // The same with the two web trees given
         int run(const RunnerOptions& options, const std::string& threadsTree, const std::string& noThreadsTree);
+
+        // columba --export: the desktop folder, with the toolchain of `tree` (this columba's own build tree)
+        int runDesktop(const RunnerOptions& options, const std::string& tree);
     }
 }

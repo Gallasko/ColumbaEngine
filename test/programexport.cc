@@ -753,5 +753,109 @@ namespace pg
 
             EXPECT_EQ(lower.find("chronicle"), std::string::npos);
         }
+
+        // Two targets: what differs between a web page and a desktop folder
+
+        TEST(Targets, TargetFactsOfEachTarget)
+        {
+            const auto web = programexport::factsOf(programexport::Target::Web);
+            const auto desktop = programexport::factsOf(programexport::Target::Desktop);
+
+            EXPECT_STREQ(web.record, "columba_web_toolchain.sz");
+            EXPECT_STREQ(web.stamp, "columba_web_built.stamp");
+            EXPECT_STREQ(web.runner, "ColumbaWebRunner");
+            EXPECT_STREQ(web.marker, ".columba_web");
+            EXPECT_STREQ(web.tempMarker, ".columba_web_temp");
+            EXPECT_FALSE(web.allowsOs);
+
+            EXPECT_STREQ(desktop.record, "columba_desktop_toolchain.sz");
+            EXPECT_STREQ(desktop.stamp, "columba_desktop_built.stamp");
+            EXPECT_STREQ(desktop.runner, "ColumbaDesktopRunner");
+            EXPECT_STREQ(desktop.marker, ".columba_export");
+            EXPECT_STREQ(desktop.tempMarker, ".columba_export_temp");
+            EXPECT_TRUE(desktop.allowsOs);
+        }
+
+        TEST(CompileScripts, CompileScriptsAllowsOsForTheDesktop)
+        {
+            MockLogger logger;
+            Scratch scratch;
+
+            scratch.write("main.pg", "import \"os\"\nvar x = 1\n");
+
+            const auto scripts = programexport::programScripts(scratch.program(), {}, {});
+            ASSERT_EQ(programexport::stageSources(scratch.program(), scripts, scratch.out() / "stage"), "");
+
+            EXPECT_EQ(programexport::compileScripts(scratch.out() / "stage", scripts, VmOptimizationLevel::O3, scratch.out(), false).error,
+                      "main.pg: imports os, which a web page does not have");
+            EXPECT_EQ(programexport::compileScripts(scratch.out() / "stage", scripts, VmOptimizationLevel::O3, scratch.out(), true).error, "");
+        }
+
+        TEST(ProgramScripts, ProgramScriptsSkipsADesktopExport)
+        {
+            Scratch scratch;
+
+            for (const char* name : {"main.pg", "build/.columba_export", "build/x.pg", "old/.columba_export_temp", "old/y.pg"})
+                scratch.write(name, "var x = 1\n");
+
+            EXPECT_EQ(programexport::programScripts(scratch.program(), {}, {}), (std::vector<fs::path>{"main.pg"}));
+        }
+
+        TEST(StaleEngine, StaleEngineNamesItsRunner)
+        {
+            StaleTree tree;
+
+            tree.at(tree.runner, 0);
+            tree.at(tree.engine, 0);
+            tree.at(tree.stamp, 1);
+            tree.at(tree.header, 2);
+            tree.at(tree.columba, 3);
+
+            EXPECT_EQ(programexport::staleEngineReason({tree.runner.string(), tree.engine.string()}, tree.stamp, {tree.header}, "/release",
+                                                       tree.columba, "ColumbaDesktopRunner"),
+                      "the engine changed since ColumbaDesktopRunner was built: run make ColumbaDesktopRunner in /release");
+        }
+
+        TEST(Run, RunRefusesTheOtherTargetsFolder)
+        {
+            MockLogger logger;
+            Scratch scratch;
+
+            scratch.write("main.pg", "var x = 1\n");
+
+            // A web export given to --export
+            const auto page = scratch.dir / "page";
+            fs::create_directories(page);
+            std::ofstream(page / ".columba_web") << "";
+            std::ofstream(page / "index.html") << "a page";
+
+            RunnerOptions desktop;
+            desktop.script = (scratch.program() / "main.pg").string();
+            desktop.exportDesktop = page.string();
+
+            testing::internal::CaptureStdout();
+            EXPECT_EQ(programexport::runDesktop(desktop, (scratch.dir / "release").string()), 1);
+            auto text = testing::internal::GetCapturedStdout();
+
+            EXPECT_NE(text.find("--export " + page.string() + " has other files in it"), std::string::npos) << text;
+            EXPECT_EQ(filesUnder(page), (std::vector<std::string>{".columba_web", "index.html"}));
+
+            // A desktop export given to --export-web
+            const auto folder = scratch.dir / "game";
+            fs::create_directories(folder);
+            std::ofstream(folder / ".columba_export") << "";
+            std::ofstream(folder / "x") << "a program";
+
+            RunnerOptions web;
+            web.script = (scratch.program() / "main.pg").string();
+            web.exportWeb = folder.string();
+
+            testing::internal::CaptureStdout();
+            EXPECT_EQ(programexport::run(web, (scratch.dir / "em").string(), (scratch.dir / "em-nothreads").string()), 1);
+            text = testing::internal::GetCapturedStdout();
+
+            EXPECT_NE(text.find("--export-web " + folder.string() + " has other files in it"), std::string::npos) << text;
+            EXPECT_EQ(filesUnder(folder), (std::vector<std::string>{".columba_export", "x"}));
+        }
     }
 }

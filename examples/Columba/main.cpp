@@ -27,8 +27,8 @@ int main(int argc, char *argv[])
         return 2;
     }
 
-    // --export-web: the program written as a web page, no window opened
-    if (not options.exportWeb.empty())
+    // --export or --export-web: the program written as a desktop folder or a web page, no window opened
+    if (not options.exportWeb.empty() or not options.exportDesktop.empty())
         return pg::programexport::run(options);
 
     std::error_code fsError;

@@ -19,6 +19,7 @@
 #include "ECS/entitysystem.h"
 #include "ECS/functionhook.h"
 #include "ECS/sysmodule.h"
+#include "Helpers/osmodule.h"
 #include "Export/exportcore.h"
 #include "Init/scriptmodules.h"
 #include "Interpreter/lexer.h"
@@ -70,6 +71,7 @@ namespace pg
 
                 return path == folder / "save" or isWithin(path, out) or isWithin(path, temp) or (not name.empty() and name[0] == '.')
                     or fs::exists(path / ".columba_web", error) or fs::exists(path / ".columba_web_temp", error)
+                    or fs::exists(path / ".columba_export", error) or fs::exists(path / ".columba_export_temp", error)
                     or endsWith(".pg_export_tmp") or endsWith(".pg_export_old");
             }
 
@@ -210,7 +212,8 @@ namespace pg
             return "";
         }
 
-        CompiledProgram compileScripts(const fs::path& stage, const std::vector<fs::path>& scripts, VmOptimizationLevel level, const fs::path& dir)
+        CompiledProgram compileScripts(const fs::path& stage, const std::vector<fs::path>& scripts, VmOptimizationLevel level, const fs::path& dir,
+                                       bool allowsOs)
         {
             CompiledProgram program;
 
@@ -238,6 +241,10 @@ namespace pg
                 auto vm = std::make_unique<VM>();
                 ecs.setupVm(*vm);
                 vm->addNativeModule("sys", SystemModule{nullptr});
+
+                // A desktop program may run commands as the desktop runner's can; a page cannot
+                if (allowsOs)
+                    vm->addNativeModule("os", OsModule{});
                 vm->currentFileName = file;
 
                 std::vector<FunctionHookRef> candidates;
@@ -431,9 +438,9 @@ namespace pg
         }
 
         std::string staleEngineReason(const std::vector<std::string>& libraries, const fs::path& stamp, const std::vector<fs::path>& headers,
-                                      const std::string& tree, const fs::path& columba)
+                                      const std::string& tree, const fs::path& columba, const std::string& runner)
         {
-            const std::string stale = "the engine changed since ColumbaWebRunner was built: run make ColumbaWebRunner in " + tree;
+            const std::string stale = "the engine changed since " + runner + " was built: run make " + runner + " in " + tree;
 
             std::error_code error;
 
@@ -509,8 +516,8 @@ namespace pg
             const std::vector<std::string> tempFiles = {"stage", "program", "page", "natives.sz", "natives.cpp", "natives.o", "natives.d",
                                                         "program.cpp", "program.o", "program.d", "columba.js", "columba.wasm", "columba.data",
                                                         "compile-systems.sz"};
-            const char* const outMarker = ".columba_web";
-            const char* const tempMarker = ".columba_web_temp";
+            const char* const outMarker = factsOf(Target::Web).marker;
+            const char* const tempMarker = factsOf(Target::Web).tempMarker;
 
             void printOutcomes(const std::vector<NativeOutcome>& outcomes)
             {
@@ -522,15 +529,49 @@ namespace pg
             }
         }
 
+        TargetFacts factsOf(Target target)
+        {
+            if (target == Target::Web)
+                return {"columba_web_toolchain.sz", "columba_web_built.stamp", "ColumbaWebRunner", ".columba_web", ".columba_web_temp", false};
+
+            return {"columba_desktop_toolchain.sz", "columba_desktop_built.stamp", "ColumbaDesktopRunner", ".columba_export", ".columba_export_temp", true};
+        }
+
         int run(const RunnerOptions& options)
         {
 #ifdef COLUMBA_WEB_EXPORT
+            if (not options.exportDesktop.empty())
+                return runDesktop(options, COLUMBA_DESKTOP_TREE);
+
             return run(options, COLUMBA_WEB_TREE, COLUMBA_WEB_NOTHREADS_TREE);
 #else
             (void)options;
-            std::cout << "Export failed: this columba was built without --export-web (a cross-compiled tree)" << std::endl;
+            std::cout << "Export failed: this columba was built without its exports (a cross-compiled tree)" << std::endl;
             return 1;
 #endif
+        }
+
+        int runDesktop(const RunnerOptions& options, const std::string& tree)
+        {
+            const auto facts = factsOf(Target::Desktop);
+
+            auto refuse = [](const std::string& why) {
+                std::cout << "Export failed: " << why << std::endl;
+                return 1;
+            };
+
+            std::string mainPg, projectPath, error;
+
+            if (not resolveProgram(options.script, mainPg, projectPath, error))
+                return refuse(error);
+
+            const fs::path out = folderPath(options.exportDesktop);
+
+            if (const auto refusal = exporter::reusableDirRefusal(out, facts.marker, "--export"); not refusal.empty())
+                return refuse(refusal);
+
+            (void)tree;
+            return refuse("--export is not built yet");
         }
 
         int run(const RunnerOptions& options, const std::string& threadsTree, const std::string& noThreadsTree)

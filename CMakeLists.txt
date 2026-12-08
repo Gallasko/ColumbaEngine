@@ -1969,6 +1969,7 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
                 COLUMBA_WEB_EXPORT
                 COLUMBA_WEB_TREE="${COLUMBA_WEB_TREE}"
                 COLUMBA_WEB_NOTHREADS_TREE="${COLUMBA_WEB_NOTHREADS_TREE}"
+                COLUMBA_DESKTOP_TREE="${CMAKE_BINARY_DIR}"
                 COLUMBA_BOOTSTRAP="$<TARGET_FILE:PgCompilerBootstrap>"
                 COLUMBA_GEN_NATIVES="${CMAKE_SOURCE_DIR}/tools/gen_natives.pg"
                 PG_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
