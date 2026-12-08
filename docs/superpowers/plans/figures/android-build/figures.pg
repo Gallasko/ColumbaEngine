@@ -1,0 +1,193 @@
+// The figures of /docs/superpowers/plans/2026-12-08-android-build.md,
+// drawn with the Writer's flow diagrams. Run from the repo root:
+//   release/PgCompilerBootstrap docs/superpowers/plans/figures/android-build/figures.pg
+
+import "string"
+import "algorithm"
+import "file"
+import "../../../../../tools/writer/lib/util"
+import "../../../../../tools/writer/lib/svg"
+import "../../../../../tools/writer/lib/charts"
+import "../../../../../tools/writer/lib/flow"
+import "../../../../../tools/writer/lib/figurefix"
+
+var HERE = "docs/superpowers/plans/figures/android-build/"
+
+// The SVG with the Writer's figure styles inside, so it reads the same outside the site
+fun standalone(svg)
+{
+    var cut = indexOf(svg, "\n")
+    return substring(svg, 0, cut) + "\n<style>" + FIGURE_CSS + "</style>" + substring(svg, cut, len(svg))
+}
+
+fun draw(name, d)
+{
+    var problem = checkFlow(d)
+    if (problem != none)
+    {
+        print(name + ": " + problem)
+        return none
+    }
+    writeFile(HERE + name + ".svg", standalone(drawFlow(d)))
+    print("wrote " + HERE + name + ".svg")
+}
+
+// Task 1: who resolves a path
+draw("backend", {
+    direction: "down",
+    title: "A path: absolute goes to the OS, relative goes to the backend",
+    nodes: [
+        {id: "path", label: "a path", note: "any string a game or the engine hands to the file layer"},
+        {id: "abs", label: "absolute?", note: "isAbsolutePath: a leading /, or a drive letter"},
+        {id: "os", label: "the OS", note: "straight to the filesystem, whatever the backend is"},
+        {id: "fb", label: "fileBackend()", note: "resolves a relative path; one is installed per process"},
+        {id: "desktop", label: "DesktopFileBackend", note: "plain: the path is used as it is, as today"},
+        {id: "overlay", label: "OverlayFileBackend", note: "Android: the current folder first, then the app bundle"}
+    ],
+    edges: [
+        {"from": "path", to: "abs"},
+        {"from": "abs", to: "os", label: "yes"},
+        {"from": "abs", to: "fb", label: "no"},
+        {"from": "fb", to: "desktop"},
+        {"from": "fb", to: "overlay"}
+    ]
+})
+
+// Task 2: the overlay's read and write
+draw("overlay", {
+    direction: "down",
+    title: "The overlay: reads fall through to the bundle, writes stay in the current folder",
+    nodes: [
+        {id: "rel", label: "a relative path", note: "read, exists, isFolder or list"},
+        {id: "norm", label: "normalize", note: "drop ./, collapse //, resolve .., turn \\ into /"},
+        {id: "cwd", label: "the current folder", note: "tried first: the player's saves and anything copied out"},
+        {id: "index", label: "pg-assets.index", note: "second: is the path in the list of bundled files?"},
+        {id: "reader", label: "the bundle reader", note: "last: on Android SDL_RWFromFile, in tests a temp folder"},
+        {id: "wr", label: "write, makeFolder, remove", note: "a relative path, normalized the same way"},
+        {id: "mk", label: "make the parent folders", note: "write and copy create them, then write in the current folder only"}
+    ],
+    edges: [
+        {"from": "rel", to: "norm"},
+        {"from": "norm", to: "cwd"},
+        {"from": "cwd", to: "index"},
+        {"from": "index", to: "reader"},
+        {"from": "wr", to: "mk"}
+    ]
+})
+
+// Task 3: bytes in, who frees them
+draw("loaders", {
+    direction: "right",
+    title: "Three loaders, one source of bytes, three owners",
+    nodes: [
+        {id: "read", label: "readBytes(path)", note: "through the backend: the same call on desktop, web and Android"},
+        {id: "stbi", label: "stbi_load_from_memory", note: "decodes the image, then the bytes are dropped"},
+        {id: "atlas", label: "the atlas", note: "owns the pixels; the file's bytes are not kept"},
+        {id: "ft", label: "FT_New_Memory_Face", note: "FreeType keeps reading the bytes, so they must outlive the face"},
+        {id: "font", label: "the font", note: "owns the bytes for as long as the face lives"},
+        {id: "mix", label: "SDL_mixer from memory", note: "music streams from its bytes; a sound effect is decoded whole"},
+        {id: "music", label: "the music slot", note: "owns the bytes while the track is loaded"},
+        {id: "chunk", label: "a sound chunk", note: "decoded at once, the bytes are freed right after"}
+    ],
+    edges: [
+        {"from": "read", to: "stbi"},
+        {"from": "read", to: "ft"},
+        {"from": "read", to: "mix"},
+        {"from": "stbi", to: "atlas"},
+        {"from": "ft", to: "font"},
+        {"from": "mix", to: "music"},
+        {"from": "mix", to: "chunk"}
+    ]
+})
+
+// Task 5: what the platform can do, and what Chronicle shows for it
+draw("abilities", {
+    direction: "right",
+    title: "Four abilities by platform, and the Chronicle feature each one gates",
+    nodes: [
+        {id: "dialogs", label: "nativeFileDialogs", note: "desktop yes, web no, Android no"},
+        {id: "transfer", label: "browserTransfer", note: "desktop no, web yes, Android no"},
+        {id: "requests", label: "webRequests", note: "desktop no, web yes, Android no"},
+        {id: "openable", label: "playerOpenableFiles", note: "desktop yes, web no, Android no"},
+        {id: "exportload", label: "Export and Load", note: "shown with dialogs or browser transfer; hidden on Android"},
+        {id: "bug", label: "the bug-report button", note: "shown with web requests or openable files; hidden on Android"},
+        {id: "analytics", label: "analytics", note: "sent with web requests only; off on Android"}
+    ],
+    edges: [
+        {"from": "dialogs", to: "exportload"},
+        {"from": "transfer", to: "exportload"},
+        {"from": "requests", to: "bug"},
+        {"from": "openable", to: "bug"},
+        {"from": "requests", to: "analytics"}
+    ]
+})
+
+// Task 7: how the app starts
+draw("startup", {
+    direction: "down",
+    title: "Android start: files first, then the window, then the lifecycle watch",
+    nodes: [
+        {id: "main", label: "SDL_main", note: "SDL's Java activity loads libmain.so and calls it"},
+        {id: "files", label: "installAndroidFiles()", note: "chdir to internal storage, read pg-assets.index, install the overlay"},
+        {id: "root", label: "engine root \"\"", note: "setEngineRoot after the files; paths stay relative to the bundle"},
+        {id: "gl", label: "ES 3.0 context", note: "full screen window at the display's size; the config's size is ignored"},
+        {id: "dpi", label: "displayPixelRatio", note: "ddpi / 160, clamped to 1..3, 1 when SDL cannot say"},
+        {id: "watch", label: "SDL_AddEventWatch", note: "handled before the event returns, as SDL requires"},
+        {id: "bg", label: "will enter background", note: "forceSaveNow, then pause the ECS"},
+        {id: "fg", label: "did enter foreground", note: "make the context current: resume, or log and quit if it was lost"}
+    ],
+    edges: [
+        {"from": "main", to: "files"},
+        {"from": "files", to: "root"},
+        {"from": "root", to: "gl"},
+        {"from": "gl", to: "dpi"},
+        {"from": "dpi", to: "watch"},
+        {"from": "watch", to: "bg"},
+        {"from": "watch", to: "fg"}
+    ]
+})
+
+// Task 9: the packing
+draw("pack", {
+    direction: "down",
+    title: "<Game>Apk: from a template and the built libraries to a signed package",
+    nodes: [
+        {id: "tpl", label: "templates/android", note: "the engine's own Gradle project, SDL's Java copied in at pack time"},
+        {id: "fill", label: "manifest and Gradle filled, project assembled", note: "package, label, orientation, version from the options; libmain.so and assets laid in"},
+        {id: "so", label: "libmain.so per ABI", note: "arm64-v8a and x86_64, SDL and freetype linked in, STL static"},
+        {id: "assets", label: "assets and the index", note: "every packed file, plus pg-assets.index listing them"},
+        {id: "gradle", label: "Gradle", note: "assembleRelease and bundleRelease; signing keys read from the environment"},
+        {id: "apk", label: ".apk", note: "to install on a device or the emulator"},
+        {id: "aab", label: ".aab", note: "the bundle a store takes"}
+    ],
+    edges: [
+        {"from": "tpl", to: "fill"},
+        {"from": "fill", to: "gradle"},
+        {"from": "so", to: "fill"},
+        {"from": "assets", to: "fill"},
+        {"from": "gradle", to: "apk"},
+        {"from": "gradle", to: "aab"}
+    ]
+})
+
+// Task 10: what the host tree makes for the Android one
+draw("host-pass", {
+    direction: "down",
+    title: "PG_HOST_TREE: the host builds the tools, the Android tree takes what they make",
+    nodes: [
+        {id: "tree", label: "PG_HOST_TREE", note: "a native tree such as /release, set on the cross tree's cache"},
+        {id: "build", label: "cmake --build", note: "target pg_host_tools: RegenerateComponents and the game's HOST_TOOLS"},
+        {id: "comp", label: "generated components", note: "PREGENERATED_COMPONENTS_DIR defaults to the host tree's generated/Components"},
+        {id: "rules", label: "compiled rules", note: "ChronicleRules from the host tree compiles them; same output as the web build"},
+        {id: "droid", label: "the Android tree", note: "ColumbaEngine and every <Game>Apk depend on pg_host_tools"},
+        {id: "packed", label: "packed in the APK", note: "the rules go in the assets as examples/Chronicle/rules"}
+    ],
+    edges: [
+        {"from": "tree", to: "build"},
+        {"from": "build", to: "comp"},
+        {"from": "build", to: "rules"},
+        {"from": "comp", to: "droid"},
+        {"from": "rules", to: "droid"},
+        {"from": "droid", to: "packed"}
+    ]
+})

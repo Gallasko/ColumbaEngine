@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 675.9 314" role="img" class="fig" style="max-width: 675.9px">
+<style>:root{--bg-primary:#fff;--bg-card:#fff;--text-primary:#1a1a1a;--text-secondary:#6c757d;--text-muted:#adb5bd;--border:#e9ecef;--accent:#6366f1;--fig-1:#6366f1;--fig-2:#10b981;--fig-3:#f59e0b;--fig-4:#ef4444}body{font-family:sans-serif}svg.fig{display:block;width:100%;height:auto}.fig text{fill:var(--text-primary);font-size:13px}.fig .fig-label,.fig .fig-legend,.fig .fig-value,.fig .fig-note,.fig .fig-edge-label{fill:var(--text-secondary);font-size:11px}.fig .fig-heading{font-weight:600}.fig .fig-grid{stroke:var(--border)}.fig .fig-axis{stroke:var(--text-muted)}.fig .s1{fill:var(--fig-1)}.fig .s2{fill:var(--fig-2)}.fig .s3{fill:var(--fig-3)}.fig .s4{fill:var(--fig-4)}.fig .fig-line{fill:none;stroke-width:2}.fig .fig-line.s1{stroke:var(--fig-1)}.fig .fig-line.s2{stroke:var(--fig-2)}.fig .fig-line.s3{stroke:var(--fig-3)}.fig .fig-line.s4{stroke:var(--fig-4)}.fig .fig-node{fill:var(--bg-card);stroke:var(--accent);stroke-width:1.5}.fig .fig-edge{fill:none;stroke:var(--text-secondary);stroke-width:1.5}.fig .fig-arrowhead{fill:var(--text-secondary)}.fig .fig-edge-label-bg{fill:var(--bg-primary)}.fig .fig-ink{fill:var(--text-primary)}.fig .fig-ink-line{stroke:var(--text-primary)}.fig .fig-muted{fill:var(--text-secondary)}.fig .fig-accent{fill:var(--accent)}.fig .fig-paper{fill:var(--bg-primary)}.fig .fig-paper-line{stroke:var(--bg-primary)}</style>
+<title>Four abilities by platform, and the Chronicle feature each one gates</title>
+<text x="8" y="18" class="fig-heading" text-anchor="start">Four abilities by platform, and the Chronicle feature each one gates</text>
+<defs><marker id="fig-arrow-263031" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fig-arrowhead"/></marker></defs>
+<path d="M223 62 C256.9 62 256.9 96 290.8 96" class="fig-edge" marker-end="url(#fig-arrow-263031)"/>
+<path d="M223 130 C256.9 130 256.9 96 290.8 96" class="fig-edge" marker-end="url(#fig-arrow-263031)"/>
+<path d="M223 198 C253 198 253 164 283 164" class="fig-edge" marker-end="url(#fig-arrow-263031)"/>
+<path d="M223 266 C253 266 253 164 283 164" class="fig-edge" marker-end="url(#fig-arrow-263031)"/>
+<path d="M223 198 C277.4 198 277.4 232 331.8 232" class="fig-edge" marker-end="url(#fig-arrow-263031)"/>
+<rect x="14" y="38" width="209" height="48" rx="6" class="fig-node"/>
+<text x="118.5" y="60" class="fig-node-text" text-anchor="middle">nativeFileDialogs</text>
+<text x="118.5" y="74" class="fig-note" text-anchor="middle">desktop yes, web no, Android no</text>
+<rect x="14" y="106" width="209" height="48" rx="6" class="fig-node"/>
+<text x="118.5" y="128" class="fig-node-text" text-anchor="middle">browserTransfer</text>
+<text x="118.5" y="142" class="fig-note" text-anchor="middle">desktop no, web yes, Android no</text>
+<rect x="14" y="174" width="209" height="48" rx="6" class="fig-node"/>
+<text x="118.5" y="196" class="fig-node-text" text-anchor="middle">webRequests</text>
+<text x="118.5" y="210" class="fig-note" text-anchor="middle">desktop no, web yes, Android no</text>
+<rect x="14" y="242" width="209" height="48" rx="6" class="fig-node"/>
+<text x="118.5" y="264" class="fig-node-text" text-anchor="middle">playerOpenableFiles</text>
+<text x="118.5" y="278" class="fig-note" text-anchor="middle">desktop yes, web no, Android no</text>
+<rect x="290.8" y="72" width="363.2" height="48" rx="6" class="fig-node"/>
+<text x="472.5" y="94" class="fig-node-text" text-anchor="middle">Export and Load</text>
+<text x="472.5" y="108" class="fig-note" text-anchor="middle">shown with dialogs or browser transfer; hidden on Android</text>
+<rect x="283" y="140" width="378.9" height="48" rx="6" class="fig-node"/>
+<text x="472.5" y="162" class="fig-node-text" text-anchor="middle">the bug-report button</text>
+<text x="472.5" y="176" class="fig-note" text-anchor="middle">shown with web requests or openable files; hidden on Android</text>
+<rect x="331.8" y="208" width="281.4" height="48" rx="6" class="fig-node"/>
+<text x="472.5" y="230" class="fig-node-text" text-anchor="middle">analytics</text>
+<text x="472.5" y="244" class="fig-note" text-anchor="middle">sent with web requests only; off on Android</text>
+</svg>
