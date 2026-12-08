@@ -41,10 +41,10 @@ sdkmanager --licenses
 
 ```bash
 sdkmanager --list | grep -E '"?ndk;|platforms;android-3|build-tools;3'
-sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
 ```
 
-`ndk;27.2.12479018` (r27c) is the version I would take; confirm it, or a later 27.x, is in
+`ndk;27.2.12479018` (r27c) is the recommended version; confirm it, or a later 27.x, is in
 `sdkmanager --list` before installing. SDL 2.28 compiles the NDK's
 `sources/android/cpufeatures/cpu-features.c`, which r27 still ships: a newer NDK that dropped it
 fails at configure, inside SDL.
@@ -67,23 +67,18 @@ java -version          # 17
 **An emulator** (optional, for `/android-x86_64`):
 
 ```bash
-sdkmanager "emulator" "system-images;android-35;google_apis;x86_64"
-avdmanager create avd -n columba35 -k "system-images;android-35;google_apis;x86_64"
-$ANDROID_HOME/emulator/emulator -avd columba35
+sdkmanager "emulator" "system-images;android-36;google_apis;x86_64"
+avdmanager create avd -n columba36 -k "system-images;android-36;google_apis;x86_64"
+$ANDROID_HOME/emulator/emulator -avd columba36
 ```
 
 ### Which API level to target
 
-`targetSdk` and `compileSdk` are **35**. That is Google Play's floor as this was written: new
-apps and app updates must target Android 15 (API 35) since 31 August 2025. The number comes from
-the build plan (`/docs/superpowers/plans/2026-12-08-android-build.md`, Task 8); nothing in the repo
-or in SDL 2.28's docs gives a newer one (SDL's own `android-project` targets 34).
-
-Play raises the floor every year, around August, to the Android version released the year
-before: by now it is probably **API 36**. Check
-<https://developer.android.com/google/play/requirements/target-sdk> before a store upload, and if
-it moved, install `"platforms;android-36" "build-tools;36.0.0"` and raise the number in the
-APK template. A sideloaded APK (`adb install`) is not held to it.
+`targetSdk` and `compileSdk` are **36**, Google Play's floor: "Starting August 31 2026: New apps
+and app updates must target Android 16 (API level 36) or higher" (Wear OS and Automotive OS apps
+stay at 35), from <https://developer.android.com/google/play/requirements/target-sdk>. Play raises
+it every year; check that page before a store upload. A sideloaded APK (`adb install`) is not held
+to it.
 
 ## 2. Configure
 
@@ -113,7 +108,7 @@ What an Android tree leaves out:
   `PgCompiler`, `ChronicleRules`, `ChronicleSolver`, `test_compiler`, `test_aot` and
   `aot_natives_bench` are not defined there (as in `/em`). The engine's components come from the
   committed seed (`src/Engine/Components/generated`), or from a native tree's with
-  `-DPREGENERATED_COMPONENTS_DIR=/home/corse/Documents/PgEngine/release/generated/Components`.
+  `-DPREGENERATED_COMPONENTS_DIR=<native-tree>/generated/Components`.
 - **No editor, no GLEW, no desktop OpenGL.** It links OpenGL ES 3 (`GLESv3`, `EGL`), `android`
   and `log`.
 - **Nothing but the engine in the default build.** Every other target (examples, tests, the

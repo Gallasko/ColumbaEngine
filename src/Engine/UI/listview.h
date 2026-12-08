@@ -20,7 +20,6 @@
 #else
     #ifdef __linux__
     #include <SDL2/SDL.h>
-    #include <SDL2/SDL_opengl.h>
     #elif _WIN32
     #include <SDL.h>
     #include <SDL_opengl.h>

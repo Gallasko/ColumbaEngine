@@ -126,6 +126,11 @@ endif()
 # a shared library, libmain.so, holding the engine and SDL, SDL_mixer, SDL_net and freetype, so every
 # library is compiled position independent. No editor: it is a desktop tool
 if(ANDROID)
+    # Unset is the NDK's default, c++_static
+    if(ANDROID_STL AND NOT ANDROID_STL STREQUAL "c++_static")
+        message(FATAL_ERROR "Android: configure with -DANDROID_STL=c++_static (libmain.so carries its C++ library), not '${ANDROID_STL}'")
+    endif()
+
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
     set(BUILD_EDITOR OFF)
     message(STATUS "Android build (${ANDROID_ABI}, ${ANDROID_PLATFORM}, ${ANDROID_STL}): no editor")
