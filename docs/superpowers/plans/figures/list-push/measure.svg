@@ -14,7 +14,10 @@
 <line x1="22.2" y1="50" x2="628" y2="50" class="fig-grid"/>
 <text x="16.2" y="54" class="fig-label" text-anchor="end">4</text>
 <line x1="22.2" y1="330" x2="628" y2="330" class="fig-axis"/>
-<text x="325.1" y="348" class="fig-label" text-anchor="middle">before (2026-12-08)</text>
-<rect x="113" y="88.5" width="424.1" height="241.5" class="fig-bar s1"/>
-<text x="325.1" y="83.5" class="fig-value" text-anchor="middle">3.45</text>
+<text x="173.6" y="348" class="fig-label" text-anchor="middle">before (2026-12-08)</text>
+<rect x="67.6" y="88.5" width="212" height="241.5" class="fig-bar s1"/>
+<text x="173.6" y="83.5" class="fig-value" text-anchor="middle">3.45</text>
+<text x="476.5" y="348" class="fig-label" text-anchor="middle">after (2026-12-08)</text>
+<rect x="370.5" y="155.7" width="212" height="174.3" class="fig-bar s1"/>
+<text x="476.5" y="150.7" class="fig-value" text-anchor="middle">2.49</text>
 </svg>

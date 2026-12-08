@@ -74,3 +74,14 @@ P1 is the only one that drops the call frame and the global read for every value
   local captured by a closure; a value that reassigns the local; `push` as an expression; O0 and O2
   giving the same output.
 - Measured: `perf stat -e instructions` on day 4 part 1, before and after.
+
+## Results
+
+Measured on 2026-12-08 with the current build (Task 1 and Task 2 together; Task 1 alone was not measured).
+
+- benchmark/list_push/permutations.pg still prints 100800.
+- Instructions, three runs: 2.4866 G, 2.4864 G, 2.4863 G. The median is 2.486 G, against 3.45 G before: about -27.9 percent.
+- Wall time: 0.24 s before, 0.18 s after.
+- The profile (-p) shows the new opcodes on the push lines: FUSED_ListPush(L) at lines 233 and 243 (2116800 and 705600 runs), OP_List_Push at lines 16 and 46. The OP_Call count on those lines is gone; the remaining OP_Call lines are unrelated calls.
+- Advent of Code 2025: all 13 part*.pg files that have an .expected print the same output (the "8 bytes per Value" banner line is not in the .expected files and was left out of the comparison).
+- Suites: test_compiler 1113/1113, test_chronicle 764/764.

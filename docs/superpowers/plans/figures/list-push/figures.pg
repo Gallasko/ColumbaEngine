@@ -102,8 +102,8 @@ drawChart("measure", {
     kind: "bar",
     title: "benchmark/list_push/permutations.pg: instructions",
     unit: "G",
-    categories: ["before (2026-12-08)"],
+    categories: ["before (2026-12-08)", "after (2026-12-08)"],
     series: [
-        {name: "instructions (G)", values: [3.45]}
+        {name: "instructions (G)", values: [3.45, 2.49]}
     ]
 })
