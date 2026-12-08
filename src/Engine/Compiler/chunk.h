@@ -147,6 +147,7 @@ namespace pg
         OP_Convert,          // Convert the top of the stack in place to a type: <constantStrings index of its text> (a specifier)
         OP_Check_Distinct,   // Stop when the top of the stack and a local are the same list or table: <slot> <constantStrings index of the message>
         OP_Native_Or_Closure, // [closure, name, hash] -> the C++ registered for (name, hash), else the closure: a native fun being defined (aot/registry.h)
+        OP_List_Push,        // Pop a value and append it to the list in local <slot> (a `v.push(x)` statement); otherwise call __push(v, x) and drop its result
 
         OP_Custom = 255, // Custom opcode for extensions (not used by core VM)
     };
@@ -397,6 +398,7 @@ namespace pg
             case OpCode::OP_Peek:
             case OpCode::OP_Drop_Under:
             case OpCode::OP_Convert:
+            case OpCode::OP_List_Push:
                 return 2; // opcode + 1 byte operand
 
             case OpCode::OP_Define_Global:

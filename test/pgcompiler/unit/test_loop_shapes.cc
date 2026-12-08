@@ -107,6 +107,36 @@ protected:
 
         return total;
     }
+
+    // The `v.push(x)` statements run as one instruction: OP_List_Push, or its local value read
+    // inside it
+    static uint64_t listPushes(const std::map<std::string, uint64_t>& counts)
+    {
+        return runs(counts, "OP_List_Push") + runs(counts, "FUSED_ListPush(L)");
+    }
+
+    // What the source prints at a level, the profiler off
+    std::string printedAt(const std::string& source, VmOptimizationLevel level)
+    {
+        EntitySystem ecs;
+        ecs.setVMOptimizationLevel(level);
+        ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+        VM vm;
+        ecs.setupVm(vm);
+
+        EXPECT_EQ(vm.interpretFromText(source), InterpretResult::OK) << source;
+
+        return vm.testOutput;
+    }
+
+    // What the source prints at O3, the same at O0 and O2
+    void expectPrintsAtEveryLevel(const std::string& source, const std::string& output)
+    {
+        EXPECT_EQ(printedAt(source, VmOptimizationLevel::O0), output) << source;
+        EXPECT_EQ(printedAt(source, VmOptimizationLevel::O2), output) << source;
+        EXPECT_EQ(printedAt(source, VmOptimizationLevel::O3), output) << source;
+    }
 };
 
 TEST_F(LoopShapes, ForLoopTestsAtTheBottom)
@@ -1747,6 +1777,331 @@ TEST_F(LoopShapes, ATableOfManyStringKeysFindsEachInItsDictionary)
         EXPECT_EQ(runScript(source, fusion, output), InterpretResult::OK);
         EXPECT_EQ(output, "44850\nnone\nnone\nseven\n300\n1\nhook after hook\nhook key number 8\n8\n3\n299\n119\n7140\n");
     }
+}
+
+// `v.push(x)` of a local list, a statement: the value, then one OP_List_Push. No read of the
+// global `__push`, no call, no result popped
+TEST_F(LoopShapes, AListPushIsNoCall)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "fun f()\n"
+        "{\n"
+        "    var v = []\n"
+        "    for (var k = 0; k < 10; k++)\n"
+        "        v.push(k)\n"
+        "    __dprint(v.len())\n"
+        "}\n"
+        "f()\n";
+
+    expectPrintsAtEveryLevel(source, "10\n");
+
+    std::string output;
+    const auto counts = run(source, output);
+
+    EXPECT_EQ(output, "10\n");
+
+    // f() alone: the len is answered where its list stands (FUSED_Len)
+    EXPECT_EQ(runs(counts, "OP_Call"), 1u);
+    EXPECT_EQ(listPushes(counts), 10u);
+}
+
+TEST_F(LoopShapes, AListPushTakesAnyValue)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "fun f()\n"
+        "{\n"
+        "    var res = []\n"
+        "    var arr = [1, 2, 3]\n"
+        "    var v = [7, 8, 9]\n"
+        "    var w = []\n"
+        "    var s = 0\n"
+        "    for (var j = 0; j < 3; j++)\n"
+        "    {\n"
+        "        res.push([])\n"
+        "        var newArr = []\n"
+        "        newArr.push(arr[j])\n"
+        "        w.push(v.pop())\n"
+        "        s = s + newArr[0] * 10 + res[j].len()\n"
+        "    }\n"
+        "    __dprint(res.len())\n"
+        "    __dprint(s)\n"
+        "    __dprint(w[0])\n"
+        "    __dprint(w[2])\n"
+        "    __dprint(v.len())\n"
+        "}\n"
+        "f()\n";
+
+    expectPrintsAtEveryLevel(source, "3\n60\n9\n7\n0\n");
+
+    std::string output;
+    const auto counts = run(source, output);
+
+    // f() and the three pops: no push is a call
+    EXPECT_EQ(runs(counts, "OP_Call"), 4u);
+    EXPECT_EQ(listPushes(counts), 9u);
+}
+
+// The push into what is no list is the call it was: the native's own message, the push's line
+TEST_F(LoopShapes, APushIntoANonListFailsAsToday)
+{
+    const std::string source =
+        "fun f()\n"
+        "{\n"
+        "    var v = 5\n"
+        "    v.push(1)\n"
+        "}\n"
+        "f()\n";
+
+    for (const bool fusion : {true, false})
+    {
+        const std::string message = errorOf(source, fusion);
+        EXPECT_NE(message.find("push expects first argument to be an array"), std::string::npos) << message;
+        EXPECT_NE(message.find("[line 4] in f\n"), std::string::npos) << message;
+    }
+}
+
+// A script that writes `__push` has its own function called, its result dropped
+TEST_F(LoopShapes, AReassignedPushIsCalled)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "fun mine(a, b)\n"
+        "{\n"
+        "    __dprint(\"mine\")\n"
+        "}\n"
+        "__push = mine\n"
+        "fun f()\n"
+        "{\n"
+        "    var v = []\n"
+        "    v.push(1)\n"
+        "    v.push(2)\n"
+        "    var after = 7\n"
+        "    __dprint(after)\n"
+        "    __dprint(v.len())\n"
+        "}\n"
+        "f()\n";
+
+    std::string output;
+    const auto counts = run(source, output);
+
+    // A result left on the stack would stand where `after` is read
+    EXPECT_EQ(output, "mine\nmine\n7\n0\n");
+    EXPECT_EQ(listPushes(counts), 2u);
+}
+
+// A closure that names the list could change it while the value is worked out: the call stays
+TEST_F(LoopShapes, APushIntoACapturedLocalKeepsTheCall)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "fun f()\n"
+        "{\n"
+        "    var v = []\n"
+        "    v.push(1)\n"
+        "    var g = fun() { return v.len() }\n"
+        "    v.push(2)\n"
+        "    __dprint(g())\n"
+        "}\n"
+        "f()\n";
+
+    expectPrintsAtEveryLevel(source, "2\n");
+
+    std::string output;
+    const auto counts = run(source, output);
+
+    EXPECT_EQ(listPushes(counts), 0u);
+
+    // The closure called by the value: the push goes into the list v held before
+    const std::string reassigned =
+        "fun f()\n"
+        "{\n"
+        "    var v = [1]\n"
+        "    var old = v\n"
+        "    var reset = fun() { v = []\n return 2 }\n"
+        "    v.push(reset())\n"
+        "    __dprint(v.len())\n"
+        "    __dprint(old.len())\n"
+        "}\n"
+        "f()\n";
+
+    expectPrintsAtEveryLevel(reassigned, "0\n2\n");
+    EXPECT_EQ(listPushes(run(reassigned, output)), 0u);
+}
+
+// The list is read before the value: a value that assigns it pushes into the list it held
+TEST_F(LoopShapes, AValueThatAssignsTheListKeepsTheCall)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "fun f()\n"
+        "{\n"
+        "    var v = [1]\n"
+        "    var old = v\n"
+        "    v.push(v = [9])\n"
+        "    __dprint(v.len())\n"
+        "    __dprint(old.len())\n"
+        "    __dprint(old[1][0])\n"
+        "}\n"
+        "f()\n";
+
+    expectPrintsAtEveryLevel(source, "1\n2\n9\n");
+
+    std::string output;
+    const auto counts = run(source, output);
+
+    EXPECT_EQ(listPushes(counts), 0u);
+}
+
+TEST_F(LoopShapes, PushAsAnExpressionKeepsTheCall)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "fun f()\n"
+        "{\n"
+        "    var v = []\n"
+        "    var w = v.push(1)\n"
+        "    __dprint(w.len())\n"
+        "}\n"
+        "f()\n";
+
+    expectPrintsAtEveryLevel(source, "1\n");
+
+    std::string output;
+    const auto counts = run(source, output);
+
+    EXPECT_EQ(listPushes(counts), 0u);
+}
+
+// The push last in a loop's body, which the loop passes move the test after
+TEST_F(LoopShapes, AListPushAtTheEndOfALoopBody)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "fun f()\n"
+        "{\n"
+        "    var v = []\n"
+        "    var s = 0\n"
+        "    for (var i = 0; i < 7; i++)\n"
+        "    {\n"
+        "        s = s + i\n"
+        "        v.push(i)\n"
+        "    }\n"
+        "    var n = 0\n"
+        "    while (n < 5)\n"
+        "    {\n"
+        "        n = n + 1\n"
+        "        v.push(n)\n"
+        "    }\n"
+        "    __dprint(v.len())\n"
+        "    __dprint(s)\n"
+        "    __dprint(v[11])\n"
+        "}\n"
+        "f()\n";
+
+    expectPrintsAtEveryLevel(source, "12\n21\n5\n");
+
+    std::string output;
+    const auto counts = run(source, output);
+
+    EXPECT_EQ(listPushes(counts), 12u);
+}
+
+// A local read by its pushes alone, then returned: no pass takes its stores for unread
+TEST_F(LoopShapes, AListOnlyPushedIntoIsStillFilled)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "fun fill(n)\n"
+        "{\n"
+        "    var v = []\n"
+        "    for (var k = 0; k < n; k++)\n"
+        "        v.push(k * 2)\n"
+        "    v.push(n)\n"
+        "    return v\n"
+        "}\n"
+        "var r = fill(4)\n"
+        "__dprint(r.len())\n"
+        "__dprint(r[3])\n"
+        "__dprint(r[4])\n";
+
+    expectPrintsAtEveryLevel(source, "5\n6\n4\n");
+
+    std::string output;
+    const auto counts = run(source, output);
+
+    EXPECT_EQ(listPushes(counts), 5u);
+}
+
+// The value stops the script: its error and line, as without the opcode
+TEST_F(LoopShapes, AValueThatFailsAppendsNothing)
+{
+    const std::string source =
+        "fun f()\n"
+        "{\n"
+        "    var v = []\n"
+        "    __dprint(v.len())\n"
+        "    v.push(undefinedName)\n"
+        "}\n"
+        "f()\n";
+
+    for (const bool fusion : {true, false})
+    {
+        // The message, then where it stopped: two messages
+        auto sink = Logger::registerSink<AllMessagesSink>();
+
+        std::string output;
+        EXPECT_EQ(runScript(source, fusion, output), InterpretResult::RUNTIME_ERROR);
+
+        const std::string text = std::static_pointer_cast<AllMessagesSink>(sink)->text;
+        Logger::removeSink(sink);
+
+        EXPECT_EQ(output, "0\n");
+        EXPECT_NE(text.find("Undefined global variable 'undefinedName'.\n[line 5] in f\n"), std::string::npos) << text;
+    }
+}
+
+// A for-in over the list pushed into: the walk goes as it went at O0
+TEST_F(LoopShapes, APushIntoTheWalkedListKeepsTheWalk)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "fun f()\n"
+        "{\n"
+        "    var v = [1, 2, 3, 4]\n"
+        "    var seen = 0\n"
+        "    for (var x : v)\n"
+        "    {\n"
+        "        seen = seen + 1\n"
+        "        if (x < 3)\n"
+        "            v.push(x + 10)\n"
+        "    }\n"
+        "    __dprint(seen)\n"
+        "    __dprint(v.len())\n"
+        "    __dprint(v[5])\n"
+        "}\n"
+        "f()\n";
+
+    const std::string atO0 = printedAt(source, VmOptimizationLevel::O0);
+
+    EXPECT_EQ(printedAt(source, VmOptimizationLevel::O2), atO0);
+    EXPECT_EQ(printedAt(source, VmOptimizationLevel::O3), atO0);
+
+    std::string output;
+    const auto counts = run(source, output);
+
+    EXPECT_EQ(output, atO0);
+    EXPECT_GT(listPushes(counts), 0u);
 }
 
 } // namespace test

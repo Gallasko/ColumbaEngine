@@ -6,10 +6,13 @@
 #include "../chunk.h"
 
 #include "ast_pass.h"
+#include "pass/ast_analysis.h"
 
 #include "Interpreter/parser.h"
 
 #include "logger.h"
+
+#include <functional>
 
 // Every emission sequence in this file mirrors a case of the Pratt front-end
 // (cparser.cpp) and must produce semantically identical bytecode; when
@@ -107,6 +110,10 @@ namespace pg
     {
         root.initCompiler(FunctionType::TYPE_SCRIPT);
         root.parser.setCompiler(&root);
+
+        // The script's own statements: what its push statements look for closures in
+        functionBodies.clear();
+        functionBodies.push_back({ast::listOf(statements)});
 
         // A typed top-level var converts what any statement of the file assigns to it, even one in a
         // function written above it
@@ -278,6 +285,7 @@ namespace pg
             returnType = nullptr;
 
         returnTypes.push_back(returnType);
+        functionBodies.push_back({{body}});
 
         if (body)
         {
@@ -312,6 +320,7 @@ namespace pg
         }
 
         returnTypes.pop_back();
+        functionBodies.pop_back();
 
         auto function = compiler.endCompiler();
 
@@ -1039,8 +1048,129 @@ namespace pg
             expr->accept(this);
     }
 
+    const std::set<std::string>& AstCompiler::namedByClosures()
+    {
+        FunctionBody& body = functionBodies.back();
+
+        if (body.read)
+            return body.namedByClosures;
+
+        body.read = true;
+
+        std::set<std::string>& names = body.namedByClosures;
+
+        // Every name read, assigned or stepped in a closure, the closures inside it included. A ++ or
+        // a -- holds its variable by name alone
+        const ast::ExprVisit addName = [&names](const ExprPtr& e)
+        {
+            const AstKind kind = e->kind();
+
+            if (kind == AstKind::Var)
+                names.insert(static_cast<const Var*>(e.get())->name.text);
+            else if (kind == AstKind::Assign)
+                names.insert(static_cast<const Assign*>(e.get())->name.text);
+            else if (kind == AstKind::PreFixExpression or kind == AstKind::PostFixExpression)
+                names.insert(ast::incrementParts(e).name->text);
+        };
+
+        // The closures of the function's own statements: its funs, its classes' methods, its lambdas
+        std::function<void(const StatementPtr&)> scan = [&](const StatementPtr& statement)
+        {
+            ast::eachStatement(statement, [&](const StatementPtr& s)
+            {
+                if (s->kind() == AstKind::FunctionStatement)
+                    ast::eachExpr(static_cast<const FunctionStatement*>(s.get())->body, addName, true, ast::KeptFills::Walk);
+                else if (s->kind() == AstKind::ClassStatement)
+                {
+                    for (auto methods = static_cast<const ClassStatement*>(s.get())->methods; not methods.empty(); methods.pop())
+                        ast::eachExpr(methods.front()->body, addName, true, ast::KeptFills::Walk);
+                }
+                else if (s->kind() == AstKind::VariableStatement)
+                {
+                    for (const auto& fill : static_cast<const VariableStatement*>(s.get())->keptFills)
+                        scan(fill);
+                }
+            });
+
+            ast::eachExpr(statement, [&](const ExprPtr& e)
+            {
+                if (e->kind() == AstKind::AnonymousFunction)
+                    ast::eachExpr(static_cast<const AnonymousFunction*>(e.get())->body, addName, true, ast::KeptFills::Walk);
+            }, false, ast::KeptFills::Walk);
+        };
+
+        for (const auto& statement : body.statements)
+            scan(statement);
+
+        return names;
+    }
+
+    bool AstCompiler::listPushTarget(const ExpressionStatement* stmt, int& slot)
+    {
+        if (not stmt->expr or stmt->expr->kind() != AstKind::CallExpression or functionBodies.empty())
+            return false;
+
+        const auto* call = static_cast<const CallExpression*>(stmt->expr.get());
+
+        if (call->args.size() != 2 or ast::varName(call->caller) != "__push")
+            return false;
+
+        // The global `__push`, which ListMethodsPass writes, not a variable of the script's
+        const Token& push = static_cast<const Var*>(call->caller.get())->name;
+
+        if (Compiler::current->resolveLocal(push) != -1 or Compiler::current->resolveUpvalue(push) != -1)
+            return false;
+
+        const ExprPtr& list = call->args.front();
+
+        if (list->kind() != AstKind::Var)
+            return false;
+
+        const Token& listName = static_cast<const Var*>(list.get())->name;
+        const int local = Compiler::current->resolveLocal(listName);
+
+        if (local == -1)
+            return false;
+
+        // A value that assigns or steps the list would see the opcode read it after
+        bool assigned = false;
+
+        ast::eachExpr(call->args.back(), [&](const ExprPtr& e)
+        {
+            const AstKind kind = e->kind();
+
+            if (kind == AstKind::Assign)
+                assigned = assigned or static_cast<const Assign*>(e.get())->name.text == listName.text;
+            else if (kind == AstKind::PreFixExpression or kind == AstKind::PostFixExpression)
+                assigned = assigned or ast::incrementParts(e).name->text == listName.text;
+        });
+
+        // A closure could, from any call the value makes
+        if (assigned or namedByClosures().count(listName.text) != 0)
+            return false;
+
+        slot = local;
+        return true;
+    }
+
     void AstCompiler::visitStatement(ExpressionStatement* stmt)
     {
+        int slot = -1;
+
+        // `v.push(x)` of a local list: x, then the append into v (OP_List_Push), which leaves nothing
+        if (listPushTarget(stmt, slot))
+        {
+            const auto* call = static_cast<const CallExpression*>(stmt->expr.get());
+
+            setLine(call->paren);
+            call->args.back()->accept(this);
+
+            setLine(call->paren);
+            root.parser.writeByte(OpCode::OP_List_Push);
+            root.parser.writeByte(static_cast<uint8_t>(slot));
+            return;
+        }
+
         compileUnread(stmt->expr);
 
         root.parser.writeByte(OpCode::OP_Pop);

@@ -484,6 +484,8 @@ namespace pg
                 return twoBytesInstruction("OP_Check_Distinct", chunk, offset);
             case OpCode::OP_Native_Or_Closure:
                 return simpleInstruction("OP_Native_Or_Closure", offset);
+            case OpCode::OP_List_Push:
+                return byteInstruction("OP_List_Push", chunk, offset);
 
             case OpCode::OP_Set_Upvalue:
                 return byteInstruction("OP_Set_Upvalue", chunk, offset);
@@ -708,6 +710,7 @@ namespace pg
             case OpCode::OP_Convert: return "OP_Convert";
             case OpCode::OP_Check_Distinct: return "OP_Check_Distinct";
             case OpCode::OP_Native_Or_Closure: return "OP_Native_Or_Closure";
+            case OpCode::OP_List_Push: return "OP_List_Push";
             case OpCode::OP_Set_Upvalue: return "OP_Set_Upvalue";
             case OpCode::OP_Close_Upvalue: return "OP_Close_Upvalue";
             case OpCode::OP_Class: return "OP_Class";

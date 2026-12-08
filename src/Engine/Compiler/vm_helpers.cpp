@@ -60,6 +60,14 @@ namespace pg
         return plain != nullptr and *plain == &AlgorithmModule::nativeLen;
     }
 
+    bool VM::isPushNative(const NativeFn& function)
+    {
+        using Plain = Value (*)(VM*, int, Value*);
+        const Plain* plain = function.target<Plain>();
+
+        return plain != nullptr and *plain == &AlgorithmModule::nativePush;
+    }
+
     bool VM::callValue(const Value& callee, int argCount)
     {
         if (IS_CLOSURE(callee))
@@ -533,6 +541,7 @@ namespace pg
         register_operation(static_cast<uint8_t>(OpCode::OP_Get_Index), op_get_index_decoded, 0);
         register_operation(static_cast<uint8_t>(OpCode::OP_Peek), op_peek_decoded, 0);
         register_operation(static_cast<uint8_t>(OpCode::OP_Drop_Under), op_drop_under_decoded, 0);
+        register_operation(static_cast<uint8_t>(OpCode::OP_List_Push), op_list_push_decoded, 0);
         register_operation(static_cast<uint8_t>(OpCode::OP_Convert), op_convert_decoded, 0);
         register_operation(static_cast<uint8_t>(OpCode::OP_Check_Distinct), op_check_distinct_decoded, 0);
         register_operation(static_cast<uint8_t>(OpCode::OP_Native_Or_Closure), op_native_or_closure_decoded, 0);
@@ -573,6 +582,9 @@ namespace pg
         // defines: ListMethodsPass turns `v.push(x)` into `__push(v, x)` when nothing else can be called
         for (const auto& builtin : AlgorithmModule::listMethodBuiltins())
             defineNative(builtin.name, builtin.function, builtin.specs);
+
+        // Where OP_List_Push finds what a `v.push(x)` statement calls
+        listPushSlot = globalSlot("__push");
     }
 
     Value VM::createString(const ElementType& element)

@@ -696,6 +696,63 @@ namespace pg
         return &instr + 1;
     }
 
+    // What OP_List_Push stands for when it cannot append: the call the statement was, `__push(v, x)`
+    // with its result dropped, as Get_Constant_Global, Get_Local, the value, Call and Pop ran it. The
+    // error then is the one the call gave, a native's or the call's own
+    [[gnu::cold, gnu::noinline]] static const DecodedInstruction* listPushCall(VM* vm, const DecodedInstruction& instr)
+    {
+        const Value callee = vm->globalCells[vm->listPushSlot];
+
+        if (IS_UNDEFINED(callee))
+            return vm->raiseUndefinedGlobal(vm->listPushSlot);
+
+        const Value value = vm->pop();
+
+        vm->push(vm->retainValue(callee));
+        vm->push(vm->retainValue(vm->currentFrame->slots[instr.operands.byte]));
+        vm->push(value);
+
+        // Resume point for op_return_decoded, captured into the frame if one is pushed
+        vm->pendingCallResume = &instr + 1;
+
+        const int framesBefore = vm->frameCount;
+
+        if (not vm->callValue(callee, 2))
+        {
+            vm->runtimeError("Cannot call function");
+            vm->vm_return(InterpretResult::RUNTIME_ERROR);
+            return nullptr;
+        }
+
+        // A script function began: its result is the Pop's
+        if (vm->frameCount > framesBefore)
+        {
+            CallFrame* frame = &vm->frames[vm->frameCount - 1];
+            frame->callerResume = droppingResult(frame->callerResume);
+
+            return vm->completeDecodedFrameSwitch(framesBefore, &instr + 1);
+        }
+
+        vm->releaseAndDelete(vm->pop());
+        return &instr + 1;
+    }
+
+    // `v.push(x)`, a statement, v a local: x on top of the stack. While v holds a list and `__push`
+    // the native push, x goes into the list with the stack's reference; anything else makes the call
+    const DecodedInstruction* op_list_push_decoded(VM* vm, const DecodedInstruction& instr)
+    {
+        const Value list = vm->currentFrame->slots[instr.operands.byte];
+        const Value callee = vm->globalCells[vm->listPushSlot];
+
+        if (IS_VECTOR(list) and IS_NAT_FUNC(callee) and vm->asNativeFunc(callee)->appends)
+        {
+            vm->asVector(list)->fields.push_back(vm->pop());
+            return &instr + 1;
+        }
+
+        return listPushCall(vm, instr);
+    }
+
     // A string or a table indexed: what the vector read leaves. Out of line, its strings give the
     // handler a frame and a stack guard, which the vector read then pays too
     [[gnu::noinline]] static const DecodedInstruction* getIndexNotVector(VM* vm, const DecodedInstruction& instr,

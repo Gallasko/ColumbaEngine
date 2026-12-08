@@ -57,6 +57,9 @@ namespace pg
         // It is `len`: a call of it may be answered where its argument stands (fusion::fusedLen)
         bool measures = false;
 
+        // It is `push`: a `v.push(x)` statement may append in place (OP_List_Push)
+        bool appends = false;
+
         // Its specs in VM::objectSpecs; 0 is none
         uint32_t specIndex = 0;
     };

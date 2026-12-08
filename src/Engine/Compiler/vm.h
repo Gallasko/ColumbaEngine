@@ -205,6 +205,7 @@ namespace pg
     const DecodedInstruction* op_get_index_decoded(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_peek_decoded(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_drop_under_decoded(VM* vm, const DecodedInstruction& instr);
+    const DecodedInstruction* op_list_push_decoded(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_convert_decoded(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_check_distinct_decoded(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_native_or_closure_decoded(VM* vm, const DecodedInstruction& instr);  // aot/registry.cpp
@@ -702,6 +703,10 @@ namespace pg
         // The slot of the built-in __Table class, found once: every table built asks for it
         uint32_t tableClassSlot = UINT32_MAX;
 
+        // The slot of `__push`, set with the list methods (initialize_builtin_classes): what OP_List_Push
+        // appends with while it holds the native, and calls otherwise
+        uint32_t listPushSlot = 0;
+
         // The __Table class's cell (UndefinedValue before the built-in classes are set up)
         inline Value tableClassValue()
         {
@@ -1110,6 +1115,7 @@ namespace pg
             auto [nativeFunc, index] = pools.nativeFuncPool.allocateWithIndex();
             nativeFunc->function = function;
             nativeFunc->measures = isLenNative(function);
+            nativeFunc->appends = isPushNative(function);
             nativeFunc->specIndex = 0;
 
             if (not specs.empty())
@@ -1142,6 +1148,9 @@ namespace pg
 
         // Whether it is the native `len` (AlgorithmModule::nativeLen)
         static bool isLenNative(const NativeFn& function);
+
+        // Whether it is the native `push` (AlgorithmModule::nativePush)
+        static bool isPushNative(const NativeFn& function);
 
         // False when the name was already a global: it is left as it is
         bool defineNative(const std::string& name, NativeFn function, std::vector<NativeSpec> specs = {})

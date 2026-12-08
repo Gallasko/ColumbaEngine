@@ -604,6 +604,9 @@ namespace pg
                 case OpCode::OP_Invoke:
                     return {static_cast<uint8_t>(instr.operands.indexed.byte2 + 1), 1,
                             callsSafe and instr.operands.indexed.byte2 < 0xFF};
+                case OpCode::OP_List_Push:
+                    // The value appended, or given to the __push it calls
+                    return {1, 0, callsSafe};
                 default:
                     if (rightHandSide and classifyBinary(meta.originalOpcode) != BinOp::None)
                         return {2, 1, true};
