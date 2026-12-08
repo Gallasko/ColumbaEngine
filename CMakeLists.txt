@@ -324,6 +324,7 @@ set(MINIMAL_ENGINESOURCE
     src/Engine/serialization.cpp
     src/Engine/Files/filemanager.cpp
     src/Engine/Files/filebackend.cpp
+    src/Engine/Files/overlaybackend.cpp
     src/Engine/Files/enginepaths.cpp
     src/Engine/Files/fileparser.cpp
     src/Engine/Memory/elementtype.cpp
@@ -435,6 +436,7 @@ set(ENGINESOURCE
     src/Engine/Event/eventloop.cpp
     src/Engine/Files/filemanager.cpp
     src/Engine/Files/filebackend.cpp
+    src/Engine/Files/overlaybackend.cpp
     src/Engine/Files/enginepaths.cpp
     src/Engine/Files/fileparser.cpp
     src/Engine/Profiler/profiler.cpp

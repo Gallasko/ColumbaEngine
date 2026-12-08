@@ -8,6 +8,8 @@
 #include "Files/filemanager.h"
 #include "Files/filebackend.h"
 #include "tempfile.h"
+#include "bundlefixture.h"
+#include "Compiler/vm.h"
 
 #include "mocklogger.h"
 
@@ -249,6 +251,125 @@ namespace pg
             EXPECT_FALSE(isAbsolutePath("a"));
             EXPECT_FALSE(isAbsolutePath("./a"));
             EXPECT_FALSE(isAbsolutePath(""));
+        }
+
+        // ----------------------------------------------------------------------------------------
+        // ---------------------------     The overlay backend      -------------------------------
+        // ----------------------------------------------------------------------------------------
+        namespace
+        {
+            void removeFromCwd(const std::string& path)
+            {
+                std::error_code ec;
+                std::filesystem::remove_all(path, ec);
+            }
+        }
+
+        TEST(Overlay, ReadsABundledFile)
+        {
+            BundleOnly b({{"bundle_x/res/a.txt", "A"}});
+
+            EXPECT_EQ(UniversalFileAccessor::readBytes("bundle_x/res/a.txt"), std::optional<std::string>("A"));
+            EXPECT_TRUE(UniversalFileAccessor::exists("bundle_x/res/a.txt"));
+            EXPECT_FALSE(std::filesystem::exists("bundle_x/res/a.txt"));
+        }
+
+        TEST(Overlay, AWrittenFileShadowsTheBundledOne)
+        {
+            BundleOnly b({{"bundle_y/save/s.sz", "shipped"}});
+
+            EXPECT_TRUE(UniversalFileAccessor::writeToFile(TextFile{"bundle_y/save/s.sz", ""}, "mine", true));
+            EXPECT_EQ(UniversalFileAccessor::readBytes("bundle_y/save/s.sz"), std::optional<std::string>("mine"));
+
+            removeFromCwd("bundle_y");
+            EXPECT_EQ(UniversalFileAccessor::readBytes("bundle_y/save/s.sz"), std::optional<std::string>("shipped"));
+        }
+
+        TEST(Overlay, WritesNeverReachTheBundle)
+        {
+            BundleOnly b({{"bundle_w/save/s.sz", "shipped"}});
+
+            EXPECT_TRUE(UniversalFileAccessor::writeToFile(TextFile{"bundle_w/save/s.sz", ""}, "mine", true));
+
+            std::ifstream in(b.folder + "/bundle_w/save/s.sz", std::ios::binary);
+            std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            EXPECT_EQ(content, "shipped");
+
+            removeFromCwd("bundle_w");
+        }
+
+        TEST(Overlay, PathsAreNormalizedBeforeTheIndex)
+        {
+            BundleOnly b({{"bundle_z/res/x.png", "png"}});
+
+            EXPECT_TRUE(UniversalFileAccessor::exists("./bundle_z/res/x.png"));
+            EXPECT_TRUE(UniversalFileAccessor::exists("bundle_z//res/x.png"));
+            EXPECT_TRUE(UniversalFileAccessor::exists("bundle_z/res/sub/../x.png"));
+            EXPECT_TRUE(UniversalFileAccessor::exists("bundle_z\\res\\x.png"));
+            EXPECT_FALSE(UniversalFileAccessor::exists("bundle_z/res/y.png"));
+
+            EXPECT_EQ(normalizeRelativePath("./a//b/../c\\d"), "a/c/d");
+            EXPECT_EQ(normalizeRelativePath("/abs/../x"), "/abs/../x");
+        }
+
+        TEST(Overlay, ListsTheUnionOfBoth)
+        {
+            BundleOnly b({{"bundle_l/f/a.txt", "a"}, {"bundle_l/f/sub/b.txt", "b"}});
+
+            ASSERT_TRUE(UniversalFileAccessor::makeFolder("bundle_l/f"));
+            ASSERT_TRUE(UniversalFileAccessor::writeToFile(TextFile{"bundle_l/f/c.txt", ""}, "c", true));
+
+            EXPECT_EQ(UniversalFileAccessor::listFolder("bundle_l/f"),
+                      (std::vector<std::string>{"bundle_l/f/a.txt", "bundle_l/f/c.txt", "bundle_l/f/sub"}));
+            EXPECT_EQ(UniversalFileAccessor::listFolder("bundle_l/f", true),
+                      (std::vector<std::string>{"bundle_l/f/a.txt", "bundle_l/f/c.txt", "bundle_l/f/sub/b.txt"}));
+            EXPECT_TRUE(UniversalFileAccessor::isFolder("bundle_l/f/sub"));
+            EXPECT_FALSE(UniversalFileAccessor::isFolder("bundle_l/f/a.txt"));
+
+            removeFromCwd("bundle_l");
+        }
+
+        TEST(Overlay, AnAbsolutePathGoesToTheOS)
+        {
+            BundleOnly b({{"bundle_a/x.txt", "x"}});
+            TempFile file("pgoverlay", ".txt");
+
+            {
+                std::ofstream out(file.path, std::ios::binary);
+                out << "os";
+            }
+
+            EXPECT_EQ(UniversalFileAccessor::readBytes(file.path), std::optional<std::string>("os"));
+        }
+
+        TEST(Overlay, CopyAndRemoveTouchTheCurrentDirectoryOnly)
+        {
+            BundleOnly b({{"bundle_c/a.txt", "a"}});
+
+            EXPECT_TRUE(UniversalFileAccessor::copy("bundle_c/a.txt", "bundle_c/deep/copy.txt"));
+            EXPECT_TRUE(std::filesystem::exists("bundle_c/deep/copy.txt"));
+            EXPECT_TRUE(UniversalFileAccessor::remove("bundle_c"));
+            EXPECT_FALSE(std::filesystem::exists("bundle_c"));
+            EXPECT_TRUE(UniversalFileAccessor::exists("bundle_c/a.txt"));
+        }
+
+        TEST(Overlay, ACompilerImportFromTheBundle)
+        {
+            MockLogger logger;
+
+            BundleOnly b({{"bundle_m/lib.pg", "fun two() { return 2 }\n"},
+                          {"bundle_m/main.pg", "import \"lib\"\nprint(two())\n"}});
+
+            std::vector<long long> printed;
+            auto vm = std::make_unique<VM>();
+            vm->defineGlobal("print", vm->createNativeFunction([&printed](VM*, int argCount, Value* args) -> Value {
+                if (argCount == 1 and IS_INT(args[0]))
+                    printed.push_back(AS_INT(args[0]));
+                return makeNoneValue();
+            }));
+
+            EXPECT_EQ(vm->interpretFromFile("bundle_m/main.pg"), InterpretResult::OK);
+            EXPECT_EQ(printed, (std::vector<long long>{2}));
         }
     } // namespace test
 
