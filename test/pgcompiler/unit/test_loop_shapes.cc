@@ -1932,6 +1932,60 @@ TEST_F(LoopShapes, APushIntoACapturedLocalKeepsTheCall)
 
     expectPrintsAtEveryLevel(reassigned, "0\n2\n");
     EXPECT_EQ(listPushes(run(reassigned, output)), 0u);
+
+    // A function statement in an if of f, which assigns v
+    const std::string declared =
+        "fun f(c)\n"
+        "{\n"
+        "    var v = [1]\n"
+        "    var old = v\n"
+        "    var r = none\n"
+        "    if (c)\n"
+        "    {\n"
+        "        fun reset() { v = []\n return 2 }\n"
+        "        r = reset\n"
+        "    }\n"
+        "    v.push(r())\n"
+        "    __dprint(v.len())\n"
+        "    __dprint(old.len())\n"
+        "}\n"
+        "f(true)\n";
+
+    expectPrintsAtEveryLevel(declared, "0\n2\n");
+    EXPECT_EQ(listPushes(run(declared, output)), 0u);
+
+    // A local class whose method assigns v
+    const std::string method =
+        "fun f()\n"
+        "{\n"
+        "    var v = [1]\n"
+        "    var old = v\n"
+        "    class C\n"
+        "    {\n"
+        "        reset() { v = []\n return 5 }\n"
+        "    }\n"
+        "    var c = C()\n"
+        "    v.push(c.reset())\n"
+        "    __dprint(v.len())\n"
+        "    __dprint(old.len())\n"
+        "}\n"
+        "f()\n";
+
+    expectPrintsAtEveryLevel(method, "0\n2\n");
+    EXPECT_EQ(listPushes(run(method, output)), 0u);
+}
+
+// The fast path needs the push native to be marked as appending
+TEST_F(LoopShapes, ThePushNativeIsMarkedAsAppending)
+{
+    MockLogger<TerminalSink> logger;
+
+    EntitySystem ecs;
+    VM vm;
+    ecs.setupVm(vm);
+
+    ASSERT_TRUE(IS_NAT_FUNC(vm.globalCells[vm.listPushSlot]));
+    EXPECT_TRUE(vm.asNativeFunc(vm.globalCells[vm.listPushSlot])->appends);
 }
 
 // The list is read before the value: a value that assigns it pushes into the list it held
