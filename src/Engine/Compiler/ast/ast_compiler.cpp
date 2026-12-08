@@ -1112,7 +1112,8 @@ namespace pg
 
         const auto* call = static_cast<const CallExpression*>(stmt->expr.get());
 
-        if (call->args.size() != 2 or ast::varName(call->caller) != "__push")
+        // Only the pushes ListMethodsPass wrote (O2 and above): a `__push(v, x)` written by hand stays the call
+        if (not call->listMethod or call->args.size() != 2 or ast::varName(call->caller) != "__push")
             return false;
 
         // The global `__push`, which ListMethodsPass writes, not a variable of the script's

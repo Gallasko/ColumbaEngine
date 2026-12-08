@@ -124,7 +124,8 @@ namespace pg
         // An expression whose value is popped unread
         void compileUnread(const ExprPtr& expr);
 
-        // True when `stmt` is `__push(v, x)` with v a local of the function being compiled that neither x
+        // True when `stmt` is `__push(v, x)` as ListMethodsPass wrote it (CallExpression::listMethod), with v a
+        // local of the function being compiled that neither x
         // assigns nor any closure inside the function names; slot is v's. The statement is then x and
         // OP_List_Push: v is read after x, not before, which only these could tell apart
         bool listPushTarget(const ExpressionStatement* stmt, int& slot);

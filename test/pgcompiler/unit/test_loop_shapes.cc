@@ -1959,6 +1959,30 @@ TEST_F(LoopShapes, AValueThatAssignsTheListKeepsTheCall)
     EXPECT_EQ(listPushes(counts), 0u);
 }
 
+// `__push(v, x)` written by hand, not by ListMethodsPass: the call it is, at every level
+TEST_F(LoopShapes, AHandWrittenPushKeepsTheCall)
+{
+    MockLogger<TerminalSink> logger;
+
+    const std::string source =
+        "fun f()\n"
+        "{\n"
+        "    var v = []\n"
+        "    __push(v, 1)\n"
+        "    __push(v, 2)\n"
+        "    __dprint(v.len())\n"
+        "    __dprint(v[1])\n"
+        "}\n"
+        "f()\n";
+
+    expectPrintsAtEveryLevel(source, "2\n2\n");
+
+    std::string output;
+    const auto counts = run(source, output);
+
+    EXPECT_EQ(listPushes(counts), 0u);
+}
+
 TEST_F(LoopShapes, PushAsAnExpressionKeepsTheCall)
 {
     MockLogger<TerminalSink> logger;

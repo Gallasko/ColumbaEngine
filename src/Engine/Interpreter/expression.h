@@ -371,6 +371,10 @@ namespace pg
 
         // Marked: the fields of the instances it may write, what it runs included; nullptr: anything
         FieldWrites fieldWrites;
+
+        // Written by ListMethodsPass from a list's method call (`v.push(x)` made `__push(v, x)`, O2 and
+        // above): only such a push statement may compile to OP_List_Push, a `__push` written by hand never
+        bool listMethod = false;
     };
 
     struct Get : public Expression

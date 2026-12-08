@@ -178,6 +178,7 @@ namespace pg
 
             c->caller = std::make_shared<Var>(Token(TokenType::EXPRESSION, analysis::listNativeName(method), g->name.line, g->name.column));
             c->args = args;
+            c->listMethod = true;
 
             ++rewritten;
         };
