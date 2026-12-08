@@ -114,5 +114,22 @@ namespace pg
 
         // columba --export: the desktop folder, with the toolchain of `tree` (this columba's own build tree)
         int runDesktop(const RunnerOptions& options, const std::string& tree);
+
+        // The executable's name: every character but [A-Za-z0-9._-] made '-', none of '.' or '-' at the start;
+        // "program" when nothing is left
+        std::string executableName(const std::string& folderName);
+
+        // c++ linking the objects with the record's inputs and flags into output
+        std::vector<std::string> desktopLinkCommand(const WebToolchain& toolchain, const std::vector<std::filesystem::path>& objects,
+                                                    const std::filesystem::path& output);
+
+        // <dir>/folder: the executable as `name`, each of engineFiles' "src@dst" copied to dst (a file or a whole
+        // folder), `shipped` copied to program/, the marker .columba_export. "" or what failed
+        std::string gatherDesktopFolder(const WebToolchain& toolchain, const std::filesystem::path& executable, const std::string& name,
+                                        const std::filesystem::path& shipped, const std::filesystem::path& dir);
+
+        // <out>/program/save copied into <folder>/program/save when <out>/<name> exists (the same program); nothing
+        // otherwise. "" or what failed
+        std::string keepSaves(const std::filesystem::path& out, const std::string& name, const std::filesystem::path& folder);
     }
 }

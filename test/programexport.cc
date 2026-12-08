@@ -857,5 +857,90 @@ namespace pg
             EXPECT_NE(text.find("--export-web " + folder.string() + " has other files in it"), std::string::npos) << text;
             EXPECT_EQ(filesUnder(folder), (std::vector<std::string>{".columba_export", "x"}));
         }
+
+        // The desktop target's own pieces
+
+        TEST(DesktopExport, ExecutableNameOfAnOddFolder)
+        {
+            EXPECT_EQ(programexport::executableName("boids-native"), "boids-native");
+            EXPECT_EQ(programexport::executableName("my game!"), "my-game-");
+            EXPECT_EQ(programexport::executableName(".hidden"), "hidden");
+            EXPECT_EQ(programexport::executableName("***"), "program");
+            EXPECT_EQ(programexport::executableName(""), "program");
+        }
+
+        TEST(DesktopExport, DesktopLinkCommandLinksEverything)
+        {
+            WebToolchain toolchain;
+            toolchain.compiler = "/usr/bin/c++";
+            toolchain.linkInputs = {"/r/libColumbaDesktopRunner.a", "/r/libColumbaEngine.a", "/usr/lib/libz.a"};
+            toolchain.linkFlags = {"-pthread", "-static-libstdc++"};
+
+            const auto command = programexport::desktopLinkCommand(toolchain, {"/t/program.o", "/t/natives.o"}, "/t/game");
+
+            EXPECT_EQ(command, (std::vector<std::string>{"/usr/bin/c++", "/t/program.o", "/t/natives.o", "/r/libColumbaDesktopRunner.a",
+                                                         "/r/libColumbaEngine.a", "/usr/lib/libz.a", "-pthread", "-static-libstdc++",
+                                                         "-o", "/t/game"}));
+        }
+
+        TEST(DesktopExport, GatherDesktopFolderLaysItOut)
+        {
+            Scratch scratch;
+
+            // The engine's files: a folder and a file
+            const auto engine = scratch.dir / "engine";
+            fs::create_directories(engine / "res");
+            std::ofstream(engine / "res" / "logManager.pg") << "print(1)";
+            std::ofstream(engine / "None.png") << "png";
+
+            WebToolchain toolchain;
+            toolchain.engineFiles = {(engine / "res").string() + "@res", (engine / "None.png").string() + "@res/None.png"};
+
+            const auto executable = scratch.out() / "linked";
+            std::ofstream(executable) << "elf";
+
+            const auto shipped = scratch.out() / "program";
+            fs::create_directories(shipped);
+            std::ofstream(shipped / "main.pgc") << "bytecode";
+
+            ASSERT_EQ(programexport::gatherDesktopFolder(toolchain, executable, "game", shipped, scratch.out()), "");
+
+            const auto folder = scratch.out() / "folder";
+
+            EXPECT_EQ(filesUnder(folder), (std::vector<std::string>{".columba_export", "game", "program/main.pgc", "res/None.png", "res/logManager.pg"}));
+            EXPECT_NE(fs::status(folder / "game").permissions() & fs::perms::owner_exec, fs::perms::none);
+        }
+
+        TEST(DesktopExport, KeepSavesOfTheSameProgram)
+        {
+            Scratch scratch;
+            const auto out = scratch.dir / "game";
+            const auto folder = scratch.out() / "folder";
+
+            fs::create_directories(out / "program" / "save");
+            std::ofstream(out / "game") << "elf";
+            std::ofstream(out / "program" / "save" / "systems.sz") << "progress";
+            fs::create_directories(folder / "program");
+
+            ASSERT_EQ(programexport::keepSaves(out, "game", folder), "");
+
+            EXPECT_EQ(readText(folder / "program" / "save" / "systems.sz"), "progress");
+        }
+
+        TEST(DesktopExport, KeepSavesNotOfAnotherProgram)
+        {
+            Scratch scratch;
+            const auto out = scratch.dir / "game";
+            const auto folder = scratch.out() / "folder";
+
+            fs::create_directories(out / "program" / "save");
+            std::ofstream(out / "other") << "elf";
+            std::ofstream(out / "program" / "save" / "systems.sz") << "someone else's";
+            fs::create_directories(folder / "program");
+
+            ASSERT_EQ(programexport::keepSaves(out, "game", folder), "");
+
+            EXPECT_FALSE(fs::exists(folder / "program" / "save"));
+        }
     }
 }

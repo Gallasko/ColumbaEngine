@@ -3,6 +3,7 @@
 #include "programexport.h"
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -549,6 +550,111 @@ namespace pg
             std::cout << "Export failed: this columba was built without its exports (a cross-compiled tree)" << std::endl;
             return 1;
 #endif
+        }
+
+        std::string executableName(const std::string& folderName)
+        {
+            std::string name;
+
+            for (const char c : folderName)
+                name += std::isalnum(static_cast<unsigned char>(c)) or c == '.' or c == '_' or c == '-' ? c : '-';
+
+            // Not hidden, not taken for an option
+            const auto start = name.find_first_not_of(".-");
+
+            return start == std::string::npos ? "program" : name.substr(start);
+        }
+
+        std::vector<std::string> desktopLinkCommand(const WebToolchain& toolchain, const std::vector<fs::path>& objects, const fs::path& output)
+        {
+            std::vector<std::string> command = {toolchain.compiler};
+
+            for (const auto& object : objects)
+                command.push_back(object.string());
+
+            command.insert(command.end(), toolchain.linkInputs.begin(), toolchain.linkInputs.end());
+            command.insert(command.end(), toolchain.linkFlags.begin(), toolchain.linkFlags.end());
+            command.insert(command.end(), {"-o", output.string()});
+
+            return command;
+        }
+
+        std::string gatherDesktopFolder(const WebToolchain& toolchain, const fs::path& executable, const std::string& name, const fs::path& shipped,
+                                        const fs::path& dir)
+        {
+            const auto folder = dir / "folder";
+            std::error_code error;
+
+            fs::remove_all(folder, error);
+            fs::create_directories(folder, error);
+
+            if (error)
+                return "cannot make " + folder.string() + ": " + error.message();
+
+            fs::copy_file(executable, folder / name, fs::copy_options::overwrite_existing, error);
+
+            if (not error)
+                fs::permissions(folder / name, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add, error);
+
+            if (error)
+                return "cannot copy " + executable.string() + ": " + error.message();
+
+            // The engine's files where the executable looks for them, beside itself
+            for (const auto& pair : toolchain.engineFiles)
+            {
+                const auto at = pair.rfind('@');
+
+                if (at == std::string::npos)
+                    return "an engine file of the record has no destination: " + pair;
+
+                const fs::path source = pair.substr(0, at);
+                const auto target = folder / pair.substr(at + 1);
+
+                fs::create_directories(target.parent_path(), error);
+
+                if (not error)
+                {
+                    if (fs::is_directory(source, error))
+                        fs::copy(source, target, fs::copy_options::recursive | fs::copy_options::overwrite_existing, error);
+                    else
+                        fs::copy_file(source, target, fs::copy_options::overwrite_existing, error);
+                }
+
+                if (error)
+                    return "cannot copy " + source.string() + ": " + error.message();
+            }
+
+            fs::copy(shipped, folder / "program", fs::copy_options::recursive, error);
+
+            if (error)
+                return "cannot copy " + shipped.string() + ": " + error.message();
+
+            std::ofstream marker(folder / factsOf(Target::Desktop).marker, std::ios::trunc);
+            marker << "columba --export: this folder is rewritten by each export, but for program/save\n";
+
+            if (not marker)
+                return "cannot write the marker in " + folder.string();
+
+            return "";
+        }
+
+        std::string keepSaves(const fs::path& out, const std::string& name, const fs::path& folder)
+        {
+            std::error_code error;
+
+            // Another program's saves are not this one's: they go with the old folder
+            if (not fs::exists(out / name, error) or not fs::is_directory(out / "program" / "save", error))
+                return "";
+
+            fs::create_directories(folder / "program", error);
+
+            if (not error)
+                fs::copy(out / "program" / "save", folder / "program" / "save", fs::copy_options::recursive | fs::copy_options::overwrite_existing, error);
+
+            if (error)
+                return "cannot keep the saves of " + out.string() + ": " + error.message();
+
+            return "";
         }
 
         int runDesktop(const RunnerOptions& options, const std::string& tree)
