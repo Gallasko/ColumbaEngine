@@ -46,6 +46,10 @@ namespace pg
     {
         out = RunnerOptions{};
 
+        // The desktop options an export has no use for, as given
+        bool quitAfterGiven = false;
+        bool noWatchGiven = false;
+
         for (int i = 1; i < argc; ++i)
         {
             std::string word = argv[i];
@@ -88,9 +92,28 @@ namespace pg
                     error = word + " expects a number of seconds, not '" + text + "'";
                     return false;
                 }
+
+                quitAfterGiven = true;
             }
             else if (word == "--no-watch")
+            {
                 out.watch = false;
+                noWatchGiven = true;
+            }
+            else if (word == "--export-web")
+            {
+                if (not value(out.exportWeb))
+                    return false;
+            }
+            else if (word == "--temp")
+            {
+                if (not value(out.tempDir))
+                    return false;
+            }
+            else if (word == "--no-threads")
+                out.noThreads = true;
+            else if (word == "--verbose")
+                out.verbose = true;
             else if (word == "-O0")
                 out.level = VmOptimizationLevel::O0;
             else if (word == "-O1")
@@ -114,6 +137,32 @@ namespace pg
 
                 break;
             }
+        }
+
+        // The export's own options mean nothing without it, and the run's mean nothing with it
+        if (out.exportWeb.empty())
+        {
+            if (out.noThreads)
+                error = "--no-threads needs --export-web";
+            else if (not out.tempDir.empty())
+                error = "--temp needs --export-web";
+            else if (out.verbose)
+                error = "--verbose needs --export-web";
+
+            if (not error.empty())
+                return false;
+        }
+        else
+        {
+            if (quitAfterGiven)
+                error = "--quit-after is not an option of --export-web";
+            else if (noWatchGiven)
+                error = "--no-watch is not an option of --export-web";
+            else if (not out.programArgs.empty())
+                error = "--export-web takes no program arguments: " + out.programArgs.front();
+
+            if (not error.empty())
+                return false;
         }
 
         if (out.script.empty())
@@ -173,6 +222,10 @@ namespace pg
                "  --width W --height H   window size (default 1280x720)\n"
                "  -O0 -O1 -O2 -O3        script optimization level\n"
                "  --no-watch             do not reload changed scripts\n"
+               "  --export-web OUT       write the program as a web page into the folder OUT, natives compiled to wasm\n"
+               "  --no-threads           with --export-web: a page without threads (any host, any frame)\n"
+               "  --temp DIR             with --export-web: keep the intermediate files in DIR\n"
+               "  --verbose              with --export-web: each step, its time and its command\n"
                "  --quit-after S         close the window after S seconds\n";
     }
 }

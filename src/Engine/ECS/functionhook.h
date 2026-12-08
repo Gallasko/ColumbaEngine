@@ -81,9 +81,11 @@ namespace pg
      * Compiled as a system compiles it when its handler is given: ecs->setupVm, a `sys` module for `sysCtx`
      * (nullptr: a module with no system behind it, for a compile only), the file's imports found from the
      * folder of ref.program. "" when it compiled, otherwise why not (buildHookProgram's refusal included).
+     * With `compiled`, the compile's typed natives and their outcomes are appended to its typedNatives and
+     * nativeOutcomes (columba --export-web gathers every native it compiles).
      */
     std::string compileHandlerProgram(EntitySystem* ecs, const FunctionHookRef& ref, const std::string& source,
-                                      StandardSystemImpl* sysCtx, std::vector<char>& out);
+                                      StandardSystemImpl* sysCtx, std::vector<char>& out, VM* compiled = nullptr);
 
     /**
      * @brief Every function of a parsed file that can be given as a handler

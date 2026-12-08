@@ -37,6 +37,18 @@ namespace pg
 
         /** @brief An exported page's save folder, /save/<saveName>/; empty on the desktop (save/ beside the program) */
         std::string saveName;
+
+        /** @brief --export-web <out>: write the program as a web page into this folder instead of running it */
+        std::string exportWeb;
+
+        /** @brief --no-threads: link with the web tree without threads (a page for any host and any frame) */
+        bool noThreads = false;
+
+        /** @brief --temp <dir>: the export's intermediate files there, kept */
+        std::string tempDir;
+
+        /** @brief --verbose: each step of the export, with its time and command */
+        bool verbose = false;
     };
 
     /** @brief Fill `out` from the command line; false and a one-line message in `error` when it is wrong */

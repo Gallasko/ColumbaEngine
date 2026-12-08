@@ -538,7 +538,7 @@ namespace pg
     }
 
     std::string compileHandlerProgram(EntitySystem* ecs, const FunctionHookRef& ref, const std::string& source,
-                                      StandardSystemImpl* sysCtx, std::vector<char>& out)
+                                      StandardSystemImpl* sysCtx, std::vector<char>& out, VM* compiled)
     {
         // Compiled as the declaring file (its imports resolve from its folder), reduced to the hook program
         auto compiler = std::make_unique<VM>();
@@ -570,6 +570,12 @@ namespace pg
 
         if (not compiler->compileToBytecode(lexer.getTokens(), out))
             return transformError.empty() ? "the handler function at " + functionHookKey(ref) + " does not compile, see the VM log" : transformError;
+
+        if (compiled)
+        {
+            compiled->typedNatives.insert(compiled->typedNatives.end(), compiler->typedNatives.begin(), compiler->typedNatives.end());
+            compiled->nativeOutcomes.insert(compiled->nativeOutcomes.end(), compiler->nativeOutcomes.begin(), compiler->nativeOutcomes.end());
+        }
 
         return "";
     }
