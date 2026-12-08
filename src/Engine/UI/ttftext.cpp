@@ -20,15 +20,10 @@
 // #include <SDL_opengl_glext.h>
 #include <GLES2/gl2.h>
 #include <GLFW/glfw3.h>
-#else
-#ifdef __linux__
-#include <SDL2/SDL.h>
-#elif _WIN32
-#include <SDL.h>
 #endif
-#include <GL/glew.h>
-#include <GL/gl.h>
-#endif
+
+// The GL include hub: PG_GLES, GLEW or the ES headers by platform
+#include "Helpers/openglobject.h"
 
 namespace pg
 {
@@ -190,7 +185,7 @@ namespace pg
                 glBindTexture(GL_TEXTURE_2D, texture);
             }
 
-#ifdef __EMSCRIPTEN__
+#ifdef PG_GLES
             glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, atlasWidth, atlasHeight, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, atlasBuffer.data());
 #else
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, atlasWidth, atlasHeight, 0, GL_RED, GL_UNSIGNED_BYTE, atlasBuffer.data());

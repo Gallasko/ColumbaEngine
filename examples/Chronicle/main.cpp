@@ -3,6 +3,8 @@
 #include <ios>
 #include <string>
 
+#include <SDL2/SDL.h>
+
 #include "application.h"
 #include "Core/motion.h"
 #include "Core/bugsend.h"

@@ -7,6 +7,7 @@
 #include "Compiler/vm.h"
 #include "Renderer/renderer.h"
 #include "Renderer/renderernativemodule.h"
+#include "Helpers/openglobject.h"
 
 #include "mocklogger.h"
 
@@ -90,6 +91,12 @@ namespace pg
             MasterRenderer renderer;
 
             EXPECT_NO_THROW(renderer.getAtlasTexture("nope", "3"));
+        }
+
+        // The desktop shader prelude: web and Android get the ES one, behind PG_GLES
+        TEST(Gles, TheDesktopShaderPrelude)
+        {
+            EXPECT_EQ(shaderPrelude(), "#version 330 core\n");
         }
     }
 }

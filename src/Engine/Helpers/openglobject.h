@@ -4,6 +4,13 @@
 
 #include "logger.h"
 
+#include <glm/glm.hpp>
+
+// One macro for OpenGL ES: the browser and Android share the ES 3.0 path, desktop is GL 3.3 core
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+#define PG_GLES 1
+#endif
+
 #ifdef __EMSCRIPTEN__
 #define GL_GLEXT_PROTOTYPES 1
 #include <emscripten.h>
@@ -12,6 +19,9 @@
 // #include <SDL_opengl_glext.h>
 #include <GLES2/gl2.h>
 #include <GLFW/glfw3.h>
+#elif defined(__ANDROID__)
+#include <SDL2/SDL.h>
+#include <GLES3/gl3.h>
 #else
 #ifdef __linux__
 #include <SDL2/SDL.h>
@@ -22,9 +32,11 @@
 #include <GL/gl.h>
 #endif
 
-
 namespace pg
 {
+    // The version line and precision every shader source starts with
+    std::string shaderPrelude();
+
     class OpenGLShaderProgram
     {
     public:

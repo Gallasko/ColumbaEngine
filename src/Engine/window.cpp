@@ -202,11 +202,18 @@ namespace pg
         SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
 
 #ifndef __EMSCRIPTEN__
+#ifdef PG_GLES
+        // Android: the same ES 3.0 context as the browser (Engine::exec sets it there)
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#else
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
 
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_DEBUG_FLAG);
+#endif
 
         SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
         SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
@@ -253,6 +260,7 @@ namespace pg
         }
 
         // OpenGL setup
+#ifndef PG_GLES
         glewExperimental = GL_TRUE;
         GLenum initGLEW(glewInit());
 
@@ -265,6 +273,7 @@ namespace pg
             LOG_ERROR(DOM, "GLEW init failed");
             return false;
         }
+#endif
 
         LOG_INFO(DOM, "Getting all connected controllers...");
 
@@ -293,7 +302,10 @@ namespace pg
         // glEnable(GL_DEPTH_TEST);
 #endif
         LOG_INFO(DOM, "Enable depth testing");
+#ifndef PG_GLES
+        // Not in ES 3.0 (the alpha test is the fragment shader's job there)
         glEnable(GL_ALPHA_TEST);
+#endif
         LOG_INFO(DOM, "Enable alpha testing");
         // Blend is now managed per-draw-call via OpenGLState (default: on, SrcAlpha/OneMinusSrcAlpha).
         // The initial GL state must match OpenGLState defaults so the first setState() diff is correct.
@@ -301,7 +313,7 @@ namespace pg
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         LOG_INFO(DOM, "GL functions set");
 
-#ifndef __EMSCRIPTEN__
+#ifndef PG_GLES
         if (glDebugMessageControlARB != NULL)
         {
             glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);

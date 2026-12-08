@@ -49,6 +49,16 @@ namespace
 
 namespace pg
 {
+    std::string shaderPrelude()
+    {
+#ifdef PG_GLES
+        return "#version 300 es\nprecision mediump float;\n"; // For WebGL or embedded
+#else
+        // Modern Windows drivers support 330 core or higher
+        return "#version 330 core\n";
+#endif
+    }
+
     // Todo change this with our custom file opener
     OpenGLShaderProgram::OpenGLShaderProgram(const std::string& vertexPath, const std::string& fragmentPath)
     {
@@ -62,14 +72,7 @@ namespace pg
             return;
         }
 
-        std::string extraString;
-
-#if defined(__EMSCRIPTEN__)
-        // Modern Windows drivers support 330 core or higher
-        extraString = "#version 300 es\nprecision mediump float;\n"; // For WebGL or embedded
-#else
-        extraString = "#version 330 core\n";
-#endif
+        const std::string extraString = shaderPrelude();
 
         LOG_INFO(DOM, "Creating shader program from files: '" << vertexPath << ", " << fragmentPath << "'");
         printf("Creating shader program from files: '%s, %s'\n", vertexPath.c_str(), fragmentPath.c_str());
