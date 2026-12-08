@@ -2,6 +2,8 @@
 
 #include "registry.h"
 
+#include <iostream>
+
 #include "Compiler/vm.h"
 
 #include "logger.h"
@@ -70,6 +72,18 @@ namespace pg
             std::lock_guard<std::mutex> lock(mutex);
             return enabled_;
         }
+
+        void AotRegistry::setReport(bool isReporting)
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            reporting_ = isReporting;
+        }
+
+        bool AotRegistry::reporting() const
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            return reporting_;
+        }
     }
 
     // [closure, name, hash] -> [the registered C++ native, or the closure]: a native fun being defined
@@ -81,6 +95,8 @@ namespace pg
         const std::string fun = IS_STRING(name) ? vm->asString(name) : std::string();
         const NativeFn* native = IS_STRING(hash) ? aot::AotRegistry::instance().find(fun, vm->asString(hash)) : nullptr;
 
+        std::string fate;
+
         if (native)
         {
             Value& slot = vm->stack[vm->stack.size() - 1];
@@ -90,13 +106,24 @@ namespace pg
             if (requiresRefCount(closure))
                 vm->releaseAndDelete(closure);
 
-            LOG_INFO("Typed natives", "native fun '" << fun << "': C++");
+            fate = "C++";
+            LOG_INFO("Typed natives", "native fun '" << fun << "': " << fate);
         }
         else if (aot::AotRegistry::instance().hasName(fun))
-            LOG_WARNING("Typed natives", "native fun '" << fun << "': its C++ was built from another version of the script "
-                                            "(or of a file it imports): interpreted until the natives are built again");
+        {
+            fate = "its C++ was built from another version of the script (or of a file it imports): interpreted until the natives are built again";
+            LOG_WARNING("Typed natives", "native fun '" << fun << "': " << fate);
+        }
         else
-            LOG_INFO("Typed natives", "native fun '" << fun << "': interpreted (no C++ for it)");
+        {
+            fate = "interpreted (no C++ for it)";
+            LOG_INFO("Typed natives", "native fun '" << fun << "': " << fate);
+        }
+
+        if (aot::AotRegistry::instance().reporting())
+        {
+            std::cout << "native fun '" << fun << "': " << fate << std::endl;
+        }
 
         if (requiresRefCount(hash))
             vm->releaseAndDelete(hash);

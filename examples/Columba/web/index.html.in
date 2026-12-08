@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>@TITLE@</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+
+    /* The canvas is the whole frame, a page of its own or an article's iframe: SDL follows this box,
+       the program is resized to it, never scaled. Black behind it: the engine leaves an alpha under 1
+       on blended pixels, and the browser lets what is behind the canvas through there */
+    #canvas { display: block; width: 100vw; height: 100vh; outline: none; background: #000; }
+
+    /* A phone: the part of the page the browser's bars leave */
+    @supports (height: 100dvh) { #canvas { height: 100dvh; } }
+
+    /* A finger on the canvas is the program's: no scroll, no pinch, no selection */
+    #canvas { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+
+    /* Over the canvas until the program is there, and when it stops */
+    #status {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      padding: 24px; text-align: center; pointer-events: none; background: #16181d;
+      font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: #e8e8ea;
+    }
+    #status[hidden] { display: none; }
+
+    /* The way out of a frame the program cannot run in */
+    #own-tab {
+      display: inline-block; margin-top: 16px; padding: 8px 20px; pointer-events: auto;
+      border: 1px solid #e8e8ea; border-radius: 4px; color: #e8e8ea; text-decoration: none;
+    }
+    #own-tab:hover, #own-tab:focus { background: #e8e8ea; color: #16181d; }
+    #own-tab[hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" tabindex="0"></canvas>
+  <div id="status">
+    <div>
+      <div id="line">Loading...</div>
+      <a id="own-tab" target="_blank" rel="noopener" hidden>Open in its own tab</a>
+    </div>
+  </div>
+
+  <script>
+    // Written by columba --export-web. A page with threads only starts when cross-origin isolated; one
+    // without them (--no-threads) starts anywhere, in any frame
+    var needsThreads = @NEEDS_THREADS@;
+
+    // columba.js, .wasm and .data asked for under the stamp of their export: a browser that kept a file of an
+    // earlier one never pairs it with a new one
+    var STAMP = '?v=@STAMP@';
+    var GLUE = 'columba.js' + STAMP;
+    var TITLE = document.title;
+
+    var statusBox = document.getElementById('status');   // Not 'status': that name is the window's own
+    var line = document.getElementById('line');
+    var ownTab = document.getElementById('own-tab');
+    var canvas = document.getElementById('canvas');
+
+    // Once the program stopped, its reason stays
+    var stopped = false;
+
+    function say(text) {
+      if (stopped)
+        return;
+
+      line.textContent = text;
+      statusBox.hidden = text === '';
+    }
+
+    function stop(text) {
+      say(text);
+      stopped = true;
+    }
+
+    var Module = {
+      canvas: canvas,
+
+      // ?info in the address: what became of each native fun, on the console
+      arguments: /[?&]info(=|&|$)/.test(location.search) ? ['--info'] : [],
+
+      mainScriptUrlOrBlob: GLUE,
+
+      // The .wasm and the .data, beside the script
+      locateFile: function (path, folder) {
+        return folder + path + STAMP;
+      },
+
+      print: function (text) { console.log(text); },
+
+      // The runner's "<script> failed to run, closing": the program stopped
+      printErr: function (text) {
+        console.warn(text);
+
+        if (/failed to run/.test(text))
+          stop(TITLE + ' stopped: ' + text);
+      },
+
+      // "Downloading data... (done/total)" while the pack comes in
+      setStatus: function (text) {
+        var progress = /\((\d+(?:\.\d+)?)\/(\d+)\)/.exec(text);
+
+        if (progress)
+          say('Loading... ' + Math.round(100 * progress[1] / progress[2]) + '%');
+        else if (text !== '')
+          say('Loading...');
+      },
+
+      onRuntimeInitialized: function () {
+        say('');
+        canvas.focus();
+      },
+
+      onAbort: function (what) {
+        stop(TITLE + ' stopped: ' + what);
+      }
+    };
+
+    function canStart() {
+      return needsThreads === false || self.crossOriginIsolated;
+    }
+
+    canvas.addEventListener('contextmenu', function (event) { event.preventDefault(); });
+    canvas.addEventListener('pointerdown', function () { canvas.focus(); });
+
+    if (canStart()) {
+      var glue = document.createElement('script');
+
+      glue.src = GLUE;
+      glue.onerror = function () { stop(TITLE + ' could not be loaded: columba.js is missing.'); };
+
+      document.body.appendChild(glue);
+    } else if (window.self !== window.top) {
+      // Framed by a page that is not isolated itself: no header of ours can change that, but the same
+      // address opened as its own tab can be
+      say(TITLE + ' cannot run inside this frame: the browser gives it no threads here.');
+
+      ownTab.href = location.href;
+      ownTab.hidden = false;
+    } else {
+      say(TITLE + ' cannot start here: this page is not cross-origin isolated. The server must send '
+          + 'Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp.');
+    }
+  </script>
+</body>
+</html>

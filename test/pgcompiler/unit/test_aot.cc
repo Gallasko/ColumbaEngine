@@ -453,6 +453,32 @@ namespace pg
             EXPECT_EQ(runThroughPgc(PlusOne, tmp), "100\n");
         }
 
+        // A web page's ?info: what became of each native, printed whatever the build's logs (they compile to
+        // nothing in a web Release build)
+        TEST(AotSwap, ReportPrintsEachNativeOnStdout)
+        {
+            const std::string plusTwo = std::string(PlusOne).replace(std::string(PlusOne).find("n + 1"), 5, "n + 2");
+
+            Registered native("f", hashOfScript(PlusOne), hundred);
+
+            aot::AotRegistry::instance().setReport(true);
+
+            testing::internal::CaptureStdout();
+            compile(PlusOne);
+            compile(plusTwo);
+            const std::string printed = testing::internal::GetCapturedStdout();
+
+            aot::AotRegistry::instance().setReport(false);
+
+            EXPECT_NE(printed.find("native fun 'f': C++\n"), std::string::npos) << printed;
+            EXPECT_NE(printed.find("native fun 'f': its C++ was built from another version of the script"), std::string::npos) << printed;
+
+            // Off: nothing printed
+            testing::internal::CaptureStdout();
+            compile(PlusOne);
+            EXPECT_EQ(testing::internal::GetCapturedStdout().find("native fun"), std::string::npos);
+        }
+
         // Review Focus 2: a script edited after its natives were built runs interpreted
         TEST(AotSwap, StaleRunsInterpreted)
         {

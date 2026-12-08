@@ -41,11 +41,17 @@ namespace pg
             void setEnabled(bool isEnabled);
             bool enabled() const;
 
+            // On: what becomes of each native fun defined is also printed on stdout, whatever the build's logs
+            // (they compile to nothing in a web Release build; an exported page's ?info turns this on)
+            void setReport(bool isReporting);
+            bool reporting() const;
+
         private:
             mutable std::mutex mutex;
             std::unordered_map<std::string, NativeFn> natives;  // name + '\0' + hash
             std::unordered_map<std::string, int> names;        // how many hashes a name is registered under
             bool enabled_ = true;
+            bool reporting_ = false;
         };
     }
 }

@@ -7,10 +7,17 @@
 #include "application.h"
 #include "webprogram.h"
 
-// An exported page's main (columba --export-web): no command line, the program is the one program.cpp names.
-// The engine's files are packed at /engine, the program at /program; saves go in /save/<saveName>/
-int main(int, char**)
+#include "Compiler/aot/registry.h"
+
+// An exported page's main (columba --export-web): no command line but the page's --info, the program is the one
+// program.cpp names. The engine's files are packed at /engine, the program at /program; saves go in /save/<saveName>/
+int main(int argc, char** argv)
 {
+    // ?info in the page's address: what became of each native fun, on the console (the logs compile to nothing here)
+    for (int i = 1; i < argc; ++i)
+        if (std::string(argv[i]) == "--info")
+            pg::aot::AotRegistry::instance().setReport(true);
+
     pg::RunnerOptions options;
     std::string mainPg, error;
     std::optional<pg::ProjectFile> project;

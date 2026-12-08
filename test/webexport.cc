@@ -605,5 +605,21 @@ namespace pg
             EXPECT_NE(text.find("--export-web " + page.string() + " has other files in it"), std::string::npos) << text;
             EXPECT_EQ(filesUnder(page), (std::vector<std::string>{"x.txt"}));
         }
+
+        TEST(PageTemplate, PageTemplateHasThePlaceholders)
+        {
+            const auto page = readText(fs::path(PG_SOURCE_DIR) / "examples" / "Columba" / "web" / "index.html.in");
+
+            ASSERT_FALSE(page.empty());
+
+            for (const char* expected : {"@TITLE@", "@STAMP@", "@NEEDS_THREADS@", "crossOriginIsolated", "Cross-Origin-Embedder-Policy: require-corp",
+                                         "--info", "failed to run"})
+                EXPECT_NE(page.find(expected), std::string::npos) << expected;
+
+            std::string lower = page;
+            std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+            EXPECT_EQ(lower.find("chronicle"), std::string::npos);
+        }
     }
 }

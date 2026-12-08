@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <iostream>
 #include <system_error>
 
 #include "logger.h"
@@ -170,6 +171,11 @@ namespace pg
                 if (result != InterpretResult::OK)
                 {
                     LOG_ERROR(DOM, script << " failed to run, closing");
+
+#ifdef __EMSCRIPTEN__
+                    // A web Release build logs nothing: the page shows this line (its printErr)
+                    std::cerr << script << " failed to run, closing" << std::endl;
+#endif
                     failed = true;
                     requestClose();
                     return;
