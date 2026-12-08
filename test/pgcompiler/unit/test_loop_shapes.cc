@@ -2270,6 +2270,25 @@ TEST_F(LoopShapes, AListPushOfALocalThatCannotAppendIsTheCall)
         EXPECT_NE(message.find("[line 5] in f\n"), std::string::npos) << message;
     }
 
+    // The value on a line of its own: the error is on the push's line, not the value's
+    const std::string valueOnItsLine =
+        "fun f()\n"
+        "{\n"
+        "    var v = 5\n"
+        "    var k = 1\n"
+        "    v.push(\n"
+        "        k\n"
+        "    )\n"
+        "}\n"
+        "f()\n";
+
+    for (const bool fusion : {true, false})
+    {
+        const std::string message = errorOf(valueOnItsLine, fusion);
+        EXPECT_NE(message.find("push expects first argument to be an array"), std::string::npos) << message;
+        EXPECT_NE(message.find("[line 7] in f\n"), std::string::npos) << message;
+    }
+
     const std::string reassigned =
         "fun mine(a, b)\n"
         "{\n"

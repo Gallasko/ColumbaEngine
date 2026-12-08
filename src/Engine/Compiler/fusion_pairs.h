@@ -165,8 +165,9 @@ namespace fusion
 
     // `v.push(k)`, k a local: Get_Local of k here, OP_List_Push of v after it. While v holds a list
     // and `__push` the native push, k goes into the list where it stands, retained (the slot and the
-    // list both hold it), and the push is passed over. Anything else pushes k and runs the
-    // OP_List_Push, which stays where it is for what jumps to it
+    // list both hold it), and the push is passed over. Anything else pushes k and goes on to the
+    // OP_List_Push, which stays where it is for what jumps to it. It is dispatched, not called from
+    // here: an error it raises is then on the push's line, not k's
     PG_FUSION_FLATTEN inline const DecodedInstruction* fusedListPushLocal(VM* vm, const DecodedInstruction& instr)
     {
         const DecodedInstruction& push = *(&instr + 1);
@@ -181,7 +182,7 @@ namespace fusion
         }
 
         vm->push(vm->retainValue(value));
-        return op_list_push_decoded(vm, push);
+        return &push;
     }
 
     // `xs[j]`, xs a global and j a local: Get_Constant_Global here, GetIndex(S,L) after it. A list's
