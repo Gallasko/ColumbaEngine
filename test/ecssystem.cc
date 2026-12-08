@@ -9,13 +9,16 @@
 #include "ECS/entitysystem.h"
 #include "2D/position.h"
 #include "UI/prefab.h"
+#include "window.h"
 
 #include "mocklogger.h"
 
 #include <iostream>
 #include <string>
 
+#include <atomic>
 #include <chrono>
+#include <thread>
 
 namespace pg
 {
@@ -1401,6 +1404,121 @@ namespace pg
 
             EXPECT_EQ(ecs.getEntity(maker->made.id), nullptr);
             EXPECT_NE(ecs.getEntity(maker->kept.id), nullptr);
+        }
+
+        // ----------------------------------------------------------------------------------------
+        // ---------------------------        Test separator        -------------------------------
+        // ----------------------------------------------------------------------------------------
+        // The app sent to the background (Android): the save is written before the handler returns,
+        // as the app may be killed right after, and the ecs stops ticking until the app is back.
+        namespace
+        {
+            struct TickCounterSystem : public System<>
+            {
+                virtual void execute() override { ++ticks; }
+
+                std::atomic<size_t> ticks{0};
+            };
+
+            // True once the counter is past `from`, false if it is not within the time given
+            bool ticksPast(const TickCounterSystem* counter, size_t from, std::chrono::milliseconds within = std::chrono::milliseconds(200))
+            {
+                const auto deadline = std::chrono::steady_clock::now() + within;
+
+                while (std::chrono::steady_clock::now() < deadline)
+                {
+                    if (counter->ticks.load() > from)
+                        return true;
+
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+
+                return counter->ticks.load() > from;
+            }
+        }
+
+        TEST(Lifecycle, BackgroundSavesBeforeReturning)
+        {
+            EntitySystem ecs;
+            auto counter = ecs.createSystem<TickCounterSystem>();
+
+            std::atomic<bool> saved{false};
+            ecs.registerOnExitCallback([&saved]() { saved = true; });
+
+            ecs.start();
+            ASSERT_TRUE(ticksPast(counter, 0, std::chrono::seconds(2)));
+
+            handleAppLifecycle(ecs, SDL_APP_WILLENTERBACKGROUND);
+
+            EXPECT_TRUE(saved.load());
+            EXPECT_FALSE(ecs.isRunning());
+
+            // Paused: no pass runs any more
+            const size_t atPause = counter->ticks.load();
+            EXPECT_FALSE(ticksPast(counter, atPause, std::chrono::milliseconds(50)));
+        }
+
+        TEST(Lifecycle, ForegroundResumes)
+        {
+            EntitySystem ecs;
+            auto counter = ecs.createSystem<TickCounterSystem>();
+
+            ecs.start();
+            ASSERT_TRUE(ticksPast(counter, 0, std::chrono::seconds(2)));
+
+            handleAppLifecycle(ecs, SDL_APP_WILLENTERBACKGROUND);
+
+            const size_t atPause = counter->ticks.load();
+
+            handleAppLifecycle(ecs, SDL_APP_DIDENTERFOREGROUND);
+
+            // isRunning() is down for a moment in every pass: ticking again is what tells a resumed ecs
+            EXPECT_TRUE(ticksPast(counter, atPause));
+
+            // And again: a second trip to the background and back is the same as the first
+            handleAppLifecycle(ecs, SDL_APP_WILLENTERBACKGROUND);
+            EXPECT_FALSE(ecs.isRunning());
+
+            const size_t atSecondPause = counter->ticks.load();
+
+            handleAppLifecycle(ecs, SDL_APP_DIDENTERFOREGROUND);
+
+            EXPECT_TRUE(ticksPast(counter, atSecondPause));
+        }
+
+        TEST(Lifecycle, OtherEventsDoNothing)
+        {
+            EntitySystem ecs;
+            auto counter = ecs.createSystem<TickCounterSystem>();
+
+            std::atomic<bool> saved{false};
+            ecs.registerOnExitCallback([&saved]() { saved = true; });
+
+            ecs.start();
+            ASSERT_TRUE(ticksPast(counter, 0, std::chrono::seconds(2)));
+
+            handleAppLifecycle(ecs, SDL_APP_LOWMEMORY);
+
+            EXPECT_FALSE(saved.load());
+            EXPECT_TRUE(ticksPast(counter, counter->ticks.load()));
+        }
+
+        // Back in the foreground with an ecs that was never stopped (paused before it was started): it goes
+        // on with its one loop, even when asked in the moment of a pass that isRunning() is down
+        TEST(Lifecycle, ForegroundOnARunningEcsKeepsItsLoop)
+        {
+            EntitySystem ecs;
+            auto counter = ecs.createSystem<TickCounterSystem>();
+
+            ecs.start();
+            ASSERT_TRUE(ticksPast(counter, 0, std::chrono::seconds(2)));
+
+            const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+
+            while (std::chrono::steady_clock::now() < until)
+                handleAppLifecycle(ecs, SDL_APP_DIDENTERFOREGROUND);
+
+            EXPECT_TRUE(ticksPast(counter, counter->ticks.load()));
         }
 
     }

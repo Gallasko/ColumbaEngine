@@ -11,6 +11,10 @@
 
 #include <algorithm>
 
+#ifdef __ANDROID__
+#include "Files/androidfiles.h"
+#endif
+
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #include <emscripten/html5.h>
@@ -423,6 +427,14 @@ int Engine::exec()
     printf("Starting engine with config - App: %s, Size: %dx%d, Save: %s\n",
            appName.c_str(), config.width, config.height, config.saveFolder.c_str());
 
+#ifdef __ANDROID__
+    // Before anything reads a file: the app's own folder for what is written, the APK for what is
+    // shipped, the engine's files among them at its root
+    installAndroidFiles();
+
+    config.engineRoot = "";
+#endif
+
     setEngineRoot(config.engineRoot);
 
     setupFilesystem();
@@ -557,6 +569,29 @@ int Engine::exec()
         printf("Failed to create window on desktop\n");
         return -1;
     }
+
+#ifdef __ANDROID__
+    // The whole screen at the display's size, whatever the config asks, in the orientations the game allows.
+    // A dense screen is drawn on all its pixels, at its density over 160 dpi, clamped as on web
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, androidOrientations());
+
+    SDL_InitSubSystem(SDL_INIT_VIDEO);
+
+    SDL_DisplayMode displayMode;
+
+    if (SDL_GetDesktopDisplayMode(0, &displayMode) == 0)
+    {
+        config.width = displayMode.w;
+        config.height = displayMode.h;
+    }
+
+    config.fullscreen = true;
+
+    float ddpi = 0.0f;
+
+    displayPixelRatio() = SDL_GetDisplayDPI(0, &ddpi, nullptr, nullptr) == 0 ? std::clamp(ddpi / 160.0f, 1.0f, 3.0f) : 1.0f;
+    printf("Display: %dx%d, pixel ratio %.2f\n", config.width, config.height, displayPixelRatio());
+#endif
 
     {
         PROFILE_SCOPE("Window::init", "Init");

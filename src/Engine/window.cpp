@@ -64,6 +64,34 @@ namespace pg
             }
         }
 
+#ifdef __ANDROID__
+        // SDL calls a watch as it sends the event, before Android pauses the app: the save is done by then
+        int appLifecycleWatch(void* userdata, SDL_Event* event)
+        {
+            static_cast<Window*>(userdata)->onAppLifecycle(event->type);
+
+            return 0;
+        }
+#endif
+    }
+
+    void handleAppLifecycle(EntitySystem& ecs, uint32_t sdlEventType)
+    {
+        switch (sdlEventType)
+        {
+            case SDL_APP_WILLENTERBACKGROUND:
+                // The app may be killed once hidden: what it has is written first, then nothing ticks
+                ecs.forceSaveNow();
+                ecs.stop();
+                break;
+
+            case SDL_APP_DIDENTERFOREGROUND:
+                ecs.start();
+                break;
+
+            default:
+                break;
+        }
     }
 
     // Todo better define save path
@@ -111,6 +139,10 @@ namespace pg
         LOG_INFO(DOM, "Window destruction...");
 
         PROFILE_BEGIN("Window::shutdown", "Shutdown");
+
+#ifdef __ANDROID__
+        SDL_DelEventWatch(appLifecycleWatch, this);
+#endif
 
         {
             PROFILE_SCOPE("EcsStop", "Shutdown");
@@ -185,6 +217,11 @@ namespace pg
         {
             flags = SDL_WINDOW_FULLSCREEN | SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN;
         }
+
+#ifdef __ANDROID__
+        // The whole screen, on all its pixels (Engine::exec gives the display's size)
+        flags = SDL_WINDOW_FULLSCREEN | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN;
+#endif
 
 #ifndef __EMSCRIPTEN__
         LOG_INFO(DOM, "Initializing SDL...");
@@ -337,7 +374,32 @@ namespace pg
         //     return false;
         // }
 
+#ifdef __ANDROID__
+        SDL_AddEventWatch(appLifecycleWatch, this);
+#endif
+
         return true;
+    }
+
+    void Window::onAppLifecycle(uint32_t sdlEventType)
+    {
+        // SDL keeps the context across a pause; a device that drops it anyway would draw nothing, and what
+        // was uploaded to it is not made again: quit, the saves are on disk and Android starts the app anew
+        if (sdlEventType == SDL_APP_DIDENTERFOREGROUND and SDL_GL_MakeCurrent(window, context) != 0)
+        {
+            LOG_ERROR(DOM, "OpenGL context lost: restarting");
+
+            SDL_Event quit{};
+            quit.type = SDL_QUIT;
+            SDL_PushEvent(&quit);
+
+            // Nothing answers SDL_QUIT in processEvents: the render loop is told here
+            receivedQuitRequest();
+
+            return;
+        }
+
+        handleAppLifecycle(*ecs, sdlEventType);
     }
 
     bool Window::initEngine()

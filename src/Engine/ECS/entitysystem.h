@@ -135,7 +135,9 @@ namespace pg
         {
             LOG_THIS_MEMBER("ECS");
 
-            if (running)
+            // running is down for a moment in every pass (the basic task): the loop thread is what tells a
+            // started ecs, and a second one would be put over it
+            if (running or runningThread.joinable())
                 return;
 
             stopRequested = false;

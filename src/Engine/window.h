@@ -4,6 +4,7 @@
 #include <mutex>
 #include <memory>
 #include <chrono>
+#include <cstdint>
 
 // Todo see if we support multiple window rendering in which case we need to correctly send the events to correct window
 
@@ -36,6 +37,15 @@ namespace pg
     using _unique_id = uint64_t;
     template<typename T> struct CompRef;
     struct Point2D;
+
+    /**
+     * @brief The app sent to the background or brought back (Android)
+     *
+     * SDL_APP_WILLENTERBACKGROUND: the save is written, then the ecs is stopped. The app may be killed
+     * once hidden, so all of it is done before this returns. SDL_APP_DIDENTERFOREGROUND: the ecs is
+     * started again. Any other event changes nothing.
+     */
+    void handleAppLifecycle(EntitySystem& ecs, uint32_t sdlEventType);
 
     class Window
     {
@@ -71,6 +81,10 @@ namespace pg
         // Toggle between windowed and borderless-fullscreen (desktop
         // resolution). Bound to F10 in processEvents.
         void toggleFullscreen();
+
+        // The app sent to the background or brought back: back in the foreground, the OpenGL context is
+        // made current first, and the app quits if it was lost. Called by an SDL event watch on Android.
+        void onAppLifecycle(uint32_t sdlEventType);
 
     public:
         EntitySystem* ecs;

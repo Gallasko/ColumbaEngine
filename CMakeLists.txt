@@ -522,6 +522,11 @@ set(ENGINESOURCE
     src/Engine/UI/uisystem.cpp
 )
 
+# Android: the files shipped in the APK, read through SDL (ColumbaEngine only, the minimal engine has no SDL)
+if(ANDROID)
+    list(APPEND ENGINESOURCE src/Engine/Files/androidfiles.cpp)
+endif()
+
 # ===============================================
 # COMPONENT GENERATION SETUP (Two-stage build)
 # ===============================================
