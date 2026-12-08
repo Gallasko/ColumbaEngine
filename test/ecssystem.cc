@@ -1458,6 +1458,30 @@ namespace pg
             EXPECT_FALSE(ticksPast(counter, atPause, std::chrono::milliseconds(50)));
         }
 
+        // The save is written on a still ecs: a pass running beside it could save the same file at the same
+        // moment (the basic task's save manager), or change what the systems are being saved from
+        TEST(Lifecycle, BackgroundSavesOnAStoppedEcs)
+        {
+            EntitySystem ecs;
+            auto counter = ecs.createSystem<TickCounterSystem>();
+
+            std::atomic<bool> saved{false};
+            std::atomic<bool> tickedDuringSave{true};
+
+            ecs.registerOnExitCallback([&saved, &tickedDuringSave, counter]() {
+                tickedDuringSave = ticksPast(counter, counter->ticks.load(), std::chrono::milliseconds(30));
+                saved = true;
+            });
+
+            ecs.start();
+            ASSERT_TRUE(ticksPast(counter, 0, std::chrono::seconds(2)));
+
+            handleAppLifecycle(ecs, SDL_APP_WILLENTERBACKGROUND);
+
+            ASSERT_TRUE(saved.load());
+            EXPECT_FALSE(tickedDuringSave.load());
+        }
+
         TEST(Lifecycle, ForegroundResumes)
         {
             EntitySystem ecs;

@@ -41,8 +41,8 @@ namespace pg
     /**
      * @brief The app sent to the background or brought back (Android)
      *
-     * SDL_APP_WILLENTERBACKGROUND: the save is written, then the ecs is stopped. The app may be killed
-     * once hidden, so all of it is done before this returns. SDL_APP_DIDENTERFOREGROUND: the ecs is
+     * SDL_APP_WILLENTERBACKGROUND: the ecs is stopped, then the save is written on it. The app may be
+     * killed once hidden, so all of it is done before this returns. SDL_APP_DIDENTERFOREGROUND: the ecs is
      * started again. Any other event changes nothing.
      */
     void handleAppLifecycle(EntitySystem& ecs, uint32_t sdlEventType);

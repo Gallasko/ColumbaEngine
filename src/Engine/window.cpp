@@ -80,9 +80,10 @@ namespace pg
         switch (sdlEventType)
         {
             case SDL_APP_WILLENTERBACKGROUND:
-                // The app may be killed once hidden: what it has is written first, then nothing ticks
-                ecs.forceSaveNow();
+                // The app may be killed once hidden: nothing ticks any more, then what it has is written,
+                // on a still ecs (a pass beside the save could write the same file, or change what is saved)
                 ecs.stop();
+                ecs.forceSaveNow();
                 break;
 
             case SDL_APP_DIDENTERFOREGROUND:
