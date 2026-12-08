@@ -213,6 +213,23 @@ namespace pg
             EXPECT_FALSE(UniversalFileAccessor::exists(dir.path + "/x"));
         }
 
+        TEST(FileBackend, TextKeepsACarriageReturnOffWindows)
+        {
+            TempFile file("pgcrlf", ".txt");
+
+            {
+                std::ofstream out(file.path, std::ios::binary);
+                out << "a\r\nb";
+            }
+
+#ifdef _WIN32
+            EXPECT_EQ(UniversalFileAccessor::openTextFile(file.path).data, "a\nb");
+#else
+            EXPECT_EQ(UniversalFileAccessor::openTextFile(file.path).data, "a\r\nb");
+#endif
+            EXPECT_EQ(*UniversalFileAccessor::readBytes(file.path), "a\r\nb");
+        }
+
         TEST(FileBackend, AnInstalledBackendIsUsed)
         {
             setFileBackend(std::make_unique<FakeBackend>());

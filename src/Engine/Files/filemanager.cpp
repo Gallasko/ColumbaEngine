@@ -38,6 +38,24 @@ namespace pg
 
                 LOG_INFO(DOM, "Reading file '" << filename << "'");
 
+#ifdef _WIN32
+                // Text mode folded "\r\n" to "\n" on Windows, the backend reads raw bytes
+                {
+                    std::string folded;
+                    folded.reserve(bytes->size());
+
+                    for (std::size_t i = 0; i < bytes->size(); ++i)
+                    {
+                        if ((*bytes)[i] == '\r' and i + 1 < bytes->size() and (*bytes)[i + 1] == '\n')
+                            continue;
+
+                        folded += (*bytes)[i];
+                    }
+
+                    *bytes = std::move(folded);
+                }
+#endif
+
                 std::istringstream stream(*bytes);
 
                 std::string temp;
@@ -110,7 +128,25 @@ namespace pg
         // Both values opened the file with out, which truncates: Append is only reached through the backend
         try
         {
-            if (not fileBackend().write(file.filepath, data, WriteMode::Truncate))
+#ifdef _WIN32
+            // Text mode wrote "\n" as "\r\n" on Windows, the backend writes raw bytes
+            std::string text;
+            text.reserve(data.size());
+
+            for (char c : data)
+            {
+                if (c == '\n')
+                    text += '\r';
+
+                text += c;
+            }
+
+            const std::string& out = text;
+#else
+            const std::string& out = data;
+#endif
+
+            if (not fileBackend().write(file.filepath, out, WriteMode::Truncate))
             {
                 LOG_WARNING(DOM, "Couldn't open file '" << file.filepath << "' : File is unaccessible");
                 return false;
