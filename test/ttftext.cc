@@ -787,6 +787,11 @@ namespace pg
 
 namespace pg
 {
+    struct FontAtlasTestAccess
+    {
+        static FT_Face face(FontAtlas& atlas) { return atlas.face; }
+    };
+
     namespace test
     {
         // ----------------------------------------------------------------------------------------
@@ -807,14 +812,12 @@ namespace pg
             {
                 FontAtlas atlas;
                 std::string folder;
-                float kernBefore = 0.0f;
 
                 {
                     BundleOnly bundle{{"bundle_f/f.ttf", bytes}};
                     folder = bundle.folder;
 
                     ASSERT_TRUE(atlas.build(ft, "bundle_f/f.ttf", 16, defaultCharset()));
-                    kernBefore = atlas.kerning('A', 'V');
                 }
 
                 std::error_code ec;
@@ -823,8 +826,12 @@ namespace pg
                 // Moved: the bytes go with the face
                 FontAtlas moved(std::move(atlas));
 
-                // Reads the face again (cmap and kern tables) from the bytes the atlas holds
-                EXPECT_FLOAT_EQ(moved.kerning('A', 'V'), kernBefore);
+                // Rasterize a glyph straight from the face: it reads the font tables from the bytes the atlas holds
+                FT_Face face = FontAtlasTestAccess::face(moved);
+                ASSERT_NE(face, nullptr);
+                ASSERT_EQ(FT_Load_Char(face, 'g', FT_LOAD_RENDER), 0);
+                EXPECT_GT(face->glyph->bitmap.rows, 0u);
+                EXPECT_GT(face->glyph->bitmap.width, 0u);
                 ASSERT_NE(moved.glyph('A'), nullptr);
                 EXPECT_GT(moved.metrics().lineHeight, 0.0f);
             }

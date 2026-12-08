@@ -83,6 +83,21 @@ namespace pg
                 EXPECT_NE(audio->music, nullptr);
                 EXPECT_TRUE(Mix_PlayingMusic());
 
+                // The mixer streams from the held buffer: let it read on after the source is gone
+                SDL_Delay(300);
+                EXPECT_TRUE(Mix_PlayingMusic());
+
+                // A second start swaps the music and its bytes: the new one plays too
+                {
+                    BundleOnly second{{"bundle_a/m2.mp3", bytes}};
+
+                    audio->onEvent(StartAudio{"bundle_a/m2.mp3", 0});
+                }
+
+                EXPECT_NE(audio->music, nullptr);
+                SDL_Delay(300);
+                EXPECT_TRUE(Mix_PlayingMusic());
+
                 audio->closeSDLMixer();
             }
 

@@ -30,6 +30,8 @@ namespace pg
         bool hasKerning = false;
     };
 
+    struct FontAtlasTestAccess;
+
     /// A rasterised font at one pixel size: glyph table, metrics and the single-channel atlas bytes. No GL.
     class FontAtlas
     {
@@ -59,6 +61,8 @@ namespace pg
         float ratio() const { return rasterRatio; }          // Raster pixels to a unit of `sizePx`
 
     private:
+        friend struct FontAtlasTestAccess;   // tests reach the face to prove the bytes outlive their read
+
         FontAtlas(const FontAtlas&) = delete;
         FontAtlas& operator=(const FontAtlas&) = delete;
 
