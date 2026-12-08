@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -71,6 +72,7 @@ namespace pg
         GlyphInfo notdefGlyph;                                 // fallback for missing code points
         mutable std::unordered_map<uint64_t, float> kernCache; // (left << 32 | right) -> px
         FT_Face face = nullptr;                                // kept open for kerning; freed in the destructor
+        std::shared_ptr<const std::string> fontBytes;           // a memory face reads these for its whole life: released after FT_Done_Face
     };
 
     /// The code points every registered font rasterises: ASCII, Latin-1 Supplement, the punctuation and

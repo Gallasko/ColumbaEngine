@@ -1924,6 +1924,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/mocklogger.h
             test/mockloggertest.cc
             test/renderer.cc
+            test/audio.cc
             test/svgloader.cc
             test/iconatlas.cc
             test/iconsystem.cc

@@ -1,0 +1,127 @@
+#include "stdafx.h"
+
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
+
+#include "gtest/gtest.h"
+
+#include <SDL.h>
+
+#include "Audio/audiosystem.h"
+#include "ECS/entitysystem.h"
+
+#include "bundlefixture.h"
+#include "mocklogger.h"
+
+namespace pg
+{
+    namespace test
+    {
+        namespace
+        {
+            std::string readDisk(const std::string& path)
+            {
+                std::ifstream in(path, std::ios::binary);
+                return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            }
+
+            // Opens the mixer on the dummy driver; the reason when it cannot
+            bool openDummyAudio(std::string& why)
+            {
+                setenv("SDL_AUDIODRIVER", "dummy", 1);
+
+                if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0)
+                {
+                    why = SDL_GetError();
+                    return false;
+                }
+
+                if (Mix_OpenAudio(44100, MIX_DEFAULT_FORMAT, 2, 1024) < 0)
+                {
+                    why = Mix_GetError();
+                    SDL_QuitSubSystem(SDL_INIT_AUDIO);
+                    return false;
+                }
+
+                return true;
+            }
+
+            void closeDummyAudio()
+            {
+                Mix_CloseAudio();
+                SDL_QuitSubSystem(SDL_INIT_AUDIO);
+            }
+        }
+
+        // ----------------------------------------------------------------------------------------
+        // ---------------------------        Test separator        -------------------------------
+        // ----------------------------------------------------------------------------------------
+        // The music streams from its bytes while it plays: the system keeps them
+        TEST(Loaders, MusicOwnsItsBytes)
+        {
+            MockLogger logger;
+
+            std::string why;
+
+            if (not openDummyAudio(why))
+                GTEST_SKIP() << why;
+
+            const std::string bytes = readDisk("res/audio/OST/Normal.mp3");
+            ASSERT_FALSE(bytes.empty());
+
+            {
+                EntitySystem ecs;
+                auto* audio = ecs.createSystem<AudioSystem>();
+
+                {
+                    BundleOnly bundle{{"bundle_a/m.mp3", bytes}};
+
+                    audio->onEvent(StartAudio{"bundle_a/m.mp3", 0});
+                }
+
+                EXPECT_NE(audio->music, nullptr);
+                EXPECT_TRUE(Mix_PlayingMusic());
+
+                audio->closeSDLMixer();
+            }
+
+            closeDummyAudio();
+        }
+
+        // ----------------------------------------------------------------------------------------
+        // ---------------------------        Test separator        -------------------------------
+        // ----------------------------------------------------------------------------------------
+        TEST(Loaders, AnEffectFromTheBundleLoads)
+        {
+            MockLogger logger;
+
+            std::string why;
+
+            if (not openDummyAudio(why))
+                GTEST_SKIP() << why;
+
+            const std::string bytes = readDisk("res/audio/SFX/Shot1.mp3");
+            ASSERT_FALSE(bytes.empty());
+
+            {
+                EntitySystem ecs;
+                auto* audio = ecs.createSystem<AudioSystem>();
+
+                {
+                    BundleOnly bundle{{"bundle_a/s.mp3", bytes}};
+
+                    audio->onProcessEvent(PlaySoundEffect{"bundle_a/s.mp3", 0});
+                }
+
+                auto it = audio->sfxDict.find("bundle_a/s.mp3");
+                ASSERT_NE(it, audio->sfxDict.end());
+                EXPECT_NE(it->second, nullptr);
+
+                audio->closeSDLMixer();
+            }
+
+            closeDummyAudio();
+        }
+    }
+}

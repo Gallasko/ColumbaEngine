@@ -125,9 +125,21 @@ namespace pg
         {
             Mix_HaltMusic();
             Mix_FreeMusic(music);
+            music = nullptr;
         }
 
-        music = Mix_LoadMUS(event.song.c_str());
+        auto bytes = UniversalFileAccessor::readBytes(event.song);
+
+        if (not bytes)
+        {
+            LOG_ERROR(DOM, "Could not read the music: " << event.song);
+            return;
+        }
+
+        // The old music is freed: its bytes can go
+        musicBytes = std::move(*bytes);
+
+        music = Mix_LoadMUS_RW(SDL_RWFromConstMem(musicBytes.data(), static_cast<int>(musicBytes.size())), 1);
 
         if (music == nullptr)
         {
@@ -194,7 +206,12 @@ namespace pg
         }
         else
         {
-            effect = Mix_LoadWAV(event.effect.c_str());
+            effect = nullptr;
+
+            // A chunk is decoded at once: its bytes are freed when this scope ends
+            if (auto bytes = UniversalFileAccessor::readBytes(event.effect))
+                effect = Mix_LoadWAV_RW(SDL_RWFromConstMem(bytes->data(), static_cast<int>(bytes->size())), 1);
+
             sfxDict.emplace(event.effect, effect);
         }
 

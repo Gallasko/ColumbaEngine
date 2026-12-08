@@ -447,3 +447,59 @@ namespace pg
     } // namespace test
 
 } // namespace pg
+#include <fstream>
+#include <iterator>
+
+#include "bundlefixture.h"
+
+namespace pg
+{
+    namespace test
+    {
+        namespace
+        {
+            std::string readDisk(const std::string& path)
+            {
+                std::ifstream in(path, std::ios::binary);
+                return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            }
+        }
+
+        // ----------------------------------------------------------------------------------------
+        // ---------------------------        Test separator        -------------------------------
+        // ----------------------------------------------------------------------------------------
+        // The image is the bundle's bytes only: nothing at that path on the disk
+        TEST(Loaders, AnImageFromTheBundleDecodes)
+        {
+            // res/None.png sits beside the binary as None.png in the build folder
+            std::string path = "res/None.png";
+            std::string bytes = readDisk(path);
+
+            if (bytes.empty())
+            {
+                path = "None.png";
+                bytes = readDisk(path);
+            }
+
+            ASSERT_FALSE(bytes.empty());
+
+            int w = 0, h = 0, c = 0;
+            unsigned char* expected = stbi_load(path.c_str(), &w, &h, &c, STBI_rgb_alpha);
+            ASSERT_NE(expected, nullptr);
+
+            BundleOnly bundle{{"bundle_i/n.png", bytes}};
+
+            auto image = decodeImageFile("bundle_i/n.png");
+
+            ASSERT_TRUE(image.has_value());
+            EXPECT_EQ(image->width, w);
+            EXPECT_EQ(image->height, h);
+            EXPECT_NE(image->pixels.get(), nullptr);
+            EXPECT_EQ(memcmp(image->pixels.get(), expected, static_cast<size_t>(w) * h * 4), 0);
+
+            stbi_image_free(expected);
+
+            EXPECT_FALSE(decodeImageFile("bundle_i/missing.png").has_value());
+        }
+    }
+}

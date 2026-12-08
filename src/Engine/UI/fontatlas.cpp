@@ -18,6 +18,8 @@ namespace pg
     {
         if (face)
             FT_Done_Face(face);
+
+        // The bytes (fontBytes) go after the face is done, as the face reads them to the last
     }
 
     FontAtlas::FontAtlas(FontAtlas&& other) noexcept :
@@ -30,7 +32,8 @@ namespace pg
         glyphs(std::move(other.glyphs)),
         notdefGlyph(other.notdefGlyph),
         kernCache(std::move(other.kernCache)),
-        face(other.face)
+        face(other.face),
+        fontBytes(std::move(other.fontBytes))
     {
         other.face = nullptr;
     }
@@ -42,6 +45,8 @@ namespace pg
             if (face)
                 FT_Done_Face(face);
 
+            fontBytes.reset();
+
             pixelSize = other.pixelSize;
             atlasWidth = other.atlasWidth;
             atlasHeight = other.atlasHeight;
@@ -52,6 +57,7 @@ namespace pg
             notdefGlyph = other.notdefGlyph;
             kernCache = std::move(other.kernCache);
             face = other.face;
+            fontBytes = std::move(other.fontBytes);
 
             other.face = nullptr;
         }
@@ -67,12 +73,26 @@ namespace pg
             face = nullptr;
         }
 
-        if (FT_New_Face(ft, fontPath.c_str(), 0, &face))
+        fontBytes.reset();
+
+        auto bytes = UniversalFileAccessor::readBytes(fontPath);
+
+        if (not bytes)
+        {
+            LOG_ERROR(DOM, "Could not read font: " << fontPath);
+            return false;
+        }
+
+        auto held = std::make_shared<const std::string>(std::move(*bytes));
+
+        if (FT_New_Memory_Face(ft, reinterpret_cast<const FT_Byte*>(held->data()), static_cast<FT_Long>(held->size()), 0, &face))
         {
             LOG_ERROR(DOM, "Could not open font: " << fontPath);
             face = nullptr;
             return false;
         }
+
+        fontBytes = std::move(held);
 
         // Rasterised at the screen's pixels, measured in the page's units: a whole number of
         // pixels to the glyph size, so the ratio the atlas keeps is the one it was really built at

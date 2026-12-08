@@ -16,7 +16,7 @@ namespace fs = std::filesystem;
 
 #include "Helpers/openglobject.h"
 
-#include "Loaders/stb_image.h"
+// stb_image.h comes in with renderer.h, after the define above
 #include "Loaders/gridatlasloader.h"
 
 #include "Memory/concurrentqueue.h"
@@ -564,30 +564,53 @@ namespace pg
         registerShader(name, shaderProgram);
     }
 
-    // TODO mirror or not the texture
-    // Todo add an argument to specify the type of texture loaded, e.g.: RGBA, RGB, ...
-    OpenGLTexture MasterRenderer::registerTextureHelper(const std::string& name, const char* texturePath, size_t oldId, bool instantRegister)
+    std::optional<DecodedImage> decodeImageFile(const std::string& path)
     {
-        LOG_THIS_MEMBER(DOM);
+        // The bytes come through the file layer (the APK on Android) and are freed once decoded
+        auto bytes = UniversalFileAccessor::readBytes(path);
 
-        int width, height, nrChannels;
-        // Todo change this with our custom file opener (stbi_load_from_memory)
+        if (not bytes)
+        {
+            LOG_ERROR(DOM, "Failed to load texture: " << path << ", cannot read the file");
+            return std::nullopt;
+        }
 
-        unsigned char *data = stbi_load(texturePath, &width, &height, &nrChannels, STBI_rgb_alpha);
+        DecodedImage image;
 
-        if (not data)
+        image.pixels.reset(stbi_load_from_memory(reinterpret_cast<const unsigned char*>(bytes->data()), static_cast<int>(bytes->size()), &image.width, &image.height, &image.channels, STBI_rgb_alpha));
+
+        if (not image.pixels)
         {
             if (stbi_failure_reason())
             {
-                LOG_ERROR(DOM, "Failed to load texture: " << texturePath << ", error: " << stbi_failure_reason());
+                LOG_ERROR(DOM, "Failed to load texture: " << path << ", error: " << stbi_failure_reason());
             }
             else
             {
                 LOG_ERROR(DOM, "Failed to load texture: Unknown");
             }
 
-            return OpenGLTexture{};
+            return std::nullopt;
         }
+
+        return image;
+    }
+
+    // TODO mirror or not the texture
+    // Todo add an argument to specify the type of texture loaded, e.g.: RGBA, RGB, ...
+    OpenGLTexture MasterRenderer::registerTextureHelper(const std::string& name, const char* texturePath, size_t oldId, bool instantRegister)
+    {
+        LOG_THIS_MEMBER(DOM);
+
+        auto image = decodeImageFile(texturePath);
+
+        if (not image)
+            return OpenGLTexture{};
+
+        const int width = image->width;
+        const int height = image->height;
+        const int nrChannels = image->channels;
+        const unsigned char* data = image->pixels.get();
 
         LOG_INFO(DOM, "Loaded texture " << name << " from " << texturePath << " with width = " << width << " height = " << height << " nbchannels = " << nrChannels);
 
@@ -646,8 +669,6 @@ namespace pg
         if (instantRegister)
             registerTexture(name, tex);
 
-        stbi_image_free(data);
-
         return tex;
     }
 
@@ -661,7 +682,12 @@ namespace pg
     {
         int channels = 0;
 
-        return stbi_info(path.c_str(), &width, &height, &channels) == 1;
+        auto bytes = UniversalFileAccessor::readBytes(path);
+
+        if (not bytes)
+            return false;
+
+        return stbi_info_from_memory(reinterpret_cast<const unsigned char*>(bytes->data()), static_cast<int>(bytes->size()), &width, &height, &channels) == 1;
     }
 
     void MasterRenderer::queueRegisterGridAtlas(const std::string& name, const std::string& texturePath, int imageW, int imageH, int frameW, int frameH)

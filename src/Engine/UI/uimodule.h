@@ -156,7 +156,7 @@ namespace pg
                 const std::string path = vm->asString(args[0]);
                 const std::string name = vm->asString(args[1]);
 
-                if (not std::ifstream(path).good())
+                if (not UniversalFileAccessor::exists(path))
                     throw std::runtime_error("ui.loadFont: cannot open " + path);
 
                 ttf->registerFont(path, name, size);

@@ -778,3 +778,58 @@ namespace pg
         }
     }
 }
+
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+
+#include "bundlefixture.h"
+
+namespace pg
+{
+    namespace test
+    {
+        // ----------------------------------------------------------------------------------------
+        // ---------------------------        Test separator        -------------------------------
+        // ----------------------------------------------------------------------------------------
+        // FreeType reads a memory face lazily for the face's whole life: the atlas keeps the bytes
+        TEST(Loaders, AFontFromTheBundleOutlivesItsRead)
+        {
+            MockLogger logger;
+
+            std::ifstream in("fonts/Inter-Regular.ttf", std::ios::binary);
+            std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            ASSERT_FALSE(bytes.empty());
+
+            FT_Library ft;
+            ASSERT_EQ(FT_Init_FreeType(&ft), 0);
+
+            {
+                FontAtlas atlas;
+                std::string folder;
+                float kernBefore = 0.0f;
+
+                {
+                    BundleOnly bundle{{"bundle_f/f.ttf", bytes}};
+                    folder = bundle.folder;
+
+                    ASSERT_TRUE(atlas.build(ft, "bundle_f/f.ttf", 16, defaultCharset()));
+                    kernBefore = atlas.kerning('A', 'V');
+                }
+
+                std::error_code ec;
+                std::filesystem::remove_all(folder, ec);
+
+                // Moved: the bytes go with the face
+                FontAtlas moved(std::move(atlas));
+
+                // Reads the face again (cmap and kern tables) from the bytes the atlas holds
+                EXPECT_FLOAT_EQ(moved.kerning('A', 'V'), kernBefore);
+                ASSERT_NE(moved.glyph('A'), nullptr);
+                EXPECT_GT(moved.metrics().lineHeight, 0.0f);
+            }
+
+            FT_Done_FreeType(ft);
+        }
+    }
+}

@@ -15,11 +15,24 @@
 #include "Input/sdlevents.h"
 
 #include "Loaders/atlasloader.h"
+#include "Loaders/stb_image.h"
+
+#include <optional>
 
 #include "camera.h"
 
 namespace pg
 {
+    /// An image decoded to RGBA from the bytes the file layer gave
+    struct DecodedImage
+    {
+        int width = 0, height = 0, channels = 0;
+        std::unique_ptr<unsigned char, void(*)(void*)> pixels{nullptr, stbi_image_free};
+    };
+
+    /// RGBA, as stbi_load gave; nullopt (and a logged reason) when the file is missing or not an image
+    std::optional<DecodedImage> decodeImageFile(const std::string& path);
+
     // Forwarding
     class OpenGLShaderProgram;
     class OpenGLContext;

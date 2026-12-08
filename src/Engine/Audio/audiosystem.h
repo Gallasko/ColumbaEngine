@@ -50,6 +50,9 @@ namespace pg
 
         Mix_Music* music = nullptr;
 
+        // The music streams from these while it plays: replaced only after Mix_FreeMusic
+        std::string musicBytes;
+
         bool soundEffectChannelEnable = false;
         unsigned int nbSoundEffectChannels = 0;
         Mix_Chunk **channels = nullptr;
