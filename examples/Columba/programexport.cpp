@@ -513,12 +513,10 @@ namespace pg
 
         namespace
         {
-            // Every file an export writes in its temp folder, and the markers of a reusable folder
-            const std::vector<std::string> tempFiles = {"stage", "program", "page", "natives.sz", "natives.cpp", "natives.o", "natives.d",
-                                                        "program.cpp", "program.o", "program.d", "columba.js", "columba.wasm", "columba.data",
-                                                        "compile-systems.sz"};
-            const char* const outMarker = factsOf(Target::Web).marker;
-            const char* const tempMarker = factsOf(Target::Web).tempMarker;
+            // Every file an export writes in its temp folder, either target's
+            const std::vector<std::string> tempFiles = {"stage", "program", "page", "folder", "linked", "natives.sz", "natives.cpp", "natives.o",
+                                                        "natives.d", "program.cpp", "program.o", "program.d", "columba.js", "columba.wasm",
+                                                        "columba.data", "compile-systems.sz"};
 
             void printOutcomes(const std::vector<NativeOutcome>& outcomes)
             {
@@ -657,33 +655,34 @@ namespace pg
             return "";
         }
 
+        // Both exports: what is shared, and where the targets part
+        int exportTo(const RunnerOptions& options, Target target, const std::string& tree);
+
         int runDesktop(const RunnerOptions& options, const std::string& tree)
         {
-            const auto facts = factsOf(Target::Desktop);
-
-            auto refuse = [](const std::string& why) {
-                std::cout << "Export failed: " << why << std::endl;
-                return 1;
-            };
-
-            std::string mainPg, projectPath, error;
-
-            if (not resolveProgram(options.script, mainPg, projectPath, error))
-                return refuse(error);
-
-            const fs::path out = folderPath(options.exportDesktop);
-
-            if (const auto refusal = exporter::reusableDirRefusal(out, facts.marker, "--export"); not refusal.empty())
-                return refuse(refusal);
-
+#ifndef __linux__
+            (void)options;
             (void)tree;
-            return refuse("--export is not built yet");
+            std::cout << "Export failed: --export is for Linux builds for now" << std::endl;
+            return 1;
+#else
+            return exportTo(options, Target::Desktop, tree);
+#endif
         }
 
         int run(const RunnerOptions& options, const std::string& threadsTree, const std::string& noThreadsTree)
         {
-            exporter::Steps steps(options.verbose, "export-web");
-            const bool threads = not options.noThreads;
+            return exportTo(options, Target::Web, options.noThreads ? noThreadsTree : threadsTree);
+        }
+
+        int exportTo(const RunnerOptions& options, Target target, const std::string& tree)
+        {
+            const bool web = target == Target::Web;
+            const auto facts = factsOf(target);
+            const std::string flag = web ? "--export-web" : "--export";
+
+            exporter::Steps steps(options.verbose, web ? "export-web" : "export");
+            const bool threads = web ? not options.noThreads : true;
 
             // Before anything is written: the reason alone
             auto refuse = [](const std::string& why) {
@@ -697,36 +696,35 @@ namespace pg
                 return refuse(error);
 
             const fs::path folder = fs::path(mainPg.empty() ? projectPath : mainPg).parent_path();
-            const fs::path out = folderPath(options.exportWeb);
+            const fs::path out = folderPath(web ? options.exportWeb : options.exportDesktop);
 
-            if (const auto refusal = exporter::reusableDirRefusal(out, outMarker, "--export-web"); not refusal.empty())
+            if (const auto refusal = exporter::reusableDirRefusal(out, facts.marker, flag); not refusal.empty())
                 return refuse(refusal);
 
             const bool keepDir = not options.tempDir.empty();
             fs::path dir = keepDir ? folderPath(options.tempDir) : fs::path();
 
             if (keepDir)
-                if (const auto refusal = exporter::reusableDirRefusal(dir, tempMarker, "--temp"); not refusal.empty())
+                if (const auto refusal = exporter::reusableDirRefusal(dir, facts.tempMarker, "--temp"); not refusal.empty())
                     return refuse(refusal);
 
-            const std::string tree = threads ? threadsTree : noThreadsTree;
             WebToolchain toolchain;
 
-            if (not readWebToolchain(tree, toolchain, error))
+            if (not readToolchainRecord(tree, facts.record, toolchain, error))
                 return refuse(error);
 
             if (toolchain.threads != threads)
                 return refuse(tree + " is configured " + (toolchain.threads ? "with" : "without") + " threads: run cmake -DWEB_THREADS="
-                              + (threads ? "ON" : "OFF") + " . and make ColumbaWebRunner in it");
+                              + (threads ? "ON" : "OFF") + " . and make " + facts.runner + " in it");
 
             steps.done("read the toolchain of " + tree);
 
             try
             {
                 if (keepDir)
-                    exporter::prepareReusableDir(dir, tempFiles, tempMarker, "columba --export-web --temp: its files are rewritten by each export");
+                    exporter::prepareReusableDir(dir, tempFiles, facts.tempMarker, "columba " + flag + " --temp: its files are rewritten by each export");
                 else
-                    dir = exporter::makeTempDir("columba_web_");
+                    dir = exporter::makeTempDir(web ? "columba_web_" : "columba_export_");
             }
             catch (const std::exception& e)
             {
@@ -756,7 +754,7 @@ namespace pg
                 return failed(failure);
 
             const auto level = options.level.value_or(VmOptimizationLevel::O3);
-            const auto compiled = compileScripts(dir / "stage", scripts, level, dir);
+            const auto compiled = compileScripts(dir / "stage", scripts, level, dir, facts.allowsOs);
 
             if (not compiled.error.empty())
                 return refuseAndClean(compiled.error);
@@ -772,16 +770,31 @@ namespace pg
 
             steps.done("wrote the program to ship into " + (dir / "program").string());
 
-            // program.cpp, then natives.cpp when a native got C++
+            // The project's name, for a page's title and a project's executable
+            std::string projectName;
+
+            if (not projectPath.empty())
+            {
+                ProjectFile project;
+                std::vector<std::string> errors;
+
+                if (readProjectFile(projectPath, project, errors))
+                    projectName = not project.title.empty() ? project.title : project.name;
+            }
+
+            // program.cpp, then natives.cpp when a native got C++. A page finds the program at /program and saves
+            // in /save/<out's name>/; a desktop program beside its executable, its saves in program/save/
             std::vector<fs::path> sources = {dir / "program.cpp"};
 
-            const std::string saveName = out.filename().string();
-            const std::string mainInPage = mainPg.empty() ? "" : "/program/" + fs::path(mainPg).filename().string();
-            const std::string projectInPage = projectPath.empty() ? "" : "/program/project.sz";
+            const std::string mainName = mainPg.empty() ? "" : fs::path(mainPg).filename().string();
+            const std::string mainInProgram = mainName.empty() ? "" : (web ? "/program/" : "") + mainName;
+            const std::string projectInProgram = projectPath.empty() ? "" : (web ? "/program/project.sz" : "project.sz");
+            const std::string saveName = web ? out.filename().string() : "";
 
             {
                 std::ofstream file(dir / "program.cpp", std::ios::trunc);
-                file << programSource({mainInPage.c_str(), projectInPage.c_str(), static_cast<int>(level), options.width, options.height, saveName.c_str()});
+                file << programSource({mainInProgram.c_str(), projectInProgram.c_str(), static_cast<int>(level), options.width, options.height,
+                                       saveName.c_str()});
 
                 if (not file)
                     return failed("cannot write " + (dir / "program.cpp").string());
@@ -806,6 +819,7 @@ namespace pg
 
             std::vector<fs::path> objects;
             std::vector<fs::path> headers;
+            const std::string compilerName = fs::path(toolchain.compiler).filename().string();
 
             for (const auto& source : sources)
             {
@@ -816,7 +830,7 @@ namespace pg
 
                 const auto command = compileCommand(toolchain, source, object, depfile);
 
-                if (const auto failure = exporter::runStep(command, "em++"); not failure.empty())
+                if (const auto failure = exporter::runStep(command, compilerName); not failure.empty())
                     return failed(failure);
 
                 steps.done("compiled " + source.filename().string(), command);
@@ -829,63 +843,80 @@ namespace pg
             // What the compile read must be what the libraries were built from
             std::error_code self;
             const auto columba = fs::read_symlink("/proc/self/exe", self);
-            const auto stale = staleEngineReason(toolchain.linkInputs, fs::path(tree) / "export" / "columba_web_built.stamp", headers, tree, columba);
+            const auto stale = staleEngineReason(toolchain.linkInputs, fs::path(tree) / "export" / facts.stamp, headers, tree, columba, facts.runner);
 
             if (not stale.empty())
                 return refuseAndClean(stale);
 
-            steps.done("the web tree's libraries are newer than the " + std::to_string(headers.size()) + " headers the compile read");
+            steps.done("the tree's libraries are newer than the " + std::to_string(headers.size()) + " headers the compile read");
 
-            const auto link = linkCommand(toolchain, objects, dir / "program", dir / "columba.js");
+            fs::path built;
 
-            if (const auto failure = exporter::runStep(link, "the linker"); not failure.empty())
-                return failed(failure);
-
-            steps.done("linked " + (dir / "columba.js").string(), link);
-
-            // The page from its template, the three files stamped
-            const auto templatePath = fs::path(PG_SOURCE_DIR) / "examples" / "Columba" / "web" / "index.html.in";
-            const auto pageTemplate = readText(templatePath);
-
-            if (pageTemplate.empty())
-                return failed("cannot read the page template " + templatePath.string());
-
-            std::string title = folder.filename().string();
-
-            if (not projectPath.empty())
+            if (web)
             {
-                ProjectFile project;
-                std::vector<std::string> errors;
+                const auto link = linkCommand(toolchain, objects, dir / "program", dir / "columba.js");
 
-                if (readProjectFile(projectPath, project, errors) and not project.title.empty())
-                    title = project.title;
-            }
+                if (const auto failure = exporter::runStep(link, "the linker"); not failure.empty())
+                    return failed(failure);
 
-            const auto page = dir / "page";
-            std::error_code fsError;
+                steps.done("linked " + (dir / "columba.js").string(), link);
 
-            fs::remove_all(page, fsError);
-            fs::create_directories(page, fsError);
+                // The page from its template, the three files stamped
+                const auto templatePath = fs::path(PG_SOURCE_DIR) / "examples" / "Columba" / "web" / "index.html.in";
+                const auto pageTemplate = readText(templatePath);
 
-            for (const char* name : {"columba.js", "columba.wasm", "columba.data"})
-                if (not fsError)
-                    fs::copy_file(dir / name, page / name, fs::copy_options::overwrite_existing, fsError);
+                if (pageTemplate.empty())
+                    return failed("cannot read the page template " + templatePath.string());
 
-            if (fsError)
-                return failed("cannot gather the page in " + page.string() + ": " + fsError.message());
+                const std::string title = projectName.empty() ? folder.filename().string() : projectName;
 
-            {
-                std::ofstream file(page / "index.html", std::ios::trunc);
-                file << pageSource(pageTemplate, title, pageStamp(page / "columba.js", page / "columba.wasm", page / "columba.data"), threads);
+                built = dir / "page";
+                std::error_code fsError;
 
-                std::ofstream marker(page / outMarker, std::ios::trunc);
+                fs::remove_all(built, fsError);
+                fs::create_directories(built, fsError);
+
+                for (const char* name : {"columba.js", "columba.wasm", "columba.data"})
+                    if (not fsError)
+                        fs::copy_file(dir / name, built / name, fs::copy_options::overwrite_existing, fsError);
+
+                if (fsError)
+                    return failed("cannot gather the page in " + built.string() + ": " + fsError.message());
+
+                std::ofstream file(built / "index.html", std::ios::trunc);
+                file << pageSource(pageTemplate, title, pageStamp(built / "columba.js", built / "columba.wasm", built / "columba.data"), threads);
+
+                std::ofstream marker(built / facts.marker, std::ios::trunc);
                 marker << "columba --export-web: this folder is rewritten by each export\n";
 
                 if (not file or not marker)
-                    return failed("cannot write " + (page / "index.html").string());
+                    return failed("cannot write " + (built / "index.html").string());
+            }
+            else
+            {
+                // The executable named after the program, or the project when it has no main.pg
+                const std::string name = executableName(mainPg.empty() and not projectName.empty() ? projectName : folder.filename().string());
+                const auto linked = dir / "linked";
+                const auto link = desktopLinkCommand(toolchain, objects, linked);
+
+                if (const auto failure = exporter::runStep(link, "the linker"); not failure.empty())
+                    return failed(failure);
+
+                steps.done("linked " + linked.string(), link);
+
+                if (const auto failure = gatherDesktopFolder(toolchain, linked, name, dir / "program", dir); not failure.empty())
+                    return failed(failure);
+
+                built = dir / "folder";
+
+                // The saves of the same program go on in the new folder
+                if (const auto failure = keepSaves(out, name, built); not failure.empty())
+                    return failed(failure);
+
+                steps.done("gathered " + built.string());
             }
 
-            if (const auto failure = exporter::installFolder(page, out); not failure.empty())
+            if (const auto failure = exporter::installFolder(built, out); not failure.empty())
                 return failed(failure);
 
             steps.done("installed " + out.string());
@@ -895,7 +926,7 @@ namespace pg
             if (not keepDir)
                 fs::remove_all(dir, ignored);
 
-            std::cout << "Exported " << out.string() << (threads ? " (threads)" : " (no threads)") << std::endl;
+            std::cout << "Exported " << out.string() << (web ? (threads ? " (threads)" : " (no threads)") : " (desktop)") << std::endl;
             std::cout << compiled.files.size() << " scripts and " << compiled.handlers.size() << " handler programs compiled" << std::endl;
 
             if (keepDir)

@@ -942,5 +942,59 @@ namespace pg
 
             EXPECT_FALSE(fs::exists(folder / "program" / "save"));
         }
+
+        TEST(DesktopExport, RunDesktopRefusesWithoutARecord)
+        {
+            MockLogger logger;
+            Scratch scratch;
+
+            scratch.write("main.pg", "var x = 1\n");
+
+            const auto tree = scratch.dir / "release";
+            fs::create_directories(tree);
+
+            RunnerOptions options;
+            options.script = (scratch.program() / "main.pg").string();
+            options.exportDesktop = (scratch.dir / "game").string();
+
+            testing::internal::CaptureStdout();
+            EXPECT_EQ(programexport::runDesktop(options, tree.string()), 1);
+            const auto text = testing::internal::GetCapturedStdout();
+
+            EXPECT_NE(text.find("run make ColumbaDesktopRunner in " + tree.string()), std::string::npos) << text;
+            EXPECT_FALSE(fs::exists(scratch.dir / "game"));
+        }
+
+        // This tree's record in a tree of the test's own whose last build is older than every header
+        TEST(DesktopExport, RunDesktopRefusesAStaleTree)
+        {
+            const fs::path record = fs::path(COLUMBA_DESKTOP_TREE) / "export" / "columba_desktop_toolchain.sz";
+
+            if (not fs::exists(record))
+                GTEST_SKIP() << "no " << record << ": make ColumbaDesktopRunner";
+
+            MockLogger logger;
+            Scratch scratch;
+
+            scratch.write("main.pg", "var x = 1\n");
+
+            const auto tree = scratch.dir / "release";
+            fs::create_directories(tree / "export");
+            fs::copy_file(record, tree / "export" / "columba_desktop_toolchain.sz");
+            std::ofstream(tree / "export" / "columba_desktop_built.stamp") << "";
+            fs::last_write_time(tree / "export" / "columba_desktop_built.stamp", fs::file_time_type::clock::now() - std::chrono::hours(24 * 365 * 20));
+
+            RunnerOptions options;
+            options.script = (scratch.program() / "main.pg").string();
+            options.exportDesktop = (scratch.dir / "game").string();
+
+            testing::internal::CaptureStdout();
+            EXPECT_EQ(programexport::runDesktop(options, tree.string()), 1);
+            const auto text = testing::internal::GetCapturedStdout();
+
+            EXPECT_NE(text.find("the engine changed since ColumbaDesktopRunner was built: run make ColumbaDesktopRunner in " + tree.string()),
+                      std::string::npos) << text;
+            EXPECT_FALSE(fs::exists(scratch.dir / "game"));
+        }
     }
 }
