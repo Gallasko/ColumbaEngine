@@ -1,0 +1,179 @@
+import "file"
+import "string"
+import "algorithm"
+import "math"
+var path = "test/pgcompiler/examples/adventofcode2026/day5/"
+
+var files = ["t1", "full"]
+
+fun applyCommand(value, command)
+{
+    // var c = substring(command, 1, len(command) - 1)
+
+    var c = command
+
+    var firstChar = command[0]
+
+    if (firstChar == "*")
+    {
+        var temp = substring(c, 1, len(c))
+        // print("Multiply by " + temp)
+
+        temp = toString(toInt(value) * toInt(temp))
+
+        if (strlen(temp) > 4)
+            return false
+
+        value = temp
+    }
+    else if (firstChar == "/")
+    {
+        var temp = substring(c, 1, len(c))
+        // print("Divide by " + substring(c, 1, len(c)))
+
+        value = toString(toInt(value) / toInt(temp))
+    }
+    else if (firstChar == "o")
+    {
+        // print("Set as oct")
+
+        var temp = toInt(value)
+
+        var r = temp
+
+        var res = 0
+
+        var i = 0
+
+        while (r > 0)
+        {
+            var digit = r % 8
+
+            res += digit * pow(10, i)
+
+            r = r / 8
+
+            i++
+        }
+
+        temp = toString(toInt(res))
+
+        if (strlen(temp) > 4)
+            return false
+
+        value = temp
+    }
+    else if (firstChar == "b")
+    {
+        // print("Remove last char")
+
+        if (strlen(value) > 1)
+        {
+            value = substring(value, 0, strlen(value) - 1)
+        }
+        else
+        {
+            value = "0"
+        }
+    }
+    else if (contains(command, "->"))
+    {
+        var temp = split(c, "->")
+        // print("Convert: " + temp[0] + " to " + temp[1])
+
+        value = replace(value, temp[0], temp[1])
+    }
+    else
+    {
+        // print("Append " + c)
+
+        if (value == "0")
+        {
+            value = command
+        }
+        else
+        {
+            var temp = value + command
+
+            if (strlen(temp) > 4)
+                return false
+
+            value = temp
+        }
+
+
+    }
+
+    // print(c)
+    return value
+}
+
+fun constructCommands(commands, values, full)
+{
+    var res = []
+    for (var value : values)
+    {
+        if (full[toInt(value)] != none)
+        {
+            continue
+        }
+
+        full[toInt(value)] = value
+
+        for (var command : commands)
+        {
+            var temp = applyCommand(value, command)
+
+            if (temp == false)
+            {
+                full[toInt(value)] = value
+                continue
+            }
+
+            // print(temp)
+
+            res.push(temp)
+        }
+    }
+
+    return res
+}
+
+for (var file : files)
+{
+    // Todo make the readFile function also look up the script dir
+    var data = readFile(path + file)
+
+    var lines = splitLines(data)
+
+    var line = lines[0]
+
+    var commandsStr = split(line, " ")
+    var prunedCommands = []
+
+    for (var command : commandsStr)
+    {
+        var c = substring(command, 1, len(command) - 1)
+
+        prunedCommands.push(c)
+    }
+
+    var res = {}
+
+    var values = ["0"]
+
+    while (len(values) > 0)
+    {
+        values = constructCommands(prunedCommands, values, res)
+    }
+
+    var result = 0
+
+    for (var r : res)
+    {
+        result += r
+        // print(r)
+    }
+
+    print(result)
+}
