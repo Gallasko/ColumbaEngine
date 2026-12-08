@@ -15,6 +15,8 @@
 #include "Files/androidfiles.h"
 
 #include <android/log.h>
+#include <cerrno>
+#include <cstdlib>
 #include <unistd.h>
 #endif
 
@@ -79,7 +81,9 @@ namespace
             std::string line;
             ssize_t got;
 
-            while ((got = read(readEnd, buffer, sizeof(buffer))) > 0)
+            // A signal that interrupts the read is no end: a reader that stopped would let the pipe fill,
+            // and the next printf would block its thread
+            while ((got = read(readEnd, buffer, sizeof(buffer))) > 0 or (got < 0 and errno == EINTR))
             {
                 for (ssize_t i = 0; i < got; ++i)
                 {
@@ -632,26 +636,28 @@ int Engine::exec()
     }
 
 #ifdef __ANDROID__
-    // The whole screen at the display's size, whatever the config asks, in the orientations the game allows.
-    // A dense screen is drawn on all its pixels, at its density over 160 dpi, clamped as on web
+    // The whole screen, whatever the config asks, in the orientations the game allows. As on web the page
+    // is laid in units of the display's density (its dpi over 160, clamped as on web) and drawn on all its
+    // pixels: the window is measured in those units, the pointer too (Window::processEvents)
     SDL_SetHint(SDL_HINT_ORIENTATIONS, androidOrientations());
 
     SDL_InitSubSystem(SDL_INIT_VIDEO);
+
+    float ddpi = 0.0f;
+
+    displayPixelRatio() = SDL_GetDisplayDPI(0, &ddpi, nullptr, nullptr) == 0 ? std::clamp(ddpi / 160.0f, 1.0f, 3.0f) : 1.0f;
 
     SDL_DisplayMode displayMode;
 
     if (SDL_GetDesktopDisplayMode(0, &displayMode) == 0)
     {
-        config.width = displayMode.w;
-        config.height = displayMode.h;
+        config.width = static_cast<int>(std::lround(displayMode.w / displayPixelRatio()));
+        config.height = static_cast<int>(std::lround(displayMode.h / displayPixelRatio()));
     }
 
     config.fullscreen = true;
 
-    float ddpi = 0.0f;
-
-    displayPixelRatio() = SDL_GetDisplayDPI(0, &ddpi, nullptr, nullptr) == 0 ? std::clamp(ddpi / 160.0f, 1.0f, 3.0f) : 1.0f;
-    printf("Display: %dx%d, pixel ratio %.2f\n", config.width, config.height, displayPixelRatio());
+    printf("Display: %dx%d units, pixel ratio %.2f\n", config.width, config.height, displayPixelRatio());
 #endif
 
     {
@@ -684,6 +690,12 @@ int Engine::exec()
             mainWindow->processEvents(event);
         }
 
+#ifdef __ANDROID__
+        // The activity is ending: its surface may be gone already, nothing more is drawn
+        if (mainWindow->requestQuit())
+            break;
+#endif
+
         mainWindow->render();
 
         if (mainWindow->requestQuit())
@@ -691,6 +703,19 @@ int Engine::exec()
             running = false;
         }
     }
+
+#ifdef __ANDROID__
+    // SDL 2.28 keeps the process when SDL_main returns, and a launch from the home screen would enter
+    // SDL_main again over this engine and its window. The game ends here instead: the ecs stopped and
+    // what it has written, as for the background, the window torn down, then the process
+    mainWindow->ecs->stop();
+    mainWindow->ecs->forceSaveNow();
+
+    delete mainWindow;
+    mainWindow = nullptr;
+
+    std::exit(0);
+#endif
 #endif
 
     return 0;

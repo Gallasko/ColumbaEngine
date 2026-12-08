@@ -72,6 +72,13 @@ namespace pg
 
             return 0;
         }
+
+        // SDL gives the screen's pixels; the page is laid in units of the display's density, as on web
+        // (Engine::exec measures the window in them): one unit is displayPixelRatio() pixels
+        int toPageUnits(int pixels)
+        {
+            return static_cast<int>(std::lround(static_cast<float>(pixels) / displayPixelRatio()));
+        }
 #endif
     }
 
@@ -220,8 +227,9 @@ namespace pg
         }
 
 #ifdef __ANDROID__
-        // The whole screen, on all its pixels (Engine::exec gives the display's size)
-        flags = SDL_WINDOW_FULLSCREEN | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN;
+        // The whole screen, on all its pixels (Engine::exec gives the display's size). Resizable, or SDL locks
+        // the orientation the phone was held in at launch over the manifest's (SDLActivity.setOrientationBis)
+        flags = SDL_WINDOW_FULLSCREEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN;
 #endif
 
 #ifndef __EMSCRIPTEN__
@@ -384,17 +392,22 @@ namespace pg
 
     void Window::onAppLifecycle(uint32_t sdlEventType)
     {
+        // Back ends the activity: SDL queues SDL_QUIT, then wakes the paused app, which comes back to the
+        // foreground only to quit. The ecs stays stopped and the context is left alone (as SDL does then)
+        if (sdlEventType == SDL_APP_DIDENTERFOREGROUND and SDL_HasEvent(SDL_QUIT))
+            return;
+
         // SDL keeps the context across a pause; a device that drops it anyway would draw nothing, and what
         // was uploaded to it is not made again: quit, the saves are on disk and Android starts the app anew
         if (sdlEventType == SDL_APP_DIDENTERFOREGROUND and SDL_GL_MakeCurrent(window, context) != 0)
         {
-            LOG_ERROR(DOM, "OpenGL context lost: restarting");
+            LOG_ERROR(DOM, "OpenGL context lost: quitting");
 
             SDL_Event quit{};
             quit.type = SDL_QUIT;
             SDL_PushEvent(&quit);
 
-            // Nothing answers SDL_QUIT in processEvents: the render loop is told here
+            // The render loop is told at once, before it draws on the lost context
             receivedQuitRequest();
 
             return;
@@ -489,12 +502,25 @@ namespace pg
                     case SDL_WINDOWEVENT_RESIZED:
                         LOG_INFO(DOM, "MESSAGE: Resizing window... New width: " << event.window.data1 << ", new height: " << event.window.data2);
 
+#ifdef __ANDROID__
+                        this->resize(toPageUnits(event.window.data1), toPageUnits(event.window.data2));
+#else
                         this->resize(event.window.data1, event.window.data2);
+#endif
                         break;
                     default:
                         break;
                 }
                 break;
+
+#ifdef __ANDROID__
+            // The activity ends (Back, or the system): SDL sends both, and nothing after them
+            case SDL_QUIT:
+            case SDL_APP_TERMINATING:
+                LOG_INFO(DOM, "The activity ends, quitting ...");
+                needToQuit = true;
+                break;
+#endif
 
             case SDL_DROPFILE:
             {
@@ -540,7 +566,16 @@ namespace pg
 
             case SDL_MOUSEMOTION:
             {
-                Point2D currentPos {static_cast<float>(event.motion.x), static_cast<float>(event.motion.y)};
+                SDL_MouseMotionEvent motion = event.motion;
+
+#ifdef __ANDROID__
+                motion.x = toPageUnits(motion.x);
+                motion.y = toPageUnits(motion.y);
+                motion.xrel = toPageUnits(motion.xrel);
+                motion.yrel = toPageUnits(motion.yrel);
+#endif
+
+                Point2D currentPos {static_cast<float>(motion.x), static_cast<float>(motion.y)};
                 Point2D mouseDelta {(currentPos.x - mousePos->x) * xSensitivity, (currentPos.y - mousePos->y) * ySensitivity};
 
                 inputHandler->registerMouseMove(currentPos, mouseDelta);
@@ -548,7 +583,7 @@ namespace pg
                 // Forward the raw SDL motion (including xrel/yrel) so FPS-style
                 // look controllers can consume the delta directly without
                 // racing the main-thread input reset that zeroes mouseDelta.
-                ecs->sendEvent(OnSDLMouseMotion{event.motion.x, event.motion.y, event.motion.xrel, event.motion.yrel});
+                ecs->sendEvent(OnSDLMouseMotion{motion.x, motion.y, motion.xrel, motion.yrel});
 
                 *mousePos = currentPos;
                 break;
