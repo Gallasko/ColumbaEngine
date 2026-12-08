@@ -279,6 +279,11 @@ namespace pg
         writeString(out, function->name);
         writeInt32(out, function->upvalueCount);
 
+        // Where it is written: a handler function run from a .pgc is found by its file and place
+        writeString(out, function->sourceFile);
+        writeInt32(out, function->sourceLine);
+        writeInt32(out, function->sourceColumn);
+
         // Write the chunk (without magic/version)
         return serializeChunkImpl(function->chunk, out, vm);
     }
@@ -322,6 +327,9 @@ namespace pg
         function->arity = readInt32(in);
         function->name = readString(in);
         function->upvalueCount = readInt32(in);
+        function->sourceFile = readString(in);
+        function->sourceLine = readInt32(in);
+        function->sourceColumn = readInt32(in);
 
         // Read the chunk
         if (!deserializeChunkImpl(function->chunk, in, vm))

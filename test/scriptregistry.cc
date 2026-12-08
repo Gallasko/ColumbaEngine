@@ -9,6 +9,7 @@
 #include "Systems/coresystems.h"
 #include "Compiler/vm.h"
 #include "bundlefixture.h"
+#include "mocklogger.h"
 
 #include <filesystem>
 #include <fstream>
@@ -116,6 +117,57 @@ namespace pg
             ASSERT_NE(handle, nullptr);
             ASSERT_NE(handle->bytecode(), nullptr);
             EXPECT_FALSE(handle->bytecode()->empty());
+        }
+
+        // A program shipped compiled (columba --export-web): asked for hook.pg, only hook.pgc is there
+        TEST_F(ScriptRegistryTest, LoadRunsAPgcWhoseSourceIsGone)
+        {
+            auto path = scriptPath("hook.pg");
+            writeFile(path, "var x = 40 + 2\n");
+
+            {
+                EntitySystem ecs;
+                ASSERT_NE(ecs.scripts().load(path.string()), nullptr);
+            }
+
+            fs::remove(path);
+
+            MockLogger logger;
+            EntitySystem ecs;
+
+            auto handle = ecs.scripts().load(path.string());
+
+            ASSERT_NE(handle, nullptr);
+            ASSERT_NE(handle->bytecode(), nullptr);
+            EXPECT_FALSE(handle->bytecode()->empty());
+            EXPECT_EQ(handle->compiled(), path.string() + "c");
+
+            // Nothing tried to compile the missing source
+            EXPECT_EQ(logger.getNbError(), 0u);
+        }
+
+        // With its source there, a script is compiled as before: an edit is never hidden by an old .pgc
+        TEST_F(ScriptRegistryTest, LoadStillCompilesAPresentSource)
+        {
+            auto path = scriptPath("edited.pg");
+            writeFile(path, "var x = 1\n");
+
+            std::vector<char> old;
+
+            {
+                EntitySystem ecs;
+                auto handle = ecs.scripts().load(path.string());
+                ASSERT_NE(handle, nullptr);
+                old = *handle->bytecode();
+            }
+
+            writeFile(path, "var x = 1\nvar y = \"a longer script than before\"\n");
+
+            EntitySystem ecs;
+            auto handle = ecs.scripts().load(path.string());
+
+            ASSERT_NE(handle, nullptr);
+            EXPECT_NE(*handle->bytecode(), old);
         }
 
         TEST_F(ScriptRegistryTest, LoadDedupesSameSource)

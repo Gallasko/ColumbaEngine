@@ -1,7 +1,9 @@
 #include "stdafx.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <queue>
@@ -525,6 +527,165 @@ namespace pg
 
             EXPECT_NE(std::find(names.begin(), names.end(), "Kept"), names.end());
             EXPECT_NE(std::find(names.begin(), names.end(), "Chained"), names.end());
+        }
+
+        // Handlers known before the program runs: what columba --export-web precompiles
+
+        namespace
+        {
+            // The handler candidates of a source, read from its parsed statements as the export reads them
+            std::vector<FunctionHookRef> candidatesOf(const std::string& source, const std::string& file)
+            {
+                EntitySystem ecs;
+                auto vm = std::make_unique<VM>();
+                ecs.setupVm(*vm);
+
+                std::vector<FunctionHookRef> found;
+
+                vm->astTransform = [&found, &file](std::queue<std::shared_ptr<Statement>>& statements, std::string&) {
+                    found = handlerCandidates(statements, file, "main.pg");
+                    return true;
+                };
+
+                vm->currentFileName = file;
+
+                std::vector<char> bytes;
+                EXPECT_TRUE(vm->compileToBytecode(tokensOf(source), bytes));
+
+                return found;
+            }
+
+            std::string where(const FunctionHookRef& ref)
+            {
+                return ref.name + "@" + std::to_string(ref.line) + ":" + std::to_string(ref.column);
+            }
+        }
+
+        TEST(handler_candidates_test, handler_candidates_of_a_file)
+        {
+            MockLogger logger;
+
+            HookFixture fixture("candidates");
+            std::string error;
+
+            // helper is only called: never a handler. hit is passed, f is an anonymous function stored, the
+            // last one is written in a call's arguments
+            const std::string main =
+                "fun helper() { return 1 }\n"
+                "fun hit() { result = helper() }\n"
+                "var f = fun() { result = 2 }\n"
+                "capture(hit)\n"
+                "capture(f)\n"
+                "capture(fun() { result = 3 })\n";
+
+            ASSERT_NE(fixture.hookOf(main, error), nullptr) << error;
+            ASSERT_EQ(fixture.refs.size(), 3u);
+
+            const auto file = (fixture.folder / "main.pg").string();
+            const auto found = candidatesOf(main, file);
+
+            std::vector<std::string> expected, got;
+
+            for (const auto& ref : fixture.refs)
+                expected.push_back(where(*ref));
+
+            for (const auto& ref : found)
+            {
+                got.push_back(where(ref));
+                EXPECT_EQ(ref.file, file);
+                EXPECT_EQ(ref.program, "main.pg");
+            }
+
+            std::sort(expected.begin(), expected.end());
+            std::sort(got.begin(), got.end());
+
+            EXPECT_EQ(got, expected);
+        }
+
+        TEST(handler_candidates_test, compile_handler_program_matches_load_function)
+        {
+            MockLogger logger;
+
+            HookFixture fixture("same_bytes");
+            std::string error;
+
+            auto hook = fixture.hookOf(
+                "const K = 4\n"
+                "fun twice(x) { return x * 2 }\n"
+                "capture(fun() { result = twice(K) })\n", error);
+
+            ASSERT_NE(hook, nullptr) << error;
+
+            const auto& ref = *fixture.refs[0];
+
+            std::ifstream in(ref.file);
+            const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+
+            std::vector<char> bytes;
+            EXPECT_EQ(compileHandlerProgram(&fixture.ecs, ref, source, nullptr, bytes), "");
+
+            EXPECT_EQ(bytes, *hook->bytecode());
+        }
+
+        TEST(handler_candidates_test, precompiled_handler_is_used)
+        {
+            MockLogger logger;
+
+            HookFixture fixture("precompiled");
+            std::string error;
+
+            auto hook = fixture.hookOf(
+                "const K = 5\n"
+                "capture(fun() { result = K + 1 })\n", error);
+
+            ASSERT_NE(hook, nullptr) << error;
+
+            const auto ref = *fixture.refs[0];
+            const fs::path precompiled = precompiledHandlerPath(ref);
+
+            fs::create_directories(precompiled.parent_path());
+            std::ofstream(precompiled, std::ios::binary).write(hook->bytecode()->data(), hook->bytecode()->size());
+
+            // No source to compile from: only the precompiled program can make it
+            fs::remove(ref.file);
+
+            EntitySystem fresh;
+            auto loaded = fresh.scripts().loadFunction(ref, nullptr, error);
+
+            ASSERT_NE(loaded, nullptr) << error;
+
+            auto hookVm = fixture.run(loaded);
+            EXPECT_EQ(resultOf(*hookVm), 6);
+        }
+
+        TEST(handler_candidates_test, precompiled_handler_found_through_a_dot_dot_path)
+        {
+            FunctionHookRef ref;
+            ref.file = "game/hooks/../lib.pg";
+            ref.line = 3;
+            ref.column = 5;
+
+            EXPECT_EQ(precompiledHandlerPath(ref), "game/lib.pg.handlers/3_5.pgc");
+        }
+
+        TEST(handler_candidates_test, handler_with_neither_names_the_export)
+        {
+            MockLogger logger;
+
+            const auto folder = fs::temp_directory_path() / "pg_functionhook_neither";
+            fs::remove_all(folder);
+
+            FunctionHookRef ref;
+            ref.file = (folder / "main.pg").string();
+            ref.line = 2;
+            ref.column = 9;
+
+            EntitySystem ecs;
+            std::string error;
+
+            EXPECT_EQ(ecs.scripts().loadFunction(ref, nullptr, error), nullptr);
+            EXPECT_EQ(error, "the handler function at " + functionHookKey(ref) + " has no hook program: the export did not compile it, and "
+                             + ref.file + " is not here to compile it from");
         }
     }
 }

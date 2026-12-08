@@ -6,6 +6,8 @@
 
 #include "Interpreter/lexer.h"
 
+#include <unistd.h>
+
 #include <atomic>
 #include <filesystem>
 #include <fstream>
@@ -288,6 +290,71 @@ namespace pg
 
                 return bytes;
             }
+        }
+
+        // A .pgc keeps where each function is written: a handler taken from a script run from its bytecode
+        // is found by its file, line and column (functionHookRef)
+        TEST(CrossScriptBytecode, PgcKeepsWhereAFunctionIsWritten)
+        {
+            const std::string source = "fun first(a) {\n    return a\n}\n\nvar second = fun(b) {\n    return b\n}\n";
+
+            EntitySystem ecs;
+            ecs.setVMFrontEnd(ScriptFrontEnd::Ast);
+
+            VM compiler;
+            ecs.setupVm(compiler);
+            compiler.currentFileName = "a.pg";
+
+            Lexer lexer;
+            lexer.readFromText(source);
+
+            std::vector<char> bytes;
+            ASSERT_TRUE(compiler.compileToBytecode(lexer.getTokens(), bytes));
+
+            VM vm;
+            ecs.setupVm(vm);
+
+            std::istringstream in(std::string(bytes.begin(), bytes.end()), std::ios::binary);
+            Chunk chunk;
+            ASSERT_TRUE(ChunkSerializer::deserialize(chunk, in, &vm));
+
+            std::vector<const ObjFunction*> functions;
+
+            for (const Value& value : chunk.constants)
+                if (IS_FUNC(value))
+                    functions.push_back(vm.asFunction(value));
+
+            ASSERT_EQ(functions.size(), 2u);
+
+            // `first` at its name, the anonymous one at its `fun`
+            EXPECT_EQ(functions[0]->sourceFile, "a.pg");
+            EXPECT_EQ(functions[0]->sourceLine, 1);
+            EXPECT_EQ(functions[0]->sourceColumn, 5);
+
+            EXPECT_EQ(functions[1]->sourceFile, "a.pg");
+            EXPECT_EQ(functions[1]->sourceLine, 5);
+            EXPECT_EQ(functions[1]->sourceColumn, 14);
+        }
+
+        // A .pgc of the version before function places is refused, not read wrong
+        TEST(CrossScriptBytecode, PgcOfAnOldVersionIsRefused)
+        {
+            const auto dir = std::filesystem::temp_directory_path() / ("pg_old_pgc_" + std::to_string(::getpid()));
+            std::filesystem::create_directories(dir);
+            const auto file = dir / "old.pgc";
+
+            {
+                std::ofstream out(file, std::ios::binary);
+                const uint32_t header[] = {BYTECODE_MAGIC, 1};
+                out.write(reinterpret_cast<const char*>(header), sizeof(header));
+                out << std::string(64, '\0');
+            }
+
+            VM vm;
+            Chunk chunk;
+            EXPECT_FALSE(ChunkSerializer::deserializeFromFile(chunk, file.string(), &vm));
+
+            std::filesystem::remove_all(dir);
         }
 
         // Run from bytecode, the script's function goes as it ends (cleanupFunction), its nested ones stay

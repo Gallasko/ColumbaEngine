@@ -15,7 +15,8 @@ namespace pg
     struct VM;
     // Magic number to identify bytecode files
     constexpr uint32_t BYTECODE_MAGIC = 0x50474243;  // "PGBC" (Pg ByteCode)
-    constexpr uint32_t BYTECODE_VERSION = 1;
+    // 2: a function keeps where it is written (sourceFile, sourceLine, sourceColumn)
+    constexpr uint32_t BYTECODE_VERSION = 2;
 
     class ChunkSerializer
     {

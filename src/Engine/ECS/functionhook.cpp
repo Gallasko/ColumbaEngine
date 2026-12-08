@@ -2,10 +2,14 @@
 
 #include "functionhook.h"
 
+#include <filesystem>
 #include <functional>
 #include <set>
 
 #include "Compiler/vm.h"
+#include "ECS/entitysystem.h"
+#include "ECS/sysmodule.h"
+#include "Interpreter/lexer.h"
 #include "Interpreter/expression.h"
 #include "Interpreter/statement.h"
 
@@ -531,5 +535,110 @@ namespace pg
         statements = std::move(kept);
 
         return true;
+    }
+
+    std::string compileHandlerProgram(EntitySystem* ecs, const FunctionHookRef& ref, const std::string& source,
+                                      StandardSystemImpl* sysCtx, std::vector<char>& out)
+    {
+        // Compiled as the declaring file (its imports resolve from its folder), reduced to the hook program
+        auto compiler = std::make_unique<VM>();
+        ecs->setupVm(*compiler);
+
+        compiler->addNativeModule("sys", SystemModule{sysCtx});
+
+        // Imports are found from the running program's folder, as they were in the run (a module's own
+        // imports too); the functions made are the declaring file's
+        compiler->currentFileName = ref.program.empty() ? ref.file : ref.program;
+
+        if (compiler->currentFileName != ref.file)
+            compiler->compilingModule = ref.file;
+
+        std::string transformError;
+        compiler->astTransform = [&ref, &transformError](std::queue<StatementPtr>& statements, std::string& message) {
+            const bool ok = buildHookProgram(statements, ref, message);
+
+            if (not ok)
+                transformError = message;
+
+            return ok;
+        };
+
+        compiler->astModuleTransform = keepModuleDeclarations;
+
+        Lexer lexer;
+        lexer.readFromText(source);
+
+        if (not compiler->compileToBytecode(lexer.getTokens(), out))
+            return transformError.empty() ? "the handler function at " + functionHookKey(ref) + " does not compile, see the VM log" : transformError;
+
+        return "";
+    }
+
+    std::vector<FunctionHookRef> handlerCandidates(const std::queue<StatementPtr>& statements, const std::string& file, const std::string& program)
+    {
+        std::vector<std::shared_ptr<AnonymousFunction>> anonymous;
+        std::vector<std::shared_ptr<FunctionStatement>> declared;
+
+        // The names read as a value: every variable read that is not the callee of a call
+        std::set<const Expression*> callees;
+        std::set<std::string> readAsValue;
+
+        auto queue = statements;
+
+        while (not queue.empty())
+        {
+            walkStatement(queue.front(),
+                [&](const ExprPtr& expr) {
+                    switch (expr->kind())
+                    {
+                        case AstKind::AnonymousFunction: anonymous.push_back(std::static_pointer_cast<AnonymousFunction>(expr)); break;
+
+                        // A call is seen before its callee
+                        case AstKind::CallExpression: callees.insert(std::static_pointer_cast<CallExpression>(expr)->caller.get()); break;
+
+                        case AstKind::Var:
+                            if (not callees.count(expr.get()))
+                                readAsValue.insert(std::static_pointer_cast<Var>(expr)->name.text);
+
+                            break;
+
+                        default:
+                            break;
+                    }
+                },
+                [&](const StatementPtr& stmt) {
+                    if (stmt->kind() == AstKind::FunctionStatement)
+                        declared.push_back(std::static_pointer_cast<FunctionStatement>(stmt));
+                });
+
+            queue.pop();
+        }
+
+        auto refAt = [&file, &program](const Token& token, const std::string& name) {
+            FunctionHookRef ref;
+            ref.file = file;
+            ref.line = static_cast<int>(token.line);
+            ref.column = static_cast<int>(token.column);
+            ref.name = name;
+            ref.program = program;
+            return ref;
+        };
+
+        std::vector<FunctionHookRef> candidates;
+
+        for (const auto& function : declared)
+            if (readAsValue.count(function->name.text))
+                candidates.push_back(refAt(function->name, function->name.text));
+
+        for (const auto& function : anonymous)
+            candidates.push_back(refAt(function->token, ""));
+
+        return candidates;
+    }
+
+    std::string precompiledHandlerPath(const FunctionHookRef& ref)
+    {
+        return std::filesystem::path(ref.file).lexically_normal().generic_string() + ".handlers/" + std::to_string(ref.line) + "_"
+             + std::to_string(ref.column) + ".pgc";
     }
 }

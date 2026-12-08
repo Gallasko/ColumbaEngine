@@ -44,7 +44,15 @@ namespace pg
         std::string sourcePath, compiledPath;
         bool compileOnLoad = false;
 
-        if (endsWith(scriptPath, ".pg"))
+        if (endsWith(scriptPath, ".pg") and not UniversalFileAccessor::exists(scriptPath) and UniversalFileAccessor::exists(scriptPath + "c"))
+        {
+            // A program shipped compiled (columba --export-web): its .pgc alone, nothing to compile from
+            LOG_MILE(DOM, "Loading precompiled script: " << scriptPath << "c (no source)");
+
+            sourcePath = scriptPath;
+            compiledPath = scriptPath + "c";
+        }
+        else if (endsWith(scriptPath, ".pg"))
         {
             sourcePath = scriptPath;
             compiledPath = scriptPath + "c";
@@ -129,51 +137,36 @@ namespace pg
                 return it->second.handle;
         }
 
-        const auto sourceBytes = UniversalFileAccessor::readBytes(ref.file);
-
-        if (not sourceBytes)
-        {
-            error = "cannot read " + ref.file + " to make its handler function's hook";
-            return nullptr;
-        }
-
-        const std::string& source = *sourceBytes;
-
-        // Compiled as the declaring file (its imports resolve from its folder), reduced to the hook program
-        auto compiler = std::make_unique<VM>();
-        ecsRef->setupVm(*compiler);
-
-        if (sysCtx)
-            compiler->addNativeModule("sys", SystemModule{sysCtx});
-
-        // Imports are found from the running program's folder, as they were in the run (a module's own
-        // imports too); the functions made are the declaring file's
-        compiler->currentFileName = ref.program.empty() ? ref.file : ref.program;
-
-        if (compiler->currentFileName != ref.file)
-            compiler->compilingModule = ref.file;
-
-        std::string transformError;
-        compiler->astTransform = [&ref, &transformError](std::queue<std::shared_ptr<Statement>>& statements, std::string& message) {
-            const bool ok = buildHookProgram(statements, ref, message);
-
-            if (not ok)
-                transformError = message;
-
-            return ok;
-        };
-
-        compiler->astModuleTransform = keepModuleDeclarations;
-
-        Lexer lexer;
-        lexer.readFromText(source);
-
         std::vector<char> bytes;
 
-        if (not compiler->compileToBytecode(lexer.getTokens(), bytes))
+        // Compiled ahead by columba --export-web, beside a file the page does not have
+        const auto precompiled = precompiledHandlerPath(ref);
+
+        if (UniversalFileAccessor::exists(precompiled))
         {
-            error = transformError.empty() ? "the handler function at " + key + " does not compile, see the VM log" : transformError;
-            return nullptr;
+            bytes = readAllBytes(precompiled);
+
+            if (bytes.empty())
+            {
+                error = "cannot read " + precompiled + ", the hook program of the handler function at " + key;
+                return nullptr;
+            }
+        }
+        else
+        {
+            const auto sourceBytes = UniversalFileAccessor::readBytes(ref.file);
+
+            if (not sourceBytes)
+            {
+                error = "the handler function at " + key + " has no hook program: the export did not compile it, and " + ref.file
+                      + " is not here to compile it from";
+                return nullptr;
+            }
+
+            error = compileHandlerProgram(ecsRef, ref, *sourceBytes, sysCtx, bytes);
+
+            if (not error.empty())
+                return nullptr;
         }
 
         Entry entry;

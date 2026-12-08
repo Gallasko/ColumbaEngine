@@ -12,6 +12,7 @@
 #include "ECS/entitysystem_vm_modules.h"
 #include "ECS/scriptwatchersystem.h"
 #include "Files/enginepaths.h"
+#include "Files/filemanager.h"
 #include "Project/projectapply.h"
 #include "Helpers/osmodule.h"
 #include "UI/enginefactories.h"
@@ -144,7 +145,11 @@ namespace pg
             {
                 LOG_INFO(DOM, "Running " << script);
 
-                if (programVm->interpretFromFile(script) != InterpretResult::OK)
+                // A program shipped compiled (columba --export-web) has the .pgc alone
+                const bool compiledOnly = not UniversalFileAccessor::exists(script) and UniversalFileAccessor::exists(script + "c");
+                const auto result = compiledOnly ? programVm->interpretFromBytecodeFile(script + "c") : programVm->interpretFromFile(script);
+
+                if (result != InterpretResult::OK)
                 {
                     LOG_ERROR(DOM, script << " failed to run, closing");
                     failed = true;

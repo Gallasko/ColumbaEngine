@@ -4,12 +4,15 @@
 #include <optional>
 #include <queue>
 #include <string>
+#include <vector>
 
 #include "Compiler/value_nanbox.h"
 
 namespace pg
 {
     struct VM;
+    class EntitySystem;
+    class StandardSystemImpl;
     class Statement;
 
     /**
@@ -71,4 +74,31 @@ namespace pg
      * (`var s = createSystem("A")` makes `s` one). Drops the rest: asset loads, entities, trees.
      */
     bool keepSystemDeclarations(std::queue<std::shared_ptr<Statement>>& statements, std::string& error);
+
+    /**
+     * @brief The hook program of `ref` compiled from `source`, the declaring file's text, into `out`
+     *
+     * Compiled as a system compiles it when its handler is given: ecs->setupVm, a `sys` module for `sysCtx`
+     * (nullptr: a module with no system behind it, for a compile only), the file's imports found from the
+     * folder of ref.program. "" when it compiled, otherwise why not (buildHookProgram's refusal included).
+     */
+    std::string compileHandlerProgram(EntitySystem* ecs, const FunctionHookRef& ref, const std::string& source,
+                                      StandardSystemImpl* sysCtx, std::vector<char>& out);
+
+    /**
+     * @brief Every function of a parsed file that can be given as a handler
+     *
+     * Each anonymous function, and each declared function whose name is read other than as the callee of a
+     * call (passed, stored, returned): one only ever called is never a handler. ref.file is `file`,
+     * ref.program is `program`, the line, column and name are the ones functionHookRef gives at run time.
+     */
+    std::vector<FunctionHookRef> handlerCandidates(const std::queue<std::shared_ptr<Statement>>& statements,
+                                                   const std::string& file, const std::string& program);
+
+    /**
+     * @brief Where a precompiled hook program of `ref` is looked for: "<file>.handlers/<line>_<column>.pgc"
+     *
+     * The file's path made lexically normal ("hooks/../lib.pg" is "lib.pg"), as the export writes it.
+     */
+    std::string precompiledHandlerPath(const FunctionHookRef& ref);
 }
