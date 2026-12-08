@@ -192,6 +192,7 @@ namespace pg::programexport {
 **How it's built:**
 - `run`'s desktop path, in the figure's order, sharing every step it can with the web path (out and temp refusals, stage, `compileScripts(..., facts.allowsOs)`, `writeShippedProgram`, `gen_natives.pg`, compile with `-MMD`, `staleEngineReason(..., facts.runner)` against `<this tree>/export/columba_desktop_built.stamp` and `columba`, `installFolder`).
 - The tree is `COLUMBA_DESKTOP_TREE`. The record missing: `no desktop toolchain record ...: run make ColumbaDesktopRunner in <tree>` (Task 3's reader).
+- The executable's name: `executableName(<program folder's name>)`, or `executableName(project.name)` for a project without `main.pg`.
 - `program.cpp`'s `WebProgram`: `mainPg` `"main.pg"` (the main script's file name) or `""`, `projectFile` `"project.sz"` or `""`, the level, the size, `saveName ""`.
 - `#ifndef __linux__`: `run` refuses `--export` with `--export is for Linux builds for now`.
 - Success: `Exported <out> (desktop)`, `<n> scripts and <m> handler programs compiled`, the interpreted natives; `--verbose` lines start `export:` (Task 1 of the web plan's `Steps` prefix).
