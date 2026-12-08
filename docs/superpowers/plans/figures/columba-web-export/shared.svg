@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1438.4 178" role="img" class="fig" style="max-width: 1438.4px">
+<style>:root{--bg-primary:#fff;--bg-card:#fff;--text-primary:#1a1a1a;--text-secondary:#6c757d;--text-muted:#adb5bd;--border:#e9ecef;--accent:#6366f1;--fig-1:#6366f1;--fig-2:#10b981;--fig-3:#f59e0b;--fig-4:#ef4444}body{font-family:sans-serif}svg.fig{display:block;width:100%;height:auto}.fig text{fill:var(--text-primary);font-size:13px}.fig .fig-label,.fig .fig-legend,.fig .fig-value,.fig .fig-note,.fig .fig-edge-label{fill:var(--text-secondary);font-size:11px}.fig .fig-heading{font-weight:600}.fig .fig-grid{stroke:var(--border)}.fig .fig-axis{stroke:var(--text-muted)}.fig .s1{fill:var(--fig-1)}.fig .s2{fill:var(--fig-2)}.fig .s3{fill:var(--fig-3)}.fig .s4{fill:var(--fig-4)}.fig .fig-line{fill:none;stroke-width:2}.fig .fig-line.s1{stroke:var(--fig-1)}.fig .fig-line.s2{stroke:var(--fig-2)}.fig .fig-line.s3{stroke:var(--fig-3)}.fig .fig-line.s4{stroke:var(--fig-4)}.fig .fig-node{fill:var(--bg-card);stroke:var(--accent);stroke-width:1.5}.fig .fig-edge{fill:none;stroke:var(--text-secondary);stroke-width:1.5}.fig .fig-arrowhead{fill:var(--text-secondary)}.fig .fig-edge-label-bg{fill:var(--bg-primary)}.fig .fig-ink{fill:var(--text-primary)}.fig .fig-ink-line{stroke:var(--text-primary)}.fig .fig-muted{fill:var(--text-secondary)}.fig .fig-accent{fill:var(--accent)}.fig .fig-paper{fill:var(--bg-primary)}.fig .fig-paper-line{stroke:var(--bg-primary)}</style>
+<title>PgExportCore: the parts of --export that are no platform's</title>
+<text x="8" y="18" class="fig-heading" text-anchor="start">PgExportCore: the parts of --export that are no platform's</text>
+<defs><marker id="fig-arrow-983799" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fig-arrowhead"/></marker></defs>
+<path d="M815.3 96 C845.3 96 845.3 62 875.3 62" class="fig-edge" marker-end="url(#fig-arrow-983799)"/>
+<path d="M815.3 96 C870.8 96 870.8 130 926.3 130" class="fig-edge" marker-end="url(#fig-arrow-983799)"/>
+<rect x="14" y="72" width="801.3" height="48" rx="6" class="fig-node"/>
+<text x="414.6" y="94" class="fig-node-text" text-anchor="middle">PgExportCore</text>
+<text x="414.6" y="108" class="fig-note" text-anchor="middle">Steps, commandText, a reusable folder (refusal, prepare), makeTempDir, depfileHeaders, staleReason, runStep, installFile, installFolder</text>
+<rect x="875.3" y="38" width="549.1" height="48" rx="6" class="fig-node"/>
+<text x="1149.8" y="60" class="fig-node-text" text-anchor="middle">--export (PgCompilerBootstrap)</text>
+<text x="1149.8" y="74" class="fig-note" text-anchor="middle">keeps payload.cpp, its c++ toolchain header, exportProgram: behaviour and tests unchanged</text>
+<rect x="926.3" y="106" width="447.1" height="48" rx="6" class="fig-node"/>
+<text x="1149.8" y="128" class="fig-node-text" text-anchor="middle">--export-web (columba)</text>
+<text x="1149.8" y="142" class="fig-note" text-anchor="middle">program.cpp, em++ from a web tree's record, the page, a folder installed</text>
+</svg>
