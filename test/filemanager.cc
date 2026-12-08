@@ -2,7 +2,12 @@
 
 #include "gtest/gtest.h"
 
+#include <filesystem>
+#include <fstream>
+
 #include "Files/filemanager.h"
+#include "Files/filebackend.h"
+#include "tempfile.h"
 
 #include "mocklogger.h"
 
@@ -125,6 +130,109 @@ namespace pg
 
         }
 
+        namespace
+        {
+            struct FakeBackend : DesktopFileBackend
+            {
+                std::optional<std::string> read(const std::string&) override { return std::string("fake"); }
+            };
+
+            struct TempFolder
+            {
+                TempFolder()
+                {
+                    const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
+                    path = (std::filesystem::temp_directory_path() / (std::string("pgfolder_") + info->test_suite_name() + "_" + info->name())).string();
+                    std::filesystem::remove_all(path);
+                    std::filesystem::create_directories(path);
+                }
+
+                ~TempFolder() { std::error_code ec; std::filesystem::remove_all(path, ec); }
+
+                std::string path;
+            };
+        }
+
+        TEST(FileBackend, TheDesktopBackendIsTheDefault)
+        {
+            setFileBackend(nullptr);
+            EXPECT_NE(dynamic_cast<DesktopFileBackend*>(&fileBackend()), nullptr);
+        }
+
+        TEST(FileBackend, ReadsBinaryUnchanged)
+        {
+            TempFile file("pgbytes", ".bin");
+            const std::string bytes("a\0b\r\nc", 7);
+
+            {
+                std::ofstream out(file.path, std::ios::binary);
+                out.write(bytes.data(), bytes.size());
+            }
+
+            auto read = UniversalFileAccessor::readBytes(file.path);
+
+            ASSERT_TRUE(read.has_value());
+            EXPECT_EQ(read->size(), 7u);
+            EXPECT_EQ(*read, bytes);
+        }
+
+        TEST(FileBackend, AMissingFileReadsAsBefore)
+        {
+            auto file = UniversalFileAccessor::openTextFile("no/such.txt");
+
+            EXPECT_EQ(file.filepath, "no/such.txt");
+            EXPECT_EQ(file.data, "");
+            EXPECT_EQ(UniversalFileAccessor::readBytes("no/such.txt"), std::nullopt);
+            EXPECT_FALSE(UniversalFileAccessor::exists("no/such.txt"));
+        }
+
+        TEST(FileBackend, ListsAFolder)
+        {
+            TempFolder dir;
+
+            std::filesystem::create_directories(dir.path + "/sub");
+            std::ofstream(dir.path + "/a.txt") << "a";
+            std::ofstream(dir.path + "/sub/b.txt") << "b";
+
+            EXPECT_EQ(UniversalFileAccessor::listFolder(dir.path), (std::vector<std::string>{dir.path + "/a.txt", dir.path + "/sub"}));
+            EXPECT_EQ(UniversalFileAccessor::listFolder(dir.path, true), (std::vector<std::string>{dir.path + "/a.txt", dir.path + "/sub/b.txt"}));
+            EXPECT_TRUE(UniversalFileAccessor::listFolder(dir.path + "/missing").empty());
+            EXPECT_TRUE(UniversalFileAccessor::isFolder(dir.path + "/sub"));
+            EXPECT_FALSE(UniversalFileAccessor::isFolder(dir.path + "/a.txt"));
+        }
+
+        TEST(FileBackend, MakesCopiesAndRemoves)
+        {
+            TempFolder dir;
+
+            EXPECT_TRUE(UniversalFileAccessor::makeFolder(dir.path + "/x/y"));
+            EXPECT_TRUE(UniversalFileAccessor::writeToFile(TextFile{dir.path + "/x/y/f.txt", ""}, "hello"));
+            EXPECT_TRUE(UniversalFileAccessor::copy(dir.path + "/x/y/f.txt", dir.path + "/g.txt"));
+            EXPECT_EQ(UniversalFileAccessor::openTextFile(dir.path + "/g.txt").data, "hello");
+            EXPECT_TRUE(UniversalFileAccessor::remove(dir.path + "/x"));
+            EXPECT_FALSE(UniversalFileAccessor::exists(dir.path + "/x"));
+        }
+
+        TEST(FileBackend, AnInstalledBackendIsUsed)
+        {
+            setFileBackend(std::make_unique<FakeBackend>());
+            EXPECT_EQ(UniversalFileAccessor::openTextFile("x").data, "fake");
+
+            setFileBackend(nullptr);
+            EXPECT_NE(dynamic_cast<DesktopFileBackend*>(&fileBackend()), nullptr);
+            EXPECT_EQ(UniversalFileAccessor::openTextFile("no/such.txt").data, "");
+        }
+
+        TEST(FileBackend, AbsolutePaths)
+        {
+            EXPECT_TRUE(isAbsolutePath("/a"));
+            EXPECT_TRUE(isAbsolutePath("C:/a"));
+            EXPECT_TRUE(isAbsolutePath("C:\\a"));
+            EXPECT_TRUE(isAbsolutePath("\\\\server\\x"));
+            EXPECT_FALSE(isAbsolutePath("a"));
+            EXPECT_FALSE(isAbsolutePath("./a"));
+            EXPECT_FALSE(isAbsolutePath(""));
+        }
     } // namespace test
 
 } // namespace pg

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <vector>
 #include <string>
 
@@ -16,15 +17,6 @@ namespace pg
     {
         std::string filepath;
         std::string data;
-    };
-
-    class ResourceAccessor
-    {
-    public:
-        static TextFile openTextFile(const std::string& filepath) noexcept;
-        static std::vector<TextFile> openTextFolder(const std::string& foldername) noexcept;
-
-        static bool exists(const std::string& filepath) noexcept;
     };
 
     class FileAccessor
@@ -51,5 +43,14 @@ namespace pg
         static std::string getRelativePath(const TextFile& file) noexcept;
 
         static bool exists(const std::string& filepath) noexcept;
+        static bool isFolder(const std::string& path) noexcept;
+
+        // The raw bytes of a file, nullopt when it can't be read
+        static std::optional<std::string> readBytes(const std::string& filepath) noexcept;
+        // Non-recursive: the files and folders in it; recursive: every file under it. Sorted.
+        static std::vector<std::string> listFolder(const std::string& foldername, bool recursive = false) noexcept;
+        static bool makeFolder(const std::string& path) noexcept;
+        static bool remove(const std::string& path) noexcept;
+        static bool copy(const std::string& from, const std::string& to) noexcept;
     };
 }

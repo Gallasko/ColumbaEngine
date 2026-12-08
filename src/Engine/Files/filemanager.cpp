@@ -1,10 +1,11 @@
 #include "stdafx.h"
 
 #include "filemanager.h"
+#include "filebackend.h"
 
 #include <stdexcept>
 #include <iostream>
-#include <fstream>
+#include <sstream>
 #include <filesystem>
 namespace fs = std::filesystem;
 
@@ -20,18 +21,16 @@ namespace pg
     {
         static constexpr char const * DOM = "File Manager";
 
+        // The text of a file: its lines joined with "\n", no trailing newline
         TextFile openTxtFile(const std::string& filename) noexcept
         {
             LOG_THIS(DOM);
 
             try
             {
-                // Todo put the path of the file in the textFile struct
-                fs::path p {filename};
+                auto bytes = fileBackend().read(filename);
 
-                bool exists = fs::exists(p);
-
-                if (not exists)
+                if (not bytes)
                 {
                     LOG_INFO(DOM, "Couldn't open file '" << filename << "' : File doesn't exist.");
                     return TextFile{filename, ""};
@@ -39,36 +38,23 @@ namespace pg
 
                 LOG_INFO(DOM, "Reading file '" << filename << "'");
 
-                std::fstream file;
+                std::istringstream stream(*bytes);
 
-                file.open(filename, std::ios::in);
-
+                std::string temp;
+                std::string buffer;
                 bool firstLine = false;
 
-                if (file.is_open())
+                while (std::getline(stream, buffer))
                 {
-                    std::string temp;
-                    std::string buffer;
+                    if (firstLine)
+                        temp += "\n";
+                    else
+                        firstLine = true;
 
-                    while (std::getline(file, buffer))
-                    {
-                        if (firstLine)
-                            temp += "\n";
-                        else
-                            firstLine = true;
-
-                        temp += buffer;
-                    }
-
-                    file.close();
-
-                    // Todo check why I needed to use relative paths here ?
-                    // return TextFile{p.relative_path().string(), temp};
-                    return TextFile{filename, temp};
+                    temp += buffer;
                 }
 
-                // return TextFile{p.relative_path().string(), ""};
-                return TextFile{filename, ""};
+                return TextFile{filename, temp};
             }
             catch (const std::exception& e)
             {
@@ -77,36 +63,6 @@ namespace pg
                 return TextFile{filename, ""};
             }
         }
-    }
-
-    TextFile ResourceAccessor::openTextFile(const std::string& filepath) noexcept
-    {
-        LOG_THIS(DOM);
-
-        return openTxtFile(":/" + filepath);
-    }
-
-    std::vector<TextFile> ResourceAccessor::openTextFolder(const std::string& /*foldername*/) noexcept
-    {
-        LOG_THIS(DOM);
-
-        std::vector<TextFile> folder;
-
-        // Todo
-
-        // foreach(const QString& fileName, QDir((":/" + foldername).c_str()).entryList())
-        // {
-        //     folder.push_back(openTxtFile(":/" + foldername + fileName.toStdString()));
-        // }
-
-        return folder;
-    }
-
-    bool ResourceAccessor::exists(const std::string& filepath) noexcept
-    {
-        fs::path p {":/" + filepath};
-
-        return fs::exists(p);
     }
 
     TextFile FileAccessor::openTextFile(const std::string& filepath) noexcept
@@ -122,58 +78,42 @@ namespace pg
 
         std::vector<TextFile> folder;
 
-        // Todo
-
-        fs::path p {foldername};
-
-        if (not fs::exists(p))
+        try
         {
-            LOG_INFO(DOM, "Couldn't open folder '" << foldername << "' : Folder doesn't exist.");
-            return folder;
-        }
-
-        LOG_INFO(DOM, "Opening folder '" << foldername << "'");
-
-        if (recursive)
-        {
-            for (const auto& file : fs::recursive_directory_iterator(foldername))
+            if (not fileBackend().exists(foldername))
             {
-                LOG_INFO(DOM, "Opening file '" << file.path().string() << "'");
+                LOG_INFO(DOM, "Couldn't open folder '" << foldername << "' : Folder doesn't exist.");
+                return folder;
+            }
 
-                folder.push_back(openTextFile(file.path().string()));
+            LOG_INFO(DOM, "Opening folder '" << foldername << "'");
+
+            for (const auto& path : fileBackend().list(foldername, recursive))
+            {
+                LOG_INFO(DOM, "Opening file '" << path << "'");
+
+                folder.push_back(openTextFile(path));
             }
         }
-        else
+        catch (const std::exception& e)
         {
-            for (const auto& file : fs::directory_iterator(foldername))
-            {
-                LOG_INFO(DOM, "Opening file '" << file.path().string() << "'");
-
-                folder.push_back(openTextFile(file.path().string()));
-            }
+            LOG_ERROR(DOM, e.what());
         }
 
         return folder;
     }
 
-    bool FileAccessor::writeToFile(const TextFile& file, const std::string& data, bool truncate) noexcept
+    bool FileAccessor::writeToFile(const TextFile& file, const std::string& data, bool /*truncate*/) noexcept
     {
         LOG_THIS(DOM);
 
-        auto flags = truncate ? std::ofstream::out | std::ofstream::trunc : std::ofstream::out;
-
+        // Both values opened the file with out, which truncates: Append is only reached through the backend
         try
         {
-            std::ofstream p{file.filepath, flags};
-
-            if (not p)
+            if (not fileBackend().write(file.filepath, data, WriteMode::Truncate))
             {
                 LOG_WARNING(DOM, "Couldn't open file '" << file.filepath << "' : File is unaccessible");
                 return false;
-            }
-            else
-            {
-                p << data;
             }
         }
         catch (const std::exception& e)
@@ -187,20 +127,14 @@ namespace pg
 
     bool FileAccessor::exists(const std::string& filepath) noexcept
     {
-        fs::path p {filepath};
-
-        return fs::exists(p);
+        try { return fileBackend().exists(filepath); } catch (...) { return false; }
     }
 
     /**
-     * @brief Universal file accessor for both res file and system files
+     * @brief Universal file accessor over the installed file backend
      *
-     * By default, it tries to open files on the system to allow override of the base file for the users
-     *
-     * If the file does not exist or is empty on the system, it then tries to open it in res file.
-     *
-     * If is still empty on the res file, then the user wants to write to the system
-     * so we return the system file path
+     * The backend decides where a file comes from (the system files, or the bundled ones on Android).
+     * A file that does not exist reads as an empty text, with the path kept so the user can write there.
      *
      * @param filepath Path to the file to be accessed
      * @return TextFile Structure representing the accessed file (path and contents)
@@ -209,33 +143,14 @@ namespace pg
     {
         LOG_THIS(DOM);
 
-        TextFile resFile;
-
-        auto file = FileAccessor::openTextFile(filepath);
-
-        if (file.data == "")
-            resFile = ResourceAccessor::openTextFile(filepath);
-
-        if (resFile.data == "")
-        {
-            return file;
-        }
-        else
-        {
-            return resFile;
-        }
+        return FileAccessor::openTextFile(filepath);
     }
 
     std::vector<TextFile> UniversalFileAccessor::openTextFolder(const std::string& foldername) noexcept
     {
         LOG_THIS(DOM);
 
-        std::vector<TextFile> folder = FileAccessor::openTextFolder(foldername);
-
-        if (folder.size() == 0)
-            folder = ResourceAccessor::openTextFolder(foldername);
-
-        return folder;
+        return FileAccessor::openTextFolder(foldername);
     }
 
     bool UniversalFileAccessor::writeToFile(const TextFile& file, const std::string& data, bool truncate) noexcept
@@ -272,13 +187,36 @@ namespace pg
     {
         LOG_THIS(DOM);
 
-        if (ResourceAccessor::exists(filepath))
-            return true;
+        return FileAccessor::exists(filepath);
+    }
 
-        if (FileAccessor::exists(filepath))
-            return true;
+    bool UniversalFileAccessor::isFolder(const std::string& path) noexcept
+    {
+        try { return fileBackend().isFolder(path); } catch (...) { return false; }
+    }
 
-        return false;
+    std::optional<std::string> UniversalFileAccessor::readBytes(const std::string& filepath) noexcept
+    {
+        try { return fileBackend().read(filepath); } catch (...) { return std::nullopt; }
+    }
 
+    std::vector<std::string> UniversalFileAccessor::listFolder(const std::string& foldername, bool recursive) noexcept
+    {
+        try { return fileBackend().list(foldername, recursive); } catch (...) { return {}; }
+    }
+
+    bool UniversalFileAccessor::makeFolder(const std::string& path) noexcept
+    {
+        try { return fileBackend().makeFolder(path); } catch (...) { return false; }
+    }
+
+    bool UniversalFileAccessor::remove(const std::string& path) noexcept
+    {
+        try { return fileBackend().remove(path); } catch (...) { return false; }
+    }
+
+    bool UniversalFileAccessor::copy(const std::string& from, const std::string& to) noexcept
+    {
+        try { return fileBackend().copy(from, to); } catch (...) { return false; }
     }
 }
