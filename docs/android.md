@@ -119,8 +119,9 @@ What an Android tree leaves out:
 - **No editor, no GLEW, no desktop OpenGL.** It links OpenGL ES 3 (`GLESv3`, `EGL`), `android`
   and `log`.
 - **Nothing but the engine in the default build.** Every other target (examples, tests, the
-  vendored libraries' samples) is out of `make`'s default; a game is built when named. A game
-  that opts in to packing (`pg_android_app`, section 5) joins the default.
+  vendored libraries' samples) is out of `make`'s default; a game made with `pg_add_game` is built
+  when named (a game made with `add_executable` does not link: it has no `pg::androidOrientations`).
+  A game that opts in to packing (`pg_android_app`, section 5) joins the default.
 
 ## 3. Build
 
@@ -242,7 +243,8 @@ adb logcat -s SDL ColumbaEngine
 
 What the engine prints (stdout and stderr, which Android throws away) is sent to logcat under
 `ColumbaEngine` from the start of `pg::Engine::exec`: `Window created` shows there, and so does a
-file the game could not find. A crash is under `AndroidRuntime` and `DEBUG`.
+file the game could not find. What is printed before `exec` (a game's constructor, Chronicle's
+`--dev` check) is lost. A crash is under `AndroidRuntime` and `DEBUG`.
 
 The first pack downloads Gradle and the plugin (a few hundred MB, into `~/.gradle`).
 
@@ -284,7 +286,9 @@ RegenerateComponents <tools>`, the tools being every `HOST_TOOLS` a `pg_android_
 (`ChronicleRules` for Chronicle), built with that tree's own settings. The engine's components
 are then read from `<PG_HOST_TREE>/generated/Components`, and Chronicle's rules are compiled by
 `<PG_HOST_TREE>/ChronicleRules` and packed as `examples/Chronicle/rules` (`.pgc` only). `/release`
-needs to be configured, not built: what is missing is built by the pass.
+needs to be configured, not built: what is missing is built by the pass. That pass runs on every
+build of the Android tree, so do not build `/release` at the same time: two builds in one tree
+write the same files.
 
 ```bash
 cmake -S . -B android -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK/build/cmake/android.toolchain.cmake \
@@ -321,6 +325,21 @@ packs the engine's files, its three Inter fonts, its music and its three effects
 
 Chronicle writes its life when the engine saves for the OS (`SDL_APP_WILLENTERBACKGROUND`: the ECS
 stopped, then `forceSaveNow`), so a game killed in the background keeps all that was played.
+With no save it begins a new life at 7, as on web: a phone gives no command line
+(`PlatformAbilities::launchArguments`).
+
+How any game runs on a phone:
+
+- **The page is laid in density units, as on web.** The window is the screen's pixels divided by
+  the display's density over 160 dpi (clamped to 1 to 3), and drawn on all the pixels; the pointer
+  comes in the same units. A 1080-pixel-wide phone at 420 dpi is a page about 411 units wide, so
+  Chronicle takes its phone page upright.
+- **Back ends the game.** The ECS is stopped, the save written, the window torn down, and the
+  process ends: SDL 2.28 would otherwise enter `SDL_main` again over the old engine when the game
+  is opened from the launcher. Reopened, the game starts anew from its save.
+- **A rotation is a resize.** The window is resizable, so SDL follows the manifest's orientation
+  (`fullSensor` for `sensor`, `sensorLandscape` for `landscape`) instead of locking the one the
+  phone was held in at launch.
 
 **Build, pack and install** (with the x86_64 tree in `PG_ANDROID_ABI_TREES` for the emulator, section 5):
 
@@ -356,7 +375,13 @@ On an emulator or a device, for each game:
 - [ ] After Home, `adb shell am kill com.columba.chronicle`, then reopening: the save is there, with
       the months played before Home.
 - [ ] Rotation follows each game's orientation: EmptyApp and InvadersBreaker turn between the two
-      landscapes only; Chronicle turns to portrait too, and lays out its phone page there.
+      landscapes only; Chronicle rotates: it turns to portrait too, and lays out its phone page there.
+- [ ] Back leaves the game with no "isn't responding" dialog; reopening it from the launcher starts
+      it cleanly, with the save (Chronicle: the months played before Back).
+- [ ] A fresh install of Chronicle (or after `adb shell pm clear com.columba.chronicle`) begins a
+      new life at 7, not the mockup's "Sworn man of the Keep".
+- [ ] Text is readable on a phone at arm's length (about the size of a phone browser's), and
+      Chronicle held upright shows its phone page.
 
 ## Known gaps
 

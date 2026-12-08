@@ -192,6 +192,23 @@ namespace pg
             EXPECT_EQ(vm.interpretFromText("import \"os\" as os\nos.listDir(\"bundle_d/missing\")\n"), InterpretResult::RUNTIME_ERROR);
         }
 
+        // A folder of the bundle is a folder to isDir, as it is one to listDir
+        TEST(BundledReads, IsDirSeesTheBundle)
+        {
+            MockLogger logger;
+
+            BundleOnly b({{"bundle_i/a.txt", "a"}, {"bundle_i/s/b.txt", "b"}});
+
+            EntitySystem ecs;
+            VM vm;
+            ecs.setupVm(vm);
+            vm.addNativeModule("os", OsModule{});
+
+            ASSERT_EQ(vm.interpretFromText("import \"os\" as os\n__dprint(os.isDir(\"bundle_i\"))\n__dprint(os.isDir(\"bundle_i/s\"))\n"
+                                           "__dprint(os.isDir(\"bundle_i/a.txt\"))\n__dprint(os.isDir(\"bundle_i/missing\"))\n"), InterpretResult::OK);
+            EXPECT_EQ(vm.testOutput, "true\ntrue\nfalse\nfalse\n");
+        }
+
         TEST(BundledReads, FileNativesReadTheBundle)
         {
             MockLogger logger;

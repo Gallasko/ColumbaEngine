@@ -23,6 +23,12 @@ namespace pg
 
     struct PlaySoundEffect { std::string effect; int loops = 0; int channel = -1; };
 
+    /**
+     * @brief The music type a file's extension names, as Mix_LoadMUS guessed it from a path (MUS_NONE: no
+     * known extension, the bytes tell).
+     */
+    Mix_MusicType musicTypeFromExtension(const std::string& path);
+
     struct AudioSystem : public System<Listener<StartAudio>, Listener<StopAudio>, Listener<PauseAudio>, Listener<ResumeAudio>, QueuedListener<PlaySoundEffect>, Listener<SetMasterVolume>, Listener<SetMusicVolume>, Listener<SetSoundEffectsVolume>, InitSys>
     {
         virtual void init() override;

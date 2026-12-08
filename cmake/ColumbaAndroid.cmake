@@ -48,8 +48,9 @@
 # Called once, at the end of the root CMakeLists.txt, on Android. Every target but ColumbaEngine
 # and the games a pg_android_app call opted in (the global property PG_ANDROID_APPS) leaves the
 # default build: `make` in an Android tree builds the engine and those games, and what they link
-# is built as their dependency. Any other game, tool or test is still built when named
-# (`make EmptyApp`).
+# is built as their dependency. Any other game made with pg_add_game is still built when named
+# (`make EmptyApp`); a game made with add_executable does not link on Android (it has no
+# pg::androidOrientations).
 
 function(pg_add_game target)
     if(NOT ANDROID)

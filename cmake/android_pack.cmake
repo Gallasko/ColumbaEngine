@@ -218,6 +218,12 @@ while(outputs)
         message(FATAL_ERROR "Gradle succeeded but ${made} is not there")
     endif()
 
-    execute_process(COMMAND ${CMAKE_COMMAND} -E copy ${made} ${kept})
+    # A copy that failed would leave the last pack's file for Install
+    execute_process(COMMAND ${CMAKE_COMMAND} -E copy ${made} ${kept} RESULT_VARIABLE copied)
+
+    if(NOT copied EQUAL 0)
+        message(FATAL_ERROR "${made} could not be copied to ${kept} (${copied})")
+    endif()
+
     message(STATUS "${kept}")
 endwhile()

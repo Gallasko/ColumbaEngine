@@ -225,8 +225,8 @@ namespace pg
     Value OsModule::nativeIsDir(VM* vm, int argCount, Value* args)
     {
         const std::string path = stringArgument(vm, argCount, args, "isDir");
-        std::error_code error;
-        return makeBoolValue(std::filesystem::is_directory(path, error));
+        // Through the file layer, as listDir: a folder of the game's bundle is one too
+        return makeBoolValue(UniversalFileAccessor::isFolder(path));
     }
 
     Value OsModule::nativeMakeDir(VM* vm, int argCount, Value* args)

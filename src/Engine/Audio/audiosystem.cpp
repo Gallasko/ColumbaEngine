@@ -9,6 +9,46 @@ namespace pg
         static constexpr char const * DOM = "Audio";
 
         unsigned int BASE_NUMBER_OF_CHANNELS = 6;
+
+        bool isOneOf(const char* extension, std::initializer_list<const char*> names)
+        {
+            for (const char* name : names)
+            {
+                if (SDL_strcasecmp(extension, name) == 0)
+                    return true;
+            }
+
+            return false;
+        }
+    }
+
+    // SDL_mixer 2.6's Mix_LoadMUS list: a music read from its bytes keeps the type its path gave
+    Mix_MusicType musicTypeFromExtension(const std::string& path)
+    {
+        const auto dot = path.rfind('.');
+
+        if (dot == std::string::npos)
+            return MUS_NONE;
+
+        const char* ext = path.c_str() + dot + 1;
+
+        if (isOneOf(ext, {"WAV"}))
+            return MUS_WAV;
+        if (isOneOf(ext, {"MID", "MIDI", "KAR"}))
+            return MUS_MID;
+        if (isOneOf(ext, {"OGG"}))
+            return MUS_OGG;
+        if (isOneOf(ext, {"OPUS"}))
+            return MUS_OPUS;
+        if (isOneOf(ext, {"FLAC"}))
+            return MUS_FLAC;
+        if (isOneOf(ext, {"MPG", "MPEG", "MP3", "MAD"}))
+            return MUS_MP3;
+        if (isOneOf(ext, {"669", "AMF", "AMS", "DBM", "DSM", "FAR", "GDM", "IT", "MED", "MDL", "MOD", "MOL", "MTM", "NST", "OKT", "PTM",
+                          "S3M", "STM", "ULT", "UMX", "WOW", "XM"}))
+            return MUS_MOD;
+
+        return MUS_NONE;
     }
 
     void AudioSystem::init()
@@ -139,7 +179,8 @@ namespace pg
         // The old music is freed: its bytes can go
         musicBytes = std::move(*bytes);
 
-        music = Mix_LoadMUS_RW(SDL_RWFromConstMem(musicBytes.data(), static_cast<int>(musicBytes.size())), 1);
+        // The type from the extension first, as Mix_LoadMUS did from the path; the bytes tell it otherwise
+        music = Mix_LoadMUSType_RW(SDL_RWFromConstMem(musicBytes.data(), static_cast<int>(musicBytes.size())), musicTypeFromExtension(event.song), 1);
 
         if (music == nullptr)
         {
