@@ -21,7 +21,8 @@ namespace pg
     {
         static constexpr char const * DOM = "File Manager";
 
-        // The text of a file: its lines joined with "\n", no trailing newline
+        // The text of a file: its lines joined with "\n", no trailing newline. That is its bytes but for
+        // one last "\n", which is what reading it line by line and joining the lines gave
         TextFile openTxtFile(const std::string& filename) noexcept
         {
             LOG_THIS(DOM);
@@ -56,23 +57,10 @@ namespace pg
                 }
 #endif
 
-                std::istringstream stream(*bytes);
+                if (not bytes->empty() and bytes->back() == '\n')
+                    bytes->pop_back();
 
-                std::string temp;
-                std::string buffer;
-                bool firstLine = false;
-
-                while (std::getline(stream, buffer))
-                {
-                    if (firstLine)
-                        temp += "\n";
-                    else
-                        firstLine = true;
-
-                    temp += buffer;
-                }
-
-                return TextFile{filename, temp};
+                return TextFile{filename, std::move(*bytes)};
             }
             catch (const std::exception& e)
             {

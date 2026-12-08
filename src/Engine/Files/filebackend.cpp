@@ -43,6 +43,26 @@ namespace pg
         if (not file.is_open())
             return std::nullopt;
 
+        // A sized read, in one go: the size first, then the bytes
+        file.seekg(0, std::ios::end);
+        const auto size = file.tellg();
+        file.seekg(0, std::ios::beg);
+
+        if (size >= 0 and file)
+        {
+            std::string bytes(static_cast<std::size_t>(size), '\0');
+
+            file.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+
+            // All of it and nothing after; a file that grew or shrank since it was measured is read again below
+            if (file and file.peek() == std::ifstream::traits_type::eof())
+                return bytes;
+        }
+
+        // No size to read by (a stream that cannot seek), or not the size measured: byte by byte
+        file.clear();
+        file.seekg(0, std::ios::beg);
+
         return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
     }
 

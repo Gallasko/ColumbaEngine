@@ -279,6 +279,17 @@ Measured 2026-12-08 on the desktop tree (`/release`, `make -j4`), Task 11 of the
 
 Not tuned, per the plan. The 39 commits since the base include other sessions' compiler changes (v.push opcode and fused pushes in the VM and decode, handler programs from bytecode, `src/Engine/Compiler` +2055 lines in all) as well as this plan's `exists` backend dispatch, so the split between them is not known; a bisect of the rules compile across those commits is the way to tell. Open for the user.
 
+**After the final review's fixes.** A measurement of the regression put nearly all of it (+852 M of +869 M) on the file layer: `DesktopFileBackend::read` built each file's string through `istreambuf_iterator`, about 44 instructions a byte over the 20 MB a rules compile reads (394 reads, the import resolution reading `lib.pg` 82 times). The read is now sized (size, one `read`), `openTextFile`'s text is the bytes but for one last `\n` (what the line-by-line join gave, without a copy), and a `.pgc` is deserialized from its bytes in place. Same command, same rules copy, three runs each, `instructions:u` (user space) and `instructions`:
+
+| | instructions:u | instructions |
+|---|---|---|
+| base (178544e9) | 6,530,095,224 | 6,694,456,484 (6,701,766,339 at Task 11) |
+| before the fix (de7e2d72) | 7,401,275,838 | 7,562,732,761 (7,570,300,619 at Task 11) |
+| after the fix | 6,417,632,427 / 6,417,205,512 / 6,414,728,369 | 6,574,552,947 / 6,575,307,788 / 6,569,297,008 |
+| change vs base | -1.7% | -1.9% |
+
+Under the base now: the old text path ran `getline` on the file stream line by line. The compiled `.pgc` files are byte-identical to the ones the binary before the fix writes for the same rules folder. The suites after the fixes: t1 702, test_chronicle 769, test_compiler 1121, test_aot 29, all passing.
+
 **Pre-check (Task 9b).** 259 engine and game files compile clean against OpenGL ES 3 headers and NDK-like headers.
 
 **Unverified (to be run by the user).**

@@ -294,7 +294,8 @@ namespace pg
         if (not bytes)
             return nullptr;
 
-        std::istringstream file(*bytes, std::ios::binary);
+        ByteViewBuffer view(*bytes);
+        std::istream file(&view);
 
         // Read and verify magic
         uint32_t magic = readUint32(file);

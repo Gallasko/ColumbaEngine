@@ -4,6 +4,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 
 #include "Files/filemanager.h"
 #include "Files/filebackend.h"
@@ -230,6 +231,90 @@ namespace pg
             EXPECT_EQ(UniversalFileAccessor::openTextFile(file.path).data, "a\r\nb");
 #endif
             EXPECT_EQ(*UniversalFileAccessor::readBytes(file.path), "a\r\nb");
+        }
+
+        namespace
+        {
+            // The text a file gave before the file layer: read line by line, the lines joined with "\n"
+            std::string linesJoined(const std::string& bytes)
+            {
+                std::istringstream stream(bytes);
+
+                std::string text;
+                std::string line;
+                bool first = true;
+
+                while (std::getline(stream, line))
+                {
+                    if (not first)
+                        text += "\n";
+
+                    first = false;
+                    text += line;
+                }
+
+                return text;
+            }
+
+            void writeBinary(const std::string& path, const std::string& bytes)
+            {
+                std::ofstream out(path, std::ios::binary | std::ios::trunc);
+                out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+            }
+        }
+
+        TEST(FileBackend, TextIsWhatTheLinesJoinedGave)
+        {
+            TempFile file("pgtext", ".txt");
+
+            const std::vector<std::string> contents = {
+                "", "\n", "\n\n", "a", "a\n", "a\n\n", "a\nb", "a\nb\n", "\na", "\n\na\n", "  x \n\ty\n\n\nz",
+                std::string("a\0b\n", 4), std::string("\0", 1),
+#ifndef _WIN32
+                "a\r\n", "a\r", "\r\n\r\n",
+#endif
+            };
+
+            for (const auto& content : contents)
+            {
+                writeBinary(file.path, content);
+
+                EXPECT_EQ(UniversalFileAccessor::openTextFile(file.path).data, linesJoined(content)) << "content of " << content.size() << " bytes";
+            }
+        }
+
+        TEST(FileBackend, ReadsALargeFile)
+        {
+            TempFile file("pglarge", ".txt");
+
+            // A few MB of lines, with every byte value among them
+            std::string bytes;
+
+            for (int i = 0; bytes.size() < (3u << 20); ++i)
+            {
+                bytes += "line " + std::to_string(i) + " of a large file\n";
+
+                if (i % 1000 == 0)
+                    for (int c = 0; c < 256; ++c)
+                        bytes += static_cast<char>(c);
+            }
+
+            bytes += "\n";
+
+            writeBinary(file.path, bytes);
+
+            auto read = UniversalFileAccessor::readBytes(file.path);
+
+            ASSERT_TRUE(read.has_value());
+            EXPECT_EQ(read->size(), bytes.size());
+            EXPECT_TRUE(*read == bytes);
+
+#ifndef _WIN32
+            const auto text = UniversalFileAccessor::openTextFile(file.path).data;
+
+            EXPECT_EQ(text.size(), bytes.size() - 1);
+            EXPECT_TRUE(text == linesJoined(bytes));
+#endif
         }
 
         TEST(FileBackend, AnInstalledBackendIsUsed)

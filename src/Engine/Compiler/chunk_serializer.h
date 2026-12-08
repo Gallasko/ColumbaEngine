@@ -13,6 +13,16 @@ namespace pg
 {
     // Forward declaration
     struct VM;
+
+    // A stream over bytes already read, read in place: an istringstream would copy them first
+    struct ByteViewBuffer : std::streambuf
+    {
+        explicit ByteViewBuffer(const std::string& bytes)
+        {
+            char* begin = const_cast<char*>(bytes.data());
+            setg(begin, begin, begin + bytes.size());
+        }
+    };
     // Magic number to identify bytecode files
     constexpr uint32_t BYTECODE_MAGIC = 0x50474243;  // "PGBC" (Pg ByteCode)
     // 2: a function keeps where it is written (sourceFile, sourceLine, sourceColumn)
@@ -38,7 +48,8 @@ namespace pg
             if (not bytes)
                 return false;
 
-            std::istringstream file(*bytes, std::ios::binary);
+            ByteViewBuffer view(*bytes);
+            std::istream file(&view);
 
             return deserialize(chunk, file, vm);
         }
