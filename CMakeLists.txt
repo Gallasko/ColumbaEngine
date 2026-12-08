@@ -600,6 +600,11 @@ if(NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
         $<TARGET_PROPERTY:ColumbaEngineMinimal,INTERFACE_INCLUDE_DIRECTORIES>
     )
 
+    # What every exporter does whatever its platform (PgCompilerBootstrap --export, columba --export-web).
+    # Not process.cpp: each consumer has it already (PgScriptHost, or its own sources), and links this first
+    add_library(PgExportCore STATIC src/Engine/Export/exportcore.cpp)
+    target_include_directories(PgExportCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/Engine)
+
     # ===============================================
     # BOOTSTRAP COMPILER EXECUTABLE
     # ===============================================
@@ -618,7 +623,7 @@ if(NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
     target_include_directories(PgCompilerBootstrap PRIVATE ${CMAKE_BINARY_DIR}/export)
 
     # Link against minimal engine (no rendering, no generated components)
-    target_link_libraries(PgCompilerBootstrap PRIVATE PgScriptHost ColumbaEngineMinimal)
+    target_link_libraries(PgCompilerBootstrap PRIVATE PgExportCore PgScriptHost ColumbaEngineMinimal)
 
     message(STATUS "Bootstrap compiler 'PgCompilerBootstrap' created (links to minimal engine)")
 
@@ -2219,6 +2224,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         target_link_libraries(test_compiler PRIVATE
             gtest
             gtest_main
+            PgExportCore
             ColumbaEngineMinimal
         )
 

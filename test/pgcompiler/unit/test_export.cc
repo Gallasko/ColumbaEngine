@@ -956,5 +956,71 @@ namespace pg
             EXPECT_FALSE(std::filesystem::exists(scratch.dir / "prog"));
             EXPECT_EQ(exportDirs(), before);
         }
+
+        // PgExportCore, the parts both exporters share
+
+        TEST(ExportCore, InstallFolderReplacesAnEarlierExport)
+        {
+            Scratch scratch;
+            const auto built = scratch.dir / "built";
+            const auto out = scratch.dir / "out";
+
+            write(out / "a.txt", "old");
+            write(built / "b.txt", "new");
+
+            EXPECT_EQ(exporter::installFolder(built, out), "");
+
+            EXPECT_FALSE(std::filesystem::exists(out / "a.txt"));
+            EXPECT_TRUE(std::filesystem::exists(out / "b.txt"));
+            EXPECT_FALSE(std::filesystem::exists(scratch.dir / "out.pg_export_tmp"));
+            EXPECT_FALSE(std::filesystem::exists(scratch.dir / "out.pg_export_old"));
+        }
+
+        TEST(ExportCore, InstallFolderIntoANewPath)
+        {
+            Scratch scratch;
+            const auto built = scratch.dir / "built";
+            const auto out = scratch.dir / "out";
+
+            write(built / "b.txt", "new");
+            write(built / "sub" / "c.txt", "deep");
+
+            EXPECT_EQ(exporter::installFolder(built, out), "");
+
+            EXPECT_TRUE(std::filesystem::exists(out / "b.txt"));
+            EXPECT_TRUE(std::filesystem::exists(out / "sub" / "c.txt"));
+        }
+
+        TEST(ExportCore, ReusableDirRefusalNamesItsFlag)
+        {
+            Scratch scratch;
+            const auto dir = scratch.dir / "page";
+
+            write(dir / "x.txt", "someone's");
+
+            const auto refusal = exporter::reusableDirRefusal(dir, ".columba_web", "--export-web");
+
+            EXPECT_EQ(refusal.rfind("--export-web " + dir.string() + " has other files in it", 0), 0u) << refusal;
+
+            // Its marker makes it an earlier export's: taken
+            write(dir / ".columba_web", "");
+            EXPECT_EQ(exporter::reusableDirRefusal(dir, ".columba_web", "--export-web"), "");
+        }
+
+        TEST(ExportCore, StaleReasonGivesItsMessage)
+        {
+            Scratch scratch;
+            const auto exe = scratch.dir / "libRunner.a";
+            const auto lib = scratch.dir / "libEngine.a";
+
+            write(exe, "x");
+            write(lib, "x");
+
+            const auto base = std::filesystem::file_time_type::clock::now() - std::chrono::hours(10);
+            std::filesystem::last_write_time(exe, base);
+            std::filesystem::last_write_time(lib, base + std::chrono::hours(1));
+
+            EXPECT_EQ(exporter::staleReason(exe, {lib}, {}, "rebuild the web runner"), "rebuild the web runner");
+        }
     }
 }

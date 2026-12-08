@@ -65,102 +65,17 @@ namespace pg
             }
         }
 
-        void Steps::done(const std::string& what, const std::vector<std::string>& command)
-        {
-            const auto now = std::chrono::steady_clock::now();
-            const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - last).count();
-            last = now;
-
-            if (not on)
-                return;
-
-            std::cout << "export: " << what << " (" << ms << " ms)" << std::endl;
-
-            if (not command.empty())
-                std::cout << "    " << commandText(command) << std::endl;
-        }
-
-        std::string commandText(const std::vector<std::string>& command)
-        {
-            std::string text;
-
-            for (const auto& arg : command)
-            {
-                const bool plain = not arg.empty() and std::all_of(arg.begin(), arg.end(), [](char c) {
-                    return std::isalnum(static_cast<unsigned char>(c)) or std::string("_./=+:,@%-").find(c) != std::string::npos;
-                });
-
-                if (not text.empty())
-                    text += ' ';
-
-                if (plain)
-                    text += arg;
-                else
-                {
-                    // A quote inside closes the quoting, adds an escaped one and opens it again
-                    text += '\'';
-
-                    for (const char c : arg)
-                        text += c == '\'' ? std::string("'\\''") : std::string(1, c);
-
-                    text += '\'';
-                }
-            }
-
-            return text;
-        }
-
         std::string tempDirRefusal(const std::filesystem::path& dir)
         {
-            std::error_code error;
-
-            if (not std::filesystem::exists(dir, error))
-                return "";
-
-            if (not std::filesystem::is_directory(dir, error))
-                return "--temp " + dir.string() + " is not a directory";
-
-            if (std::filesystem::exists(dir / marker, error))
-                return "";
-
-            const bool empty = std::filesystem::is_empty(dir, error);
-
-            if (error)
-                return "--temp " + dir.string() + ": " + error.message();
-
-            if (not empty)
-                return "--temp " + dir.string() + " has other files in it: give a new or empty directory (an export would overwrite them)";
-
-            return "";
+            return reusableDirRefusal(dir, marker, "--temp");
         }
 
         void prepareTempDir(const std::filesystem::path& dir)
         {
-            std::filesystem::create_directories(dir);
+            std::vector<std::string> files;
+            appendAll(files, exportFiles);
 
-            // An earlier export's files would pass for this one's: a program.pgc read as this program, a natives.cpp built
-            for (const char* const* name = exportFiles; *name; ++name)
-                std::filesystem::remove(dir / *name);
-
-            std::ofstream out(dir / marker, std::ios::trunc);
-            out << "PgCompilerBootstrap --export --temp: its files are rewritten by each export\n";
-
-            if (not out)
-                throw std::filesystem::filesystem_error("could not write", dir / marker, std::make_error_code(std::errc::io_error));
-        }
-
-        std::filesystem::path makeTempDir()
-        {
-            static int n = 0;
-
-            // create_directory is false when the path is there already: an old run's, never reused
-            for (;;)
-            {
-                const auto dir = std::filesystem::temp_directory_path() / ("pg_export_" + std::to_string(getpid()) + "_" + std::to_string(n++));
-
-                if (std::filesystem::create_directory(dir))
-                    return dir;
-            }
+            prepareReusableDir(dir, files, marker, "PgCompilerBootstrap --export --temp: its files are rewritten by each export");
         }
 
         std::string payloadSource(const std::vector<char>& bytecode, const std::string& script,
@@ -243,94 +158,10 @@ namespace pg
             return command;
         }
 
-        std::vector<std::filesystem::path> depfileHeaders(const std::string& text)
-        {
-            // The first rule's words: a backslash before a space escapes it, before a newline continues the line
-            std::vector<std::string> words;
-            std::string word;
-
-            auto endWord = [&]() {
-                if (not word.empty())
-                    words.push_back(word);
-
-                word.clear();
-            };
-
-            for (size_t i = 0; i < text.size(); ++i)
-            {
-                const char c = text[i];
-
-                if (c == '\\' and i + 1 < text.size() and (text[i + 1] == ' ' or text[i + 1] == '\n'))
-                {
-                    if (text[i + 1] == ' ')
-                        word += ' ';
-                    else
-                        endWord();
-
-                    ++i;
-                }
-                else if (c == '$' and i + 1 < text.size() and text[i + 1] == '$')
-                {
-                    word += '$';
-                    ++i;
-                }
-                else if (c == '\n')
-                    break;
-                else if (c == ' ' or c == '\t')
-                    endWord();
-                else
-                    word += c;
-            }
-
-            endWord();
-
-            // Up to the word ending with ':' is the target; the source comes first after it
-            std::vector<std::filesystem::path> headers;
-            size_t i = 0;
-
-            while (i < words.size() and words[i].back() != ':')
-                ++i;
-
-            for (i += 2; i < words.size(); ++i)
-                headers.push_back(words[i]);
-
-            return headers;
-        }
-
         std::string staleReason(const std::filesystem::path& exe, const std::vector<std::filesystem::path>& libs,
                                 const std::vector<std::filesystem::path>& headers)
         {
-            const std::string stale = "the engine changed since PgCompilerBootstrap was built: run make PgCompilerBootstrap";
-
-            std::error_code error;
-            const auto built = std::filesystem::last_write_time(exe, error);
-
-            if (error)
-                return stale;
-
-            auto newestLib = std::filesystem::file_time_type::min();
-
-            for (const auto& lib : libs)
-            {
-                const auto time = std::filesystem::last_write_time(lib, error);
-
-                if (error or time > built)
-                    return stale;
-
-                newestLib = std::max(newestLib, time);
-            }
-
-            // A header edited since the libraries were built: the payload would see another layout than the
-            // one it links with
-            for (const auto& header : headers)
-            {
-                const auto time = std::filesystem::last_write_time(header, error);
-
-                if (not error and time > newestLib)
-                    return stale;
-            }
-
-            return "";
+            return staleReason(exe, libs, headers, "the engine changed since PgCompilerBootstrap was built: run make PgCompilerBootstrap");
         }
 
         std::string staleReason(const std::vector<std::filesystem::path>& headers)
@@ -473,21 +304,8 @@ namespace pg
             // and a running old program is replaced, not written into
             std::string install(const Request& request, const std::filesystem::path& linked)
             {
-                const std::string beside = request.output + ".pg_export_tmp";
-
-                std::error_code error;
-                std::filesystem::copy_file(linked, beside, std::filesystem::copy_options::overwrite_existing, error);
-
-                if (not error)
-                    std::filesystem::rename(beside, request.output, error);
-
-                if (error)
-                {
-                    std::error_code ignored;
-                    std::filesystem::remove(beside, ignored);
-
-                    return "could not write " + request.output + ": " + error.message();
-                }
+                if (const auto failure = installFile(linked, request.output); not failure.empty())
+                    return failure;
 
                 step(request, "copied it to " + request.output);
                 return "";
