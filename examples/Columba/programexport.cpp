@@ -1,6 +1,6 @@
 #include "stdafx.h"
 
-#include "webexport.h"
+#include "programexport.h"
 
 #include <algorithm>
 #include <fstream>
@@ -28,7 +28,7 @@
 
 namespace pg
 {
-    namespace webexport
+    namespace programexport
     {
         namespace fs = std::filesystem;
 

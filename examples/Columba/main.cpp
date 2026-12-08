@@ -6,7 +6,7 @@
 
 #include "application.h"
 #include "runneroptions.h"
-#include "webexport.h"
+#include "programexport.h"
 
 #include "Files/enginepaths.h"
 #include "Project/projectfile.h"
@@ -29,7 +29,7 @@ int main(int argc, char *argv[])
 
     // --export-web: the program written as a web page, no window opened
     if (not options.exportWeb.empty())
-        return pg::webexport::run(options);
+        return pg::programexport::run(options);
 
     std::error_code fsError;
     const fs::path cwd = fs::current_path(fsError);

@@ -20,7 +20,7 @@ namespace pg
      * the program's bytecode and assets, no source: every script and every hook program of a function that can be
      * a handler is compiled here.
      */
-    namespace webexport
+    namespace programexport
     {
         // Every .pg under folder, recursively, relative to it and sorted; none under folder/save, `out` or `temp`
         // (either may be empty)

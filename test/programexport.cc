@@ -2,7 +2,7 @@
 
 #include "gtest/gtest.h"
 
-#include "webexport.h"
+#include "programexport.h"
 
 #include "Compiler/chunk_serializer.h"
 #include "Compiler/vm.h"
@@ -39,7 +39,7 @@ namespace pg
                 Scratch()
                 {
                     const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-                    dir = fs::temp_directory_path() / ("pg_webexport_" + std::string(info->name()) + "_" + std::to_string(getpid()));
+                    dir = fs::temp_directory_path() / ("pg_programexport_" + std::string(info->name()) + "_" + std::to_string(getpid()));
                     fs::remove_all(dir);
                     fs::create_directories(dir / "program");
                     fs::create_directories(dir / "out");
@@ -58,14 +58,14 @@ namespace pg
                 }
 
                 // The program listed, staged and compiled as an export does
-                webexport::CompiledProgram compile() const
+                programexport::CompiledProgram compile() const
                 {
-                    const auto scripts = webexport::programScripts(program(), {}, {});
+                    const auto scripts = programexport::programScripts(program(), {}, {});
                     const auto stage = out() / "stage";
 
-                    EXPECT_EQ(webexport::stageSources(program(), scripts, stage), "");
+                    EXPECT_EQ(programexport::stageSources(program(), scripts, stage), "");
 
-                    return webexport::compileScripts(stage, scripts, VmOptimizationLevel::O3, out());
+                    return programexport::compileScripts(stage, scripts, VmOptimizationLevel::O3, out());
                 }
             };
 
@@ -98,7 +98,7 @@ namespace pg
                 return files;
             }
 
-            const std::vector<char>* fileNamed(const webexport::CompiledProgram& compiled, const std::string& name)
+            const std::vector<char>* fileNamed(const programexport::CompiledProgram& compiled, const std::string& name)
             {
                 for (const auto& [path, bytes] : compiled.files)
                     if (path == name)
@@ -131,7 +131,7 @@ namespace pg
             // An export of another run, marked as one
             scratch.write("old/.columba_web", "");
 
-            const auto scripts = webexport::programScripts(scratch.program(), scratch.program() / "web", scratch.program() / "build");
+            const auto scripts = programexport::programScripts(scratch.program(), scratch.program() / "web", scratch.program() / "build");
 
             EXPECT_EQ(scripts, (std::vector<fs::path>{"hooks/a.pg", "main.pg"}));
         }
@@ -141,10 +141,10 @@ namespace pg
         {
             const auto cwd = fs::current_path();
 
-            EXPECT_EQ(webexport::folderPath("page/"), cwd / "page");
-            EXPECT_EQ(webexport::folderPath("page/").filename(), "page");
-            EXPECT_EQ(webexport::folderPath("."), cwd);
-            EXPECT_EQ(webexport::folderPath("/a/b/../c/"), fs::path("/a/c"));
+            EXPECT_EQ(programexport::folderPath("page/"), cwd / "page");
+            EXPECT_EQ(programexport::folderPath("page/").filename(), "page");
+            EXPECT_EQ(programexport::folderPath("."), cwd);
+            EXPECT_EQ(programexport::folderPath("/a/b/../c/"), fs::path("/a/c"));
         }
 
         TEST(StageSources, StageSourcesCopiesTheSourcesOnly)
@@ -154,9 +154,9 @@ namespace pg
             for (const char* name : {"main.pg", "hooks/a.pg", "lib.pgc", "img.png"})
                 scratch.write(name, "x");
 
-            const auto scripts = webexport::programScripts(scratch.program(), {}, {});
+            const auto scripts = programexport::programScripts(scratch.program(), {}, {});
 
-            ASSERT_EQ(webexport::stageSources(scratch.program(), scripts, scratch.out() / "stage"), "");
+            ASSERT_EQ(programexport::stageSources(scratch.program(), scripts, scratch.out() / "stage"), "");
 
             EXPECT_EQ(filesUnder(scratch.out() / "stage"), (std::vector<std::string>{"hooks/a.pg", "main.pg"}));
         }
@@ -441,11 +441,11 @@ namespace pg
             const auto cwd = fs::current_path();
             const auto before = filesUnder(scratch.program());
 
-            const auto scripts = webexport::programScripts(scratch.program(), {}, {});
-            ASSERT_EQ(webexport::stageSources(scratch.program(), scripts, scratch.out() / "stage"), "");
+            const auto scripts = programexport::programScripts(scratch.program(), {}, {});
+            ASSERT_EQ(programexport::stageSources(scratch.program(), scripts, scratch.out() / "stage"), "");
 
             const auto staged = filesUnder(scratch.out() / "stage");
-            const auto compiled = webexport::compileScripts(scratch.out() / "stage", scripts, VmOptimizationLevel::O3, scratch.out());
+            const auto compiled = programexport::compileScripts(scratch.out() / "stage", scripts, VmOptimizationLevel::O3, scratch.out());
 
             EXPECT_EQ(compiled.error, "");
             EXPECT_EQ(filesUnder(scratch.program()), before);
@@ -499,7 +499,7 @@ namespace pg
         {
             const WebProgram program = {"/program/main.pg", "", 3, 800, 600, "my \"game\""};
 
-            const auto source = webexport::programSource(program);
+            const auto source = programexport::programSource(program);
 
             EXPECT_NE(source.find("#include \"webprogram.h\""), std::string::npos) << source;
             EXPECT_NE(source.find("pg::columbaWebProgram"), std::string::npos) << source;
@@ -531,13 +531,13 @@ namespace pg
             scratch.write("web.pg_export_tmp/index.html", "an install that stopped");
 
             const auto out = scratch.program() / "web";
-            const auto scripts = webexport::programScripts(scratch.program(), out, scratch.out());
-            ASSERT_EQ(webexport::stageSources(scratch.program(), scripts, scratch.out() / "stage"), "");
+            const auto scripts = programexport::programScripts(scratch.program(), out, scratch.out());
+            ASSERT_EQ(programexport::stageSources(scratch.program(), scripts, scratch.out() / "stage"), "");
 
-            const auto compiled = webexport::compileScripts(scratch.out() / "stage", scripts, VmOptimizationLevel::O3, scratch.out());
+            const auto compiled = programexport::compileScripts(scratch.out() / "stage", scripts, VmOptimizationLevel::O3, scratch.out());
             ASSERT_EQ(compiled.error, "");
 
-            ASSERT_EQ(webexport::writeShippedProgram(scratch.program(), out, scratch.out(), compiled, scratch.out()), "");
+            ASSERT_EQ(programexport::writeShippedProgram(scratch.program(), out, scratch.out(), compiled, scratch.out()), "");
 
             const auto shipped = filesUnder(scratch.out() / "program");
 
@@ -550,7 +550,7 @@ namespace pg
         TEST(LinkCommand, LinkCommandPacksTheShippedFolder)
         {
             const auto toolchain = toolchainFor("/x/em", true);
-            const auto command = webexport::linkCommand(toolchain, {"/t/program.o", "/t/natives.o"}, "/t/program", "/t/columba.js");
+            const auto command = programexport::linkCommand(toolchain, {"/t/program.o", "/t/natives.o"}, "/t/program", "/t/columba.js");
 
             EXPECT_EQ(command.front(), "/emsdk/em++");
             EXPECT_EQ(preloads(command), (std::vector<std::string>{"/repo/shader@/engine/shader", "/repo/res/None.png@/engine/res/None.png", "/t/program@/program"}));
@@ -566,7 +566,7 @@ namespace pg
 
         TEST(LinkCommand, LinkCommandEscapesAt)
         {
-            const auto command = webexport::linkCommand(toolchainFor("/x/em", true), {"/t/program.o"}, "/tmp/a@b c/program", "/t/columba.js");
+            const auto command = programexport::linkCommand(toolchainFor("/x/em", true), {"/t/program.o"}, "/tmp/a@b c/program", "/t/columba.js");
 
             EXPECT_EQ(preloads(command).back(), "/tmp/a@@b c/program@/program");
         }
@@ -575,15 +575,15 @@ namespace pg
         {
             const std::string page = "<title>@TITLE@</title><script src=\"columba.js?v=@STAMP@\"></script><script>var needsThreads = @NEEDS_THREADS@;</script>";
 
-            const auto threaded = webexport::pageSource(page, "Boids", "0123456789ab", true);
-            const auto plain = webexport::pageSource(page, "Boids", "0123456789ab", false);
+            const auto threaded = programexport::pageSource(page, "Boids", "0123456789ab", true);
+            const auto plain = programexport::pageSource(page, "Boids", "0123456789ab", false);
 
             EXPECT_EQ(threaded, "<title>Boids</title><script src=\"columba.js?v=0123456789ab\"></script><script>var needsThreads = true;</script>");
             EXPECT_NE(plain.find("needsThreads = false;"), std::string::npos);
             EXPECT_EQ(plain.find('@'), std::string::npos);
 
             // A title is text in the page, not markup
-            EXPECT_NE(webexport::pageSource(page, "<b>&", "s", true).find("&lt;b&gt;&amp;"), std::string::npos);
+            EXPECT_NE(programexport::pageSource(page, "<b>&", "s", true).find("&lt;b&gt;&amp;"), std::string::npos);
         }
 
         // A web tree's build against the headers an export's compile read, and the columba that compiled the bytecode
@@ -613,7 +613,7 @@ namespace pg
 
                 std::string reason() const
                 {
-                    return webexport::staleEngineReason({runner.string(), engine.string()}, stamp, {header}, "/x/em", columba);
+                    return programexport::staleEngineReason({runner.string(), engine.string()}, stamp, {header}, "/x/em", columba);
                 }
             };
         }
@@ -680,13 +680,13 @@ namespace pg
             std::ofstream(wasm) << "wasm";
             std::ofstream(data) << "data";
 
-            const auto first = webexport::pageStamp(js, wasm, data);
+            const auto first = programexport::pageStamp(js, wasm, data);
 
             EXPECT_EQ(first.size(), 12u);
-            EXPECT_EQ(webexport::pageStamp(js, wasm, data), first);
+            EXPECT_EQ(programexport::pageStamp(js, wasm, data), first);
 
             std::ofstream(data) << "other data";
-            EXPECT_NE(webexport::pageStamp(js, wasm, data), first);
+            EXPECT_NE(programexport::pageStamp(js, wasm, data), first);
         }
 
         TEST(Run, RunRefusesAThreadsMismatch)
@@ -705,7 +705,7 @@ namespace pg
             options.exportWeb = (scratch.dir / "page").string();
 
             testing::internal::CaptureStdout();
-            const int code = webexport::run(options, tree.string(), (scratch.dir / "em-nothreads").string());
+            const int code = programexport::run(options, tree.string(), (scratch.dir / "em-nothreads").string());
             const auto text = testing::internal::GetCapturedStdout();
 
             EXPECT_EQ(code, 1);
@@ -730,7 +730,7 @@ namespace pg
             options.exportWeb = page.string();
 
             testing::internal::CaptureStdout();
-            const int code = webexport::run(options, (scratch.dir / "em").string(), (scratch.dir / "em-nothreads").string());
+            const int code = programexport::run(options, (scratch.dir / "em").string(), (scratch.dir / "em-nothreads").string());
             const auto text = testing::internal::GetCapturedStdout();
 
             EXPECT_EQ(code, 1);

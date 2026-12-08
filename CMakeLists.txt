@@ -1949,7 +1949,7 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
             examples/Columba/runneroptions.cpp
             examples/Columba/webprogram.cpp
             examples/Columba/webtoolchain.cpp
-            examples/Columba/webexport.cpp
+            examples/Columba/programexport.cpp
             src/Engine/Helpers/osmodule.cpp
             src/Engine/Helpers/process.cpp
         )
@@ -2168,7 +2168,7 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
             test/runneroptions.cc
             test/webprogram.cc
             test/webtoolchain.cc
-            test/webexport.cc
+            test/programexport.cc
             test/standardsystem.cc
             test/functionhook.cc
             test/programapi.cc
@@ -2176,7 +2176,7 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
             examples/Columba/runneroptions.cpp
             examples/Columba/webprogram.cpp
             examples/Columba/webtoolchain.cpp
-            examples/Columba/webexport.cpp
+            examples/Columba/programexport.cpp
             test/ecssystem.cc
             test/filemanager.cc
             test/framelimiter.cc
