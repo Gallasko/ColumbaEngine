@@ -1,8 +1,10 @@
 #include "stdafx.h"
 
-#include "gl_debug.hpp"
-
 #include "window.h"
+
+#ifndef PG_GLES
+#include "gl_debug.hpp"
+#endif
 #include "UI/displayscale.h"
 
 #include <string>
