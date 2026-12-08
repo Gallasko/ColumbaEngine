@@ -563,10 +563,33 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ColumbaAndroid.cmake)
 
 # Note: ColumbaEngine library will be created AFTER component generation
 
+# A release from a cross tree (Android, web): -DPG_HOST_TREE=<a configured native tree> (/release).
+# The host tools this tree's files are made with are built there before anything here needs them
+# (pg_host_tools, at the end of this file), and PREGENERATED_COMPONENTS_DIR and
+# CHRONICLE_RULES_COMPILER take that tree's when they are not given by hand
+if(CMAKE_CROSSCOMPILING)
+    set(PG_HOST_TREE "" CACHE PATH "A native build tree whose host tools make this cross tree's generated files (a release)")
+
+    if(PG_HOST_TREE AND NOT EXISTS ${PG_HOST_TREE}/CMakeCache.txt)
+        message(FATAL_ERROR "PG_HOST_TREE: ${PG_HOST_TREE} is not a configured build tree (cmake it first)")
+    endif()
+else()
+    # A native tree runs its own tools
+    set(PG_HOST_TREE "")
+endif()
+
 # Output generated files into the build directory instead of the source tree
 # Use -DPREGENERATED_COMPONENTS_DIR=<path> to point to an existing generated dir
 # (e.g. from a native build) instead of generating locally.
 set(PREGENERATED_COMPONENTS_DIR "" CACHE PATH "Path to pre-generated component files (e.g. from a native build)")
+
+# The host tree's, made by its RegenerateComponents before the engine compiles here
+set(PG_COMPONENTS_FROM_HOST OFF)
+if(PG_HOST_TREE AND NOT PREGENERATED_COMPONENTS_DIR)
+    set(PREGENERATED_COMPONENTS_DIR "${PG_HOST_TREE}/generated/Components")
+    set(PG_COMPONENTS_FROM_HOST ON)
+endif()
+
 if(PREGENERATED_COMPONENTS_DIR)
     set(GENERATED_COMPONENTS_DIR "${PREGENERATED_COMPONENTS_DIR}")
     message(STATUS "Using pre-generated components from: ${GENERATED_COMPONENTS_DIR}")
@@ -816,6 +839,11 @@ if(COMPONENT_DEFINITIONS)
 
     list(LENGTH GENERATED_COMPONENT_SOURCES NUM_GEN_SOURCES)
     message(STATUS "ColumbaEngine will include ${NUM_GEN_SOURCES} generated component source files")
+
+    # Written in the host tree by pg_host_tools, before the engine compiles: not there at configure yet
+    if(PG_COMPONENTS_FROM_HOST)
+        set_source_files_properties(${GENERATED_COMPONENT_SOURCES} PROPERTIES GENERATED TRUE)
+    endif()
 endif()
 
 # Create the full engine library with generated components
@@ -1205,6 +1233,88 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         examples/Chronicle/Scenes/towngallery.cpp
     )
 
+    # Everything Chronicle reads at run time, packed from the source tree under the same paths by
+    # the web build and the APK (no WEB_DEFAULT_PRELOAD: nothing comes from the build directory).
+    # A file read from a new place has to be added here, or it is missing in the browser and on
+    # the device. The textures are the ones res/setupRenderer.pg loads at boot.
+    set(CHRONICLE_WEB_FILES
+        shader
+        res/None.png
+        res/logManager.pg
+        res/setupRenderer.pg
+        res/sysRegister.pg
+        res/scripts/ui_loader.pg
+        tools/yaml_parser.pg
+        res/menu/LightBlueTexture.png
+        res/object/cursor.png
+        res/object/slider.png
+        res/TetrisRes/tiles
+        res/font/font.png
+        res/font/CormorantGaramond
+        res/font/EBGaramond
+        res/icons/chronicle
+        res/icons/chronicle-ornaments
+        res/chronicle/manifest.json
+        res/chronicle/tokens.json
+        res/chronicle/ui
+    )
+
+    # chronicle_compiled_rules(<out-var>)
+    #
+    # The rules shipped compiled by the native ChronicleRules tool, for a cross tree (web, Android):
+    # the game loads their .pgc and compiles nothing at start, and the tool compiles them again
+    # whenever a script changes. The tool is CHRONICLE_RULES_COMPILER, or PG_HOST_TREE's
+    # ChronicleRules (built there by pg_host_tools first). <out-var> is the folder they are written
+    # to, to pack as examples/Chronicle/rules, and <out-var>_STAMP the file touched once they are;
+    # the target chronicle_rules makes them. Both are "" without a tool: the rules are then packed
+    # as sources, and compiled at every start.
+    function(chronicle_compiled_rules out)
+        set(CHRONICLE_RULES_COMPILER "" CACHE FILEPATH "The native ChronicleRules tool, to ship Chronicle's rules compiled")
+
+        set(compiler "${CHRONICLE_RULES_COMPILER}")
+
+        if(NOT compiler AND PG_HOST_TREE)
+            set(compiler ${PG_HOST_TREE}/ChronicleRules)
+            set_property(GLOBAL APPEND PROPERTY PG_HOST_TOOLS ChronicleRules)
+        elseif(compiler AND NOT EXISTS ${compiler})
+            message(WARNING "Chronicle: CHRONICLE_RULES_COMPILER is ${compiler}, which is not built yet: "
+                            "the rules are packed as sources. Build it (make ChronicleRules in its native tree), then run cmake here again.")
+            set(compiler "")
+        endif()
+
+        if(NOT compiler)
+            set(${out} "" PARENT_SCOPE)
+            set(${out}_STAMP "" PARENT_SCOPE)
+            return()
+        endif()
+
+        file(GLOB CHRONICLE_RULE_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/examples/Chronicle/rules/*.pg)
+
+        set(CHRONICLE_RULES_OUT ${CMAKE_CURRENT_BINARY_DIR}/chronicle-rules)
+        set(CHRONICLE_RULES_STAMP ${CMAKE_CURRENT_BINARY_DIR}/chronicle-rules.stamp)
+
+        add_custom_command(
+            OUTPUT ${CHRONICLE_RULES_STAMP}
+            COMMAND ${compiler} ${CMAKE_SOURCE_DIR}/examples/Chronicle/rules ${CHRONICLE_RULES_OUT}
+            COMMAND ${CMAKE_COMMAND} -E touch ${CHRONICLE_RULES_STAMP}
+            DEPENDS ${CHRONICLE_RULE_SOURCES} ${compiler}
+            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+            COMMENT "Compiling the Chronicle rules to ship them"
+            VERBATIM
+        )
+        add_custom_target(chronicle_rules DEPENDS ${CHRONICLE_RULES_STAMP})
+
+        # The host tree's tool is not there before pg_host_tools has built it
+        if(NOT CHRONICLE_RULES_COMPILER)
+            add_dependencies(chronicle_rules pg_host_tools)
+        endif()
+
+        message(STATUS "Chronicle: its rules are shipped compiled by ${compiler}")
+
+        set(${out} ${CHRONICLE_RULES_OUT} PARENT_SCOPE)
+        set(${out}_STAMP ${CHRONICLE_RULES_STAMP} PARENT_SCOPE)
+    endfunction()
+
     if (${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
         add_executable(GMTK2025 examples/GMTK2025/main.cpp)
 
@@ -1428,65 +1538,16 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             PROPERTIES SUFFIX ".html"
             LINK_FLAGS "${WEB_RUNTIME_LINK} -s ALLOW_MEMORY_GROWTH=1 -s USE_WEBGL2=1 -s FULL_ES3=1 ${CHRONICLE_WEB_HEAP_CHECK} -sSTACK_SIZE=1048576 -sDEFAULT_PTHREAD_STACK_SIZE=1048576 ${USE_FLAGS}")
 
-        # Everything Chronicle reads at run time, packed from the source tree under the
-        # same paths (no WEB_DEFAULT_PRELOAD: nothing comes from the build directory).
-        # A file read from a new place has to be added here, or it is missing in the browser.
-        # The textures are the ones res/setupRenderer.pg loads at boot.
-        set(CHRONICLE_WEB_FILES
-            shader
-            res/None.png
-            res/logManager.pg
-            res/setupRenderer.pg
-            res/sysRegister.pg
-            res/scripts/ui_loader.pg
-            tools/yaml_parser.pg
-            res/menu/LightBlueTexture.png
-            res/object/cursor.png
-            res/object/slider.png
-            res/TetrisRes/tiles
-            res/font/font.png
-            res/font/CormorantGaramond
-            res/font/EBGaramond
-            res/icons/chronicle
-            res/icons/chronicle-ornaments
-            res/chronicle/manifest.json
-            res/chronicle/tokens.json
-            res/chronicle/ui
-        )
+        # What it reads is CHRONICLE_WEB_FILES (above). The rules are shipped compiled when the
+        # native ChronicleRules tool is given (chronicle_compiled_rules); without it their sources
+        # are packed, and the browser compiles them at every start.
+        chronicle_compiled_rules(CHRONICLE_RULES_OUT)
 
-        # The rules are shipped compiled when the native ChronicleRules tool is given (make it in a
-        # native tree first): the browser loads their .pgc and compiles nothing at start, and the
-        # tool compiles them again whenever a script changes. Without it their sources are packed,
-        # and the browser compiles them at every start.
-        set(CHRONICLE_RULES_COMPILER "" CACHE FILEPATH "The native ChronicleRules tool, to ship Chronicle's rules compiled")
-
-        if(CHRONICLE_RULES_COMPILER AND NOT EXISTS ${CHRONICLE_RULES_COMPILER})
-            message(WARNING "Chronicle: CHRONICLE_RULES_COMPILER is ${CHRONICLE_RULES_COMPILER}, which is not built yet: "
-                            "the rules are packed as sources. Build it (make ChronicleRules in its native tree), then run cmake here again.")
-        endif()
-
-        if(CHRONICLE_RULES_COMPILER AND EXISTS ${CHRONICLE_RULES_COMPILER})
-            file(GLOB CHRONICLE_RULE_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/examples/Chronicle/rules/*.pg)
-
-            set(CHRONICLE_RULES_OUT ${CMAKE_CURRENT_BINARY_DIR}/chronicle-rules)
-            set(CHRONICLE_RULES_STAMP ${CMAKE_CURRENT_BINARY_DIR}/chronicle-rules.stamp)
-
-            add_custom_command(
-                OUTPUT ${CHRONICLE_RULES_STAMP}
-                COMMAND ${CHRONICLE_RULES_COMPILER} ${CMAKE_SOURCE_DIR}/examples/Chronicle/rules ${CHRONICLE_RULES_OUT}
-                COMMAND ${CMAKE_COMMAND} -E touch ${CHRONICLE_RULES_STAMP}
-                DEPENDS ${CHRONICLE_RULE_SOURCES} ${CHRONICLE_RULES_COMPILER}
-                WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
-                COMMENT "Compiling the Chronicle rules to ship them"
-                VERBATIM
-            )
-            add_custom_target(chronicle_web_rules DEPENDS ${CHRONICLE_RULES_STAMP})
-            add_dependencies(Chronicle chronicle_web_rules)
+        if(CHRONICLE_RULES_OUT)
+            add_dependencies(Chronicle chronicle_rules)
 
             target_link_options(Chronicle PRIVATE "--preload-file=${CHRONICLE_RULES_OUT}@examples/Chronicle/rules")
-            set_property(TARGET Chronicle APPEND PROPERTY LINK_DEPENDS ${CHRONICLE_RULES_STAMP})
-
-            message(STATUS "Chronicle: the web build ships its rules compiled by ${CHRONICLE_RULES_COMPILER}")
+            set_property(TARGET Chronicle APPEND PROPERTY LINK_DEPENDS ${CHRONICLE_RULES_OUT_STAMP})
         else()
             list(APPEND CHRONICLE_WEB_FILES examples/Chronicle/rules)
 
@@ -1790,7 +1851,7 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
 
         ###
 
-        add_executable(InvadersBreaker examples/InvadersBreaker/main.cpp)
+        pg_add_game(InvadersBreaker examples/InvadersBreaker/main.cpp)
 
         target_include_directories(InvadersBreaker PUBLIC examples/InvadersBreaker)
 
@@ -1799,6 +1860,22 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
         )
 
         target_link_libraries(InvadersBreaker PRIVATE ColumbaEngine)
+
+        # Its APK on Android, the proving game for sound: the engine's files and the textures
+        # res/setupRenderer.pg loads at start, then its three fonts, its music and its effects
+        pg_android_app(InvadersBreaker
+            PACKAGE     com.columba.invadersbreaker
+            LABEL       "Invaders Breaker"
+            ORIENTATION landscape
+            ASSETS      shader res/None.png res/logManager.pg res/setupRenderer.pg res/sysRegister.pg
+                        res/menu/LightBlueTexture.png res/object/cursor.png res/object/slider.png
+                        res/TetrisRes/tiles res/font/font.png
+                        res/font/Inter/static/Inter_28pt-Light.ttf
+                        res/font/Inter/static/Inter_28pt-Bold.ttf
+                        res/font/Inter/static/Inter_28pt-Italic.ttf
+                        res/audio/gm.ogg res/audio/powerup.ogg
+                        res/audio/SFX/Enemy_Hurt.ogg res/audio/SFX/Player_Hurt.ogg
+        )
 
         ###
 
@@ -2195,6 +2272,24 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
         )
         target_link_libraries(Chronicle PRIVATE ColumbaEngine)
 
+        # Its APK on Android (cmake/ColumbaAndroid.cmake): what the web build packs, and the rules
+        # compiled by ChronicleRules (PG_HOST_TREE's, or CHRONICLE_RULES_COMPILER); without a tool,
+        # their sources, compiled at every start. sensor: Chronicle has a phone page
+        set(CHRONICLE_RULES_ASSET examples/Chronicle/rules)
+
+        if(ANDROID)
+            chronicle_compiled_rules(CHRONICLE_RULES_OUT)
+
+            if(CHRONICLE_RULES_OUT)
+                add_dependencies(Chronicle chronicle_rules)
+                set(CHRONICLE_RULES_ASSET ${CHRONICLE_RULES_OUT}@examples/Chronicle/rules)
+            endif()
+        endif()
+
+        pg_android_app(Chronicle PACKAGE com.columba.chronicle LABEL "Chronicle" ORIENTATION sensor
+            ASSETS ${CHRONICLE_WEB_FILES} ${CHRONICLE_RULES_ASSET}
+            HOST_TOOLS ChronicleRules)
+
         # A window holding one text editor, to try the widget by hand
         add_executable(TextEditorDemo examples/TextEditorDemo/main.cpp)
         target_include_directories(TextEditorDemo PUBLIC examples/TextEditorDemo)
@@ -2486,6 +2581,34 @@ endif()
 # Android: only the engine and the games that opted in are built by default (cmake/ColumbaAndroid.cmake)
 if(ANDROID)
     pg_android_finish()
+endif()
+
+# A release from a cross tree: the host tools its files are made with are built in PG_HOST_TREE first,
+# with that tree's own settings: the engine's components (RegenerateComponents), and every tool a game
+# names (pg_android_app's HOST_TOOLS, gathered in PG_HOST_TOOLS). The engine and every APK wait for it
+if(PG_HOST_TREE)
+    get_property(PG_HOST_TOOL_TARGETS GLOBAL PROPERTY PG_HOST_TOOLS)
+
+    if(PG_HOST_TOOL_TARGETS)
+        list(REMOVE_DUPLICATES PG_HOST_TOOL_TARGETS)
+    endif()
+
+    add_custom_target(pg_host_tools
+        COMMAND ${CMAKE_COMMAND} --build ${PG_HOST_TREE} --target RegenerateComponents ${PG_HOST_TOOL_TARGETS}
+        COMMENT "Building the host tools in ${PG_HOST_TREE}: RegenerateComponents ${PG_HOST_TOOL_TARGETS}"
+        USES_TERMINAL
+        VERBATIM
+    )
+
+    add_dependencies(ColumbaEngine pg_host_tools)
+
+    get_property(PG_HOST_APPS GLOBAL PROPERTY PG_ANDROID_APPS)
+
+    foreach(app ${PG_HOST_APPS})
+        add_dependencies(${app}Apk pg_host_tools)
+    endforeach()
+
+    message(STATUS "Host tools from ${PG_HOST_TREE}: RegenerateComponents ${PG_HOST_TOOL_TARGETS} (pg_host_tools)")
 endif()
 
 # CPack configuration for creating installers

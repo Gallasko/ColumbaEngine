@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -110,6 +111,7 @@ namespace chronicle
         void stirred();                // An input: the player is at the game, the count of time standing still begins again
         bool saveNow();                // Writes the save (not with --no-save)
         void autoSave();               // The same with no line in the log: after a month, a choice, a thing done at once, a new life
+        void saveOnExit();             // The same when the engine saves everything for the OS (forceSaveNow), on a still ecs only
         void tellAnalytics(const std::string& event = "");   // Where the life stands, kept by the analytics for its next row; with an event, a row now
         std::vector<std::string> namedWorks() const;         // The works the digest names one by one: his sixth year's, the ways into a class, and what opens at their age or later
         void newLife();                // A fresh life, rebuilt and republished
@@ -577,6 +579,7 @@ namespace chronicle
         bool uploading = false;        // In a browser: the file picker is open, or the file chosen on its way in
         bool skipTick = false;         // An OS dialog held the game still: the frame after it is no time played
         bool leaving = false;          // The scene is being made again (a save loaded, the chronicle burnt): no month runs and nothing is written meanwhile
+        std::shared_ptr<LifeScene*> exitSave;   // What the engine's exit callback reaches this scene by: gone with it, or when it leaves
         std::vector<pg::_unique_id> dialogFaces;   // What the keyboard goes round while a dialog is up
 
         int optionsTab() const;

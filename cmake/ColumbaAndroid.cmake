@@ -36,7 +36,9 @@
 # its path there (a folder without its compiled *.pgc, as on web), <path>@<dest> puts it at
 # <dest>, and an absolute path (a file the build made) needs its @<dest>. ICON is the launcher
 # icon (SDL's when not given). VERSION_CODE defaults to 1, VERSION_NAME to 1.0. HOST_TOOLS names
-# the native tools the game's files are made with (kept on the target, PG_ANDROID_HOST_TOOLS).
+# the native tools the game's files are made with: they join the global property PG_HOST_TOOLS,
+# which a tree configured with PG_HOST_TREE builds in that native tree first (pg_host_tools, at the
+# end of the root CMakeLists.txt).
 #
 # The cache list PG_ANDROID_ABI_TREES names the other Android trees whose libmain.so join the
 # APK, each under the ABI it was configured with: `make <target>` in each of them first.
@@ -147,12 +149,10 @@ function(pg_android_app target)
         get_filename_component(APP_ICON ${APP_ICON} ABSOLUTE BASE_DIR ${CMAKE_SOURCE_DIR})
     endif()
 
-    set_target_properties(${target} PROPERTIES
-        PG_ANDROID_ORIENTATIONS "${hint}"
-        PG_ANDROID_HOST_TOOLS "${APP_HOST_TOOLS}"
-    )
+    set_target_properties(${target} PROPERTIES PG_ANDROID_ORIENTATIONS "${hint}")
 
     set_property(GLOBAL APPEND PROPERTY PG_ANDROID_APPS ${target})
+    set_property(GLOBAL APPEND PROPERTY PG_HOST_TOOLS ${APP_HOST_TOOLS})
 
     # Where libmain.so stands in any tree (pg_add_game writes it in a folder of the game's name)
     get_target_property(libDir ${target} LIBRARY_OUTPUT_DIRECTORY)

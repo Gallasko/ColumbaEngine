@@ -50,6 +50,7 @@
 
 #include "ECS/entitysystem.h"
 #include "ECS/entitysystem_fwd.h"   // ResizeEvent
+#include "window.h"                 // handleAppLifecycle
 #include "Scene/scenemanager.h"
 #include "UI/themesystem.h"
 #include "UI/ttftext.h"
@@ -1843,6 +1844,54 @@ namespace pg
             EXPECT_EQ(last->piece<ResourceLedger>("ledger")->row("written")->figure.spec.text, "3600/3600");
 
             std::remove(path.c_str());
+        }
+
+        // ----------------------------------------------------------------------------------------
+        // ---------------------------        Test separator        -------------------------------
+        // ----------------------------------------------------------------------------------------
+        // The OS may end the game once it is hidden: the engine stops the ecs, then saves everything
+        // (handleAppLifecycle), and the life is written with it, with all that was played since its
+        // last save. An ecs saved while it runs (a browser's hidden page) writes no life, and a scene
+        // gone answers no more
+        TEST(lifescene_test, the_engine_saving_for_the_os_writes_the_life)
+        {
+            MockLogger logger;
+            LifeFixture f;
+
+            const std::string path = "save/test_life_exit.sz";
+            std::remove(path.c_str());
+
+            LifeSceneOptions opt = LifeFixture::mockup();
+            opt.noSave = false;
+            opt.savePath = path;
+
+            LifeScene* life = f.life(opt);
+            ASSERT_NE(life, nullptr);
+
+            // Played since the last save
+            life->save.name = "Wenna of the Mill";
+
+            const auto writtenName = [&path]()
+            {
+                LifeSave read;
+                return read.load(path) ? read.name : std::string();
+            };
+
+            // Not stopped
+            f.ecs.forceSaveNow();
+            EXPECT_NE(writtenName(), "Wenna of the Mill");
+
+            // Sent to the background
+            handleAppLifecycle(f.ecs, SDL_APP_WILLENTERBACKGROUND);
+            EXPECT_TRUE(f.ecs.isStopped());
+            EXPECT_EQ(writtenName(), "Wenna of the Mill");
+
+            // Gone
+            f.load<EmptyScene>();
+            std::remove(path.c_str());
+
+            f.ecs.forceSaveNow();
+            EXPECT_FALSE(std::filesystem::exists(path));
         }
 
         // ----------------------------------------------------------------------------------------

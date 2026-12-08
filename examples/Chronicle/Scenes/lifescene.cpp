@@ -1197,6 +1197,17 @@ namespace chronicle
                 save = opt.freshWithoutSave ? freshLife() : firstLife();
         }
 
+        // The OS may end the game once it is hidden, where no month comes to write what was played
+        // since the last save: it is written when the engine saves everything as it goes (forceSaveNow).
+        // The engine keeps its callbacks: a scene gone is reached no more
+        exitSave = std::make_shared<LifeScene*>(this);
+
+        ecsRef->registerOnExitCallback([held = std::weak_ptr<LifeScene*>(exitSave)]()
+        {
+            if (auto life = held.lock())
+                (*life)->saveOnExit();
+        });
+
         rules.done = save.terms();
         rules.world = save.world;
         rules.lives = save.lives;
@@ -2156,6 +2167,9 @@ namespace chronicle
 
     void LifeScene::onLeave()
     {
+        // The engine's next save is not this scene's to answer
+        exitSave.reset();
+
         if (auto router = ecsRef->getSystem<FactRouter>())
         {
             for (auto id : subs)
@@ -6942,6 +6956,17 @@ namespace chronicle
 
         if (not writeSave())
             LOG_ERROR(DOM, "Could not save to " << opt.savePath);
+    }
+
+    void LifeScene::saveOnExit()
+    {
+        // On a still ecs only: the OS's save comes after the engine stopped it (handleAppLifecycle). A
+        // browser's hidden page is saved by a running one, where a pass could change the life while it is
+        // written: the life keeps to its own saves there
+        if (not ecsRef->isStopped())
+            return;
+
+        autoSave();
     }
 
     bool LifeScene::writeSave()

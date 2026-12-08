@@ -879,6 +879,10 @@ namespace pg
 
         inline bool isRunning() const { return running; }
 
+        /** stop() was called and the ecs is not started again: no pass runs beside the caller (isRunning() is
+            down for a moment in every pass, this is not). */
+        inline bool isStopped() const { return stopRequested; }
+
         inline size_t getNbSystems() const { return systems.size(); }
 
         size_t getNbTasks() const;

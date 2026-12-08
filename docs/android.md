@@ -98,7 +98,15 @@ The configure output says:
 ```
 -- Android build (arm64-v8a, android-24, c++_static): no editor
 -- Cross build: using committed generated components from .../src/Engine/Components/generated
--- Android: 3 games as libmain.so (PixelJam;EmptyApp;Chronicle); built by default: ColumbaEngine;EmptyApp
+-- Android: 4 games as libmain.so (PixelJam;EmptyApp;InvadersBreaker;Chronicle); built by default: ColumbaEngine;EmptyApp;InvadersBreaker;Chronicle
+```
+
+A tree configured for a release (section 6) also says where its host files come from:
+
+```
+-- Using pre-generated components from: /home/corse/Documents/PgEngine/release/generated/Components
+-- Chronicle: its rules are shipped compiled by /home/corse/Documents/PgEngine/release/ChronicleRules
+-- Host tools from /home/corse/Documents/PgEngine/release: RegenerateComponents ChronicleRules (pg_host_tools)
 ```
 
 What an Android tree leaves out:
@@ -107,8 +115,7 @@ What an Android tree leaves out:
   minimal engine, the VM-op regeneration, the component generation, the typed natives,
   `PgCompiler`, `ChronicleRules`, `ChronicleSolver`, `test_compiler`, `test_aot` and
   `aot_natives_bench` are not defined there (as in `/em`). The engine's components come from the
-  committed seed (`src/Engine/Components/generated`), or from a native tree's with
-  `-DPREGENERATED_COMPONENTS_DIR=<native-tree>/generated/Components`.
+  committed seed (`src/Engine/Components/generated`), or from a native tree's (section 6).
 - **No editor, no GLEW, no desktop OpenGL.** It links OpenGL ES 3 (`GLESv3`, `EGL`), `android`
   and `log`.
 - **Nothing but the engine in the default build.** Every other target (examples, tests, the
@@ -197,7 +204,7 @@ pg_android_app(EmptyApp
 | `ASSETS` | what the game reads: files and folders of the source tree, at the same path in the APK (folders without their `*.pgc`); `<path>@<dest>` puts one elsewhere; a path the build made is absolute and needs its `@<dest>` |
 | `ICON` | the launcher icon, a png (SDL's when not given) |
 | `VERSION_CODE`, `VERSION_NAME` | 1 and `1.0` when not given |
-| `HOST_TOOLS` | the native tools the game's files are made with (host files, the next step) |
+| `HOST_TOOLS` | the native tools the game's files are made with, built in the host tree first (section 6) |
 
 The list of `ASSETS` follows what the game reads, as `CHRONICLE_WEB_FILES` does for the web: the
 engine's files (`shader`, `res/None.png`, `res/logManager.pg`, `res/setupRenderer.pg`,
@@ -264,10 +271,89 @@ keytool -genkeypair -v -keystore $HOME/keys/columba-release.jks -alias columba \
 
 A release needs a higher `VERSION_CODE` each upload.
 
+## 6. Host files from a native tree
+
+Some of what a game ships is made by a tool that runs on the machine that builds it: the engine's
+components (`RegenerateComponents`, with the bootstrap compiler) and Chronicle's compiled rules
+(`ChronicleRules`). An Android tree cannot run what it compiles, so it takes them from a native
+tree, `/release`.
+
+**A release: `PG_HOST_TREE`.** One cache variable names the native tree. Before the engine
+compiles, the target `pg_host_tools` runs `cmake --build <PG_HOST_TREE> --target
+RegenerateComponents <tools>`, the tools being every `HOST_TOOLS` a `pg_android_app` names
+(`ChronicleRules` for Chronicle), built with that tree's own settings. The engine's components
+are then read from `<PG_HOST_TREE>/generated/Components`, and Chronicle's rules are compiled by
+`<PG_HOST_TREE>/ChronicleRules` and packed as `examples/Chronicle/rules` (`.pgc` only). `/release`
+needs to be configured, not built: what is missing is built by the pass.
+
+```bash
+cmake -S . -B android -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK/build/cmake/android.toolchain.cmake \
+      -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release \
+      -DPG_HOST_TREE=/home/corse/Documents/PgEngine/release
+cd android
+make ChronicleApk          # builds RegenerateComponents and ChronicleRules in /release first
+```
+
+**Development: the two variables by hand.** Built once in `/release` (`make RegenerateComponents
+ChronicleRules` there), the files are taken from it with no pass, and nothing in `/release` is
+built from the Android tree. Set by hand, they win over `PG_HOST_TREE`'s:
+
+```bash
+cmake -S . -B android ... \
+      -DPREGENERATED_COMPONENTS_DIR=/home/corse/Documents/PgEngine/release/generated/Components \
+      -DCHRONICLE_RULES_COMPILER=/home/corse/Documents/PgEngine/release/ChronicleRules
+```
+
+With neither, the components come from the committed seed and Chronicle's rule sources are packed
+(without their `*.pgc`), compiled on the device at every start. The web trees read the same
+variables (`chronicle_compiled_rules` makes the rules for both).
+
+## 7. The proving games
+
+| Game | Package | Orientation | Proves |
+|---|---|---|---|
+| EmptyApp | `com.columba.emptyapp` | landscape | the engine starts, renders and takes touch |
+| Chronicle | `com.columba.chronicle` | sensor (it has a phone page) | a whole game: fonts, UI, scripts, its save |
+| InvadersBreaker | `com.columba.invadersbreaker` | landscape | sound: looping music (`res/audio/gm.ogg`) and `.ogg` effects |
+
+Chronicle packs `CHRONICLE_WEB_FILES`, the list the web build packs, and its rules. InvadersBreaker
+packs the engine's files, its three Inter fonts, its music and its three effects.
+
+Chronicle writes its life when the engine saves for the OS (`SDL_APP_WILLENTERBACKGROUND`: the ECS
+stopped, then `forceSaveNow`), so a game killed in the background keeps all that was played.
+
+**Build, pack and install** (with the x86_64 tree in `PG_ANDROID_ABI_TREES` for the emulator, section 5):
+
+```bash
+cd android
+make                                   # the engine and the three games
+make EmptyAppInstall
+make ChronicleInstall
+make InvadersBreakerInstall
+unzip -l Chronicle.apk | grep 'assets/examples/Chronicle/rules/'   # .pgc files only
+adb logcat -s SDL ColumbaEngine
+```
+
+### The device checklist
+
+On an emulator or a device, for each game:
+
+- [ ] EmptyApp starts, renders and takes touch.
+- [ ] Chronicle starts, plays its first months, and shows its fonts and UI. Export, Load, the bug
+      report and analytics are absent (the Options page has no Export or Load, no report button).
+- [ ] InvadersBreaker plays its music and its effects (an alien hit, the player hit, a power-up taken).
+- [ ] After Home, then back to the app, play continues where it was.
+- [ ] After Home, `adb shell am kill com.columba.chronicle`, then reopening: the save is there, with
+      the months played before Home.
+- [ ] Rotation follows each game's orientation: EmptyApp and InvadersBreaker turn between the two
+      landscapes only; Chronicle turns to portrait too, and lays out its phone page there.
+
 ## Known gaps
 
 - **PixelJam does not build** on any platform today (`keyconfig.h`: `SaveElementEvent`
-  undeclared; `Texture2DComponent::setViewport` missing). It is defined with `pg_add_game` like
-  the others; making it build is part of the proving games step.
-- **Not yet here:** taking host files from a native tree (`PG_HOST_TREE`), and the APKs of
-  Chronicle and PixelJam.
+  undeclared; `Texture2DComponent::setViewport` missing), and runs its own loop instead of
+  `pg::Engine`. It keeps its `pg_add_game` but has no APK; InvadersBreaker proves the sound.
+- **Chronicle without compiled rules** packs `examples/Chronicle/rules/depgraph.pg`, which the web
+  build leaves out (`pg_android_app` has no exclusion): a file the game never loads.
+- **`PG_HOST_TREE` builds `RegenerateComponents`** in the host tree: a host tree configured with
+  `SKIP_COMPONENT_GENERATION` has no such target, and the pass fails there.
