@@ -39,7 +39,7 @@ namespace chronicle
         float age = 0.0f;              // --age N, with `fresh`: opened at that age (7 or more), his sixth year behind him and not lived (`boyOfSeven`)
         int guide = 0;                 // --guide N, with `fresh`: a first life past the step N of its guide
         bool noSave = false;           // --no-save: the mockup's life, never written
-        bool freshWithoutSave = false; // No save to load: a first life, not the mockup's (the web build)
+        bool freshWithoutSave = false; // No save to load: a first life, not the mockup's (web and Android)
         std::string savePath = "save/chronicle/life.sz";
         std::string rulesRoot = "examples/Chronicle/rules";
         std::string pageFile = "res/chronicle/ui/life.yaml";

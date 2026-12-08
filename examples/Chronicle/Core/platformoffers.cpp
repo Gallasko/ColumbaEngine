@@ -16,4 +16,9 @@ namespace pg
     {
         return a.webRequests;
     }
+
+    bool beginsFreshWithoutSave(const PlatformAbilities& a)
+    {
+        return not a.launchArguments;
+    }
 }

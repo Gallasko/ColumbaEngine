@@ -15,4 +15,8 @@ namespace pg
 
     // Analytics rows: only where a request can go out
     bool sendsAnalytics(const PlatformAbilities& a);
+
+    // With no save, a first life of the player's own: where no command line can ask for one (a
+    // browser, a phone), so a player never opens on the mockup's life
+    bool beginsFreshWithoutSave(const PlatformAbilities& a);
 }

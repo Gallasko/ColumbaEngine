@@ -17,7 +17,7 @@ namespace chronicle
         int guide = 0;                 // --guide N, with --fresh: the guide past its step N
         float age = 0.0f;              // --age N, with --fresh: opened at that age (7 or more), his sixth year not played
         bool noSave = false;           // --no-save: the mockup's life, never written
-        bool freshWithoutSave = false; // No save to load: a first life, not the mockup's (the web build)
+        bool freshWithoutSave = false; // No save to load: a first life, not the mockup's (web and Android)
         std::string savePath = "save/chronicle/life.sz";
         float monthMs = 2000.0f;       // --month-ms N: one month every N ms while the months run
         std::string walk;              // --walk <zone>: a life that is never written, opened on a walk to that zone (hedgerows, millpond, hollow, quarry)

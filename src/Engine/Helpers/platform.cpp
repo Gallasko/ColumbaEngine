@@ -12,10 +12,11 @@ namespace pg
         a.browserTransfer = true;
         a.webRequests = true;
 #elif defined(__ANDROID__)
-        // Nothing of the three: no dialog, no browser, no way to reach the files the game writes
+        // None: no dialog, no browser, no way to reach the files the game writes, no command line
 #else
         a.nativeFileDialogs = true;
         a.playerOpenableFiles = true;
+        a.launchArguments = true;
 #endif
 
         return a;

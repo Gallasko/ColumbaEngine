@@ -10,6 +10,7 @@ namespace pg
      * browserTransfer: a browser can offer a download and pick a file to upload.
      * webRequests: the game can send a request to a server (a bug report, analytics).
      * playerOpenableFiles: the player can open a file the game wrote, from outside the game.
+     * launchArguments: the game is started with a command line it can be given options on.
      */
     struct PlatformAbilities
     {
@@ -17,11 +18,13 @@ namespace pg
         bool browserTransfer = false;
         bool webRequests = false;
         bool playerOpenableFiles = false;
+        bool launchArguments = false;
 
         bool operator==(const PlatformAbilities& other) const
         {
             return nativeFileDialogs == other.nativeFileDialogs and browserTransfer == other.browserTransfer
-               and webRequests == other.webRequests and playerOpenableFiles == other.playerOpenableFiles;
+               and webRequests == other.webRequests and playerOpenableFiles == other.playerOpenableFiles
+               and launchArguments == other.launchArguments;
         }
     };
 

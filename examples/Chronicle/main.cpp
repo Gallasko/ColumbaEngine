@@ -8,6 +8,7 @@
 #include "application.h"
 #include "Core/motion.h"
 #include "Core/bugsend.h"
+#include "Core/platformoffers.h"
 
 int main(int argc, char* argv[])
 {
@@ -15,10 +16,8 @@ int main(int argc, char* argv[])
 
     chronicle::LaunchOptions opt;
 
-#ifdef __EMSCRIPTEN__
-    // A browser gives no command line: a player with no save begins a life of his own
-    opt.freshWithoutSave = true;
-#endif
+    // A browser or a phone gives no command line: a player with no save begins a life of his own
+    opt.freshWithoutSave = pg::beginsFreshWithoutSave(pg::platformAbilities());
 
     for (int i = 1; i < argc; ++i)
     {

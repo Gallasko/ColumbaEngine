@@ -256,8 +256,8 @@ frame options.
   pass from one build to the other. The game is the same.
 - **Save**: `save/chronicle/life.sz` is kept in the browser's origin private file system
   (in IndexedDB without threads), per site and per browser. The launch flags of the native build have no equivalent yet.
-  With no save a web player begins a new life at 7 (`LaunchOptions::freshWithoutSave`), not
-  the mockup's life the native build opens on. The life is saved on its own as it goes, so a
+  With no save a web player begins a new life at 7 (`LaunchOptions::freshWithoutSave`, set where
+  the platform has no command line, Android too), not the mockup's life the desktop build opens on. The life is saved on its own as it goes, so a
   closed tab loses a month at most.
 
 ## Analytics
