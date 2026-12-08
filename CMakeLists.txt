@@ -117,8 +117,19 @@ set(GLEW_DIR "import/glew-cmake")
 set(TTF_DIR "import/freetype-2.13.3")
 set(GLTF_DIR "import/tinygltf")
 
-# Find system dependencies
-find_package(OpenGL REQUIRED)
+# Find system dependencies (Android links OpenGL ES from the NDK instead, see ColumbaEngine's libraries)
+if(NOT ANDROID)
+    find_package(OpenGL REQUIRED)
+endif()
+
+# Android: a tree configured with the NDK's toolchain file, one per ABI (docs/android.md). A game is
+# a shared library, libmain.so, holding the engine and SDL, SDL_mixer, SDL_net and freetype, so every
+# library is compiled position independent. No editor: it is a desktop tool
+if(ANDROID)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    set(BUILD_EDITOR OFF)
+    message(STATUS "Android build (${ANDROID_ABI}, ${ANDROID_PLATFORM}, ${ANDROID_STL}): no editor")
+endif()
 
 # Emscripten-specific setup
 if(${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
@@ -157,7 +168,9 @@ else()
     add_subdirectory(${SDL2_DIR})
     add_subdirectory(${SDL2MIXER_DIR})
     add_subdirectory(${SDL2NET_DIR})
-    add_subdirectory(${GLEW_DIR})
+    if(NOT ANDROID)
+        add_subdirectory(${GLEW_DIR})
+    endif()
     add_subdirectory(${TTF_DIR})
     add_subdirectory(${GLTF_DIR})
 endif()
@@ -540,6 +553,9 @@ file(GLOB COMPONENT_DEFINITIONS
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ColumbaComponents.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/typed_natives.cmake)
 
+# pg_add_game(): a game is an executable, or libmain.so on Android
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ColumbaAndroid.cmake)
+
 # Note: ColumbaEngine library will be created AFTER component generation
 
 # Output generated files into the build directory instead of the source tree
@@ -556,9 +572,9 @@ endif()
 
 # ===============================================
 # MINIMAL ENGINE LIBRARY + BOOTSTRAP COMPILER
-# (native builds only - cannot run wasm tools on host)
+# (native builds only - a cross build (web, Android) cannot run its tools on the host)
 # ===============================================
-if(NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
+if(NOT CMAKE_CROSSCOMPILING)
     # Create a minimal engine library with only VM + modules + ECS
     # This is used ONLY for building the bootstrap compiler
     add_library(ColumbaEngineMinimal STATIC ${MINIMAL_ENGINESOURCE})
@@ -749,7 +765,7 @@ ${PG_EXPORT_FLAG_LINES}                \"-I$<JOIN:$<TARGET_PROPERTY:ColumbaEngin
         )
 
         # Refresh the committed component seed (src/Engine/Components/generated),
-        # the base used by CI and Emscripten builds that cannot run the bootstrap.
+        # the base used by CI and cross builds (web, Android) that cannot run the bootstrap.
         # Run after changing a .pgcomp file or the generator, then commit the result:
         #   cmake --build . --target SnapshotComponents
         add_custom_target(SnapshotComponents
@@ -774,7 +790,7 @@ else()
         # "Components/X.generated.h", which the seed's own folder name does not give.
         set(GENERATED_COMPONENTS_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/Components")
         file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/src/Engine/Components/generated/" DESTINATION "${GENERATED_COMPONENTS_DIR}")
-        message(STATUS "Emscripten build: using committed generated components from ${CMAKE_CURRENT_SOURCE_DIR}/src/Engine/Components/generated")
+        message(STATUS "Cross build: using committed generated components from ${CMAKE_CURRENT_SOURCE_DIR}/src/Engine/Components/generated")
         message(STATUS "  Override with -DPREGENERATED_COMPONENTS_DIR=<native-build-dir>/generated/Components")
     endif()
 endif()
@@ -816,7 +832,7 @@ endif()
 pg_unity_build(ColumbaEngine)
 
 # Make ColumbaEngine depend on component regeneration (native builds only)
-if(COMPONENT_DEFINITIONS AND NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten" AND NOT SKIP_COMPONENT_GENERATION)
+if(COMPONENT_DEFINITIONS AND NOT CMAKE_CROSSCOMPILING AND NOT SKIP_COMPONENT_GENERATION)
     add_dependencies(ColumbaEngine RegenerateComponents)
 endif()
 
@@ -849,7 +865,16 @@ if(NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/${SDL2_DIR}/include>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/${SDL2MIXER_DIR}/include>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/${SDL2NET_DIR}>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/${GLEW_DIR}/include>
+    )
+
+    # No GLEW on Android: a stray <GL/glew.h> fails there instead of compiling against a library it lacks
+    if(NOT ANDROID)
+        target_include_directories(ColumbaEngine PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/${GLEW_DIR}/include>
+        )
+    endif()
+
+    target_include_directories(ColumbaEngine PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/${TTF_DIR}/include>
     )
 endif()
@@ -896,13 +921,26 @@ else()
 
     message(STATUS "SDL2 targets to link: ${SDL2_TARGETS}")
 
-    target_link_libraries(ColumbaEngine PUBLIC
-        ${SDL2_TARGETS}
-        glm
-        libglew_static
-        freetype
-        OpenGL::GL
-    )
+    if(ANDROID)
+        # OpenGL ES 3 and the system libraries SDL's Android backend calls
+        target_link_libraries(ColumbaEngine PUBLIC
+            ${SDL2_TARGETS}
+            glm
+            freetype
+            GLESv3
+            EGL
+            android
+            log
+        )
+    else()
+        target_link_libraries(ColumbaEngine PUBLIC
+            ${SDL2_TARGETS}
+            glm
+            libglew_static
+            freetype
+            OpenGL::GL
+        )
+    endif()
 endif()
 
 # Debug: Print all available targets
@@ -1570,7 +1608,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
 
         target_link_libraries(GameOff PRIVATE ColumbaEngine)
 
-        add_executable(PixelJam examples/PixelJam/main.cpp)
+        pg_add_game(PixelJam examples/PixelJam/main.cpp)
 
         target_include_directories(PixelJam PUBLIC examples/PixelJam)
 
@@ -1620,7 +1658,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
 
         ###
 
-        add_executable(EmptyApp examples/EmptyAppTemplate/main.cpp)
+        pg_add_game(EmptyApp examples/EmptyAppTemplate/main.cpp)
 
         target_include_directories(EmptyApp PUBLIC examples/EmptyAppTemplate)
 
@@ -1818,16 +1856,19 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
 
         ###
 
-        add_executable(PgCompiler examples/PgCompiler/main.cpp)
+        # A host tool: PgScriptHost is made by native builds only
+        if(NOT CMAKE_CROSSCOMPILING)
+            add_executable(PgCompiler examples/PgCompiler/main.cpp)
 
-        target_include_directories(PgCompiler PUBLIC examples/PgCompiler)
+            target_include_directories(PgCompiler PUBLIC examples/PgCompiler)
 
-        target_sources(PgCompiler PRIVATE
-            examples/PgCompiler/application.cpp
-            examples/PgCompiler/constant_uniformity_pass.cpp
-        )
+            target_sources(PgCompiler PRIVATE
+                examples/PgCompiler/application.cpp
+                examples/PgCompiler/constant_uniformity_pass.cpp
+            )
 
-        target_link_libraries(PgCompiler PRIVATE PgScriptHost ColumbaEngine)
+            target_link_libraries(PgCompiler PRIVATE PgScriptHost ColumbaEngine)
+        endif()
 
         ###
 
@@ -1987,13 +2028,20 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         )
         set(CHRONICLE_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/ChronicleComponents")
 
-        columba_generate_components(
-            DEFINITIONS ${CHRONICLE_COMPONENT_DEFINITIONS}
-            OUTPUT_DIR ${CHRONICLE_GENERATED_DIR}
-            SOURCES_VAR CHRONICLE_GENERATED_SOURCES
-        )
+        # A cross build (Android) has no bootstrap either: it builds while Chronicle has no .pgcomp
+        if(NOT CMAKE_CROSSCOMPILING)
+            columba_generate_components(
+                DEFINITIONS ${CHRONICLE_COMPONENT_DEFINITIONS}
+                OUTPUT_DIR ${CHRONICLE_GENERATED_DIR}
+                SOURCES_VAR CHRONICLE_GENERATED_SOURCES
+            )
+        elseif(CHRONICLE_COMPONENT_DEFINITIONS)
+            message(FATAL_ERROR "Chronicle: its .pgcomp components need the bootstrap compiler, which a cross build cannot run")
+        else()
+            set(CHRONICLE_GENERATED_SOURCES "")
+        endif()
 
-        add_executable(Chronicle examples/Chronicle/main.cpp)
+        pg_add_game(Chronicle examples/Chronicle/main.cpp)
         target_include_directories(Chronicle PUBLIC examples/Chronicle examples/Chronicle/Core examples/Chronicle/Scenes ${CHRONICLE_GENERATED_DIR})
         target_sources(Chronicle PRIVATE
             ${CHRONICLE_GENERATED_SOURCES}
@@ -2116,25 +2164,28 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
                 PROPERTIES FAIL_REGULAR_EXPRESSION "FAILED" LABELS chronicle)
         endif()
 
-        # The rules compiled as the game compiles them, for the web build to ship the .pgc
-        # instead of compiling them at every start: its CHRONICLE_RULES_COMPILER is this tool
-        add_executable(ChronicleRules examples/Chronicle/precompile.cpp)
-        target_include_directories(ChronicleRules PUBLIC examples/Chronicle examples/Chronicle/Core examples/Chronicle/Scenes ${CHRONICLE_GENERATED_DIR})
-        target_sources(ChronicleRules PRIVATE
-            ${CHRONICLE_GENERATED_SOURCES}
-            ${CHRONICLE_CORE}
-        )
-        target_link_libraries(ChronicleRules PRIVATE ColumbaEngine)
+        # Host tools, run where they are built: a cross build takes them from a native tree
+        if(NOT CMAKE_CROSSCOMPILING)
+            # The rules compiled as the game compiles them, for the web build to ship the .pgc
+            # instead of compiling them at every start: its CHRONICLE_RULES_COMPILER is this tool
+            add_executable(ChronicleRules examples/Chronicle/precompile.cpp)
+            target_include_directories(ChronicleRules PUBLIC examples/Chronicle examples/Chronicle/Core examples/Chronicle/Scenes ${CHRONICLE_GENERATED_DIR})
+            target_sources(ChronicleRules PRIVATE
+                ${CHRONICLE_GENERATED_SOURCES}
+                ${CHRONICLE_CORE}
+            )
+            target_link_libraries(ChronicleRules PRIVATE ColumbaEngine)
 
-        # The solver: runs examples/Chronicle/solver/solver.pg, which plays the rules to find
-        # out whether every task can be done (the rule scripts are lent to it by this host)
-        add_executable(ChronicleSolver examples/Chronicle/solver/main.cpp)
-        target_include_directories(ChronicleSolver PUBLIC examples/Chronicle examples/Chronicle/Core examples/Chronicle/Scenes ${CHRONICLE_GENERATED_DIR})
-        target_sources(ChronicleSolver PRIVATE
-            ${CHRONICLE_GENERATED_SOURCES}
-            ${CHRONICLE_CORE}
-        )
-        target_link_libraries(ChronicleSolver PRIVATE ColumbaEngine)
+            # The solver: runs examples/Chronicle/solver/solver.pg, which plays the rules to find
+            # out whether every task can be done (the rule scripts are lent to it by this host)
+            add_executable(ChronicleSolver examples/Chronicle/solver/main.cpp)
+            target_include_directories(ChronicleSolver PUBLIC examples/Chronicle examples/Chronicle/Core examples/Chronicle/Scenes ${CHRONICLE_GENERATED_DIR})
+            target_sources(ChronicleSolver PRIVATE
+                ${CHRONICLE_GENERATED_SOURCES}
+                ${CHRONICLE_CORE}
+            )
+            target_link_libraries(ChronicleSolver PRIVATE ColumbaEngine)
+        endif()
 
         add_executable(bench benchmark/mainbenchmark.cc)
 
@@ -2163,6 +2214,11 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             add_subdirectory(benchmark/comparisons/ecs)
             add_subdirectory(benchmark/comparisons/script)
         endif()
+
+        # Down to the end of the native examples: the compiler's tests run PgCompilerBootstrap and
+        # link the minimal engine, which a cross build (Android) does not make. Not indented, so
+        # the block reads as it did
+        if(NOT CMAKE_CROSSCOMPILING)
 
         # ===============================================
         # COMPILER TEST TARGET (simple script-based testbench)
@@ -2277,7 +2333,14 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         foreach(benchLoop pi matmul boids)
             pg_typed_natives(aot_natives_bench bench_${benchLoop} ${CMAKE_SOURCE_DIR}/benchmark/aot_experiment/natives/${benchLoop}.pg)
         endforeach()
+
+        endif() # NOT CMAKE_CROSSCOMPILING: the compiler's tests
     endif()
+endif()
+
+# Android: only the engine and the games that opted in are built by default (cmake/ColumbaAndroid.cmake)
+if(ANDROID)
+    pg_android_finish()
 endif()
 
 # CPack configuration for creating installers

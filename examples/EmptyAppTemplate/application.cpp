@@ -1,6 +1,7 @@
 #include "application.h"
 
 #include "logger.h"
+#include "ECS/entitysystem.h"
 
 using namespace pg;
 
@@ -58,13 +59,13 @@ void initGame() {
 
     printf("Engine initialized ...\n");
 
-    mainWindow->ecs.dumbTaskflow();
+    mainWindow->ecs->dumbTaskflow();
 
     mainWindow->render();
 
     mainWindow->resize(820, 640);
 
-    mainWindow->ecs.start();
+    mainWindow->ecs->start();
 
     printf("Engine initialized\n");
 }
