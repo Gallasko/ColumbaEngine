@@ -48,11 +48,11 @@ class HUDSystem : public System<InitSys>
             // Flash lives text when hit
             if (score->lives == 1)
             {
-                livesDisplay->get<TTFText>()->setColor({255.0f, 0.0f, 0.0f, 255.0f});
+                livesDisplay->get<TTFText>()->setColors({255.0f, 0.0f, 0.0f, 255.0f});
             }
             else
             {
-                livesDisplay->get<TTFText>()->setColor({255.0f, 255.0f, 255.0f, 255.0f});
+                livesDisplay->get<TTFText>()->setColors({255.0f, 255.0f, 255.0f, 255.0f});
             }
         }
     }

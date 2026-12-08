@@ -22,6 +22,16 @@
 #elif defined(__ANDROID__)
 #include <SDL2/SDL.h>
 #include <GLES3/gl3.h>
+// OpenGLBuffer::Access names the desktop glMapBuffer access values, which ES 3.0's gl3.h lacks (gl31.h has them)
+#ifndef GL_READ_ONLY
+#define GL_READ_ONLY 0x88B8
+#endif
+#ifndef GL_WRITE_ONLY
+#define GL_WRITE_ONLY 0x88B9
+#endif
+#ifndef GL_READ_WRITE
+#define GL_READ_WRITE 0x88BA
+#endif
 #else
 #ifdef __linux__
 #include <SDL2/SDL.h>

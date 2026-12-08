@@ -6,6 +6,7 @@
 #include "events.h"
 
 #include "Systems/basicsystems.h"
+#include "Input/sdlevents.h"
 #include "2D/simple2dobject.h"
 
 using namespace pg;

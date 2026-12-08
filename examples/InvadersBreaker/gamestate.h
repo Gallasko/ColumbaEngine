@@ -47,11 +47,11 @@ public:
         menuSubText = makeTTFText(ecsRef, 250, 350, 4, "light", "Press SPACE to Start", 0.8);
 
         gameOverText = makeTTFText(ecsRef, 280, 280, 6, "bold", "GAME OVER", 1.0);
-        gameOverText->get<TTFText>()->setColor({255, 0, 0, 255});
+        gameOverText->get<TTFText>()->setColors({255, 0, 0, 255});
         gameOverText->get<PositionComponent>()->setVisibility(false);
 
         victoryText = makeTTFText(ecsRef, 320, 280, 6, "bold", "VICTORY!", 1.0);
-        victoryText->get<TTFText>()->setColor({0, 255, 0, 255});
+        victoryText->get<TTFText>()->setColors({0, 255, 0, 255});
         victoryText->get<PositionComponent>()->setVisibility(false);
 
         restartText = makeTTFText(ecsRef, 250, 380, 3, "light", "Press SPACE to Try Again", 0.7);
@@ -385,7 +385,7 @@ private:
             1000.0f, // Duration in milliseconds
             [waveText](const TweenValue& value) {
                 auto v = std::get<float>(value);
-                waveText.get<TTFText>()->setColor({255.0, 255.0, 255.0, v});
+                waveText.get<TTFText>()->setColors({255.0, 255.0, 255.0, v});
             },
             makeCallable<RemoveEntityEvent>(waveText.entity.id)
         });
