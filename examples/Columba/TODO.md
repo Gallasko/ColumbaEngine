@@ -33,4 +33,5 @@ Parked on 2026-11-30, for later. Plan: `/docs/superpowers/plans/2026-11-30-colum
 ## Phase 4
 
 - Built 2026-12-08: `columba --export-web` (/docs/superpowers/specs/2026-12-08-columba-web-export-design.md), see the README's Web section.
+- Built 2026-12-08: `columba --export` (/docs/superpowers/specs/2026-12-08-columba-desktop-export-design.md), see the README's Desktop section. Next for it: a Windows tree's export when wanted.
 - Next: one save storage for both web builds (OPFS with threads, IndexedDB without; a save made while a page without threads closes may be lost).

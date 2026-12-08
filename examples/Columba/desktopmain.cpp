@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <optional>
@@ -41,6 +42,17 @@ int main(int argc, char** argv)
         return 1;
     }
 
+    // COLUMBA_QUIT_AFTER=S: the window closes after S seconds, as columba's --quit-after closes it (the command line
+    // is the program's): a script or a CI run of an exported program ends it as a closed window does, saves written
+    if (const char* quitAfter = std::getenv("COLUMBA_QUIT_AFTER"))
+    {
+        char* end = nullptr;
+        const double seconds = std::strtod(quitAfter, &end);
+
+        if (end != quitAfter and *end == '\0' and seconds > 0.0)
+            options.quitAfter = seconds;
+    }
+
     // The program's paths (textures, fonts, files, hook scripts) are relative to its own folder
     const fs::path programFolder = fs::path(exeDir) / "program";
     fs::current_path(programFolder, fsError);
@@ -54,7 +66,9 @@ int main(int argc, char** argv)
     // The engine saves the program's systems in save/ next to it
     fs::create_directories("save", fsError);
 
-    static pg::ColumbaApp app(options, mainPg, exeDir, project);
+    // A local, as in columba's main: on the desktop exec returns when the window closed, and the app goes with main
+    // (a static would be torn down after the engine's own statics)
+    pg::ColumbaApp app(options, mainPg, exeDir, project);
 
     return app.exec();
 #endif

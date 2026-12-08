@@ -200,6 +200,26 @@ Build trees in `main.pg` or in an `onEvent` handler: their nodes exist at once, 
 
 An `onDelta` hook runs in a pass only when time has passed since its last run, so the passes between are short: when one is, `passMaxMs` is closer to a pass that ran it than `passMs` is.
 
+## Desktop
+
+`columba --export <out> path/to/main.pg` writes the program as a folder that runs it on Linux, with no `columba` beside it:
+
+```
+<out>/
+  <name>        the executable: the program folder's name (the project's for a project without main.pg)
+  res/ shader/  the engine's files
+  program/      the program's bytecode and its other files, no source; its saves in program/save/
+```
+
+- **Natives as C++.** Each `native fun` the C++ writer handles is compiled and linked into the executable; the others run as bytecode, and the export's last lines name them. Its console says what became of each (`native fun 'flockStep': C++`).
+- **Bytecode, no source,** as on the web: every script and the hook program of every function that can be a handler are compiled by the export. Unlike a page, a desktop program may import `os`.
+- **Runs from anywhere:** `<out>/<name>`, or double-clicked. Its command line is the program's `args`; `launchFolder` is the folder it was started from.
+- **Runs on any recent Linux** of the same architecture: the C++ runtime, SDL, freetype, GLEW, libpng and zlib are inside the executable. It takes from the system only glibc, OpenGL (GLVND) and X11, and needs a glibc as new as the build machine's or newer.
+- **Saves survive a re-export:** exporting the same program over `<out>` keeps `program/save/`. Another program's saves go with the old folder.
+- **Built with this tree's toolchain:** `make Columba` builds what an export links (`ColumbaDesktopRunner`) and its record. An export after an engine change is refused until `make ColumbaDesktopRunner` (or `make Columba`) runs again. `libpng16.a` and `libz.a` must be installed (`apt install libpng-dev zlib1g-dev`).
+- **Closing it from a script:** `COLUMBA_QUIT_AFTER=S` in the environment closes its window after S seconds, as `--quit-after` does for `columba`, saves written.
+- **Linux only for now:** a `columba` built on another system refuses `--export`.
+
 ## Web
 
 `columba --export-web <out> path/to/main.pg` writes the program as a web page: the folder `<out>` with `index.html`, `columba.js`, `columba.wasm` and `columba.data`. Serve that folder as it is.
