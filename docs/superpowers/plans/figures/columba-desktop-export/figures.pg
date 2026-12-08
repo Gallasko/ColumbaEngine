@@ -1,0 +1,101 @@
+// The figures of /docs/superpowers/plans/2026-12-08-columba-desktop-export.md, drawn with the
+// Writer's flow diagrams. Run from the repo root:
+//   release/PgCompilerBootstrap docs/superpowers/plans/figures/columba-desktop-export/figures.pg
+
+import "string"
+import "algorithm"
+import "file"
+import "../../../../../tools/writer/lib/util"
+import "../../../../../tools/writer/lib/svg"
+import "../../../../../tools/writer/lib/charts"
+import "../../../../../tools/writer/lib/flow"
+import "../../../../../tools/writer/lib/figurefix"
+
+var HERE = "docs/superpowers/plans/figures/columba-desktop-export/"
+
+// The SVG with the Writer's figure styles inside, so it reads the same outside the site
+fun standalone(svg)
+{
+    var cut = indexOf(svg, "\n")
+    return substring(svg, 0, cut) + "\n<style>" + FIGURE_CSS + "</style>" + substring(svg, cut, len(svg))
+}
+
+fun draw(name, d)
+{
+    var problem = checkFlow(d)
+    if (problem != none)
+    {
+        print(name + ": " + problem)
+        return none
+    }
+    writeFile(HERE + name + ".svg", standalone(drawFlow(d)))
+    print("wrote " + HERE + name + ".svg")
+}
+
+fun drawChart(name, d)
+{
+    var problem = checkDescription(d)
+    if (problem != none)
+    {
+        print(name + ": " + problem)
+        return none
+    }
+    writeFile(HERE + name + ".svg", standalone(drawBar(d)))
+    print("wrote " + HERE + name + ".svg")
+}
+
+
+// Task 2: one exporter, two targets
+draw("targets", {
+    direction: "right",
+    title: "programexport: what is shared, what each target adds",
+    nodes: [
+        {id: "shared", label: "shared", note: "options, stage, compile, handler programs, natives, shipped program, stale check, install"},
+        {id: "web", label: "web", note: "columba_web_toolchain.sz, --preload-file, index.html, .columba_web, os refused"},
+        {id: "desktop", label: "desktop", note: "columba_desktop_toolchain.sz, c++ link, res/ shader/ program/, .columba_export, os allowed"}
+    ],
+    edges: [
+        {"from": "shared", to: "web"},
+        {"from": "shared", to: "desktop"}
+    ]
+})
+
+// Task 3: how the exported executable finds everything
+draw("desktop-main", {
+    direction: "down",
+    title: "The exported executable: everything beside itself",
+    nodes: [
+        {id: "exe", label: "<out>/<name>", note: "program.cpp: {\"main.pg\", \"\", 3, 1280, 720, \"\"}"},
+        {id: "prepare", label: "prepareDesktopRun", note: "main.pg at <exe dir>/program, args from the command line, launchFolder the cwd"},
+        {id: "paths", label: "the folder", note: "engine root <exe dir> (res/, shader/), cwd <exe dir>/program, saves in program/save/"},
+        {id: "app", label: "ColumbaApp", note: "the runner's code, watch off, os on"}
+    ],
+    edges: [
+        {"from": "exe", to: "prepare"},
+        {"from": "prepare", to: "paths"},
+        {"from": "paths", to: "app"}
+    ]
+})
+
+// Task 5: one desktop export
+draw("desktop-steps", {
+    direction: "down",
+    title: "columba --export out/ main.pg",
+    nodes: [
+        {id: "record", label: "read /release's record", note: "columba_desktop_toolchain.sz and its stamp"},
+        {id: "compile", label: "compile the scripts (shared)", note: "bytecode, handler programs, natives.sz"},
+        {id: "cc", label: "c++ -c program.cpp natives.cpp", note: "then the stale check: stamp and columba"},
+        {id: "link", label: "c++ link", note: "runner, engine, SDL, glew, freetype, libpng16.a, libz.a, -static-libstdc++"},
+        {id: "gather", label: "gather the folder", note: "<name>, res/, shader/, program/, .columba_export"},
+        {id: "saves", label: "keep the saves", note: "same <name> in the old out: its program/save/ copied in"},
+        {id: "install", label: "installFolder", note: "beside out/, then renamed over it"}
+    ],
+    edges: [
+        {"from": "record", to: "compile"},
+        {"from": "compile", to: "cc"},
+        {"from": "cc", to: "link"},
+        {"from": "link", to: "gather"},
+        {"from": "gather", to: "saves"},
+        {"from": "saves", to: "install"}
+    ]
+})
