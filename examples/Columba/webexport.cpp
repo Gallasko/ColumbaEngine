@@ -57,6 +57,22 @@ namespace pg
                 return true;
             }
 
+            // A folder of the program's that is never a page's: save/, the export's own out and temp, a hidden one
+            // (a git repository), another export or its temp folder (their markers), an install that stopped
+            bool notThePrograms(const fs::path& path, const fs::path& folder, const fs::path& out, const fs::path& temp)
+            {
+                const std::string name = path.filename().string();
+                std::error_code error;
+
+                auto endsWith = [&name](const std::string& suffix) {
+                    return name.size() >= suffix.size() and name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0;
+                };
+
+                return path == folder / "save" or isWithin(path, out) or isWithin(path, temp) or (not name.empty() and name[0] == '.')
+                    or fs::exists(path / ".columba_web", error) or fs::exists(path / ".columba_web_temp", error)
+                    or endsWith(".pg_export_tmp") or endsWith(".pg_export_old");
+            }
+
             std::string readText(const fs::path& path)
             {
                 std::ifstream in(path, std::ios::binary);
@@ -156,13 +172,13 @@ namespace pg
 
                 if (it->is_directory())
                 {
-                    if (path == folder / "save" or isWithin(path, out) or isWithin(path, temp))
+                    if (notThePrograms(path, folder, out, temp))
                         it.disable_recursion_pending();
 
                     continue;
                 }
 
-                if (it->is_regular_file() and path.extension() == ".pg")
+                if (it->is_regular_file() and path.extension() == ".pg" and path.filename().string()[0] != '.')
                     scripts.push_back(fs::relative(path, folder));
             }
 
@@ -236,7 +252,8 @@ namespace pg
                         return false;
                     }
 
-                    candidates = handlerCandidates(statements, file, "main.pg");
+                    // Its hook programs compile as the file itself does: its imports found from its own folder
+                    candidates = handlerCandidates(statements, file, file);
                     return true;
                 };
 
@@ -255,18 +272,31 @@ namespace pg
                 program.files.push_back({file + "c", std::move(bytes)});
 
                 // Which of its functions is given as a handler is known when the program runs: each one that can be
-                // gets its hook program. One that cannot (it uses a variable of the file) is no handler
+                // gets its hook program. One that cannot (it uses a variable of the file) is no handler, and is named
+                // for --verbose; one that does not compile stops the export, as the page would fail on it
                 for (const auto& ref : candidates)
                 {
                     // A VM holds a multi-megabyte stack: on the heap
                     auto natives = std::make_unique<VM>();
                     std::vector<char> hook;
+                    bool refused = false;
 
-                    if (compileHandlerProgram(&ecs, ref, source, nullptr, hook, natives.get()).empty())
+                    const auto failure = compileHandlerProgram(&ecs, ref, source, nullptr, hook, natives.get(), &refused);
+
+                    if (refused)
                     {
-                        gather(program, typedNatives, seen, *natives, file);
-                        program.handlers.push_back({precompiledHandlerPath(ref), std::move(hook)});
+                        program.skipped.push_back(functionHookKey(ref) + ": " + failure);
+                        continue;
                     }
+
+                    if (not failure.empty())
+                    {
+                        program.error = file + ": " + failure;
+                        return program;
+                    }
+
+                    gather(program, typedNatives, seen, *natives, file);
+                    program.handlers.push_back({precompiledHandlerPath(ref), std::move(hook)});
                 }
             }
 
@@ -298,13 +328,14 @@ namespace pg
 
                 if (it->is_directory())
                 {
-                    if (path == folder / "save" or isWithin(path, out) or isWithin(path, temp))
+                    if (notThePrograms(path, folder, out, temp))
                         it.disable_recursion_pending();
 
                     continue;
                 }
 
-                if (not it->is_regular_file() or path.extension() == ".pg" or path.extension() == ".pgc")
+                // Nor a hidden file (.env, .gitignore): what a page holds is public
+                if (not it->is_regular_file() or path.extension() == ".pg" or path.extension() == ".pgc" or path.filename().string()[0] == '.')
                     continue;
 
                 const auto target = shipped / fs::relative(path, folder);
@@ -388,29 +419,50 @@ namespace pg
             return command;
         }
 
-        std::string staleEngineReason(const std::vector<std::string>& libraries, const std::vector<fs::path>& headers, const std::string& tree)
+        fs::path folderPath(const std::string& given)
+        {
+            auto path = fs::absolute(given).lexically_normal();
+
+            // "page/" and "/x/." normalize to a path ending with a separator: its folder is the one named
+            if (path.filename().empty() and path.has_parent_path() and path != path.root_path())
+                path = path.parent_path();
+
+            return path;
+        }
+
+        std::string staleEngineReason(const std::vector<std::string>& libraries, const fs::path& stamp, const std::vector<fs::path>& headers,
+                                      const std::string& tree, const fs::path& columba)
         {
             const std::string stale = "the engine changed since ColumbaWebRunner was built: run make ColumbaWebRunner in " + tree;
 
             std::error_code error;
-            auto oldest = fs::file_time_type::max();
 
             for (const auto& library : libraries)
-            {
-                const auto time = fs::last_write_time(library, error);
-
-                if (error)
+                if (not fs::exists(library, error))
                     return stale;
 
-                oldest = std::min(oldest, time);
-            }
+            // The tree's last build: its runner's archive is not remade when only its engine changed, the stamp always is
+            const auto built = fs::last_write_time(stamp, error);
+
+            if (error)
+                return stale;
+
+            const auto compiler = fs::last_write_time(columba, error);
+            const bool knowsCompiler = not error;
 
             for (const auto& header : headers)
             {
                 const auto time = fs::last_write_time(header, error);
 
-                if (not error and time > oldest)
+                if (error)
+                    continue;
+
+                if (time > built)
                     return stale;
+
+                // The bytecode was compiled by a columba built before this header
+                if (knowsCompiler and time > compiler)
+                    return "the engine changed since columba was built: run make Columba";
             }
 
             return "";
@@ -498,13 +550,13 @@ namespace pg
                 return refuse(error);
 
             const fs::path folder = fs::path(mainPg.empty() ? projectPath : mainPg).parent_path();
-            const fs::path out = fs::absolute(options.exportWeb).lexically_normal();
+            const fs::path out = folderPath(options.exportWeb);
 
             if (const auto refusal = exporter::reusableDirRefusal(out, outMarker, "--export-web"); not refusal.empty())
                 return refuse(refusal);
 
             const bool keepDir = not options.tempDir.empty();
-            fs::path dir = keepDir ? fs::absolute(options.tempDir).lexically_normal() : fs::path();
+            fs::path dir = keepDir ? folderPath(options.tempDir) : fs::path();
 
             if (keepDir)
                 if (const auto refusal = exporter::reusableDirRefusal(dir, tempMarker, "--temp"); not refusal.empty())
@@ -564,6 +616,9 @@ namespace pg
 
             steps.done("compiled " + std::to_string(compiled.files.size()) + " scripts and " + std::to_string(compiled.handlers.size())
                        + " handler programs at O" + std::to_string(static_cast<int>(level)));
+
+            for (const auto& skipped : compiled.skipped)
+                steps.done("no handler program for " + skipped);
 
             if (const auto failure = writeShippedProgram(folder, out, dir, compiled, dir); not failure.empty())
                 return failed(failure);
@@ -625,7 +680,9 @@ namespace pg
             }
 
             // What the compile read must be what the libraries were built from
-            const auto stale = staleEngineReason(toolchain.linkInputs, headers, tree);
+            std::error_code self;
+            const auto columba = fs::read_symlink("/proc/self/exe", self);
+            const auto stale = staleEngineReason(toolchain.linkInputs, fs::path(tree) / "export" / "columba_web_built.stamp", headers, tree, columba);
 
             if (not stale.empty())
                 return refuseAndClean(stale);

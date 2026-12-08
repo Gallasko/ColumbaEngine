@@ -538,7 +538,7 @@ namespace pg
     }
 
     std::string compileHandlerProgram(EntitySystem* ecs, const FunctionHookRef& ref, const std::string& source,
-                                      StandardSystemImpl* sysCtx, std::vector<char>& out, VM* compiled)
+                                      StandardSystemImpl* sysCtx, std::vector<char>& out, VM* compiled, bool* refused)
     {
         // Compiled as the declaring file (its imports resolve from its folder), reduced to the hook program
         auto compiler = std::make_unique<VM>();
@@ -568,8 +568,16 @@ namespace pg
         Lexer lexer;
         lexer.readFromText(source);
 
+        if (refused)
+            *refused = false;
+
         if (not compiler->compileToBytecode(lexer.getTokens(), out))
+        {
+            if (refused)
+                *refused = not transformError.empty();
+
             return transformError.empty() ? "the handler function at " + functionHookKey(ref) + " does not compile, see the VM log" : transformError;
+        }
 
         if (compiled)
         {

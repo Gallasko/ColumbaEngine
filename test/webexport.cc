@@ -125,12 +125,26 @@ namespace pg
         {
             Scratch scratch;
 
-            for (const char* name : {"main.pg", "hooks/a.pg", "save/x.pg", "web/y.pg", "build/z.pg", "lib.pgc"})
+            for (const char* name : {"main.pg", "hooks/a.pg", "save/x.pg", "web/y.pg", "build/z.pg", "lib.pgc", ".hidden/h.pg", "old/w.pg"})
                 scratch.write(name, "var x = 1\n");
+
+            // An export of another run, marked as one
+            scratch.write("old/.columba_web", "");
 
             const auto scripts = webexport::programScripts(scratch.program(), scratch.program() / "web", scratch.program() / "build");
 
             EXPECT_EQ(scripts, (std::vector<fs::path>{"hooks/a.pg", "main.pg"}));
+        }
+
+        // A folder given with its trailing slash, or as ".", is that folder
+        TEST(FolderPath, FolderPathDropsATrailingSlash)
+        {
+            const auto cwd = fs::current_path();
+
+            EXPECT_EQ(webexport::folderPath("page/"), cwd / "page");
+            EXPECT_EQ(webexport::folderPath("page/").filename(), "page");
+            EXPECT_EQ(webexport::folderPath("."), cwd);
+            EXPECT_EQ(webexport::folderPath("/a/b/../c/"), fs::path("/a/c"));
         }
 
         TEST(StageSources, StageSourcesCopiesTheSourcesOnly)
@@ -328,6 +342,29 @@ namespace pg
 
             EXPECT_EQ(compiled.error, "");
             EXPECT_TRUE(compiled.handlers.empty());
+
+            // Named for --verbose, with the reason
+            ASSERT_EQ(compiled.skipped.size(), 1u);
+            EXPECT_NE(compiled.skipped[0].find("uses 'count'"), std::string::npos) << compiled.skipped[0];
+        }
+
+        // A hook file giving a handler, its imports found from its own folder: the handler's program compiles as the file does
+        TEST(CompileScripts, CompileScriptsMakesHandlersOfAHookFileWithASiblingImport)
+        {
+            MockLogger logger;
+            Scratch scratch;
+
+            scratch.write("main.pg", "var x = 1\n");
+            scratch.write("scripts/util.pg", "fun twice(a) { return a * 2 }\n");
+            scratch.write("scripts/init.pg", "import \"util\"\nvar handlers = [fun() { var t = twice(2) }]\n");
+
+            const auto compiled = scratch.compile();
+
+            ASSERT_EQ(compiled.error, "");
+
+            const auto paths = pathsOf(compiled.handlers);
+
+            EXPECT_EQ(paths, (std::vector<std::string>{"scripts/init.pg.handlers/2_17.pgc"}));
         }
 
         TEST(CompileScripts, CompileScriptsKeepsTheNativesOfHandlerPrograms)
@@ -484,6 +521,15 @@ namespace pg
             scratch.write("save/s.sz", "save");
             scratch.write("web/index.html", "an earlier export, inside the folder");
 
+            // Never a page's: a hidden folder (a git repository), another export and its leftovers
+            scratch.write(".git/config", "[core]");
+            scratch.write(".env", "SECRET=1");
+            scratch.write("web-nt/.columba_web", "");
+            scratch.write("web-nt/index.html", "the other export");
+            scratch.write("build/.columba_web_temp", "");
+            scratch.write("build/natives.cpp", "a temp folder");
+            scratch.write("web.pg_export_tmp/index.html", "an install that stopped");
+
             const auto out = scratch.program() / "web";
             const auto scripts = webexport::programScripts(scratch.program(), out, scratch.out());
             ASSERT_EQ(webexport::stageSources(scratch.program(), scripts, scratch.out() / "stage"), "");
@@ -540,44 +586,89 @@ namespace pg
             EXPECT_NE(webexport::pageSource(page, "<b>&", "s", true).find("&lt;b&gt;&amp;"), std::string::npos);
         }
 
-        // A web tree's libraries against the headers an export's compile read
-        TEST(StaleEngine, StaleEngineIgnoresARunnerOlderThanItsEngine)
+        // A web tree's build against the headers an export's compile read, and the columba that compiled the bytecode
+        namespace
         {
-            Scratch scratch;
-            const auto runner = scratch.out() / "libColumbaWebRunner.a", engine = scratch.out() / "libColumbaEngine.a";
-            const auto header = scratch.out() / "entitysystem.h";
+            struct StaleTree
+            {
+                Scratch scratch;
+                fs::path runner, engine, stamp, header, columba;
+                fs::file_time_type base = fs::file_time_type::clock::now() - std::chrono::hours(10);
 
-            for (const auto& path : {runner, engine, header})
-                std::ofstream(path) << "x";
+                StaleTree()
+                {
+                    runner = scratch.out() / "libColumbaWebRunner.a";
+                    engine = scratch.out() / "libColumbaEngine.a";
+                    stamp = scratch.out() / "export" / "columba_web_built.stamp";
+                    header = scratch.out() / "entitysystem.h";
+                    columba = scratch.out() / "columba";
 
-            // The engine re-archived after the runner, whose objects did not change: current
-            const auto base = fs::file_time_type::clock::now() - std::chrono::hours(10);
-            fs::last_write_time(header, base);
-            fs::last_write_time(runner, base + std::chrono::hours(1));
-            fs::last_write_time(engine, base + std::chrono::hours(2));
+                    fs::create_directories(stamp.parent_path());
 
-            EXPECT_EQ(webexport::staleEngineReason({runner.string(), engine.string()}, {header}, "/x/em"), "");
+                    for (const auto& path : {runner, engine, stamp, header, columba})
+                        std::ofstream(path) << "x";
+                }
+
+                void at(const fs::path& path, int hours) { fs::last_write_time(path, base + std::chrono::hours(hours)); }
+
+                std::string reason() const
+                {
+                    return webexport::staleEngineReason({runner.string(), engine.string()}, stamp, {header}, "/x/em", columba);
+                }
+            };
         }
 
-        TEST(StaleEngine, StaleEngineSeesANewerHeader)
+        TEST(StaleEngine, StaleEngineTakesAHeaderOlderThanTheTreesLastBuild)
         {
-            Scratch scratch;
-            const auto runner = scratch.out() / "libColumbaWebRunner.a", engine = scratch.out() / "libColumbaEngine.a";
-            const auto header = scratch.out() / "entitysystem.h";
+            StaleTree tree;
 
-            for (const auto& path : {runner, engine, header})
-                std::ofstream(path) << "x";
+            // The runner's archive older than its engine's (not remade when its objects did not change): current
+            tree.at(tree.header, 0);
+            tree.at(tree.runner, 1);
+            tree.at(tree.engine, 2);
+            tree.at(tree.stamp, 3);
+            tree.at(tree.columba, 4);
 
-            // Edited after the runner was built, even if the engine was built since
-            const auto base = fs::file_time_type::clock::now() - std::chrono::hours(10);
-            fs::last_write_time(runner, base);
-            fs::last_write_time(header, base + std::chrono::hours(1));
-            fs::last_write_time(engine, base + std::chrono::hours(2));
+            EXPECT_EQ(tree.reason(), "");
+        }
 
+        TEST(StaleEngine, StaleEngineSeesAHeaderNewerThanTheTreesLastBuild)
+        {
+            StaleTree tree;
             const std::string stale = "the engine changed since ColumbaWebRunner was built: run make ColumbaWebRunner in /x/em";
 
-            EXPECT_EQ(webexport::staleEngineReason({runner.string(), engine.string()}, {header}, "/x/em"), stale);
-            EXPECT_EQ(webexport::staleEngineReason({runner.string(), (scratch.out() / "gone.a").string()}, {}, "/x/em"), stale);
+            // Edited after the tree's last build, its libraries untouched (a header only natives.cpp reads)
+            tree.at(tree.runner, 0);
+            tree.at(tree.engine, 0);
+            tree.at(tree.stamp, 1);
+            tree.at(tree.header, 2);
+            tree.at(tree.columba, 3);
+
+            EXPECT_EQ(tree.reason(), stale);
+
+            // No stamp, or a library gone: built by nothing this export knows
+            tree.at(tree.header, 0);
+            fs::remove(tree.stamp);
+            EXPECT_EQ(tree.reason(), stale);
+
+            std::ofstream(tree.stamp) << "x";
+            tree.at(tree.stamp, 1);
+            fs::remove(tree.engine);
+            EXPECT_EQ(tree.reason(), stale);
+        }
+
+        TEST(StaleEngine, StaleEngineSeesAHeaderNewerThanColumba)
+        {
+            StaleTree tree;
+
+            // The web tree built again after an edit, columba not: its bytecode is the old engine's
+            tree.at(tree.columba, 0);
+            tree.at(tree.header, 1);
+            tree.at(tree.runner, 2);
+            tree.at(tree.engine, 2);
+            tree.at(tree.stamp, 3);
+
+            EXPECT_EQ(tree.reason(), "the engine changed since columba was built: run make Columba");
         }
 
         TEST(PageStamp, PageStampChangesWithAFile)

@@ -43,6 +43,9 @@ namespace pg
             // precompiledHandlerPath -> the hook program's bytecode
             std::vector<std::pair<std::string, std::vector<char>>> handlers;
 
+            // Each function that cannot be a handler (it uses a variable of its file), with why: --verbose names them
+            std::vector<std::string> skipped;
+
             // "" when every script compiled
             std::string error;
         };
@@ -71,11 +74,15 @@ namespace pg
         std::vector<std::string> linkCommand(const WebToolchain& toolchain, const std::vector<std::filesystem::path>& objects,
                                              const std::filesystem::path& shipped, const std::filesystem::path& output);
 
-        // "" when every library is there and every header is older than the oldest of them: each library was built
-        // from the headers the export's compile read. Otherwise the line telling to make ColumbaWebRunner in `tree`.
-        // The runner's archive may be older than its engine's (it is not remade when its objects did not change)
-        std::string staleEngineReason(const std::vector<std::string>& libraries, const std::vector<std::filesystem::path>& headers,
-                                      const std::string& tree);
+        // A folder as given, absolute and normal, without a trailing slash: "page/" and "." name a folder of their own
+        std::filesystem::path folderPath(const std::string& given);
+
+        // "" when every library and the tree's stamp (written when `make ColumbaWebRunner` ends) are there, and every
+        // header the export's compile read is older than the stamp and than `columba` (the compiler of the bytecode).
+        // Otherwise the line telling what to build: ColumbaWebRunner in `tree`, or Columba
+        std::string staleEngineReason(const std::vector<std::string>& libraries, const std::filesystem::path& stamp,
+                                      const std::vector<std::filesystem::path>& headers, const std::string& tree,
+                                      const std::filesystem::path& columba);
 
         // 12 hex digits of aot::hashOf over the three files' bytes, in order: a new .wasm never meets an old .js
         std::string pageStamp(const std::filesystem::path& js, const std::filesystem::path& wasm, const std::filesystem::path& data);

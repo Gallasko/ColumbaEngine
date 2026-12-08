@@ -1538,14 +1538,25 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
 
         # columba --export-web: the runner as a library each export links with its program and its natives,
         # and the record a desktop columba reads to compile and link them as this tree does
-        add_library(ColumbaWebRunner STATIC
+        add_library(ColumbaWebRunnerLibrary STATIC
             examples/Columba/application.cpp
             examples/Columba/runneroptions.cpp
             examples/Columba/webprogram.cpp
             examples/Columba/webmain.cpp
         )
-        target_include_directories(ColumbaWebRunner PUBLIC examples/Columba)
-        target_link_libraries(ColumbaWebRunner PUBLIC ColumbaEngine)
+        set_target_properties(ColumbaWebRunnerLibrary PROPERTIES OUTPUT_NAME ColumbaWebRunner)
+        target_include_directories(ColumbaWebRunnerLibrary PUBLIC examples/Columba)
+        target_link_libraries(ColumbaWebRunnerLibrary PUBLIC ColumbaEngine)
+
+        # make ColumbaWebRunner: the runner and its engine, then the stamp of the tree's last build. An export
+        # compiles against headers older than it: the runner's archive is not remade when only its engine changed,
+        # so its time cannot tell
+        add_custom_target(ColumbaWebRunner
+            COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_BINARY_DIR}/export/columba_web_built.stamp
+            COMMENT "Stamping the web runner's build for columba --export-web"
+            VERBATIM
+        )
+        add_dependencies(ColumbaWebRunner ColumbaWebRunnerLibrary)
 
         # A list as the .sz strings of a Vector, one a line
         function(columba_sz_strings OUT)
@@ -1567,8 +1578,8 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         columba_sz_strings(COLUMBA_WEB_CXX_FLAGS_SZ ${COLUMBA_WEB_CXX_FLAGS})
 
         set(COLUMBA_WEB_ITEM "$<COMMA>\n\t\t__PGSA string {")
-        set(COLUMBA_WEB_DEFINITIONS "$<TARGET_PROPERTY:ColumbaWebRunner,COMPILE_DEFINITIONS>")
-        set(COLUMBA_WEB_INCLUDES "$<TARGET_PROPERTY:ColumbaWebRunner,INCLUDE_DIRECTORIES>")
+        set(COLUMBA_WEB_DEFINITIONS "$<TARGET_PROPERTY:ColumbaWebRunnerLibrary,COMPILE_DEFINITIONS>")
+        set(COLUMBA_WEB_INCLUDES "$<TARGET_PROPERTY:ColumbaWebRunnerLibrary,INCLUDE_DIRECTORIES>")
         string(APPEND COLUMBA_WEB_CXX_FLAGS_SZ
             "$<$<BOOL:${COLUMBA_WEB_DEFINITIONS}>:${COLUMBA_WEB_ITEM}-D$<JOIN:${COLUMBA_WEB_DEFINITIONS},}${COLUMBA_WEB_ITEM}-D>}>"
             "$<$<BOOL:${COLUMBA_WEB_INCLUDES}>:${COLUMBA_WEB_ITEM}-I$<JOIN:${COLUMBA_WEB_INCLUDES},}${COLUMBA_WEB_ITEM}-I>}>")
@@ -1602,7 +1613,7 @@ toolchain: WebToolchain {
 ${COLUMBA_WEB_CXX_FLAGS_SZ}
 \t},
 \tlinkInputs: Vector {
-\t\t__PGSA string {$<TARGET_FILE:ColumbaWebRunner>},
+\t\t__PGSA string {$<TARGET_FILE:ColumbaWebRunnerLibrary>},
 \t\t__PGSA string {$<TARGET_FILE:ColumbaEngine>}
 \t},
 \tlinkFlags: Vector {
