@@ -98,7 +98,7 @@ The configure output says:
 ```
 -- Android build (arm64-v8a, android-24, c++_static): no editor
 -- Cross build: using committed generated components from .../src/Engine/Components/generated
--- Android: 3 games as libmain.so (PixelJam;EmptyApp;Chronicle); built by default: ColumbaEngine
+-- Android: 3 games as libmain.so (PixelJam;EmptyApp;Chronicle); built by default: ColumbaEngine;EmptyApp
 ```
 
 What an Android tree leaves out:
@@ -113,7 +113,7 @@ What an Android tree leaves out:
   and `log`.
 - **Nothing but the engine in the default build.** Every other target (examples, tests, the
   vendored libraries' samples) is out of `make`'s default; a game is built when named. A game
-  that opts in to packing (`pg_android_app`, next step of the Android work) joins the default.
+  that opts in to packing (`pg_android_app`, section 5) joins the default.
 
 ## 3. Build
 
@@ -161,14 +161,104 @@ orientations the engine gives SDL: the target property `PG_ANDROID_ORIENTATIONS`
 The game's code needs no `#ifdef`: the engine's start-up (`pg::Engine::exec`) sets up the files,
 the window and the lifecycle on Android.
 
+**An Android game must run through `pg::Engine`** (`engine.setConfig`, `engine.setSetupFunction`,
+`engine.exec()`, as `/examples/EmptyAppTemplate/application.cpp` and
+`/examples/Chronicle/application.cpp` do): a game that runs its own loop on a `pg::Window` skips
+that start-up, and finds none of the files shipped in its APK.
+
+## 5. Packing an APK
+
+A game opts in with `pg_android_app`, beside its definition (it does nothing off Android):
+
+```cmake
+pg_android_app(EmptyApp
+    PACKAGE     com.columba.emptyapp
+    LABEL       "Empty App"
+    ORIENTATION landscape
+    ASSETS      shader res/None.png res/logManager.pg res/setupRenderer.pg res/sysRegister.pg
+                res/menu/LightBlueTexture.png res/object/cursor.png res/object/slider.png
+                res/TetrisRes/tiles res/font/font.png
+)
+```
+
+| Argument | |
+|---|---|
+| `PACKAGE` | the application id, which also names the activity's Java package |
+| `LABEL` | the name under the icon |
+| `ORIENTATION` | `landscape`, `portrait` or `sensor`: the manifest's `sensorLandscape`, `portrait` or `fullSensor`, and the same orientations given to SDL |
+| `ASSETS` | what the game reads: files and folders of the source tree, at the same path in the APK (folders without their `*.pgc`); `<path>@<dest>` puts one elsewhere; a path the build made is absolute and needs its `@<dest>` |
+| `ICON` | the launcher icon, a png (SDL's when not given) |
+| `VERSION_CODE`, `VERSION_NAME` | 1 and `1.0` when not given |
+| `HOST_TOOLS` | the native tools the game's files are made with (host files, the next step) |
+
+The list of `ASSETS` follows what the game reads, as `CHRONICLE_WEB_FILES` does for the web: the
+engine's files (`shader`, `res/None.png`, `res/logManager.pg`, `res/setupRenderer.pg`,
+`res/sysRegister.pg`), the textures `res/setupRenderer.pg` loads, then the game's own. A file left
+out is a file the game cannot find on the device. `pg-assets.index`, the list of every file in
+the APK's assets that the engine reads instead of the APK, is written by the pack.
+
+It adds two targets:
+
+- **`<Game>Apk`** makes `<tree>/<Game>-android/`, the Android project: `/templates/android/` with
+  SDL's Java code, the manifest and `build.gradle` filled in, `libmain.so` under
+  `jniLibs/<abi>/`, the assets and their index. Gradle (the wrapper, Gradle 8.13 with the Android
+  Gradle plugin 8.13.0) packs it into `<tree>/<Game>.apk`. Gradle only packs: the native code is
+  the tree's own `make`.
+- **`<Game>Install`** packs it, installs it with `adb install -r`, and starts it.
+
+**One APK for devices and the emulator.** The cache list `PG_ANDROID_ABI_TREES` names the other
+Android trees whose `libmain.so` join the APK, each under its own ABI. Build the game there first:
+
+```bash
+cmake -S . -B android -DPG_ANDROID_ABI_TREES=$PWD/android-x86_64    # once, on top of the configure above
+make -C android-x86_64 EmptyApp
+```
+
+Without it the APK holds `arm64-v8a` only: right for a phone, not for an `x86_64` emulator.
+
+**Pack, install, check:**
+
+```bash
+cd android
+make EmptyAppApk          # android/EmptyApp.apk
+make EmptyAppInstall      # on the device adb sees (a phone over USB, or the emulator)
+adb logcat -s SDL SDL/APP AndroidRuntime DEBUG
+```
+
+The first pack downloads Gradle and the plugin (a few hundred MB, into `~/.gradle`).
+
+### Signing a release
+
+Without a keystore, `<Game>Apk` makes a debug-signed APK (`assembleDebug`), which installs with
+`adb` but is not for a store. With these four variables in the environment it makes a release
+instead: `bundleRelease` and `assembleRelease`, signed, into `<tree>/<Game>.aab` (for Play) and
+`<tree>/<Game>.apk`. They are read by Gradle from the environment only, never written in the
+CMake cache or the project:
+
+```bash
+export PG_ANDROID_KEYSTORE=$HOME/keys/columba-release.jks   # an absolute path
+export PG_ANDROID_KEY_ALIAS=columba
+export PG_ANDROID_KEYSTORE_PASSWORD=...
+export PG_ANDROID_KEY_PASSWORD=...
+make EmptyAppApk
+```
+
+A keystore, once (keep it and its passwords: an app on Play is updated with the same key):
+
+```bash
+keytool -genkeypair -v -keystore $HOME/keys/columba-release.jks -alias columba \
+        -keyalg RSA -keysize 4096 -validity 10000
+```
+
+A release needs a higher `VERSION_CODE` each upload.
+
 ## Known gaps
 
 - **PixelJam does not build** on any platform today (`keyconfig.h`: `SaveElementEvent`
   undeclared; `Texture2DComponent::setViewport` missing). It is defined with `pg_add_game` like
   the others; making it build is part of the proving games step.
-- **EmptyApp** runs its own window loop (`examples/EmptyAppTemplate/application.cpp`) instead of
-  `pg::Engine::exec`, so the Android start-up (files from the APK, fullscreen, orientation,
-  background save) does not run for it yet.
-- **Not yet here:** packing an APK (`pg_android_app`, `<Game>Apk`, `<Game>Install`) and taking
-  host files from a native tree (`PG_HOST_TREE`). Until then a library is built but not
-  installable.
+- **The engine's own lines do not reach logcat.** Its `printf` and `Logger` output goes to
+  stdout, which Android throws away; `adb logcat` shows SDL's lines and a crash's stack
+  (`AndroidRuntime`, `DEBUG`), not `Window created`.
+- **Not yet here:** taking host files from a native tree (`PG_HOST_TREE`), and the APKs of
+  Chronicle and PixelJam.

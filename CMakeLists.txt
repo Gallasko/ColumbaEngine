@@ -1750,6 +1750,17 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
 
         target_link_libraries(EmptyApp PRIVATE ColumbaEngine)
 
+        # Its APK on Android (cmake/ColumbaAndroid.cmake): the engine's files, and the textures
+        # res/setupRenderer.pg loads at start
+        pg_android_app(EmptyApp
+            PACKAGE     com.columba.emptyapp
+            LABEL       "Empty App"
+            ORIENTATION landscape
+            ASSETS      shader res/None.png res/logManager.pg res/setupRenderer.pg res/sysRegister.pg
+                        res/menu/LightBlueTexture.png res/object/cursor.png res/object/slider.png
+                        res/TetrisRes/tiles res/font/font.png
+        )
+
         ###
 
         add_executable(GMTK2025 examples/GMTK2025/main.cpp)
@@ -2132,6 +2143,11 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
             FAIL_REGULAR_EXPRESSION "FAILED"
             LABELS engine
         )
+
+        # The index an APK ships with its assets (cmake/android_index.cmake), written on any host
+        add_test(NAME android_index_format
+                 COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_SOURCE_DIR} -DWORK=${CMAKE_BINARY_DIR}/android_index_format
+                         -P ${CMAKE_SOURCE_DIR}/test/android_index/check.cmake)
 
         ###  Chronicle
 

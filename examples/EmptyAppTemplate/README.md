@@ -2,6 +2,11 @@
 
 **Build target:** `EmptyApp`
 
-The bare in-tree skeleton: a `pg::Window`, an init thread, and a hand-written main loop with Emscripten support — and no game content at all. This is the *manual-boilerplate* path (~175 lines of `application.cpp`).
+The bare in-tree skeleton: a `pg::Engine` with an empty setup function, and no game content at all.
+`pg::Engine::exec` runs everything else (SDL init, the window, the main loop, the ECS, save-on-close
+hooks, and on Android the files from the APK, the orientation and the lifecycle), so a game copied
+from here runs on desktop and Android alike (`docs/android.md`). Systems and the first scene go in
+the setup function, as `/examples/Chronicle/application.cpp` does.
 
-**Starting a new game? Use `/templates/quickstart` instead** — it links against an installed engine with `find_package(ColumbaEngine)` and uses `pg::Engine`, which encapsulates everything this template writes by hand (SDL init, the desktop and Emscripten main loops, save-on-close hooks). Keep EmptyAppTemplate as a reference for when you need full control over the window and loop, or when hacking on the engine itself in-tree.
+**Starting a game outside this repository? Use `/templates/quickstart`**: it links against an
+installed engine with `find_package(ColumbaEngine)`.

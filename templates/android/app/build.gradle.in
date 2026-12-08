@@ -1,0 +1,52 @@
+// A game's app, filled by cmake/android_pack.cmake from pg_android_app
+
+apply plugin: 'com.android.application'
+
+// Signing secrets come from the environment only, never from a file of the tree
+def keystore = System.getenv('PG_ANDROID_KEYSTORE')
+
+android {
+    namespace = '@PG_PACKAGE@'
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
+
+    defaultConfig {
+        applicationId = '@PG_PACKAGE@'
+        minSdk = 24
+        targetSdk = 36
+        versionCode = @PG_VERSION_CODE@
+        versionName = "@PG_VERSION_NAME@"
+    }
+
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile = file(keystore)
+                storePassword = System.getenv('PG_ANDROID_KEYSTORE_PASSWORD')
+                keyAlias = System.getenv('PG_ANDROID_KEY_ALIAS')
+                keyPassword = System.getenv('PG_ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+
+            if (keystore) {
+                signingConfig = signingConfigs.release
+            }
+        }
+    }
+
+    // The native code is built by the CMake tree: libmain.so of each ABI is copied here
+    sourceSets {
+        main {
+            jniLibs.srcDirs = ['src/main/jniLibs']
+        }
+    }
+
+    lint {
+        abortOnError = false
+    }
+}

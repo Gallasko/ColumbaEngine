@@ -16,6 +16,31 @@
 #     (Files/androidfiles.h) from the target property PG_ANDROID_ORIENTATIONS, set by
 #     pg_android_app, or "LandscapeLeft LandscapeRight Portrait" when nothing sets it.
 #
+# pg_android_app(<target>
+#     PACKAGE <id> LABEL <text>
+#     ORIENTATION landscape|portrait|sensor
+#     ASSETS <path>... [<path>@<dest>...]
+#     [ICON <png>] [VERSION_CODE <n>] [VERSION_NAME <text>]
+#     [HOST_TOOLS <target>...])
+#
+# A game made with pg_add_game, packed as an APK. Off Android it does nothing, so the call stands
+# beside the game's definition for every platform. On Android:
+#   - <target> joins the global property PG_ANDROID_APPS, so `make` builds it;
+#   - its PG_ANDROID_ORIENTATIONS is set from ORIENTATION (the hint SDL is given), and the manifest
+#     gets the same: landscape is sensorLandscape, portrait is portrait, sensor is fullSensor;
+#   - <target>Apk runs cmake/android_pack.cmake: <build>/<target>-android/ is the Android project,
+#     <build>/<target>.apk what it makes (and <target>.aab, signed, when PG_ANDROID_KEYSTORE is set);
+#   - <target>Install installs that APK with adb and starts it.
+#
+# ASSETS are copied to the root of the APK's assets: a path relative to the source tree keeps
+# its path there (a folder without its compiled *.pgc, as on web), <path>@<dest> puts it at
+# <dest>, and an absolute path (a file the build made) needs its @<dest>. ICON is the launcher
+# icon (SDL's when not given). VERSION_CODE defaults to 1, VERSION_NAME to 1.0. HOST_TOOLS names
+# the native tools the game's files are made with (kept on the target, PG_ANDROID_HOST_TOOLS).
+#
+# The cache list PG_ANDROID_ABI_TREES names the other Android trees whose libmain.so join the
+# APK, each under the ABI it was configured with: `make <target>` in each of them first.
+#
 # pg_android_finish()
 #
 # Called once, at the end of the root CMakeLists.txt, on Android. Every target but ColumbaEngine
@@ -55,6 +80,133 @@ namespace pg
     )
 
     set_property(GLOBAL APPEND PROPERTY PG_ANDROID_GAMES ${target})
+endfunction()
+
+set(_PG_ANDROID_CMAKE_DIR ${CMAKE_CURRENT_LIST_DIR})
+
+if(ANDROID)
+    set(PG_ANDROID_ABI_TREES "" CACHE STRING "Other Android build trees whose libmain.so join the APK (pg_android_app)")
+endif()
+
+function(pg_android_app target)
+    if(NOT ANDROID)
+        return()
+    endif()
+
+    cmake_parse_arguments(PARSE_ARGV 1 APP "" "PACKAGE;LABEL;ORIENTATION;ICON;VERSION_CODE;VERSION_NAME" "ASSETS;HOST_TOOLS")
+
+    if(APP_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "pg_android_app(${target}): unknown arguments ${APP_UNPARSED_ARGUMENTS}")
+    endif()
+
+    get_property(games GLOBAL PROPERTY PG_ANDROID_GAMES)
+
+    if(NOT target IN_LIST games)
+        message(FATAL_ERROR "pg_android_app(${target}): ${target} is not a game made with pg_add_game")
+    endif()
+
+    # A Java package: it names the activity's folder and the app on the device
+    if(NOT APP_PACKAGE MATCHES "^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$")
+        message(FATAL_ERROR "pg_android_app(${target}): PACKAGE '${APP_PACKAGE}' is not an application id (com.studio.game)")
+    endif()
+
+    if(NOT APP_LABEL)
+        message(FATAL_ERROR "pg_android_app(${target}): LABEL is required")
+    endif()
+
+    if(APP_ORIENTATION STREQUAL "landscape")
+        set(hint "LandscapeLeft LandscapeRight")
+        set(manifestOrientation "sensorLandscape")
+    elseif(APP_ORIENTATION STREQUAL "portrait")
+        set(hint "Portrait")
+        set(manifestOrientation "portrait")
+    elseif(APP_ORIENTATION STREQUAL "sensor")
+        set(hint "LandscapeLeft LandscapeRight Portrait PortraitUpsideDown")
+        set(manifestOrientation "fullSensor")
+    else()
+        message(FATAL_ERROR "pg_android_app(${target}): ORIENTATION is landscape, portrait or sensor, not '${APP_ORIENTATION}'")
+    endif()
+
+    if(NOT APP_VERSION_CODE)
+        set(APP_VERSION_CODE 1)
+    endif()
+
+    if(NOT APP_VERSION_CODE MATCHES "^[1-9][0-9]*$")
+        message(FATAL_ERROR "pg_android_app(${target}): VERSION_CODE is a positive integer, not '${APP_VERSION_CODE}'")
+    endif()
+
+    if(NOT APP_VERSION_NAME)
+        set(APP_VERSION_NAME "1.0")
+    endif()
+
+    if(APP_ICON)
+        get_filename_component(APP_ICON ${APP_ICON} ABSOLUTE BASE_DIR ${CMAKE_SOURCE_DIR})
+    endif()
+
+    set_target_properties(${target} PROPERTIES
+        PG_ANDROID_ORIENTATIONS "${hint}"
+        PG_ANDROID_HOST_TOOLS "${APP_HOST_TOOLS}"
+    )
+
+    set_property(GLOBAL APPEND PROPERTY PG_ANDROID_APPS ${target})
+
+    # Where libmain.so stands in any tree (pg_add_game writes it in a folder of the game's name)
+    get_target_property(libDir ${target} LIBRARY_OUTPUT_DIRECTORY)
+    file(RELATIVE_PATH libDir ${CMAKE_BINARY_DIR} ${libDir})
+
+    get_filename_component(sdlProject ${SDL2_DIR}/android-project ABSOLUTE BASE_DIR ${CMAKE_SOURCE_DIR})
+
+    # Lists go through -D whole: their ; must reach the script, not split the command
+    string(REPLACE ";" "$<SEMICOLON>" assets "${APP_ASSETS}")
+    string(REPLACE ";" "$<SEMICOLON>" abiTrees "${PG_ANDROID_ABI_TREES}")
+
+    set(apk ${CMAKE_BINARY_DIR}/${target}.apk)
+
+    add_custom_target(${target}Apk
+        COMMAND ${CMAKE_COMMAND}
+            "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
+            "-DTREE=${CMAKE_BINARY_DIR}"
+            -DTARGET=${target}
+            -DPACKAGE=${APP_PACKAGE}
+            "-DLABEL=${APP_LABEL}"
+            -DORIENTATION=${manifestOrientation}
+            -DVERSION_CODE=${APP_VERSION_CODE}
+            "-DVERSION_NAME=${APP_VERSION_NAME}"
+            "-DICON=${APP_ICON}"
+            "-DASSETS=${assets}"
+            -DABI=${ANDROID_ABI}
+            "-DLIB=$<TARGET_FILE:${target}>"
+            "-DLIB_PATH=${libDir}/libmain.so"
+            "-DABI_TREES=${abiTrees}"
+            "-DTEMPLATE=${CMAKE_SOURCE_DIR}/templates/android"
+            "-DSDL_PROJECT=${sdlProject}"
+            -P ${_PG_ANDROID_CMAKE_DIR}/android_pack.cmake
+        WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+        COMMENT "Packing ${target}.apk"
+        USES_TERMINAL
+        VERBATIM
+    )
+
+    add_dependencies(${target}Apk ${target})
+
+    # adb from the SDK's platform tools, or the one on the PATH
+    find_program(PG_ADB adb HINTS $ENV{ANDROID_HOME}/platform-tools $ENV{ANDROID_SDK_ROOT}/platform-tools)
+
+    set(adb ${PG_ADB})
+
+    if(NOT adb)
+        set(adb adb)
+    endif()
+
+    add_custom_target(${target}Install
+        COMMAND ${adb} install -r ${apk}
+        COMMAND ${adb} shell am start -n ${APP_PACKAGE}/.GameActivity
+        COMMENT "Installing ${target}.apk and starting ${APP_PACKAGE}"
+        USES_TERMINAL
+        VERBATIM
+    )
+
+    add_dependencies(${target}Install ${target}Apk)
 endfunction()
 
 # The targets of a folder and of every folder added below it

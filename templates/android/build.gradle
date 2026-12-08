@@ -1,0 +1,20 @@
+// The Android project a game is packed in (cmake/android_pack.cmake). Gradle only packs: the
+// native code, libmain.so, is built by the CMake tree and copied into app/src/main/jniLibs.
+
+buildscript {
+    repositories {
+        mavenCentral()
+        google()
+    }
+    dependencies {
+        // 8.13: the last 8.x plugin, Gradle 8.13 and JDK 17, compileSdk up to 36.1
+        classpath 'com.android.tools.build:gradle:8.13.0'
+    }
+}
+
+allprojects {
+    repositories {
+        mavenCentral()
+        google()
+    }
+}

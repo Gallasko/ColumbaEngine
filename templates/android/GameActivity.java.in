@@ -1,0 +1,12 @@
+// A game's activity, filled by cmake/android_pack.cmake from pg_android_app. SDL, its satellites
+// and the engine are all linked into libmain.so, the only library to load.
+package @PG_PACKAGE@;
+
+public class GameActivity extends org.libsdl.app.SDLActivity
+{
+    @Override
+    protected String[] getLibraries()
+    {
+        return new String[] { "main" };
+    }
+}
