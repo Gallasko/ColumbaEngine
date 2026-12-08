@@ -156,14 +156,55 @@ namespace pg
             EXPECT_EQ(options.script, "main.pg");
         }
 
+        TEST(runner_options_test, ExportDesktopOptions)
+        {
+            MockLogger logger;
+
+            RunnerOptions options;
+            std::string error;
+
+            ASSERT_TRUE(parse({"columba", "--export", "out", "-O2", "--temp", "t", "--verbose", "main.pg"}, options, error)) << error;
+
+            EXPECT_EQ(options.exportDesktop, "out");
+            EXPECT_EQ(options.exportWeb, "");
+            EXPECT_EQ(options.tempDir, "t");
+            EXPECT_TRUE(options.verbose);
+            ASSERT_TRUE(options.level.has_value());
+            EXPECT_EQ(*options.level, VmOptimizationLevel::O2);
+            EXPECT_EQ(options.script, "main.pg");
+        }
+
+        TEST(runner_options_test, ExportDesktopRefusals)
+        {
+            MockLogger logger;
+
+            const std::vector<std::pair<std::vector<std::string>, std::string>> refused = {
+                {{"columba", "--export", "a", "--export-web", "b", "main.pg"}, "--export and --export-web cannot be used together"},
+                {{"columba", "--export", "a", "--no-threads", "main.pg"}, "--no-threads is an option of --export-web"},
+                {{"columba", "--export"}, "--export needs a value"},
+                {{"columba", "--export", "out", "--quit-after", "2", "main.pg"}, "--quit-after is not an option of --export"},
+                {{"columba", "--export", "out", "--no-watch", "main.pg"}, "--no-watch is not an option of --export"},
+                {{"columba", "--export", "out", "main.pg", "level2"}, "--export takes no program arguments: level2"},
+            };
+
+            for (const auto& [words, expected] : refused)
+            {
+                RunnerOptions options;
+                std::string error;
+
+                EXPECT_FALSE(parse(words, options, error)) << expected;
+                EXPECT_EQ(error, expected);
+            }
+        }
+
         TEST(runner_options_test, ExportWebRefusals)
         {
             MockLogger logger;
 
             const std::vector<std::pair<std::vector<std::string>, std::string>> refused = {
                 {{"columba", "--no-threads", "main.pg"}, "--no-threads needs --export-web"},
-                {{"columba", "--temp", "t", "main.pg"}, "--temp needs --export-web"},
-                {{"columba", "--verbose", "main.pg"}, "--verbose needs --export-web"},
+                {{"columba", "--temp", "t", "main.pg"}, "--temp needs --export or --export-web"},
+                {{"columba", "--verbose", "main.pg"}, "--verbose needs --export or --export-web"},
                 {{"columba", "--export-web"}, "--export-web needs a value"},
                 {{"columba", "--export-web", "out", "--quit-after", "2", "main.pg"}, "--quit-after is not an option of --export-web"},
                 {{"columba", "--export-web", "out", "--no-watch", "main.pg"}, "--no-watch is not an option of --export-web"},

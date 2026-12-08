@@ -41,6 +41,9 @@ namespace pg
         /** @brief --export-web <out>: write the program as a web page into this folder instead of running it */
         std::string exportWeb;
 
+        /** @brief --export <out>: write the program as a desktop folder instead of running it */
+        std::string exportDesktop;
+
         /** @brief --no-threads: link with the web tree without threads (a page for any host and any frame) */
         bool noThreads = false;
 

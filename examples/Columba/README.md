@@ -8,10 +8,11 @@ usage: columba [options] <main.pg> [program arguments]
   -O0 -O1 -O2 -O3        script optimization level
   --no-watch             do not reload changed scripts
   --quit-after S         close the window after S seconds
+  --export OUT           write the program as a desktop folder OUT, natives compiled to C++
   --export-web OUT       write the program as a web page into the folder OUT, natives compiled to wasm
   --no-threads           with --export-web: a page without threads (any host, any frame)
-  --temp DIR             with --export-web: keep the intermediate files in DIR
-  --verbose              with --export-web: each step, its time and its command
+  --temp DIR             with --export or --export-web: keep the intermediate files in DIR
+  --verbose              with --export or --export-web: each step, its time and its command
 ```
 
 Options go before the program: what follows `main.pg` is the program's own arguments.

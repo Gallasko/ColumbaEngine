@@ -105,6 +105,11 @@ namespace pg
                 if (not value(out.exportWeb))
                     return false;
             }
+            else if (word == "--export")
+            {
+                if (not value(out.exportDesktop))
+                    return false;
+            }
             else if (word == "--temp")
             {
                 if (not value(out.tempDir))
@@ -139,31 +144,33 @@ namespace pg
             }
         }
 
-        // The export's own options mean nothing without it, and the run's mean nothing with it
-        if (out.exportWeb.empty())
+        // An export's own options mean nothing without one, and the run's mean nothing with one
+        const bool web = not out.exportWeb.empty();
+        const bool desktop = not out.exportDesktop.empty();
+        const std::string flag = web ? "--export-web" : "--export";
+
+        if (web and desktop)
+            error = "--export and --export-web cannot be used together";
+        else if (desktop and out.noThreads)
+            error = "--no-threads is an option of --export-web";
+        else if (not web and not desktop)
         {
             if (out.noThreads)
                 error = "--no-threads needs --export-web";
             else if (not out.tempDir.empty())
-                error = "--temp needs --export-web";
+                error = "--temp needs --export or --export-web";
             else if (out.verbose)
-                error = "--verbose needs --export-web";
-
-            if (not error.empty())
-                return false;
+                error = "--verbose needs --export or --export-web";
         }
-        else
-        {
-            if (quitAfterGiven)
-                error = "--quit-after is not an option of --export-web";
-            else if (noWatchGiven)
-                error = "--no-watch is not an option of --export-web";
-            else if (not out.programArgs.empty())
-                error = "--export-web takes no program arguments: " + out.programArgs.front();
+        else if (quitAfterGiven)
+            error = "--quit-after is not an option of " + flag;
+        else if (noWatchGiven)
+            error = "--no-watch is not an option of " + flag;
+        else if (not out.programArgs.empty())
+            error = flag + " takes no program arguments: " + out.programArgs.front();
 
-            if (not error.empty())
-                return false;
-        }
+        if (not error.empty())
+            return false;
 
         if (out.script.empty())
         {
@@ -222,10 +229,11 @@ namespace pg
                "  --width W --height H   window size (default 1280x720)\n"
                "  -O0 -O1 -O2 -O3        script optimization level\n"
                "  --no-watch             do not reload changed scripts\n"
+               "  --export OUT           write the program as a desktop folder OUT, natives compiled to C++\n"
                "  --export-web OUT       write the program as a web page into the folder OUT, natives compiled to wasm\n"
                "  --no-threads           with --export-web: a page without threads (any host, any frame)\n"
-               "  --temp DIR             with --export-web: keep the intermediate files in DIR\n"
-               "  --verbose              with --export-web: each step, its time and its command\n"
+               "  --temp DIR             with --export or --export-web: keep the intermediate files in DIR\n"
+               "  --verbose              with --export or --export-web: each step, its time and its command\n"
                "  --quit-after S         close the window after S seconds\n";
     }
 }
