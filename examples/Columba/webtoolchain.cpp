@@ -46,6 +46,12 @@ namespace pg
         if (not std::filesystem::is_regular_file(path, fsError))
         {
             error = std::string("no ") + (desktop ? "desktop" : "web") + " toolchain record " + path + ": " + build;
+
+            // cmake writes the desktop record, and only when the export can link: its warning says what is missing
+            if (desktop)
+                error += " (no record after it: run cmake . in " + tree + " and read its warning; the export needs the static libpng16.a and "
+                         "libz.a, apt install libpng-dev zlib1g-dev, and a freetype without bzip2, brotli or harfbuzz)";
+
             return false;
         }
 

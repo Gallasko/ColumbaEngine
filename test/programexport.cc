@@ -865,8 +865,17 @@ namespace pg
             EXPECT_EQ(programexport::executableName("boids-native"), "boids-native");
             EXPECT_EQ(programexport::executableName("my game!"), "my-game-");
             EXPECT_EQ(programexport::executableName(".hidden"), "hidden");
-            EXPECT_EQ(programexport::executableName("***"), "program");
-            EXPECT_EQ(programexport::executableName(""), "program");
+            EXPECT_EQ(programexport::executableName("***"), "game");
+            EXPECT_EQ(programexport::executableName(""), "game");
+
+            // Never one of the folder's own entries
+            EXPECT_EQ(programexport::executableName("program"), "program-game");
+            EXPECT_EQ(programexport::executableName("res"), "res-game");
+            EXPECT_EQ(programexport::executableName("shader"), "shader-game");
+
+            // A name in any script stays as it is written (UTF-8 is a file name on Linux)
+            EXPECT_EQ(programexport::executableName("caf\xC3\xA9"), "caf\xC3\xA9");
+            EXPECT_EQ(programexport::executableName("\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0"), "\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0");
         }
 
         TEST(DesktopExport, DesktopLinkCommandLinksEverything)

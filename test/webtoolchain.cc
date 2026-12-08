@@ -120,6 +120,10 @@ namespace pg
 
             EXPECT_FALSE(readToolchainRecord(scratch.dir.string(), "columba_desktop_toolchain.sz", toolchain, error));
             EXPECT_NE(error.find("run make ColumbaDesktopRunner in " + scratch.dir.string()), std::string::npos) << error;
+
+            // The desktop record is written by cmake, and only when its static libraries are there: the line says so
+            EXPECT_NE(error.find("run cmake . in " + scratch.dir.string()), std::string::npos) << error;
+            EXPECT_NE(error.find("apt install libpng-dev zlib1g-dev"), std::string::npos) << error;
         }
 
         // This tree's record, once make ColumbaDesktopRunner (or make Columba) wrote it

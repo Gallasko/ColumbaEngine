@@ -554,13 +554,26 @@ namespace pg
         {
             std::string name;
 
+            // A byte of a UTF-8 letter stays: a name in any script is a Linux file name
             for (const char c : folderName)
-                name += std::isalnum(static_cast<unsigned char>(c)) or c == '.' or c == '_' or c == '-' ? c : '-';
+            {
+                const auto byte = static_cast<unsigned char>(c);
+                name += std::isalnum(byte) or byte >= 0x80 or c == '.' or c == '_' or c == '-' ? c : '-';
+            }
 
             // Not hidden, not taken for an option
             const auto start = name.find_first_not_of(".-");
 
-            return start == std::string::npos ? "program" : name.substr(start);
+            if (start == std::string::npos)
+                return "game";
+
+            name = name.substr(start);
+
+            // Never one of the folder's own entries, beside it
+            if (name == "program" or name == "res" or name == "shader")
+                name += "-game";
+
+            return name;
         }
 
         std::vector<std::string> desktopLinkCommand(const WebToolchain& toolchain, const std::vector<fs::path>& objects, const fs::path& output)

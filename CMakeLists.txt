@@ -2001,8 +2001,22 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
             find_library(COLUMBA_EXPORT_PNG libpng16.a)
             find_library(COLUMBA_EXPORT_Z libz.a)
 
+            # The in-tree freetype links what it finds of bzip2, brotli and harfbuzz: the record does not list them, and
+            # they would be system libraries a friend's machine lacks. Found and not disabled, the export cannot link
+            set(COLUMBA_DESKTOP_BLOCKER "")
+
             if(NOT COLUMBA_EXPORT_PNG OR NOT COLUMBA_EXPORT_Z)
-                message(WARNING "columba --export needs the static libpng16.a and libz.a (apt install libpng-dev zlib1g-dev): no desktop record written")
+                set(COLUMBA_DESKTOP_BLOCKER "it needs the static libpng16.a and libz.a (apt install libpng-dev zlib1g-dev)")
+            elseif((BZIP2_LIBRARY_RELEASE AND NOT FT_DISABLE_BZIP2) OR (BROTLIDEC_LIBRARIES AND NOT FT_DISABLE_BROTLI)
+                   OR (HarfBuzz_LIBRARY AND NOT FT_DISABLE_HARFBUZZ))
+                set(COLUMBA_DESKTOP_BLOCKER "freetype found bzip2, brotli or harfbuzz, which an export does not link: configure with -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_HARFBUZZ=ON")
+            endif()
+
+            if(COLUMBA_DESKTOP_BLOCKER)
+                message(WARNING "columba --export: ${COLUMBA_DESKTOP_BLOCKER}. No desktop record written")
+
+                # A record of an earlier configure would pass for this one's
+                file(REMOVE ${CMAKE_BINARY_DIR}/export/columba_desktop_toolchain.sz)
             else()
                 string(TOUPPER "${CMAKE_BUILD_TYPE}" COLUMBA_DESKTOP_BUILD_TYPE)
 
