@@ -42,4 +42,12 @@ namespace pg
      * ColumbaWebRunner in <tree>") or holds no toolchain.
      */
     bool readWebToolchain(const std::string& tree, WebToolchain& out, std::string& error);
+
+    /**
+     * @brief Read <tree>/export/<file> into `out`: a web tree's record or this tree's desktop one
+     * (columba_desktop_toolchain.sz, written by make ColumbaDesktopRunner)
+     *
+     * False and a one-line reason in `error` naming the runner to make in `tree` when it is missing or incomplete.
+     */
+    bool readToolchainRecord(const std::string& tree, const std::string& file, WebToolchain& out, std::string& error);
 }

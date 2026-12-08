@@ -30,13 +30,22 @@ namespace pg
 
     bool readWebToolchain(const std::string& tree, WebToolchain& out, std::string& error)
     {
-        const auto path = (std::filesystem::path(tree) / "export" / "columba_web_toolchain.sz").string();
+        return readToolchainRecord(tree, "columba_web_toolchain.sz", out, error);
+    }
+
+    bool readToolchainRecord(const std::string& tree, const std::string& file, WebToolchain& out, std::string& error)
+    {
+        const auto path = (std::filesystem::path(tree) / "export" / file).string();
+
+        // The target that writes it: the web runner's or the desktop runner's
+        const bool desktop = file.find("desktop") != std::string::npos;
+        const std::string build = std::string("run make ") + (desktop ? "ColumbaDesktopRunner" : "ColumbaWebRunner") + " in " + tree;
 
         std::error_code fsError;
 
         if (not std::filesystem::is_regular_file(path, fsError))
         {
-            error = "no web toolchain record " + path + ": run make ColumbaWebRunner in " + tree;
+            error = std::string("no ") + (desktop ? "desktop" : "web") + " toolchain record " + path + ": " + build;
             return false;
         }
 
@@ -46,7 +55,7 @@ namespace pg
 
         if (serializer.getSerializedMap().count("toolchain") == 0)
         {
-            error = path + " holds no toolchain: run make ColumbaWebRunner in " + tree;
+            error = path + " holds no toolchain: " + build;
             return false;
         }
 
@@ -54,7 +63,7 @@ namespace pg
 
         if (out.compiler.empty() or out.linkInputs.empty())
         {
-            error = path + " is incomplete: run make ColumbaWebRunner in " + tree;
+            error = path + " is incomplete: " + build;
             return false;
         }
 

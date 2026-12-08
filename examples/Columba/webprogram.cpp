@@ -48,4 +48,24 @@ namespace pg
         project = read;
         return true;
     }
+
+    bool prepareDesktopRun(const WebProgram& program, const std::string& exeDir, const std::string& cwd, const std::vector<std::string>& args,
+                           RunnerOptions& options, std::string& mainPg, std::optional<ProjectFile>& project, std::string& error)
+    {
+        // The program's files beside the executable, in program/
+        const std::string folder = exeDir + "/program/";
+        const std::string main = program.mainPg and *program.mainPg ? folder + program.mainPg : "";
+        const std::string projectFile = program.projectFile and *program.projectFile ? folder + program.projectFile : "";
+
+        const WebProgram placed = {main.c_str(), projectFile.c_str(), program.level, program.width, program.height, ""};
+
+        if (not prepareWebRun(placed, options, mainPg, project, error))
+            return false;
+
+        options.launchFolder = cwd;
+        options.programArgs = args;
+        options.saveName = "";
+
+        return true;
+    }
 }

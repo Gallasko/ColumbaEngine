@@ -39,4 +39,14 @@ namespace pg
      */
     bool prepareWebRun(const WebProgram& program, RunnerOptions& options, std::string& mainPg, std::optional<ProjectFile>& project,
                        std::string& error);
+
+    /**
+     * @brief The same for an exported desktop program (columba --export)
+     *
+     * program.mainPg and projectFile are relative to <exeDir>/program ("main.pg", ""); `args` are the command line's
+     * words after the executable, `cwd` the folder it was started from (main.pg's launchFolder). No file watch, saves
+     * in <exeDir>/program/save (saveName empty).
+     */
+    bool prepareDesktopRun(const WebProgram& program, const std::string& exeDir, const std::string& cwd, const std::vector<std::string>& args,
+                           RunnerOptions& options, std::string& mainPg, std::optional<ProjectFile>& project, std::string& error);
 }

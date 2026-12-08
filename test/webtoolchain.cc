@@ -6,6 +6,7 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -108,6 +109,62 @@ namespace pg
                 for (const auto& input : toolchain.linkInputs)
                     EXPECT_TRUE(fs::exists(input)) << input;
             }
+        }
+
+        TEST(ReadToolchainRecord, ReadToolchainRecordNamesItsRunner)
+        {
+            Scratch scratch;
+
+            WebToolchain toolchain;
+            std::string error;
+
+            EXPECT_FALSE(readToolchainRecord(scratch.dir.string(), "columba_desktop_toolchain.sz", toolchain, error));
+            EXPECT_NE(error.find("run make ColumbaDesktopRunner in " + scratch.dir.string()), std::string::npos) << error;
+        }
+
+        // This tree's record, once make ColumbaDesktopRunner (or make Columba) wrote it
+        TEST(ReadDesktopRecord, ReadDesktopRecordOfThisTree)
+        {
+            const fs::path record = fs::path(COLUMBA_DESKTOP_TREE) / "export" / "columba_desktop_toolchain.sz";
+
+            if (not fs::exists(record))
+                GTEST_SKIP() << "no " << record << ": make ColumbaDesktopRunner";
+
+            WebToolchain toolchain;
+            std::string error;
+
+            ASSERT_TRUE(readToolchainRecord(COLUMBA_DESKTOP_TREE, "columba_desktop_toolchain.sz", toolchain, error)) << error;
+
+            EXPECT_TRUE(toolchain.threads);
+
+            auto endsWith = [](const std::string& text, const std::string& suffix) {
+                return text.size() >= suffix.size() and text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0;
+            };
+
+            bool png = false, z = false;
+
+            for (const auto& input : toolchain.linkInputs)
+            {
+                png = png or endsWith(input, "libpng16.a");
+                z = z or endsWith(input, "libz.a");
+
+                // From the system, only what every Linux desktop has
+                if (endsWith(input, ".so") or input.find(".so.") != std::string::npos)
+                {
+                    const auto name = fs::path(input).filename().string();
+                    const bool allowed = name.rfind("libGL", 0) == 0 or name.rfind("libOpenGL", 0) == 0 or name.rfind("libX", 0) == 0
+                                      or name.rfind("libxcb", 0) == 0;
+                    EXPECT_TRUE(allowed) << input;
+                }
+
+                if (input.rfind("-", 0) != 0)
+                    EXPECT_TRUE(fs::exists(input)) << input;
+            }
+
+            EXPECT_TRUE(png);
+            EXPECT_TRUE(z);
+            EXPECT_NE(std::find(toolchain.linkFlags.begin(), toolchain.linkFlags.end(), "-static-libstdc++"), toolchain.linkFlags.end());
+            EXPECT_NE(std::find(toolchain.linkFlags.begin(), toolchain.linkFlags.end(), "-static-libgcc"), toolchain.linkFlags.end());
         }
     }
 }

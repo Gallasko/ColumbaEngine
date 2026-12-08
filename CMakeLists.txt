@@ -1315,6 +1315,18 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         set(${out}_STAMP ${CHRONICLE_RULES_STAMP} PARENT_SCOPE)
     endfunction()
 
+    # A list as the .sz strings of a Vector, one a line: the toolchain records of columba's exports
+    function(columba_sz_strings OUT)
+        set(text "")
+        foreach(item ${ARGN})
+            if(NOT text STREQUAL "")
+                string(APPEND text ",\n")
+            endif()
+            string(APPEND text "\t\t__PGSA string {${item}}")
+        endforeach()
+        set(${OUT} "${text}" PARENT_SCOPE)
+    endfunction()
+
     if (${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
         add_executable(GMTK2025 examples/GMTK2025/main.cpp)
 
@@ -1618,18 +1630,6 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             VERBATIM
         )
         add_dependencies(ColumbaWebRunner ColumbaWebRunnerLibrary)
-
-        # A list as the .sz strings of a Vector, one a line
-        function(columba_sz_strings OUT)
-            set(text "")
-            foreach(item ${ARGN})
-                if(NOT text STREQUAL "")
-                    string(APPEND text ",\n")
-                endif()
-                string(APPEND text "\t\t__PGSA string {${item}}")
-            endforeach()
-            set(${OUT} "${text}" PARENT_SCOPE)
-        endfunction()
 
         string(TOUPPER "${CMAKE_BUILD_TYPE}" COLUMBA_WEB_BUILD_TYPE)
 
@@ -1974,10 +1974,115 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
                 COLUMBA_GEN_NATIVES="${CMAKE_SOURCE_DIR}/tools/gen_natives.pg"
                 PG_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
             set(COLUMBA_EXPORT_LIBRARIES PgExportCore)
+
+            # columba --export: the runner as a library each desktop export links with its program and its natives,
+            # and the record columba reads to compile and link them as this tree does
+            add_library(ColumbaDesktopRunnerLibrary STATIC
+                examples/Columba/application.cpp
+                examples/Columba/runneroptions.cpp
+                examples/Columba/webprogram.cpp
+                examples/Columba/desktopmain.cpp
+                src/Engine/Helpers/osmodule.cpp
+                src/Engine/Helpers/process.cpp
+            )
+            set_target_properties(ColumbaDesktopRunnerLibrary PROPERTIES OUTPUT_NAME ColumbaDesktopRunner)
+            target_include_directories(ColumbaDesktopRunnerLibrary PUBLIC examples/Columba)
+            target_link_libraries(ColumbaDesktopRunnerLibrary PUBLIC ColumbaEngine)
+
+            # make ColumbaDesktopRunner: the runner and its engine, then the stamp of the tree's last build
+            add_custom_target(ColumbaDesktopRunner
+                COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_BINARY_DIR}/export/columba_desktop_built.stamp
+                COMMENT "Stamping the desktop runner's build for columba --export"
+                VERBATIM
+            )
+            add_dependencies(ColumbaDesktopRunner ColumbaDesktopRunnerLibrary)
+
+            # An export runs on any recent Linux: libpng and zlib linked in, the C++ runtime too
+            find_library(COLUMBA_EXPORT_PNG libpng16.a)
+            find_library(COLUMBA_EXPORT_Z libz.a)
+
+            if(NOT COLUMBA_EXPORT_PNG OR NOT COLUMBA_EXPORT_Z)
+                message(WARNING "columba --export needs the static libpng16.a and libz.a (apt install libpng-dev zlib1g-dev): no desktop record written")
+            else()
+                string(TOUPPER "${CMAKE_BUILD_TYPE}" COLUMBA_DESKTOP_BUILD_TYPE)
+
+                separate_arguments(COLUMBA_DESKTOP_CXX_FLAGS UNIX_COMMAND "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${COLUMBA_DESKTOP_BUILD_TYPE}} ${CMAKE_CXX17_EXTENSION_COMPILE_OPTION}")
+                columba_sz_strings(COLUMBA_DESKTOP_CXX_FLAGS_SZ ${COLUMBA_DESKTOP_CXX_FLAGS})
+
+                set(COLUMBA_DESKTOP_ITEM "$<COMMA>\n\t\t__PGSA string {")
+                set(COLUMBA_DESKTOP_DEFINITIONS "$<TARGET_PROPERTY:ColumbaDesktopRunnerLibrary,COMPILE_DEFINITIONS>")
+                set(COLUMBA_DESKTOP_INCLUDES "$<TARGET_PROPERTY:ColumbaDesktopRunnerLibrary,INCLUDE_DIRECTORIES>")
+                string(APPEND COLUMBA_DESKTOP_CXX_FLAGS_SZ
+                    "$<$<BOOL:${COLUMBA_DESKTOP_DEFINITIONS}>:${COLUMBA_DESKTOP_ITEM}-D$<JOIN:${COLUMBA_DESKTOP_DEFINITIONS},}${COLUMBA_DESKTOP_ITEM}-D>}>"
+                    "$<$<BOOL:${COLUMBA_DESKTOP_INCLUDES}>:${COLUMBA_DESKTOP_ITEM}-I$<JOIN:${COLUMBA_DESKTOP_INCLUDES},}${COLUMBA_DESKTOP_ITEM}-I>}>")
+
+                # What Columba links, in its order (its link.txt), static libpng and zlib in place of the system's
+                set(COLUMBA_DESKTOP_INPUTS
+                    "$<TARGET_FILE:ColumbaDesktopRunnerLibrary>"
+                    "$<TARGET_FILE:ColumbaEngine>")
+
+                if(TARGET SDL2::SDL2main)
+                    list(APPEND COLUMBA_DESKTOP_INPUTS "$<TARGET_LINKER_FILE:SDL2::SDL2main>")
+                endif()
+
+                # SDL2 itself after SDL2_mixer and SDL2_net, which use it: a static library comes after its users
+                set(COLUMBA_DESKTOP_SDL_TARGETS ${SDL2_TARGETS})
+                list(REVERSE COLUMBA_DESKTOP_SDL_TARGETS)
+
+                foreach(COLUMBA_DESKTOP_SDL ${COLUMBA_DESKTOP_SDL_TARGETS})
+                    list(APPEND COLUMBA_DESKTOP_INPUTS "$<TARGET_LINKER_FILE:${COLUMBA_DESKTOP_SDL}>")
+                endforeach()
+
+                list(APPEND COLUMBA_DESKTOP_INPUTS
+                    "$<TARGET_LINKER_FILE:libglew_static>"
+                    "$<TARGET_LINKER_FILE:freetype>"
+                    "${COLUMBA_EXPORT_PNG}"
+                    "${COLUMBA_EXPORT_Z}"
+                    "${X11_Xext_LIB}"
+                    "${X11_X11_LIB}"
+                    "${OPENGL_glx_LIBRARY}"
+                    "${OPENGL_opengl_LIBRARY}")
+                columba_sz_strings(COLUMBA_DESKTOP_INPUTS_SZ ${COLUMBA_DESKTOP_INPUTS})
+
+                columba_sz_strings(COLUMBA_DESKTOP_LINK_FLAGS_SZ -pthread -lm -ldl -static-libstdc++ -static-libgcc)
+
+                # The engine's files, copied beside the executable: "source@destination in <out>"
+                columba_sz_strings(COLUMBA_DESKTOP_ENGINE_FILES_SZ
+                    "${CMAKE_SOURCE_DIR}/examples/Columba/engine/res@res"
+                    "${CMAKE_SOURCE_DIR}/res/None.png@res/None.png"
+                    "${CMAKE_SOURCE_DIR}/res/font/Inter/static/Inter_24pt-Regular.ttf@res/font/Inter_24pt-Regular.ttf"
+                    "${CMAKE_SOURCE_DIR}/res/font/Inter/OFL.txt@res/font/OFL.txt"
+                    "${CMAKE_SOURCE_DIR}/shader@shader")
+
+                file(GENERATE OUTPUT ${CMAKE_BINARY_DIR}/export/columba_desktop_toolchain.sz CONTENT
+"1.0.0
+toolchain: WebToolchain {
+\ttree: __PGSA string {${CMAKE_BINARY_DIR}},
+\tcompiler: __PGSA string {${CMAKE_CXX_COMPILER}},
+\tcompileFlags: Vector {
+${COLUMBA_DESKTOP_CXX_FLAGS_SZ}
+\t},
+\tlinkInputs: Vector {
+${COLUMBA_DESKTOP_INPUTS_SZ}
+\t},
+\tlinkFlags: Vector {
+${COLUMBA_DESKTOP_LINK_FLAGS_SZ}
+\t},
+\tengineFiles: Vector {
+${COLUMBA_DESKTOP_ENGINE_FILES_SZ}
+\t},
+\tthreads: __PGSA bool {true}
+}
+")
+            endif()
         endif()
 
         target_compile_definitions(Columba PRIVATE ${COLUMBA_EXPORT_DEFINITIONS})
         target_link_libraries(Columba PRIVATE ${COLUMBA_EXPORT_LIBRARIES})
+
+        if(TARGET ColumbaDesktopRunner)
+            add_dependencies(Columba ColumbaDesktopRunner PgCompilerBootstrap)
+        endif()
         add_custom_command(TARGET Columba POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/examples/Columba/engine/res $<TARGET_FILE_DIR:Columba>/res
             COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/shader $<TARGET_FILE_DIR:Columba>/shader
