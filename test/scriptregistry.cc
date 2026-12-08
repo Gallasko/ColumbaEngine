@@ -361,5 +361,35 @@ namespace pg
             ASSERT_TRUE(IS_INT(vm->findGlobal("answer")));
             EXPECT_EQ(AS_INT(vm->findGlobal("answer")), 42);
         }
+
+        TEST(BundledReads, ASourceOnlyScriptCompilesFromTheBundle)
+        {
+            // Only the source is shipped: the compile reads it from the bundle and dumps its .pgc in the cwd
+            std::error_code ec;
+            fs::remove_all("bundle_c", ec);
+
+            BundleOnly b({{"bundle_c/sub/h.pg", "var answer = 40 + 2\n"}});
+
+            EntitySystem ecs;
+
+            auto handle = ecs.scripts().load("bundle_c/sub/h.pg");
+
+            ASSERT_NE(handle, nullptr);
+            ASSERT_NE(handle->bytecode(), nullptr);
+            EXPECT_FALSE(handle->bytecode()->empty());
+            EXPECT_TRUE(fs::exists("bundle_c/sub/h.pgc"));
+
+            auto vm = std::make_unique<VM>();
+            ecs.setupVm(*vm);
+
+            auto function = vm->prepareCachedFunction(*handle->bytecode(), "bundled");
+            ASSERT_NE(function, nullptr);
+            ASSERT_EQ(vm->runPreparedFunction(function, 0, "bundled"), InterpretResult::OK);
+
+            ASSERT_TRUE(IS_INT(vm->findGlobal("answer")));
+            EXPECT_EQ(AS_INT(vm->findGlobal("answer")), 42);
+
+            fs::remove_all("bundle_c", ec);
+        }
     }
 }

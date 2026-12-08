@@ -121,15 +121,12 @@ namespace pg
         return folder;
     }
 
-    bool FileAccessor::writeToFile(const TextFile& file, const std::string& data, bool /*truncate*/) noexcept
+    namespace
     {
-        LOG_THIS(DOM);
-
-        // Both values opened the file with out, which truncates: Append is only reached through the backend
-        try
+        // Text mode wrote "\n" as "\r\n" on Windows, the backend writes raw bytes: the text a write or an append hands over
+        std::string textModeBytes(const std::string& data)
         {
 #ifdef _WIN32
-            // Text mode wrote "\n" as "\r\n" on Windows, the backend writes raw bytes
             std::string text;
             text.reserve(data.size());
 
@@ -141,10 +138,26 @@ namespace pg
                 text += c;
             }
 
-            const std::string& out = text;
+            return text;
 #else
-            const std::string& out = data;
+            return data;
 #endif
+        }
+    }
+
+    bool FileAccessor::appendToFile(const std::string& filepath, const std::string& data) noexcept
+    {
+        try { return fileBackend().write(filepath, textModeBytes(data), WriteMode::Append); } catch (...) { return false; }
+    }
+
+    bool FileAccessor::writeToFile(const TextFile& file, const std::string& data, bool /*truncate*/) noexcept
+    {
+        LOG_THIS(DOM);
+
+        // Both values opened the file with out, which truncates: Append is only reached through appendToFile
+        try
+        {
+            const std::string out = textModeBytes(data);
 
             if (not fileBackend().write(file.filepath, out, WriteMode::Truncate))
             {
@@ -187,6 +200,11 @@ namespace pg
         LOG_THIS(DOM);
 
         return FileAccessor::openTextFolder(foldername);
+    }
+
+    bool UniversalFileAccessor::appendToFile(const std::string& filepath, const std::string& data) noexcept
+    {
+        return FileAccessor::appendToFile(filepath, data);
     }
 
     bool UniversalFileAccessor::writeToFile(const TextFile& file, const std::string& data, bool truncate) noexcept

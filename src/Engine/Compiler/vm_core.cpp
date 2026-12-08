@@ -14,6 +14,9 @@
 #include "compiler_debug.h"
 
 #include <chrono>
+#include <filesystem>
+
+#include "Files/filemanager.h"
 
 #include "pgconstant.h"
 
@@ -345,6 +348,11 @@ namespace pg
         // Optionally dump bytecode to file
         if (dumpByteCode != "")
         {
+            // A relative path lands in the writable folder, which may lack the folder of a bundled script
+            const auto dumpFolder = std::filesystem::path(dumpByteCode).parent_path();
+            if (not dumpFolder.empty() and dumpFolder.is_relative())
+                UniversalFileAccessor::makeFolder(dumpFolder.string());
+
             std::ofstream outFile(dumpByteCode, std::ios::binary);
             if (outFile.is_open())
             {

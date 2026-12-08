@@ -26,6 +26,8 @@ namespace pg
         static std::vector<TextFile> openTextFolder(const std::string& foldername, bool recursive = false) noexcept;
 
         static bool writeToFile(const TextFile& file, const std::string& data, bool truncate = false) noexcept;
+        // The data added at the end of the file (made when missing), in the text mode writeToFile uses
+        static bool appendToFile(const std::string& filepath, const std::string& data) noexcept;
 
         static bool exists(const std::string& filepath) noexcept;
     };
@@ -37,6 +39,8 @@ namespace pg
         static std::vector<TextFile> openTextFolder(const std::string& foldername) noexcept;
 
         static bool writeToFile(const TextFile& file, const std::string& data, bool truncate = false) noexcept;
+        // The data added at the end of the file (made when missing), in the text mode writeToFile uses
+        static bool appendToFile(const std::string& filepath, const std::string& data) noexcept;
 
         static std::string getFileName(const TextFile& file) noexcept;
         static std::string getFoldername(const TextFile& file) noexcept;

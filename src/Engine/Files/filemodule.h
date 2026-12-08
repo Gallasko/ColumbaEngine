@@ -4,7 +4,6 @@
 #include "Compiler/native_module.h"
 
 #include "filemanager.h"
-#include "filebackend.h"
 #include <fstream>
 #include <iterator>
 
@@ -113,7 +112,7 @@ namespace pg
             auto filename = vm->asString(args[0]);
             auto content = vm->asString(args[1]);
 
-            if (not fileBackend().write(filename, content, WriteMode::Append))
+            if (not UniversalFileAccessor::appendToFile(filename, content))
             {
                 throw std::runtime_error("Failed to append to file: " + filename);
             }
