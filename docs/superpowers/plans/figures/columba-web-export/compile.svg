@@ -1,21 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1479.1 178" role="img" class="fig" style="max-width: 1479.1px">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2315 178" role="img" class="fig" style="max-width: 2315px">
 <style>:root{--bg-primary:#fff;--bg-card:#fff;--text-primary:#1a1a1a;--text-secondary:#6c757d;--text-muted:#adb5bd;--border:#e9ecef;--accent:#6366f1;--fig-1:#6366f1;--fig-2:#10b981;--fig-3:#f59e0b;--fig-4:#ef4444}body{font-family:sans-serif}svg.fig{display:block;width:100%;height:auto}.fig text{fill:var(--text-primary);font-size:13px}.fig .fig-label,.fig .fig-legend,.fig .fig-value,.fig .fig-note,.fig .fig-edge-label{fill:var(--text-secondary);font-size:11px}.fig .fig-heading{font-weight:600}.fig .fig-grid{stroke:var(--border)}.fig .fig-axis{stroke:var(--text-muted)}.fig .s1{fill:var(--fig-1)}.fig .s2{fill:var(--fig-2)}.fig .s3{fill:var(--fig-3)}.fig .s4{fill:var(--fig-4)}.fig .fig-line{fill:none;stroke-width:2}.fig .fig-line.s1{stroke:var(--fig-1)}.fig .fig-line.s2{stroke:var(--fig-2)}.fig .fig-line.s3{stroke:var(--fig-3)}.fig .fig-line.s4{stroke:var(--fig-4)}.fig .fig-node{fill:var(--bg-card);stroke:var(--accent);stroke-width:1.5}.fig .fig-edge{fill:none;stroke:var(--text-secondary);stroke-width:1.5}.fig .fig-arrowhead{fill:var(--text-secondary)}.fig .fig-edge-label-bg{fill:var(--bg-primary)}.fig .fig-ink{fill:var(--text-primary)}.fig .fig-ink-line{stroke:var(--text-primary)}.fig .fig-muted{fill:var(--text-secondary)}.fig .fig-accent{fill:var(--accent)}.fig .fig-paper{fill:var(--bg-primary)}.fig .fig-paper-line{stroke:var(--bg-primary)}</style>
-<title>Every script of the folder, compiled as the page will</title>
-<text x="8" y="18" class="fig-heading" text-anchor="start">Every script of the folder, compiled as the page will</text>
-<defs><marker id="fig-arrow-14630" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fig-arrowhead"/></marker></defs>
-<path d="M364.3 96 C394.3 96 394.3 96 424.3 96" class="fig-edge" marker-end="url(#fig-arrow-14630)"/>
-<path d="M995.4 96 C1055.7 96 1055.7 62 1116 62" class="fig-edge" marker-end="url(#fig-arrow-14630)"/>
-<path d="M995.4 96 C1025.4 96 1025.4 130 1055.4 130" class="fig-edge" marker-end="url(#fig-arrow-14630)"/>
-<rect x="14" y="72" width="350.3" height="48" rx="6" class="fig-node"/>
-<text x="189.1" y="94" class="fig-node-text" text-anchor="middle">programScripts(folder)</text>
-<text x="189.1" y="108" class="fig-note" text-anchor="middle">every .pg, recursively; not save/, not &lt;out&gt;, not --temp</text>
-<rect x="424.3" y="72" width="571.1" height="48" rx="6" class="fig-node"/>
-<text x="709.8" y="94" class="fig-node-text" text-anchor="middle">a compile VM</text>
-<text x="709.8" y="108" class="fig-note" text-anchor="middle">headless EntitySystem, setupVm, the runner's modules (no os); compileToBytecode, nothing run</text>
-<rect x="1116" y="38" width="288.4" height="48" rx="6" class="fig-node"/>
-<text x="1260.2" y="60" class="fig-node-text" text-anchor="middle">natives.sz</text>
-<text x="1260.2" y="74" class="fig-note" text-anchor="middle">typed AST of each native, the same one once</text>
-<rect x="1055.4" y="106" width="409.7" height="48" rx="6" class="fig-node"/>
-<text x="1260.2" y="128" class="fig-node-text" text-anchor="middle">outcomes</text>
-<text x="1260.2" y="142" class="fig-note" text-anchor="middle">compiled or interpreted with the reason; modules read from a .pgc</text>
+<title>Every script of the folder, compiled once: its natives and its .pgc</title>
+<text x="8" y="18" class="fig-heading" text-anchor="start">Every script of the folder, compiled once: its natives and its .pgc</text>
+<defs><marker id="fig-arrow-907324" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fig-arrowhead"/></marker></defs>
+<path d="M504 96 C534 96 534 96 564 96" class="fig-edge" marker-end="url(#fig-arrow-907324)"/>
+<path d="M1184.4 96 C1214.4 96 1214.4 62 1244.4 62" class="fig-edge" marker-end="url(#fig-arrow-907324)"/>
+<path d="M1184.4 96 C1476.6 96 1476.6 62 1768.8 62" class="fig-edge" marker-end="url(#fig-arrow-907324)"/>
+<path d="M1708.8 62 C1738.8 62 1738.8 62 1768.8 62" class="fig-edge" marker-end="url(#fig-arrow-907324)"/>
+<path d="M1184.4 96 C1537.5 96 1537.5 130 1890.7 130" class="fig-edge" marker-end="url(#fig-arrow-907324)"/>
+<path d="M1708.8 62 C1799.8 62 1799.8 130 1890.7 130" class="fig-edge" marker-end="url(#fig-arrow-907324)"/>
+<path d="M1184.4 96 C1266.6 96 1266.6 130 1348.9 130" class="fig-edge" marker-end="url(#fig-arrow-907324)"/>
+<rect x="14" y="72" width="490" height="48" rx="6" class="fig-node"/>
+<text x="259" y="94" class="fig-node-text" text-anchor="middle">programScripts + stageSources</text>
+<text x="259" y="108" class="fig-note" text-anchor="middle">every .pg, recursively, copied alone to stage/; not save/, &lt;out&gt;, --temp, no .pgc</text>
+<rect x="564" y="72" width="620.4" height="48" rx="6" class="fig-node"/>
+<text x="874.2" y="94" class="fig-node-text" text-anchor="middle">a compile VM, cwd stage/</text>
+<text x="874.2" y="108" class="fig-note" text-anchor="middle">headless EntitySystem, setupVm, the runner's modules and sys (no os); compileToBytecode, nothing run</text>
+<rect x="1244.4" y="38" width="464.4" height="48" rx="6" class="fig-node"/>
+<text x="1476.6" y="60" class="fig-node-text" text-anchor="middle">handler programs</text>
+<text x="1476.6" y="74" class="fig-note" text-anchor="middle">each anonymous fun, each named one used as a value: compileHandlerProgram</text>
+<rect x="1768.8" y="38" width="532.2" height="48" rx="6" class="fig-node"/>
+<text x="2034.9" y="60" class="fig-node-text" text-anchor="middle">bytecode in memory</text>
+<text x="2034.9" y="74" class="fig-note" text-anchor="middle">a.pgc per file, &lt;file&gt;.handlers/&lt;line&gt;_&lt;column&gt;.pgc; written to program/ once all compiled</text>
+<rect x="1890.7" y="106" width="288.4" height="48" rx="6" class="fig-node"/>
+<text x="2034.9" y="128" class="fig-node-text" text-anchor="middle">natives.sz</text>
+<text x="2034.9" y="142" class="fig-note" text-anchor="middle">typed AST of each native, the same one once</text>
+<rect x="1348.9" y="106" width="255.4" height="48" rx="6" class="fig-node"/>
+<text x="1476.6" y="128" class="fig-node-text" text-anchor="middle">outcomes</text>
+<text x="1476.6" y="142" class="fig-note" text-anchor="middle">compiled or interpreted with the reason</text>
 </svg>

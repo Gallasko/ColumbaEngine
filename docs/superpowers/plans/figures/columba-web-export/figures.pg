@@ -60,7 +60,24 @@ draw("shared", {
     ]
 })
 
-// Task 2: how the page's main finds everything
+// Task 2: how the page finds a script's bytecode
+draw("compiled-run", {
+    direction: "down",
+    title: "The page runs bytecode: no source in /program",
+    nodes: [
+        {id: "entry", label: "main.pg, a project script", note: "no main.pg, a main.pgc: interpretFromBytecodeFile"},
+        {id: "hook", label: "a hook file (ScriptRegistry::load)", note: "no hooks/a.pg, a hooks/a.pgc: loaded, nothing compiled"},
+        {id: "import", label: "an import", note: "lib.pgc over lib.pg, as today (cparser.cpp)"},
+        {id: "handler", label: "a handler function (loadFunction)", note: "its file and place kept in the .pgc; main.pg.handlers/<line>_<column>.pgc, else the source as today"}
+    ],
+    edges: [
+        {"from": "entry", to: "handler"},
+        {"from": "hook", to: "handler"},
+        {"from": "entry", to: "import"}
+    ]
+})
+
+// Task 3: how the page's main finds everything
 draw("web-main", {
     direction: "down",
     title: "The web main: one WebProgram, no command line",
@@ -77,39 +94,47 @@ draw("web-main", {
     ]
 })
 
-// Task 4: what is compiled, and what comes out of it
+// Task 5: what is compiled, and what comes out of it
 draw("compile", {
     direction: "right",
-    title: "Every script of the folder, compiled as the page will",
+    title: "Every script of the folder, compiled once: its natives and its .pgc",
     nodes: [
-        {id: "list", label: "programScripts(folder)", note: "every .pg, recursively; not save/, not <out>, not --temp"},
-        {id: "vm", label: "a compile VM", note: "headless EntitySystem, setupVm, the runner's modules (no os); compileToBytecode, nothing run"},
+        {id: "list", label: "programScripts + stageSources", note: "every .pg, recursively, copied alone to stage/; not save/, <out>, --temp, no .pgc"},
+        {id: "vm", label: "a compile VM, cwd stage/", note: "headless EntitySystem, setupVm, the runner's modules and sys (no os); compileToBytecode, nothing run"},
+        {id: "handlers", label: "handler programs", note: "each anonymous fun, each named one used as a value: compileHandlerProgram"},
+        {id: "bytes", label: "bytecode in memory", note: "a.pgc per file, <file>.handlers/<line>_<column>.pgc; written to program/ once all compiled"},
         {id: "natives", label: "natives.sz", note: "typed AST of each native, the same one once"},
-        {id: "outcomes", label: "outcomes", note: "compiled or interpreted with the reason; modules read from a .pgc"}
+        {id: "outcomes", label: "outcomes", note: "compiled or interpreted with the reason"}
     ],
     edges: [
         {"from": "list", to: "vm"},
+        {"from": "vm", to: "handlers"},
+        {"from": "vm", to: "bytes"},
+        {"from": "handlers", to: "bytes"},
         {"from": "vm", to: "natives"},
+        {"from": "handlers", to: "natives"},
         {"from": "vm", to: "outcomes"}
     ]
 })
 
-// Task 5: one export, step by step
+// Task 6: one export, step by step
 draw("export-steps", {
     direction: "down",
     title: "columba --export-web out/ main.pg",
     nodes: [
         {id: "record", label: "read the tree's record", note: "/em or /em-nothreads: threads must match the ask"},
-        {id: "compile", label: "compile the scripts (Task 4)", note: "natives.sz; a compile error stops here"},
+        {id: "compile", label: "compile the scripts (Task 5)", note: "natives.sz and the bytecode; a compile error stops here"},
+        {id: "ship", label: "writeShippedProgram", note: "program/: the assets, every .pgc and .handlers/, no source"},
         {id: "gen", label: "gen_natives.pg", note: "natives.cpp, when a native got C++"},
         {id: "cc", label: "em++ -c program.cpp natives.cpp", note: "-MMD: the headers it read, checked against the tree's libraries"},
-        {id: "link", label: "em++ link", note: "--preload-file engine files @/engine, the folder @/program"},
+        {id: "link", label: "em++ link", note: "--preload-file engine files @/engine, program/ @/program"},
         {id: "page", label: "index.html", note: "the template with the stamp of columba.js, .wasm, .data"},
         {id: "install", label: "installFolder", note: "beside out/, then renamed over it"}
     ],
     edges: [
         {"from": "record", to: "compile"},
-        {"from": "compile", to: "gen"},
+        {"from": "compile", to: "ship"},
+        {"from": "ship", to: "gen"},
         {"from": "gen", to: "cc"},
         {"from": "cc", to: "link"},
         {"from": "link", to: "page"},
@@ -117,7 +142,7 @@ draw("export-steps", {
     ]
 })
 
-// Task 6: what the page shows
+// Task 7: what the page shows
 draw("page-states", {
     direction: "down",
     title: "index.html: what the viewer sees",

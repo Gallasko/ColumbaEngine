@@ -39,6 +39,11 @@ nothing per export. Compiled natives rule that out: every export links.
    both trees in every export and picking at load (twice the export time, two `.wasm` sets), and
    isolating the article pages (breaks their other cross-origin content).
 5. **Same behaviour as the desktop runner,** apart from what the web leaves out (below).
+6. **Shipped compiled.** The export makes the program's bytecode; the page compiles nothing at start.
+   Every script ships as its `.pgc` (`main.pg`, the project's scripts, hook files, modules), and so does
+   the hook program of every function that can be a handler. The sources are not in the page.
+   The author's decision (2026-12-08): the export is where the `.pgc` are made. Handler functions get
+   their hook programs compiled at export too, rather than in the page when their system starts.
 
 ## Non-goals
 
@@ -48,8 +53,6 @@ nothing per export. Compiled natives rule that out: every export links.
 - **Command-line scripts on the web** (`PgCompilerBootstrap` programs). No use for a page.
 - **A prebuilt runner for programs with no natives.** Every export links. One path, my call: it keeps
   the two kinds of program the same, and the link is the only slow step.
-- **Shipping the scripts compiled.** The browser compiles the sources at start, as Chronicle does when
-  its rules compiler is not given. Shipping `.pgc` to start faster is for later.
 - **Hot reload, the `os` module and `args` on the web.** The web runner has no file watch and no `os`
   (already the case under `__EMSCRIPTEN__` in `/examples/Columba/application.cpp`). `args` is an empty
   list and `launchFolder` is the program's folder.
@@ -129,13 +132,52 @@ columba --export-web <out> [--no-threads] [-O0|-O1|-O2|-O3] [--width W --height 
 
 Hook paths are strings `main.pg` builds while it runs, so the exporter cannot follow them. It compiles
 **every `.pg` file in the program's folder**, recursively (skipping `save/`), at the chosen level, in
-a VM set up as the runner sets up its own (`ecs.setupVm` and the runner's modules). Compiling, not
-running: nothing in the program is executed. A file that does not compile stops the export with the
-compiler's message, as the page would fail on it. The natives of all files go into one `natives.sz`.
+a VM set up as the registry sets up a hook's compiler (`ecs.setupVm`, the runner's modules, a `sys`
+module with no system behind it). Compiling, not running: nothing in the program is executed. A file
+that does not compile stops the export with the compiler's message, as the page would fail on it.
 
-A module loaded from a `.pgc` brings no typed AST: the export warns as `--export` does. My call: the
-exporter compiles from the sources and ignores `.pgc` files, so this warning only comes from an import
-outside the folder.
+**One compile per file gives both its natives and its `.pgc`,** so a `.pgc` and the C++ of its natives
+always come from the same typed AST and can't disagree. Each file is compiled under the path the page
+will use for it (relative to the program folder: `main.pg`, `hooks/move.pg`), since a function's file
+becomes its handler key.
+
+**No stale `.pgc`.** An import takes a module's `.pgc` over its source wherever there is one. The
+export copies the sources alone into a folder of its own in the temp folder and compiles there, as
+Chronicle's `precompileRules` does. A `.pgc` the author's folder holds is neither read nor packed. All
+files are compiled to memory first and the `.pgc` written after, so no file's compile reads another
+file's fresh `.pgc` (which would carry no typed AST for its natives).
+
+**Handler functions.** A function given as a hook (`onExecute(fun() {...})`, `onEvent("hit", hit)`)
+runs as a hook program cut from its file: the file's imports, functions, classes and consts, then a
+call of the handler (`buildHookProgram`). Which functions are handlers is only known at run time, so
+the export compiles the hook program of every function that can be one:
+- every anonymous `fun` literal, at any depth;
+- every named function whose name appears other than as the callee of a call (passed, stored, returned).
+
+A function that is only ever called is never a handler. The refusals `buildHookProgram` gives (a
+function using a variable of its file) are skipped: such a function can't be a handler, and the page
+gives the same refusal if it is used as one. The natives of these compiles go into `natives.sz` too.
+A native typed differently in a hook program (its call sites differ) gets a second hash. The registry
+holds several hashes for one name.
+
+### 2b. What the engine needs to run a program compiled
+
+Three engine changes, each true on the desktop too (none is a web switch):
+
+- **The bytecode keeps where each function is written.** `ChunkSerializer` drops `ObjFunction`'s
+  `sourceFile`, `sourceLine` and `sourceColumn` today, so a handler taken from a `main.pgc` is refused
+  ("must be written in a .pg file compiled from source"). They are written and read with the rest of a
+  function, and `BYTECODE_VERSION` goes up by one. Chronicle's shipped rules are compiled again by
+  their build rule (it depends on `ChronicleRules`).
+- **A script whose source is gone runs from its `.pgc`.** Asked for `x.pg` when only `x.pgc` exists,
+  `ScriptRegistry::load` reads the `.pgc` without trying to compile (no error logged), and the runner
+  runs `main.pg` and the project's scripts with `interpretFromBytecodeFile`. Imports already do this
+  (`cparser.cpp`). When the source exists, nothing changes: it is compiled as today.
+- **Precompiled handler programs.** `ScriptRegistry::loadFunction` first looks for
+  `<file>.handlers/<line>_<column>.pgc` (the handler's file, its path made normal) and uses it when
+  it is there; otherwise it compiles from the source as today. The compile itself moves out of
+  `loadFunction` into a function the export calls too, so the page and the desktop make a hook program
+  the same way. When neither exists, the error names the handler and says the export did not compile it.
 
 ### 3. The natives' C++
 
@@ -173,7 +215,10 @@ says which tree to build: `run make ColumbaWebRunner in /em-nothreads`.
 
 | Step | Output in the temp folder |
 |---|---|
-| compile every `.pg` of the folder, collect the typed natives | `natives.sz` |
+| copy the folder's `.pg` files alone into the stage | `stage/` |
+| compile every `.pg` of the stage, collect the typed natives | `natives.sz`, each file's bytecode in memory |
+| compile the hook program of every function that can be a handler | `natives.sz` (more), their bytecode |
+| write the program to ship: the assets, every `.pgc`, every `<file>.handlers/` | `program/` |
 | run `gen_natives.pg` (only if a native got C++) | `natives.cpp` |
 | write the program's settings: path inside the page, level, size, save folder | `program.cpp` |
 | compile the two sources with `em++ -MMD` | `.o`, `.d` |
@@ -183,8 +228,9 @@ says which tree to build: `run make ColumbaWebRunner in /em-nothreads`.
 | install into `<out>` | |
 
 **The packed file system.** Engine files at `/engine` (`res/` boot scripts, `None.png`, the runner's
-font, `shader/`), the program folder at `/program`. Excluded from the program: `save/`, `*.pgc`, the
-export's own `<out>` and temp folder if they are inside it. Everything else in the folder is packed.
+font, `shader/`), the temp folder's `program/` at `/program`. It holds the program folder's files
+except `*.pg`, `*.pgc`, `save/` and the export's own `<out>` and temp folder (if they are inside
+it), plus the `.pgc` and `.handlers/` the export made. No source is packed.
 
 **Installing.** Like `--export`, a failure never leaves half a folder: the new files are written beside
 `<out>` and swapped in (old folder renamed aside, new one renamed in, old one removed).
@@ -254,7 +300,9 @@ install by rename. `PgCompilerBootstrap`'s export keeps its behaviour and its te
 
 - **Unit tests** (where `--export`'s tests live): option parsing and refusals of `--export-web`, the
   output-folder rules, reading the toolchain record, the threads mismatch refusal, the file list that is
-  compiled and packed (`save/` and `.pgc` left out).
+  compiled and packed (`save/`, the sources and the author's `.pgc` left out, the export's `.pgc` in),
+  the handler candidates of a file, a function's place surviving a `.pgc` round trip, the registry
+  running a `.pgc` whose source is gone and a precompiled handler program.
 - **The proving program:** a new small sample, `/examples/Columba/samples/natives/`, whose hook file
   holds a `native fun` the C++ writer handles and one it can't. My call: a new sample, so the boids
   sample stays comparable with its C++ twin.
@@ -264,8 +312,8 @@ install by rename. `PgCompilerBootstrap`'s export keeps its behaviour and its te
   `stale` native message, the compiled native is reported as C++ (an info line like `PG_EXPORT_INFO`'s,
   turned on by a `?info` in the page URL: my call), a save survives a reload, the `--no-threads` page works inside an `<iframe>`
   on a second page that is not isolated, and the threaded page in that frame shows the own-tab link.
-- **First step of the work,** kept from the old phase 4: prove that the browser compiles the program's
-  hooks from the packed sources and writes their `.pgc` in the in-memory file system.
+- **The page compiles nothing:** the check counts the VM's compile log lines in the console and finds
+  none, and a handler function's system runs.
 
 ## Left to the builder
 
@@ -276,3 +324,4 @@ install by rename. `PgCompilerBootstrap`'s export keeps its behaviour and its te
 - How the page's `?info` turns on the natives' info line.
 - Whether the end-to-end check runs in a test target or as a script under `/examples/Columba/`.
 - The size at which a packed program folder gets a warning, if any.
+- The name of the precompiled handler folder (`<file>.handlers/<line>_<column>.pgc` is my call).

@@ -4,7 +4,7 @@
 
 **Goal:** `columba --export-web <out> main.pg` writes a folder (`index.html`, `columba.js`, `columba.wasm`, `columba.data`) that runs a Columba program in a browser, its `native fun`s compiled to wasm and linked with the runner.
 
-**Architecture:** The platform-neutral parts of `PgCompilerBootstrap --export` move into a library, `PgExportCore`, that both exporters link. Each web build tree (`/em` with threads, `/em-nothreads`) builds the runner as a library, `ColumbaWebRunner`, and writes a toolchain record (`.sz`). Desktop `columba` compiles every script of the program in a headless VM, has `/tools/gen_natives.pg` write the natives' C++, then compiles and links them with that tree's `em++` and packs the program folder.
+**Architecture:** The platform-neutral parts of `PgCompilerBootstrap --export` move into a library, `PgExportCore`, that both exporters link. Each web build tree (`/em` with threads, `/em-nothreads`) builds the runner as a library, `ColumbaWebRunner`, and writes a toolchain record (`.sz`). Desktop `columba` compiles every script of the program in a headless VM. That one compile gives each file's natives and its `.pgc`. It also compiles a hook program for every function that can be a handler. `/tools/gen_natives.pg` writes the natives' C++, then that tree's `em++` compiles and links them, and the export packs the program's assets with the bytecode only: no source ships. The engine learns to run a `.pgc` whose source is gone, and to load a precompiled handler program.
 
 **Tech Stack:** C++17, CMake, Emscripten 5.0.2 (`/home/corse/Documents/emsdk`), gtest (`t1`, `test_compiler`), PgScript (`gen_natives.pg`), playwright-core for the end-to-end check.
 
@@ -25,11 +25,11 @@
 
 ## Review Focus
 
-1. **A native written in `main.pg` and used by a function handler.** The runner compiles that file again, reduced, for the hook VM; if the typed AST differs there, its hash differs and the native silently runs as bytecode. Expected: C++ in the page. Pinned by the sample's handler in Task 7.
-2. **A program that imports `os`.** It compiles on the desktop but the page has no `os`. Expected: the export refuses and names the file and the module. Test in Task 4.
-3. **`<out>` or `--temp` inside the program folder** (`columba --export-web web main.pg` from the program folder). Expected: neither is compiled nor packed, and a second export does not pack the first. Test in Task 4.
-4. **A `.pgc` beside an imported module,** left by a desktop run. The import reads it, so its natives have no typed AST and run as bytecode in the page. Expected: the export's last lines say so, as `--export` does. Test in Task 4.
-5. **A program path with a space or an `@`.** `--preload-file src@dst` splits on `@`; Emscripten escapes it as `@@`. Expected: the export works. Test in Task 5.
+1. **A native written in `main.pg` and used by a function handler.** The handler's hook program is `main.pg` again, reduced; if the typed AST differs there, its hash differs and the native silently runs as bytecode. Expected: C++ in the page, both hashes in `natives.sz`. Test in Task 5 (`CompileScriptsKeepsTheNativesOfHandlerPrograms`), pinned in the page by the sample's handler in Task 8.
+2. **A program that imports `os`.** It compiles on the desktop but the page has no `os`. Expected: the export refuses and names the file and the module. Test in Task 5.
+3. **`<out>` or `--temp` inside the program folder** (`columba --export-web web main.pg` from the program folder). Expected: neither is compiled nor packed, and a second export does not pack the first. Test in Task 5.
+4. **A handler declared in a module that a hook imports as `../lib`.** The function's file is then `hooks/../lib.pg`, so a lookup by that text misses `lib.pg.handlers/`, and with no source in the page the handler fails. Expected: the registry and the export both use the normal path (`lib.pg`). Tests in Task 2 (`PrecompiledHandlerFoundThroughADotDotPath`) and Task 5.
+5. **A `--temp` or program path with a space or an `@`.** The shipped folder is under the temp folder, and `--preload-file src@dst` splits on `@`; Emscripten escapes it as `@@`. Expected: the export works. Test in Task 6.
 
 ---
 
@@ -84,13 +84,63 @@ std::string installFolder(const std::filesystem::path& built, const std::filesys
 
 ---
 
-### Task 2: The web main and the save folder
+### Task 2: The engine runs a program from its bytecode
+
+![compiled-run](figures/columba-web-export/compiled-run.svg)
+
+**How it's built:**
+- **Function places in the bytecode.** `ChunkSerializer::serializeFunctionImpl`/`deserializeFunctionImpl` (`/src/Engine/Compiler/chunk_serializer.cpp:274`) write and read `ObjFunction::sourceFile` (a string, as the name is written), `sourceLine` and `sourceColumn` (int32) after the function's name. `BYTECODE_VERSION` (`chunk_serializer.h:18`) becomes `2`. A `.pgc` of version 1 is refused with the existing version error. On the desktop the hook registry compiles the source again, and an import of a stale module names the file.
+- **A source gone, its `.pgc` there.** In `ScriptRegistry::load` (`/src/Engine/ECS/scriptregistry.cpp:46`): a `.pg` path whose file does not exist but whose `.pgc` does is loaded like a `.pgc` path (`compileOnLoad = false`, no compile, no error line), with a `LOG_MILE` `Loading precompiled script: <path>c (no source)`. In `ColumbaApp`'s entry loop (`/examples/Columba/application.cpp:147`): a script whose file does not exist but whose `.pgc` does runs with `interpretFromBytecodeFile(script + "c")`.
+- **The hook program compile, shared.** The compile in `ScriptRegistry::loadFunction` (lines 143-180, from `setupVm` to `compileToBytecode`) moves into a free function in `/src/Engine/ECS/functionhook.{h,cpp}`. `loadFunction` calls it, and so does the export (Task 5).
+- **Precompiled handler programs.** `loadFunction` first reads `precompiledHandlerPath(ref)`. When the file is there, its bytes are the handle's code, and no source is read. Otherwise it goes on as today. When both are missing, the error is `the handler function at <key> has no hook program: the export did not compile it, and <file> is not here to compile it from`.
+- **Handler candidates.** `handlerCandidates` in `functionhook.cpp` uses the file's `walkStatement`/`walkExpression`. It collects every `AnonymousFunction` (its `token`) and every `FunctionStatement` (its `name` token) whose name is read anywhere other than as the callee of a call: a `VarExpression`/identifier of that name not directly under a call's callee slot. The positions match what `buildHookProgram`'s `at()` compares.
+
+**Files:**
+- Modify: `/src/Engine/Compiler/chunk_serializer.h`, `/src/Engine/Compiler/chunk_serializer.cpp`, `/src/Engine/ECS/scriptregistry.cpp`, `/src/Engine/ECS/functionhook.h`, `/src/Engine/ECS/functionhook.cpp`, `/examples/Columba/application.cpp`
+- Test: `/test/pgcompiler/unit/test_cross_script.cc` (`test_compiler`), `/test/scriptregistry.cc`, `/test/functionhook.cc` (`t1`)
+
+**Interfaces:**
+- Produces (namespace `pg`, in `functionhook.h`):
+
+```cpp
+// The hook program of `ref` from `source` (the declaring file's text), compiled as loadFunction compiled it:
+// ecs->setupVm, a `sys` module for sysCtx (nullptr: a module with no system, for a compile only), the
+// file's imports found from ref.program's folder. "" and the bytes, or why not (buildHookProgram's refusal)
+std::string compileHandlerProgram(EntitySystem* ecs, const FunctionHookRef& ref, const std::string& source,
+                                  StandardSystemImpl* sysCtx, std::vector<char>& out);
+
+// Every function of the file that can be given as a handler: each anonymous fun, each named function used
+// other than as a callee. ref.file = file, ref.program = program, line/column/name from the token
+std::vector<FunctionHookRef> handlerCandidates(const std::queue<StatementPtr>& statements,
+                                               const std::string& file, const std::string& program);
+
+// "<normal file>.handlers/<line>_<column>.pgc": ref.file made lexically normal ("hooks/../lib.pg" -> "lib.pg")
+std::string precompiledHandlerPath(const FunctionHookRef& ref);
+```
+
+- [ ] **Step 1: Red.** In `t1`:
+  - `test_cross_script.cc` (in `test_compiler`): `PgcKeepsWhereAFunctionIsWritten` (compile a two-function source as `a.pg` to bytes, read them back: each `ObjFunction` has `sourceFile == "a.pg"` and the line and column the source gives), `PgcOfAnOldVersionIsRefused` (version field 1: deserialize fails).
+  - `scriptregistry.cc`: `LoadRunsAPgcWhoseSourceIsGone` (compile `h.pg` to `h.pgc`, delete `h.pg`, `load("h.pg")`: handle has code, no `Failed to compile` in the log), `LoadStillCompilesAPresentSource` (an edited `h.pg` beside an old `h.pgc`: the new code is the one run).
+  - `functionhook.cc`:
+    - `HandlerCandidatesOfAFile`: a file with `fun helper()` only called, `fun hit()` passed to `onEvent`, `var f = fun() {}`, and a nested `fun() {}` inside a call argument. Expected: hit and the two anonymous ones, with the positions `functionHookRef` would give for them at run time.
+    - `CompileHandlerProgramMatchesLoadFunction`: the same bytes as the compile `loadFunction` does today.
+    - `PrecompiledHandlerIsUsed`: a `main.pg.handlers/3_5.pgc` and no `main.pg`. `loadFunction` succeeds and reads no source.
+    - `PrecompiledHandlerFoundThroughADotDotPath`: ref.file `hooks/../lib.pg` finds `lib.pg.handlers/...`.
+    - `HandlerWithNeitherNamesTheExport`: the error text above.
+  - The author runs `make t1 test_compiler`, then `./test_compiler --gtest_filter='*Pgc*'` and `./t1 --gtest_filter='Load*Pgc*:LoadStill*:*Handler*'`: fail to compile.
+- [ ] **Step 2: Green.** Implement. Both filters pass; `./t1 --gtest_filter='*FunctionHook*:*ScriptRegistry*'` and `./test_compiler` still pass. On the desktop, `release/columba/columba examples/Columba/samples/inline/main.pg --quit-after 2` runs as before.
+- [ ] **Step 3:** The author runs `make test_chronicle` (its shipped rules are compiled again at version 2) and `./test_chronicle`: passes.
+- [ ] **Step 4: Commit** `Engine: a program runs from its bytecode, handler programs precompiled`.
+
+---
+
+### Task 3: The web main and the save folder
 
 ![web-main](figures/columba-web-export/web-main.svg)
 
 **How it's built:**
 - `/examples/Columba/webprogram.h`, `.cpp` (new): the struct a generated `program.cpp` defines, and a pure function that turns it into what `ColumbaApp` takes. Compiled into `t1` and into `ColumbaWebRunner`.
-- `/examples/Columba/webmain.cpp` (new, web only): `int main(int argc, char** argv)` calls `prepareWebRun(columbaWebProgram, ...)`, `setEngineRoot("/engine")`, `chdir("/program")`, creates `/save/<name>` (`mkdir`, ignore EEXIST), runs `ColumbaApp`. `--info` in argv (from the page's `?info`, Task 6) sets the logger to show INFO lines of the domain `Typed natives` (`/src/Engine/Compiler/aot/registry.cpp:94` already logs `native fun 'f': C++` there).
+- `/examples/Columba/webmain.cpp` (new, web only): `int main(int argc, char** argv)` calls `prepareWebRun(columbaWebProgram, ...)`, `setEngineRoot("/engine")`, `chdir("/program")`, creates `/save/<name>` (`mkdir`, ignore EEXIST), runs `ColumbaApp`. `--info` in argv (from the page's `?info`, Task 7) sets the logger to show INFO lines of the domain `Typed natives` (`/src/Engine/Compiler/aot/registry.cpp:94` already logs `native fun 'f': C++` there).
 - `RunnerOptions` gains `std::string saveName;` (empty on the desktop). `configFor` sets `config.saveSystemFile = saveName + "/system.sz"` when it is set; the setup function calls `ecs.getComponentRegistry()->setSystemSaveFile("/" + config.saveFolder + "/" + saveName + "/systems.sz")`. The desktop path is unchanged.
 
 **Files:**
@@ -129,7 +179,7 @@ namespace pg {
 
 ---
 
-### Task 3: ColumbaWebRunner and the toolchain record in each web tree
+### Task 4: ColumbaWebRunner and the toolchain record in each web tree
 
 **How it's built:**
 - In the Emscripten branch of `/CMakeLists.txt`: `add_library(ColumbaWebRunner STATIC examples/Columba/application.cpp examples/Columba/runneroptions.cpp examples/Columba/webprogram.cpp examples/Columba/webmain.cpp)`, include `examples/Columba`, linked to `ColumbaEngine`. Its compile flags are the tree's.
@@ -171,23 +221,28 @@ namespace pg {
 
 ---
 
-### Task 4: `--export-web` options, and the scripts compiled
+### Task 5: `--export-web` options, and the scripts compiled
 
 ![compile](figures/columba-web-export/compile.svg)
 
 **How it's built:**
 - `RunnerOptions` gains `exportWeb` (the `<out>` path, empty when not exporting), `noThreads`, `tempDir`, `verbose`. `parseRunnerOptions` refuses (exit 2, one line): `--no-threads`, `--temp`, `--verbose` without `--export-web`; `--export-web` without a folder; `--quit-after` or `--no-watch` with it; words after the program with it (`--export-web takes no program arguments: <word>`).
-- `/examples/Columba/webexport.h`, `.cpp` (new): the list of scripts and their compile. The compile VM: a headless `EntitySystem` with a `ThemeSystem`, `ecs.setupVm(vm)`, `registerScriptModules(&ecs, &vm, nullptr, nullptr, sink, &requests)` (null renderer and input: a module's functions are only called at run time), and the `ui` / `texture` modules as `ColumbaApp` gets them. No `os` module. The level on `ecs` before `setupVm`. Each file through `Lexer` + `vm.compileToBytecode(tokens, bytes)`; nothing runs.
-- `os` imported: the compile fails with `not found as file or native module`; the export turns that into `<file>: imports os, which a web page does not have`.
-- Outcomes kept once per (name, hash, file); `vm.typedNatives` of every file into one `natives.sz` with `aot::typedNativesFile` (it writes one native once).
-- An import that reads a `.pgc` stays in `modulesFromBytecode` and is reported as `--export` does. (The spec says the exporter ignores `.pgc`: it ignores them as scripts to compile and to pack; an import still prefers one, which only a VM change could stop. The warning names it.)
+- `/examples/Columba/webexport.h`, `.cpp` (new): the list of scripts, the stage, and their compile.
+  - **The compile VM:** a headless `EntitySystem` with a `ThemeSystem`; `ecs.setupVm(vm)`; `registerScriptModules(&ecs, &vm, nullptr, nullptr, sink, &requests)` (null renderer and input: a module's functions are only called at run time); the `ui` / `texture` modules as `ColumbaApp` gets them; and `sys` as `SystemModule{nullptr}`, as the registry compiles a hook. No `os` module. The level is set on `ecs` before `setupVm`.
+  - **One compile per file:** `Lexer` + `vm.compileToBytecode(tokens, bytes)`, nothing run. `vm.currentFileName` is the path relative to the stage (`hooks/a.pg`), and the current folder is the stage for the whole compile (a scoped `chdir`, restored on every exit). That makes each function's `sourceFile` the path the page uses.
+  - **Handler candidates:** `vm.astTransform` gathers them with `handlerCandidates(statements, file, "main.pg")` (Task 2) and returns true, without changing the statements. Each candidate then goes through `compileHandlerProgram(&ecs, ref, source, nullptr, bytes)`. A refusal is skipped, with a `Steps` line under `--verbose`.
+- **The stage:** `stageSources` copies the `.pg` files of `programScripts` into `<dir>/stage/`, keeping their paths. Nothing else is copied: no `.pgc` from the author's folder is ever read.
+- **Everything to memory first:** bytecode is held in memory and written into `<dir>/program/` only when every compile has succeeded, so a later file never imports an earlier file's fresh `.pgc`.
+- `os` imported: the compile fails with `not found as file or native module`. The export turns that into `<file>: imports os, which a web page does not have`.
+- **An import outside the folder** (`../shared/lib`): not in the stage, so the compile fails. The export turns that into `<file>: imports <path>, outside the program's folder: a web page has only the folder`.
+- **Outcomes** are kept once per (name, hash, file). `vm.typedNatives` of every compile, handler programs included, goes into one `natives.sz` with `aot::typedNativesFile`, which writes one (name, hash) once. Two hashes for one name are both written. Check that `gen_natives.pg` gives them distinct C++ symbols; if it doesn't, fix it there (`/tools/gen_natives.pg`) in this task.
 
 **Files:**
 - Create: `/examples/Columba/webexport.h`, `/examples/Columba/webexport.cpp`, `/test/webexport.cc`
 - Modify: `/examples/Columba/runneroptions.h`, `/examples/Columba/runneroptions.cpp`, `/test/runneroptions.cc`, `/CMakeLists.txt` (`Columba` and `t1` sources: `webexport.cpp`, `webtoolchain.cpp`; `t1` gets `src/Engine/Helpers/process.cpp` and links `PgExportCore`)
 
 **Interfaces:**
-- Consumes: `RunnerOptions` (Task 2), `PgExportCore` (Task 1).
+- Consumes: `RunnerOptions` (Task 3), `PgExportCore` (Task 1), `compileHandlerProgram`, `handlerCandidates`, `precompiledHandlerPath` (Task 2).
 - Produces:
 
 ```cpp
@@ -196,15 +251,21 @@ namespace pg::webexport {
     std::vector<std::filesystem::path> programScripts(const std::filesystem::path& folder,
                                                       const std::filesystem::path& out, const std::filesystem::path& temp);
 
-    struct CompiledNatives {
-        std::vector<NativeOutcome> outcomes;                                // once per (name, hash, file)
-        std::vector<std::pair<std::string, std::string>> modulesFromBytecode;
-        std::string error;                                                  // "" when every script compiled
+    // Copies the scripts (paths relative to folder) into stage, paths kept, and nothing else
+    std::string stageSources(const std::filesystem::path& folder, const std::vector<std::filesystem::path>& scripts,
+                             const std::filesystem::path& stage);
+
+    struct CompiledProgram {
+        std::vector<NativeOutcome> outcomes;                      // once per (name, hash, file)
+        std::vector<std::pair<std::string, std::vector<char>>> files;     // "hooks/a.pgc" -> bytes
+        std::vector<std::pair<std::string, std::vector<char>>> handlers;  // precompiledHandlerPath -> bytes
+        std::string error;                                        // "" when every script compiled
     };
 
-    // Compiles each script in a VM set up as the runner's, writes natives.sz (every typed native) into dir
-    CompiledNatives compileScripts(const std::vector<std::filesystem::path>& scripts, VmOptimizationLevel level,
-                                   const std::filesystem::path& dir);
+    // Compiles every .pg of the stage (and each handler candidate's hook program) in a VM set up as a hook's,
+    // with the stage as the current folder; writes natives.sz into dir. Writes nothing into the stage
+    CompiledProgram compileScripts(const std::filesystem::path& stage, const std::vector<std::filesystem::path>& scripts,
+                                   VmOptimizationLevel level, const std::filesystem::path& dir);
 }
 ```
 
@@ -214,33 +275,40 @@ namespace pg::webexport {
   - `CompileScriptsKnowsTheRunnersModules` (a script importing ecs, renderer, input, window, theme, ui, texture, log, math, file, json: no error);
   - `CompileScriptsRefusesOs` (error is `<path>: imports os, which a web page does not have`);
   - `CompileScriptsStopsOnACompileError` (error names the file and the compiler's line);
-  - `CompileScriptsReportsAModuleReadFromPgc` (`lib.pgc` beside `lib.pg`: `modulesFromBytecode` names it);
-  - `CompileScriptsWritesNothingInTheFolder` (the folder's file list is the same after).
-  `./t1 --gtest_filter='ExportWeb*:ProgramScripts*:CompileScripts*'`: fails to compile.
+  - `StageSourcesCopiesTheSourcesOnly` (folder with main.pg, hooks/a.pg, lib.pgc, img.png: the stage has main.pg and hooks/a.pg);
+  - `CompileScriptsIgnoresTheFoldersPgc` (a `lib.pgc` from another `lib` in the author's folder: the outcomes hold lib.pg's own native, and `files` has a `lib.pgc` made from lib.pg's source);
+  - `CompileScriptsMakesEveryPgc` (`files` names main.pgc, hooks/a.pgc and lib.pgc; each read back with `ChunkSerializer` runs; a function in main.pgc has `sourceFile == "main.pg"`);
+  - `CompileScriptsMakesHandlerPrograms` (main.pg giving `onExecute(fun() {...})` and `onEvent("e", hit)`, plus a helper only called: two entries in `handlers`, at `main.pg.handlers/<line>_<column>.pgc`);
+  - `CompileScriptsSkipsARefusedHandler` (an anonymous function using a top-level `var` of main.pg: no handler entry, no error);
+  - `CompileScriptsKeepsTheNativesOfHandlerPrograms` (main.pg's `native fun pulse` used by a handler: natives.sz holds pulse under every hash the compiles gave, and an outcome for it);
+  - `CompileScriptsRefusesAnImportOutsideTheFolder` (main.pg imports `../shared/lib`: the error above);
+  - `CompileScriptsNormalizesAModulesHandlerPath` (hooks/a.pg imports `../lib`, and lib.pg declares a handler: its entry is `lib.pg.handlers/...`, Review Focus 4);
+  - `CompileScriptsWritesNothingInTheStageOrTheFolder` (both file lists are the same after; the current folder is restored).
+  `./t1 --gtest_filter='ExportWeb*:ProgramScripts*:StageSources*:CompileScripts*'`: fails to compile.
 - [ ] **Step 2: Green.** Implement; the filter passes; `./t1 --gtest_filter='RunnerOptions*'` still passes.
 - [ ] **Step 3: Commit** `Columba: --export-web options and the scripts it compiles`.
 
 ---
 
-### Task 5: One export, from the record to the installed folder
+### Task 6: One export, from the record to the installed folder
 
 ![export-steps](figures/columba-web-export/export-steps.svg)
 
 **How it's built:**
 - In `webexport.cpp`: the generated `program.cpp`, the `em++` command lines from a `WebToolchain`, the page from its template, and `exportWeb`, which runs the steps in the figure's order with `runStep` and `Steps` (`--verbose`, lines start with `export-web:`).
-- The program packed with `--preload-file <folder>@/program`, plus `--exclude-file` for `*.pgc`, `<folder>/save`, and `out`/`temp` when inside it. An `@` in a source path is written `@@`.
+- **The shipped program:** `writeShippedProgram` fills `<temp>/program/`. It copies the folder's files except `*.pg`, `*.pgc`, `save/` and `out`/`temp` when inside it, then writes the `files` and `handlers` from `compileScripts` at their paths. It is packed with `--preload-file <temp>/program@/program`. An `@` in a source path is written `@@`.
 - The stale check: `staleReason(<tree>/libColumbaWebRunner.a's own time as exe, linkInputs, headers from the .d files, "the engine changed since ColumbaWebRunner was built: run make ColumbaWebRunner in <tree>")`.
-- `gen_natives.pg` runs with `COLUMBA_BOOTSTRAP` (Task 3) only when an outcome is compiled.
-- The temp folder's files: `natives.sz`, `natives.cpp`, `program.cpp`, their `.o`/`.d`, `columba.js`, `columba.wasm`, `columba.data`, `index.html`; marker `.columba_web_temp`. `<out>` gets the four page files and a `.columba_web` marker.
+- `gen_natives.pg` runs with `COLUMBA_BOOTSTRAP` (Task 4) only when an outcome is compiled.
+- The temp folder's files: `stage/`, `program/`, `natives.sz`, `natives.cpp`, `program.cpp`, their `.o`/`.d`, `columba.js`, `columba.wasm`, `columba.data`, `index.html`; marker `.columba_web_temp`. `<out>` gets the four page files and a `.columba_web` marker.
 - `<out>` checked first with `reusableDirRefusal(out, ".columba_web", "--export-web")`; the temp folder with `reusableDirRefusal(temp, ".columba_web_temp", "--temp")`.
 - `main.cpp`: with `options.exportWeb` set, return `webexport::run(options)` before any window.
-- Output on success: `Exported <out> (threads)` or `(no threads)`, then the interpreted natives and `.pgc` modules as `--export` prints them.
+- Output on success: `Exported <out> (threads)` or `(no threads)`, `<n> scripts and <m> handler programs compiled`, then the interpreted natives as `--export` prints them.
 
 **Files:**
 - Modify: `/examples/Columba/webexport.h`, `/examples/Columba/webexport.cpp`, `/examples/Columba/main.cpp`, `/test/webexport.cc`
 
 **Interfaces:**
-- Consumes: Tasks 1, 3, 4. The page template's placeholders (Task 6): `@TITLE@`, `@STAMP@`, `@NEEDS_THREADS@` (`true`/`false`).
+- Consumes: Tasks 1, 2, 4, 5. The page template's placeholders (Task 7): `@TITLE@`, `@STAMP@`, `@NEEDS_THREADS@` (`true`/`false`).
 - Produces:
 
 ```cpp
@@ -249,8 +317,13 @@ namespace pg::webexport {
     std::string programSource(const WebProgram& program);
     std::vector<std::string> compileCommand(const WebToolchain& tc, const std::filesystem::path& source,
                                             const std::filesystem::path& object, const std::filesystem::path& depfile);
+    // <dir>/program: the folder's assets (no .pg, .pgc, save/, out, temp) and the compiled files and handlers
+    std::string writeShippedProgram(const std::filesystem::path& folder, const std::filesystem::path& out,
+                                    const std::filesystem::path& temp, const CompiledProgram& compiled,
+                                    const std::filesystem::path& dir);
+    // shipped: <temp>/program, packed at /program
     std::vector<std::string> linkCommand(const WebToolchain& tc, const std::vector<std::filesystem::path>& objects,
-                                         const std::filesystem::path& folder, const std::vector<std::string>& excluded,
+                                         const std::filesystem::path& shipped,
                                          const std::filesystem::path& output);   // output: <temp>/columba.js
     // 12 hex chars of aot::hashOf over the three files' bytes
     std::string pageStamp(const std::filesystem::path& js, const std::filesystem::path& wasm, const std::filesystem::path& data);
@@ -262,14 +335,14 @@ namespace pg::webexport {
 
 - The stamp: `aot::hashOf` (FNV-1a, `/src/Engine/Compiler/aot/typed_sz.cpp:902`) of the three files' bytes in order, first 12 hex chars. It only has to change when a file does, so a new `.wasm` never meets an old `.js`.
 
-- [ ] **Step 1: Red.** `/test/webexport.cc`: `ProgramSourceDefinesTheProgram` (the text holds `pg::columbaWebProgram` and the escaped paths), `LinkCommandPacksTheFolder` (holds `--preload-file <folder>@/program`, each engine file, `--exclude-file` for `*.pgc` and save), `LinkCommandEscapesAt` (folder `/tmp/a@b c`: `--preload-file /tmp/a@@b c@/program` as one argument), `PageSourceFillsThePlaceholders` (no `@` placeholder left; `true`/`false` as asked), `PageStampChangesWithAFile`, `RunRefusesAThreadsMismatch` (a scratch tree record with `threads: false` given as the threaded tree: exit 1, message names the tree and `-DWEB_THREADS=ON`), `RunRefusesAForeignOutFolder` (out has `x.txt` and no marker: exit 1, nothing written). `./t1 --gtest_filter='ProgramSource*:LinkCommand*:PageSource*:PageStamp*:Run*'`: fails to compile.
+- [ ] **Step 1: Red.** `/test/webexport.cc`: `ProgramSourceDefinesTheProgram` (the text holds `pg::columbaWebProgram` and the escaped paths), `ShippedProgramHasNoSource` (folder with main.pg, hooks/a.pg, an old lib.pgc, img.png, save/s.sz, and the `out` inside it: the shipped folder holds img.png, the compiled main.pgc, hooks/a.pgc, lib.pgc, main.pg.handlers/, and nothing else), `LinkCommandPacksTheShippedFolder` (holds `--preload-file <shipped>@/program` and each engine file, no `--exclude-file`), `LinkCommandEscapesAt` (shipped `/tmp/a@b c/program`: `--preload-file /tmp/a@@b c/program@/program` as one argument), `PageSourceFillsThePlaceholders` (no `@` placeholder left; `true`/`false` as asked), `PageStampChangesWithAFile`, `RunRefusesAThreadsMismatch` (a scratch tree record with `threads: false` given as the threaded tree: exit 1, message names the tree and `-DWEB_THREADS=ON`), `RunRefusesAForeignOutFolder` (out has `x.txt` and no marker: exit 1, nothing written). `./t1 --gtest_filter='ProgramSource*:ShippedProgram*:LinkCommand*:PageSource*:PageStamp*:Run*'`: fails to compile.
 - [ ] **Step 2: Green.** Implement; the filter passes.
 - [ ] **Step 3: Check by hand** (the author builds `make Columba` in `/release` first): `release/columba/columba --export-web /tmp/boids-web --verbose examples/Columba/samples/boids/main.pg` exits 0, prints each `export-web:` step with its command, and `/tmp/boids-web` holds `index.html columba.js columba.wasm columba.data .columba_web`. The same with `--no-threads` into `/tmp/boids-web-nt`.
 - [ ] **Step 4: Commit** `Columba: --export-web compiles, links and installs a page`.
 
 ---
 
-### Task 6: The page
+### Task 7: The page
 
 ![page-states](figures/columba-web-export/page-states.svg)
 
@@ -285,12 +358,12 @@ namespace pg::webexport {
 - Modify: `/test/webexport.cc`
 
 - [ ] **Step 1: Red.** `PageTemplateHasThePlaceholders` (the real template read from `PG_SOURCE_DIR`: contains `@TITLE@`, `@STAMP@`, `@NEEDS_THREADS@`, `crossOriginIsolated`, `Cross-Origin-Embedder-Policy: require-corp`, `--info`, and no `chronicle` in any case). Fails (file missing).
-- [ ] **Step 2: Green.** Write the template; the test passes. Re-export `/tmp/boids-web` (Task 5 step 3).
+- [ ] **Step 2: Green.** Write the template; the test passes. Re-export `/tmp/boids-web` (Task 6 step 3).
 - [ ] **Step 3: Commit** `Columba: the exported page`.
 
 ---
 
-### Task 7: The natives sample, the end-to-end check, the docs
+### Task 8: The natives sample, the end-to-end check, the docs
 
 **How it's built:**
 - `/examples/Columba/samples/natives/` (new): `main.pg` draws a grid of squares whose colours a hook recomputes each frame. Its natives:
@@ -302,9 +375,10 @@ namespace pg::webexport {
   - the canvas has non-black pixels after 3 s;
   - with `?info`: the console has `native fun 'shade': C++` and `native fun 'pulse': C++`, and no `another version of the script`;
   - after a reload, the frame counter went on (read from the console line the sample prints at start);
+  - the page compiled nothing: the console has no `Failed to compile` and no `has no hook program`, and the `onDelta` handler system (the one calling `pulse`) ran (its line in the console);
   - framed in a second page served without the headers: the `--no-threads` export runs; the threaded export shows `cannot run inside this frame`.
   Usage: `node examples/Columba/web/check.mjs <threaded out> <no-threads out>`.
-- Docs: `/examples/Columba/README.md` gets a "Web" section (the command and its options, build `ColumbaWebRunner` in `/em` and `/em-nothreads` first, the two headers, `--no-threads` for an article's frame, what the web leaves out: `os`, hot reload, `args`, and saves under `/save/<name>/`); `/docs/compiler/EXPORT.md` gets one line pointing to it under "What is not in it"; `/examples/Columba/TODO.md` phase 4 updated (the export built; next: shipping `.pgc`, one save storage for both web builds).
+- Docs: `/examples/Columba/README.md` gets a "Web" section (the command and its options, build `ColumbaWebRunner` in `/em` and `/em-nothreads` first, the two headers, `--no-threads` for an article's frame, what the web leaves out: `os`, hot reload, `args`; that the page holds the bytecode and no source; and saves under `/save/<name>/`); `/docs/compiler/EXPORT.md` gets one line pointing to it under "What is not in it"; `/examples/Columba/TODO.md` phase 4 updated (the export built; next: one save storage for both web builds).
 
 **Files:**
 - Create: `/examples/Columba/samples/natives/main.pg`, `/examples/Columba/samples/natives/hooks/shade.pg`, `/examples/Columba/web/check.mjs`
@@ -324,6 +398,7 @@ namespace pg::webexport {
 ```
 $ release/columba/columba --export-web ~/Documents/AstroTest/public/demos/natives examples/Columba/samples/natives
 Exported /home/corse/Documents/AstroTest/public/demos/natives (threads)
+2 scripts and 1 handler program compiled
 native fun 'named' stays interpreted (hooks/shade.pg:14: has no typed AST form)
 ```
 
@@ -332,7 +407,10 @@ and for an article's frame:
 ```
 $ release/columba/columba --export-web --no-threads ~/Documents/AstroTest/public/embeds/natives examples/Columba/samples/natives
 Exported /home/corse/Documents/AstroTest/public/embeds/natives (no threads)
+2 scripts and 1 handler program compiled
 native fun 'named' stays interpreted (hooks/shade.pg:14: has no typed AST form)
 ```
+
+Its `columba.data` holds `/program/main.pgc`, `/program/hooks/shade.pgc` and `/program/main.pg.handlers/<line>_<column>.pgc` (the `onDelta` handler), with no `.pg` in it.
 
 The page at `/demos/natives/?info` logs `native fun 'shade': C++` and `native fun 'pulse': C++`. Its saves are in `/save/natives/` of the site's storage, apart from any other demo's. (Expected output, written before the code: the exact reason text is the typer's.)
