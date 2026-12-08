@@ -142,6 +142,14 @@ $ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm -D --defined-only
 
 Four lines expected.
 
+And that it is linked for 16 KB pages (Play takes nothing else for Android 15+ targets, and a
+device with 16 KB pages cannot load anything else): every `LOAD` segment says `0x4000` in its
+`Align` column:
+
+```bash
+$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -l EmptyApp/libmain.so | grep LOAD
+```
+
 ## 4. A game on Android
 
 A game target is made with `pg_add_game` (from `/cmake/ColumbaAndroid.cmake`) instead of
@@ -222,8 +230,12 @@ Without it the APK holds `arm64-v8a` only: right for a phone, not for an `x86_64
 cd android
 make EmptyAppApk          # android/EmptyApp.apk
 make EmptyAppInstall      # on the device adb sees (a phone over USB, or the emulator)
-adb logcat -s SDL SDL/APP AndroidRuntime DEBUG
+adb logcat -s SDL ColumbaEngine
 ```
+
+What the engine prints (stdout and stderr, which Android throws away) is sent to logcat under
+`ColumbaEngine` from the start of `pg::Engine::exec`: `Window created` shows there, and so does a
+file the game could not find. A crash is under `AndroidRuntime` and `DEBUG`.
 
 The first pack downloads Gradle and the plugin (a few hundred MB, into `~/.gradle`).
 
@@ -257,8 +269,5 @@ A release needs a higher `VERSION_CODE` each upload.
 - **PixelJam does not build** on any platform today (`keyconfig.h`: `SaveElementEvent`
   undeclared; `Texture2DComponent::setViewport` missing). It is defined with `pg_add_game` like
   the others; making it build is part of the proving games step.
-- **The engine's own lines do not reach logcat.** Its `printf` and `Logger` output goes to
-  stdout, which Android throws away; `adb logcat` shows SDL's lines and a crash's stack
-  (`AndroidRuntime`, `DEBUG`), not `Window created`.
 - **Not yet here:** taking host files from a native tree (`PG_HOST_TREE`), and the APKs of
   Chronicle and PixelJam.

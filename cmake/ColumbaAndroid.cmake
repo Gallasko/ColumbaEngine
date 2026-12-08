@@ -79,6 +79,10 @@ namespace pg
         LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/${target}
     )
 
+    # 16 KB pages: Play takes no library linked for 4 KB ones (Android 15+ targets), and a device
+    # with 16 KB pages cannot load it. NDK r27 links 4 KB pages unless told
+    target_link_options(${target} PRIVATE -Wl,-z,max-page-size=16384)
+
     set_property(GLOBAL APPEND PROPERTY PG_ANDROID_GAMES ${target})
 endfunction()
 

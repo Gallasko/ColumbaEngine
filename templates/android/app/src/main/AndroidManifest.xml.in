@@ -31,7 +31,11 @@
     <!-- Allow access to the vibrator -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- No predictive back (on by default from Android 16 at targetSdk 36): SDL 2.28 hears the
+         back key through onBackPressed and KEYCODE_BACK, which it would no longer get, so the
+         game would never see SDL_SCANCODE_AC_BACK -->
     <application android:label="@PG_LABEL@"
+        android:enableOnBackInvokedCallback="false"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="true"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen"

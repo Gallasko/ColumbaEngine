@@ -13,6 +13,9 @@
 
 #ifdef __ANDROID__
 #include "Files/androidfiles.h"
+
+#include <android/log.h>
+#include <unistd.h>
 #endif
 
 #ifdef __EMSCRIPTEN__
@@ -44,6 +47,59 @@ namespace
 
     // A system that already ran may hold an event for its next pass: one quiet pass is not yet the end
     constexpr int SerialQuietPasses = 2;
+#endif
+
+#ifdef __ANDROID__
+    // Android throws stdout and stderr away. They are sent through a pipe to a thread that writes
+    // each line to logcat, under ColumbaEngine, for the life of the process
+    void sendOutputToLogcat()
+    {
+        static bool sent = false;
+
+        if (sent)
+            return;
+
+        sent = true;
+
+        setvbuf(stdout, nullptr, _IOLBF, 0);
+        setvbuf(stderr, nullptr, _IONBF, 0);
+
+        int ends[2];
+
+        if (pipe(ends) != 0)
+            return;
+
+        dup2(ends[1], STDOUT_FILENO);
+        dup2(ends[1], STDERR_FILENO);
+        close(ends[1]);
+
+        std::thread([readEnd = ends[0]]()
+        {
+            char buffer[1024];
+            std::string line;
+            ssize_t got;
+
+            while ((got = read(readEnd, buffer, sizeof(buffer))) > 0)
+            {
+                for (ssize_t i = 0; i < got; ++i)
+                {
+                    if (buffer[i] != '\n')
+                    {
+                        line += buffer[i];
+                        continue;
+                    }
+
+                    __android_log_write(ANDROID_LOG_INFO, "ColumbaEngine", line.c_str());
+                    line.clear();
+                }
+            }
+
+            if (not line.empty())
+                __android_log_write(ANDROID_LOG_INFO, "ColumbaEngine", line.c_str());
+
+            close(readEnd);
+        }).detach();
+    }
 #endif
 }
 
@@ -424,6 +480,11 @@ static void mainLoopCallback(void* arg)
 
 int Engine::exec()
 {
+#ifdef __ANDROID__
+    // Before anything is written: what the engine prints is read in logcat
+    sendOutputToLogcat();
+#endif
+
     printf("Starting engine with config - App: %s, Size: %dx%d, Save: %s\n",
            appName.c_str(), config.width, config.height, config.saveFolder.c_str());
 
