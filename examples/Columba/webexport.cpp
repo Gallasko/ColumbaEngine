@@ -4,18 +4,22 @@
 
 #include <algorithm>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <memory>
 #include <set>
+#include <sstream>
 #include <system_error>
 #include <tuple>
 
 #include "logger.h"
 
+#include "Compiler/aot/cxx_literal.h"
 #include "Compiler/aot/typed_sz.h"
 #include "ECS/entitysystem.h"
 #include "ECS/functionhook.h"
 #include "ECS/sysmodule.h"
+#include "Export/exportcore.h"
 #include "Init/scriptmodules.h"
 #include "Interpreter/lexer.h"
 #include "Interpreter/statement.h"
@@ -273,6 +277,403 @@ namespace pg
                 program.error = "cannot write " + (absoluteDir / "natives.sz").string();
 
             return program;
+        }
+
+        std::string writeShippedProgram(const fs::path& folder, const fs::path& out, const fs::path& temp, const CompiledProgram& compiled,
+                                        const fs::path& dir)
+        {
+            const auto shipped = dir / "program";
+            std::error_code error;
+
+            fs::remove_all(shipped, error);
+            fs::create_directories(shipped, error);
+
+            if (error)
+                return "cannot make " + shipped.string() + ": " + error.message();
+
+            // The assets as they are: no source and no .pgc of the folder (the export made its own)
+            for (auto it = fs::recursive_directory_iterator(folder, error); not error and it != fs::recursive_directory_iterator(); it.increment(error))
+            {
+                const auto& path = it->path();
+
+                if (it->is_directory())
+                {
+                    if (path == folder / "save" or isWithin(path, out) or isWithin(path, temp))
+                        it.disable_recursion_pending();
+
+                    continue;
+                }
+
+                if (not it->is_regular_file() or path.extension() == ".pg" or path.extension() == ".pgc")
+                    continue;
+
+                const auto target = shipped / fs::relative(path, folder);
+
+                fs::create_directories(target.parent_path(), error);
+
+                if (not error)
+                    fs::copy_file(path, target, fs::copy_options::overwrite_existing, error);
+
+                if (error)
+                    return "cannot copy " + path.string() + ": " + error.message();
+            }
+
+            if (error)
+                return "cannot read " + folder.string() + ": " + error.message();
+
+            for (const auto* list : {&compiled.files, &compiled.handlers})
+            {
+                for (const auto& [name, bytes] : *list)
+                {
+                    const auto target = shipped / name;
+                    fs::create_directories(target.parent_path(), error);
+
+                    std::ofstream file(target, std::ios::binary | std::ios::trunc);
+                    file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+
+                    if (error or not file)
+                        return "cannot write " + target.string();
+                }
+            }
+
+            return "";
+        }
+
+        std::string programSource(const WebProgram& program)
+        {
+            auto literal = [](const char* text) { return "\"" + aot::cxxLiteralBody(text ? text : "") + "\""; };
+
+            std::ostringstream out;
+
+            out << "// Written by columba --export-web: the program this page runs\n";
+            out << "#include \"webprogram.h\"\n\n";
+            out << "const pg::WebProgram pg::columbaWebProgram = {" << literal(program.mainPg) << ", " << literal(program.projectFile) << ", "
+                << program.level << ", " << program.width << ", " << program.height << ", " << literal(program.saveName) << "};\n";
+
+            return out.str();
+        }
+
+        std::vector<std::string> compileCommand(const WebToolchain& toolchain, const fs::path& source, const fs::path& object, const fs::path& depfile)
+        {
+            std::vector<std::string> command = {toolchain.compiler};
+
+            command.insert(command.end(), toolchain.compileFlags.begin(), toolchain.compileFlags.end());
+            command.insert(command.end(), {"-c", source.string(), "-MMD", "-MF", depfile.string(), "-o", object.string()});
+
+            return command;
+        }
+
+        std::vector<std::string> linkCommand(const WebToolchain& toolchain, const std::vector<fs::path>& objects, const fs::path& shipped,
+                                             const fs::path& output)
+        {
+            std::vector<std::string> command = {toolchain.compiler};
+
+            for (const auto& object : objects)
+                command.push_back(object.string());
+
+            command.insert(command.end(), toolchain.linkInputs.begin(), toolchain.linkInputs.end());
+            command.insert(command.end(), toolchain.linkFlags.begin(), toolchain.linkFlags.end());
+
+            for (const auto& file : toolchain.engineFiles)
+                command.insert(command.end(), {"--preload-file", file});
+
+            // The packer splits src@dst on its last @: one in the path is written @@
+            std::string source;
+
+            for (const char c : shipped.string())
+                source += c == '@' ? std::string("@@") : std::string(1, c);
+
+            command.insert(command.end(), {"--preload-file", source + "@/program", "-o", output.string()});
+
+            return command;
+        }
+
+        std::string pageStamp(const fs::path& js, const fs::path& wasm, const fs::path& data)
+        {
+            return aot::hashOf(readText(js) + readText(wasm) + readText(data)).substr(0, 12);
+        }
+
+        std::string pageSource(const std::string& pageTemplate, const std::string& title, const std::string& stamp, bool threads)
+        {
+            std::string text;
+
+            for (const char c : title)
+            {
+                switch (c)
+                {
+                    case '<': text += "&lt;"; break;
+                    case '>': text += "&gt;"; break;
+                    case '&': text += "&amp;"; break;
+                    case '"': text += "&quot;"; break;
+                    default: text += c; break;
+                }
+            }
+
+            std::string page = pageTemplate;
+
+            auto fill = [&page](const std::string& placeholder, const std::string& value) {
+                for (auto at = page.find(placeholder); at != std::string::npos; at = page.find(placeholder, at + value.size()))
+                    page.replace(at, placeholder.size(), value);
+            };
+
+            fill("@TITLE@", text);
+            fill("@STAMP@", stamp);
+            fill("@NEEDS_THREADS@", threads ? "true" : "false");
+
+            return page;
+        }
+
+        namespace
+        {
+            // Every file an export writes in its temp folder, and the markers of a reusable folder
+            const std::vector<std::string> tempFiles = {"stage", "program", "page", "natives.sz", "natives.cpp", "natives.o", "natives.d",
+                                                        "program.cpp", "program.o", "program.d", "columba.js", "columba.wasm", "columba.data",
+                                                        "compile-systems.sz"};
+            const char* const outMarker = ".columba_web";
+            const char* const tempMarker = ".columba_web_temp";
+
+            void printOutcomes(const std::vector<NativeOutcome>& outcomes)
+            {
+                // Last, where they are seen: each is a native running as bytecode
+                for (const auto& outcome : outcomes)
+                    if (not outcome.compiled())
+                        std::cout << "native fun '" << outcome.name << "' stays interpreted (" << outcome.file << ":" << outcome.line << ": "
+                                  << outcome.reason << ")" << std::endl;
+            }
+        }
+
+        int run(const RunnerOptions& options)
+        {
+#ifdef COLUMBA_WEB_EXPORT
+            return run(options, COLUMBA_WEB_TREE, COLUMBA_WEB_NOTHREADS_TREE);
+#else
+            (void)options;
+            std::cout << "Export failed: this columba was built without --export-web (a cross-compiled tree)" << std::endl;
+            return 1;
+#endif
+        }
+
+        int run(const RunnerOptions& options, const std::string& threadsTree, const std::string& noThreadsTree)
+        {
+            exporter::Steps steps(options.verbose, "export-web");
+            const bool threads = not options.noThreads;
+
+            // Before anything is written: the reason alone
+            auto refuse = [](const std::string& why) {
+                std::cout << "Export failed: " << why << std::endl;
+                return 1;
+            };
+
+            std::string mainPg, projectPath, error;
+
+            if (not resolveProgram(options.script, mainPg, projectPath, error))
+                return refuse(error);
+
+            const fs::path folder = fs::path(mainPg.empty() ? projectPath : mainPg).parent_path();
+            const fs::path out = fs::absolute(options.exportWeb).lexically_normal();
+
+            if (const auto refusal = exporter::reusableDirRefusal(out, outMarker, "--export-web"); not refusal.empty())
+                return refuse(refusal);
+
+            const bool keepDir = not options.tempDir.empty();
+            fs::path dir = keepDir ? fs::absolute(options.tempDir).lexically_normal() : fs::path();
+
+            if (keepDir)
+                if (const auto refusal = exporter::reusableDirRefusal(dir, tempMarker, "--temp"); not refusal.empty())
+                    return refuse(refusal);
+
+            const std::string tree = threads ? threadsTree : noThreadsTree;
+            WebToolchain toolchain;
+
+            if (not readWebToolchain(tree, toolchain, error))
+                return refuse(error);
+
+            if (toolchain.threads != threads)
+                return refuse(tree + " is configured " + (toolchain.threads ? "with" : "without") + " threads: run cmake -DWEB_THREADS="
+                              + (threads ? "ON" : "OFF") + " . and make ColumbaWebRunner in it");
+
+            steps.done("read the toolchain of " + tree);
+
+            try
+            {
+                if (keepDir)
+                    exporter::prepareReusableDir(dir, tempFiles, tempMarker, "columba --export-web --temp: its files are rewritten by each export");
+                else
+                    dir = exporter::makeTempDir("columba_web_");
+            }
+            catch (const std::exception& e)
+            {
+                return refuse(std::string("no temporary folder (") + e.what() + ")");
+            }
+
+            // From here the temp folder holds what went wrong: kept and named
+            auto failed = [&dir](const std::string& what) {
+                std::cout << "Export failed: " << what << std::endl;
+                std::cout << "The intermediate files are kept in " << dir.string() << std::endl;
+                return 1;
+            };
+
+            // A refusal that leaves nothing to look into: the temp folder goes (kept with --temp)
+            auto refuseAndClean = [&](const std::string& why) {
+                std::error_code ignored;
+
+                if (not keepDir)
+                    fs::remove_all(dir, ignored);
+
+                return refuse(why);
+            };
+
+            const auto scripts = programScripts(folder, out, dir);
+
+            if (const auto failure = stageSources(folder, scripts, dir / "stage"); not failure.empty())
+                return failed(failure);
+
+            const auto level = options.level.value_or(VmOptimizationLevel::O3);
+            const auto compiled = compileScripts(dir / "stage", scripts, level, dir);
+
+            if (not compiled.error.empty())
+                return refuseAndClean(compiled.error);
+
+            steps.done("compiled " + std::to_string(compiled.files.size()) + " scripts and " + std::to_string(compiled.handlers.size())
+                       + " handler programs at O" + std::to_string(static_cast<int>(level)));
+
+            if (const auto failure = writeShippedProgram(folder, out, dir, compiled, dir); not failure.empty())
+                return failed(failure);
+
+            steps.done("wrote the program to ship into " + (dir / "program").string());
+
+            // program.cpp, then natives.cpp when a native got C++
+            std::vector<fs::path> sources = {dir / "program.cpp"};
+
+            const std::string saveName = out.filename().string();
+            const std::string mainInPage = mainPg.empty() ? "" : "/program/" + fs::path(mainPg).filename().string();
+            const std::string projectInPage = projectPath.empty() ? "" : "/program/project.sz";
+
+            {
+                std::ofstream file(dir / "program.cpp", std::ios::trunc);
+                file << programSource({mainInPage.c_str(), projectInPage.c_str(), static_cast<int>(level), options.width, options.height, saveName.c_str()});
+
+                if (not file)
+                    return failed("cannot write " + (dir / "program.cpp").string());
+            }
+
+            const bool hasCompiledNatives = std::any_of(compiled.outcomes.begin(), compiled.outcomes.end(),
+                [](const NativeOutcome& outcome) { return outcome.compiled(); });
+
+            if (hasCompiledNatives)
+            {
+#ifdef COLUMBA_WEB_EXPORT
+                const std::vector<std::string> generator = {COLUMBA_BOOTSTRAP, COLUMBA_GEN_NATIVES, (dir / "natives.sz").string(),
+                                                            (dir / "natives.cpp").string(), "export"};
+
+                if (const auto failure = exporter::runStep(generator, "the natives generator"); not failure.empty())
+                    return failed(failure);
+
+                steps.done("generated the natives' C++ into " + (dir / "natives.cpp").string(), generator);
+                sources.push_back(dir / "natives.cpp");
+#endif
+            }
+
+            std::vector<fs::path> objects;
+            std::vector<fs::path> headers;
+
+            for (const auto& source : sources)
+            {
+                auto object = source;
+                auto depfile = source;
+                object.replace_extension(".o");
+                depfile.replace_extension(".d");
+
+                const auto command = compileCommand(toolchain, source, object, depfile);
+
+                if (const auto failure = exporter::runStep(command, "em++"); not failure.empty())
+                    return failed(failure);
+
+                steps.done("compiled " + source.filename().string(), command);
+                objects.push_back(object);
+
+                for (auto& header : exporter::depfileHeaders(readText(depfile)))
+                    headers.push_back(std::move(header));
+            }
+
+            // What the compile read must be what the libraries were built from
+            const std::vector<fs::path> libraries(toolchain.linkInputs.begin(), toolchain.linkInputs.end());
+            const auto stale = exporter::staleReason(libraries.front(), libraries, headers,
+                                                     "the engine changed since ColumbaWebRunner was built: run make ColumbaWebRunner in " + tree);
+
+            if (not stale.empty())
+                return refuseAndClean(stale);
+
+            steps.done("the web tree's libraries are newer than the " + std::to_string(headers.size()) + " headers the compile read");
+
+            const auto link = linkCommand(toolchain, objects, dir / "program", dir / "columba.js");
+
+            if (const auto failure = exporter::runStep(link, "the linker"); not failure.empty())
+                return failed(failure);
+
+            steps.done("linked " + (dir / "columba.js").string(), link);
+
+            // The page from its template, the three files stamped
+            const auto templatePath = fs::path(PG_SOURCE_DIR) / "examples" / "Columba" / "web" / "index.html.in";
+            const auto pageTemplate = readText(templatePath);
+
+            if (pageTemplate.empty())
+                return failed("cannot read the page template " + templatePath.string());
+
+            std::string title = folder.filename().string();
+
+            if (not projectPath.empty())
+            {
+                ProjectFile project;
+                std::vector<std::string> errors;
+
+                if (readProjectFile(projectPath, project, errors) and not project.title.empty())
+                    title = project.title;
+            }
+
+            const auto page = dir / "page";
+            std::error_code fsError;
+
+            fs::remove_all(page, fsError);
+            fs::create_directories(page, fsError);
+
+            for (const char* name : {"columba.js", "columba.wasm", "columba.data"})
+                if (not fsError)
+                    fs::copy_file(dir / name, page / name, fs::copy_options::overwrite_existing, fsError);
+
+            if (fsError)
+                return failed("cannot gather the page in " + page.string() + ": " + fsError.message());
+
+            {
+                std::ofstream file(page / "index.html", std::ios::trunc);
+                file << pageSource(pageTemplate, title, pageStamp(page / "columba.js", page / "columba.wasm", page / "columba.data"), threads);
+
+                std::ofstream marker(page / outMarker, std::ios::trunc);
+                marker << "columba --export-web: this folder is rewritten by each export\n";
+
+                if (not file or not marker)
+                    return failed("cannot write " + (page / "index.html").string());
+            }
+
+            if (const auto failure = exporter::installFolder(page, out); not failure.empty())
+                return failed(failure);
+
+            steps.done("installed " + out.string());
+
+            std::error_code ignored;
+
+            if (not keepDir)
+                fs::remove_all(dir, ignored);
+
+            std::cout << "Exported " << out.string() << (threads ? " (threads)" : " (no threads)") << std::endl;
+            std::cout << compiled.files.size() << " scripts and " << compiled.handlers.size() << " handler programs compiled" << std::endl;
+
+            if (keepDir)
+                std::cout << "The intermediate files are in " << dir.string() << std::endl;
+
+            printOutcomes(compiled.outcomes);
+
+            return 0;
         }
     }
 }

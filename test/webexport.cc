@@ -414,5 +414,196 @@ namespace pg
             EXPECT_EQ(filesUnder(scratch.out() / "stage"), staged);
             EXPECT_EQ(fs::current_path(), cwd);
         }
+
+        // One export: the program shipped, the commands, the page
+
+        namespace
+        {
+            WebToolchain toolchainFor(const fs::path& tree, bool threads)
+            {
+                WebToolchain toolchain;
+                toolchain.tree = tree.string();
+                toolchain.compiler = "/emsdk/em++";
+                toolchain.compileFlags = {"-O3", "-I/repo/src/Engine"};
+                toolchain.linkInputs = {(tree / "libColumbaWebRunner.a").string(), (tree / "libColumbaEngine.a").string()};
+                toolchain.linkFlags = {"-sFORCE_FILESYSTEM=1"};
+                toolchain.engineFiles = {"/repo/shader@/engine/shader", "/repo/res/None.png@/engine/res/None.png"};
+                toolchain.threads = threads;
+                return toolchain;
+            }
+
+            // The argument after each "--preload-file"
+            std::vector<std::string> preloads(const std::vector<std::string>& command)
+            {
+                std::vector<std::string> found;
+
+                for (size_t i = 0; i + 1 < command.size(); ++i)
+                    if (command[i] == "--preload-file")
+                        found.push_back(command[i + 1]);
+
+                return found;
+            }
+
+            // A record as CMake writes it, in a tree of the test's own
+            void writeRecord(const fs::path& tree, bool threads)
+            {
+                fs::create_directories(tree / "export");
+                std::ofstream(tree / "export" / "columba_web_toolchain.sz")
+                    << "1.0.0\ntoolchain: WebToolchain {\n\ttree: __PGSA string {" << tree.string() << "},\n"
+                    << "\tcompiler: __PGSA string {/emsdk/em++},\n\tcompileFlags: Vector {\n\t},\n"
+                    << "\tlinkInputs: Vector {\n\t\t__PGSA string {" << (tree / "libColumbaWebRunner.a").string() << "}\n\t},\n"
+                    << "\tlinkFlags: Vector {\n\t},\n\tengineFiles: Vector {\n\t},\n"
+                    << "\tthreads: __PGSA bool {" << (threads ? "true" : "false") << "}\n}\n";
+            }
+        }
+
+        TEST(ProgramSource, ProgramSourceDefinesTheProgram)
+        {
+            const WebProgram program = {"/program/main.pg", "", 3, 800, 600, "my \"game\""};
+
+            const auto source = webexport::programSource(program);
+
+            EXPECT_NE(source.find("#include \"webprogram.h\""), std::string::npos) << source;
+            EXPECT_NE(source.find("pg::columbaWebProgram"), std::string::npos) << source;
+            EXPECT_NE(source.find("\"/program/main.pg\""), std::string::npos) << source;
+            EXPECT_NE(source.find("\"my \\\"game\\\"\""), std::string::npos) << source;
+            EXPECT_NE(source.find("3, 800, 600"), std::string::npos) << source;
+        }
+
+        TEST(ShippedProgram, ShippedProgramHasNoSource)
+        {
+            MockLogger logger;
+            Scratch scratch;
+
+            scratch.write("main.pg", "fun hit() { var h = 1 }\nvar handlers = [hit]\n");
+            scratch.write("hooks/a.pg", "var y = 1\n");
+            scratch.write("lib.pg", "var z = 1\n");
+            scratch.write("lib.pgc", "an old one");
+            scratch.write("img.png", "png");
+            scratch.write("save/s.sz", "save");
+            scratch.write("web/index.html", "an earlier export, inside the folder");
+
+            const auto out = scratch.program() / "web";
+            const auto scripts = webexport::programScripts(scratch.program(), out, scratch.out());
+            ASSERT_EQ(webexport::stageSources(scratch.program(), scripts, scratch.out() / "stage"), "");
+
+            const auto compiled = webexport::compileScripts(scratch.out() / "stage", scripts, VmOptimizationLevel::O3, scratch.out());
+            ASSERT_EQ(compiled.error, "");
+
+            ASSERT_EQ(webexport::writeShippedProgram(scratch.program(), out, scratch.out(), compiled, scratch.out()), "");
+
+            const auto shipped = filesUnder(scratch.out() / "program");
+
+            EXPECT_EQ(shipped, (std::vector<std::string>{"hooks/a.pgc", "img.png", "lib.pgc", "main.pg.handlers/1_5.pgc", "main.pgc"}));
+
+            // lib.pgc is the export's, not the folder's
+            EXPECT_NE(readText(scratch.out() / "program" / "lib.pgc"), "an old one");
+        }
+
+        TEST(LinkCommand, LinkCommandPacksTheShippedFolder)
+        {
+            const auto toolchain = toolchainFor("/x/em", true);
+            const auto command = webexport::linkCommand(toolchain, {"/t/program.o", "/t/natives.o"}, "/t/program", "/t/columba.js");
+
+            EXPECT_EQ(command.front(), "/emsdk/em++");
+            EXPECT_EQ(preloads(command), (std::vector<std::string>{"/repo/shader@/engine/shader", "/repo/res/None.png@/engine/res/None.png", "/t/program@/program"}));
+            EXPECT_EQ(std::count(command.begin(), command.end(), "--exclude-file"), 0);
+
+            for (const char* expected : {"/t/program.o", "/t/natives.o", "/x/em/libColumbaWebRunner.a", "/x/em/libColumbaEngine.a", "-sFORCE_FILESYSTEM=1"})
+                EXPECT_NE(std::find(command.begin(), command.end(), expected), command.end()) << expected;
+
+            ASSERT_GE(command.size(), 2u);
+            EXPECT_EQ(command[command.size() - 2], "-o");
+            EXPECT_EQ(command.back(), "/t/columba.js");
+        }
+
+        TEST(LinkCommand, LinkCommandEscapesAt)
+        {
+            const auto command = webexport::linkCommand(toolchainFor("/x/em", true), {"/t/program.o"}, "/tmp/a@b c/program", "/t/columba.js");
+
+            EXPECT_EQ(preloads(command).back(), "/tmp/a@@b c/program@/program");
+        }
+
+        TEST(PageSource, PageSourceFillsThePlaceholders)
+        {
+            const std::string page = "<title>@TITLE@</title><script src=\"columba.js?v=@STAMP@\"></script><script>var needsThreads = @NEEDS_THREADS@;</script>";
+
+            const auto threaded = webexport::pageSource(page, "Boids", "0123456789ab", true);
+            const auto plain = webexport::pageSource(page, "Boids", "0123456789ab", false);
+
+            EXPECT_EQ(threaded, "<title>Boids</title><script src=\"columba.js?v=0123456789ab\"></script><script>var needsThreads = true;</script>");
+            EXPECT_NE(plain.find("needsThreads = false;"), std::string::npos);
+            EXPECT_EQ(plain.find('@'), std::string::npos);
+
+            // A title is text in the page, not markup
+            EXPECT_NE(webexport::pageSource(page, "<b>&", "s", true).find("&lt;b&gt;&amp;"), std::string::npos);
+        }
+
+        TEST(PageStamp, PageStampChangesWithAFile)
+        {
+            Scratch scratch;
+            const auto js = scratch.out() / "columba.js", wasm = scratch.out() / "columba.wasm", data = scratch.out() / "columba.data";
+
+            std::ofstream(js) << "js";
+            std::ofstream(wasm) << "wasm";
+            std::ofstream(data) << "data";
+
+            const auto first = webexport::pageStamp(js, wasm, data);
+
+            EXPECT_EQ(first.size(), 12u);
+            EXPECT_EQ(webexport::pageStamp(js, wasm, data), first);
+
+            std::ofstream(data) << "other data";
+            EXPECT_NE(webexport::pageStamp(js, wasm, data), first);
+        }
+
+        TEST(Run, RunRefusesAThreadsMismatch)
+        {
+            MockLogger logger;
+            Scratch scratch;
+
+            scratch.write("main.pg", "var x = 1\n");
+
+            // The tree meant for threads, configured without them
+            const auto tree = scratch.dir / "em";
+            writeRecord(tree, false);
+
+            RunnerOptions options;
+            options.script = (scratch.program() / "main.pg").string();
+            options.exportWeb = (scratch.dir / "page").string();
+
+            testing::internal::CaptureStdout();
+            const int code = webexport::run(options, tree.string(), (scratch.dir / "em-nothreads").string());
+            const auto text = testing::internal::GetCapturedStdout();
+
+            EXPECT_EQ(code, 1);
+            EXPECT_NE(text.find(tree.string()), std::string::npos) << text;
+            EXPECT_NE(text.find("-DWEB_THREADS=ON"), std::string::npos) << text;
+            EXPECT_FALSE(fs::exists(scratch.dir / "page"));
+        }
+
+        TEST(Run, RunRefusesAForeignOutFolder)
+        {
+            MockLogger logger;
+            Scratch scratch;
+
+            scratch.write("main.pg", "var x = 1\n");
+
+            const auto page = scratch.dir / "page";
+            fs::create_directories(page);
+            std::ofstream(page / "x.txt") << "someone's";
+
+            RunnerOptions options;
+            options.script = (scratch.program() / "main.pg").string();
+            options.exportWeb = page.string();
+
+            testing::internal::CaptureStdout();
+            const int code = webexport::run(options, (scratch.dir / "em").string(), (scratch.dir / "em-nothreads").string());
+            const auto text = testing::internal::GetCapturedStdout();
+
+            EXPECT_EQ(code, 1);
+            EXPECT_NE(text.find("--export-web " + page.string() + " has other files in it"), std::string::npos) << text;
+            EXPECT_EQ(filesUnder(page), (std::vector<std::string>{"x.txt"}));
+        }
     }
 }

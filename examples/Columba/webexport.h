@@ -8,6 +8,10 @@
 #include "Compiler/vm.h"
 #include "ECS/entitysystem.h"
 
+#include "runneroptions.h"
+#include "webprogram.h"
+#include "webtoolchain.h"
+
 namespace pg
 {
     /**
@@ -48,5 +52,35 @@ namespace pg
         // natives.sz (every typed native) into dir, nothing into the stage
         CompiledProgram compileScripts(const std::filesystem::path& stage, const std::vector<std::filesystem::path>& scripts,
                                        VmOptimizationLevel level, const std::filesystem::path& dir);
+
+        // <dir>/program, what the page packs at /program: the folder's files but its .pg, .pgc, save/, `out` and `temp`,
+        // then the compiled files and handler programs at their paths. "" or what failed
+        std::string writeShippedProgram(const std::filesystem::path& folder, const std::filesystem::path& out,
+                                        const std::filesystem::path& temp, const CompiledProgram& compiled,
+                                        const std::filesystem::path& dir);
+
+        // program.cpp: #include "webprogram.h" and the definition of pg::columbaWebProgram
+        std::string programSource(const WebProgram& program);
+
+        // em++ compiling source into object, the headers it read written to depfile (-MMD)
+        std::vector<std::string> compileCommand(const WebToolchain& toolchain, const std::filesystem::path& source,
+                                                const std::filesystem::path& object, const std::filesystem::path& depfile);
+
+        // em++ linking the objects with the tree's libraries into output (<temp>/columba.js, .wasm and .data beside it):
+        // the engine's files packed at /engine, `shipped` at /program
+        std::vector<std::string> linkCommand(const WebToolchain& toolchain, const std::vector<std::filesystem::path>& objects,
+                                             const std::filesystem::path& shipped, const std::filesystem::path& output);
+
+        // 12 hex digits of aot::hashOf over the three files' bytes, in order: a new .wasm never meets an old .js
+        std::string pageStamp(const std::filesystem::path& js, const std::filesystem::path& wasm, const std::filesystem::path& data);
+
+        // The page template with @TITLE@ (as text), @STAMP@ and @NEEDS_THREADS@ (true/false) filled
+        std::string pageSource(const std::string& pageTemplate, const std::string& title, const std::string& stamp, bool threads);
+
+        // The whole export with the trees this columba was configured with: 0 written, 1 not (what failed printed)
+        int run(const RunnerOptions& options);
+
+        // The same with the two web trees given
+        int run(const RunnerOptions& options, const std::string& threadsTree, const std::string& noThreadsTree);
     }
 }
