@@ -3,6 +3,8 @@
 #include "application.h"
 
 #include <chrono>
+#include <filesystem>
+#include <system_error>
 
 #include "logger.h"
 #include "window.h"
@@ -73,6 +75,10 @@ namespace pg
             config.height = options.height;
             config.engineRoot = engineRoot;
 
+            // An exported page: its saves in a folder of their own, apart from any other program of the site
+            if (not options.saveName.empty())
+                config.saveSystemFile = options.saveName + "/system.sz";
+
             return config;
         }
     }
@@ -89,6 +95,18 @@ namespace pg
             registerEnginePrefabFactories(ecs.createSystem<PrefabFactoryRegistry>());
 
             ecs.enableCollision();
+
+            // An exported page's folder in the save mount, made once the engine mounted it (a folder made before
+            // would stand where the mount goes): no save is written before this runs
+            if (not this->options.saveName.empty())
+            {
+                const std::string folder = "/" + EngineConfig{}.saveFolder + "/" + this->options.saveName;
+
+                std::error_code ignored;
+                std::filesystem::create_directories(folder, ignored);
+
+                ecs.getComponentRegistry()->setSystemSaveFile(folder + "/systems.sz");
+            }
 
 #ifndef __EMSCRIPTEN__
             if (this->options.watch)

@@ -1764,6 +1764,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         target_sources(Columba PRIVATE
             examples/Columba/application.cpp
             examples/Columba/runneroptions.cpp
+            examples/Columba/webprogram.cpp
             src/Engine/Helpers/osmodule.cpp
             src/Engine/Helpers/process.cpp
         )
@@ -1957,11 +1958,13 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
             test/scriptmodules.cc
             test/scriptattach.cc
             test/runneroptions.cc
+            test/webprogram.cc
             test/standardsystem.cc
             test/functionhook.cc
             test/programapi.cc
             test/rendermodule.cc
             examples/Columba/runneroptions.cpp
+            examples/Columba/webprogram.cpp
             test/ecssystem.cc
             test/filemanager.cc
             test/framelimiter.cc
