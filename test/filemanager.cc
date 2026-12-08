@@ -371,6 +371,47 @@ namespace pg
             EXPECT_EQ(vm->interpretFromFile("bundle_m/main.pg"), InterpretResult::OK);
             EXPECT_EQ(printed, (std::vector<long long>{2}));
         }
+
+        TEST(BundledReads, APrecompiledModuleFromTheBundle)
+        {
+            MockLogger logger;
+
+            namespace fs = std::filesystem;
+
+            // lib.pg compiled on disk, only its .pgc then goes to the bundle
+            const fs::path work = fs::temp_directory_path() / "pg_bundledreads_lib";
+            fs::remove_all(work);
+            fs::create_directories(work);
+            std::ofstream(work / "lib.pg") << "fun two() { return 2 }\n";
+
+            {
+                auto compiler = std::make_unique<VM>();
+                ASSERT_EQ(compiler->interpretFromFile((work / "lib.pg").string(), true, (work / "lib.pgc").string()), InterpretResult::OK);
+            }
+
+            std::ifstream in(work / "lib.pgc", std::ios::binary);
+            ASSERT_TRUE(in);
+            const std::string pgc((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            ASSERT_FALSE(pgc.empty());
+            fs::remove_all(work);
+
+            BundleOnly b({{"bundle_p/lib.pgc", pgc},
+                          {"bundle_p/main.pg", "import \"lib\"\nprint(two())\n"}});
+
+            std::vector<long long> printed;
+            auto vm = std::make_unique<VM>();
+            vm->defineGlobal("print", vm->createNativeFunction([&printed](VM*, int argCount, Value* args) -> Value {
+                if (argCount == 1 and IS_INT(args[0]))
+                    printed.push_back(AS_INT(args[0]));
+                return makeNoneValue();
+            }));
+
+            EXPECT_EQ(vm->interpretFromFile("bundle_p/main.pg"), InterpretResult::OK);
+            EXPECT_EQ(printed, (std::vector<long long>{2}));
+
+            std::error_code ec;
+            fs::remove_all("bundle_p", ec);
+        }
     } // namespace test
 
 } // namespace pg

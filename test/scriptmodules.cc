@@ -18,6 +18,8 @@
 #include "logger.h"
 
 #include "mocklogger.h"
+#include "bundlefixture.h"
+#include "Helpers/osmodule.h"
 
 namespace pg
 {
@@ -170,6 +172,38 @@ namespace pg
             auto result = fixture.vm->interpretFromText("import \"renderer\"\nloadShader(\"s\", \"a.vs\", \"a.fs\")\n");
 
             EXPECT_EQ(result, InterpretResult::RUNTIME_ERROR);
+        }
+
+        TEST(BundledReads, ListDirSeesTheBundle)
+        {
+            MockLogger logger;
+
+            BundleOnly b({{"bundle_d/a.txt", "a"}, {"bundle_d/s/b.txt", "b"}});
+
+            EntitySystem ecs;
+            VM vm;
+            ecs.setupVm(vm);
+            vm.addNativeModule("os", OsModule{});
+
+            ASSERT_EQ(vm.interpretFromText("import \"os\" as os\nfor (var n : os.listDir(\"bundle_d\"))\n{\n    __dprint(n)\n}\n"), InterpretResult::OK);
+            EXPECT_EQ(vm.testOutput, "a.txt\ns\n");
+
+            EXPECT_EQ(vm.interpretFromText("import \"os\" as os\nos.listDir(\"bundle_d/a.txt\")\n"), InterpretResult::RUNTIME_ERROR);
+            EXPECT_EQ(vm.interpretFromText("import \"os\" as os\nos.listDir(\"bundle_d/missing\")\n"), InterpretResult::RUNTIME_ERROR);
+        }
+
+        TEST(BundledReads, FileNativesReadTheBundle)
+        {
+            MockLogger logger;
+
+            BundleOnly b({{"bundle_r/t.txt", "hi"}});
+
+            EntitySystem ecs;
+            VM vm;
+            ecs.setupVm(vm);
+
+            ASSERT_EQ(vm.interpretFromText("import \"file\"\n__dprint(readFileExact(\"bundle_r/t.txt\"))\n__dprint(fileExists(\"bundle_r/t.txt\"))\n__dprint(fileExists(\"bundle_r/none.txt\"))\n"), InterpretResult::OK);
+            EXPECT_EQ(vm.testOutput, "hi\ntrue\nfalse\n");
         }
     }
 }

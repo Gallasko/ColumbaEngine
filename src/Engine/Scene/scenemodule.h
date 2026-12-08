@@ -5,6 +5,7 @@
 #include <string>
 
 #include "Compiler/native_module.h"
+#include "Files/filemanager.h"
 #include "Compiler/vm.h"
 #include "ECS/entitysystem.h"
 #include "Scene/scenemanager.h"
@@ -35,9 +36,7 @@ namespace pg
 
                 const std::string path = "scenes/" + vm->asString(args[0]) + ".sz";
 
-                std::error_code error;
-
-                if (not std::filesystem::is_regular_file(path, error))
+                if (not UniversalFileAccessor::exists(path) or UniversalFileAccessor::isFolder(path))
                     throw std::runtime_error("scene.load: no file " + path);
 
                 ecs->sendEvent(LoadScene{path});

@@ -4,6 +4,7 @@
 #include "Compiler/native_module.h"
 
 #include "filemanager.h"
+#include "filebackend.h"
 #include <fstream>
 #include <iterator>
 
@@ -70,14 +71,10 @@ namespace pg
             auto filename = vm->asString(args[0]);
             auto content = vm->asString(args[1]);
 
-            std::ofstream file(filename);
-            if (!file)
+            if (not UniversalFileAccessor::writeToFile(TextFile{filename, {}}, content, true))
             {
                 throw std::runtime_error("Failed to write file: " + filename);
             }
-
-            file << content;
-            file.close();
 
             return makeBoolValue(true);
         }
@@ -91,14 +88,13 @@ namespace pg
             }
 
             auto filename = vm->asString(args[0]);
-            std::ifstream file(filename, std::ios::binary);
-            if (!file)
+            const auto content = UniversalFileAccessor::readBytes(filename);
+            if (not content)
             {
                 throw std::runtime_error("Failed to read file: " + filename);
             }
 
-            std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-            return vm->createString(content);
+            return vm->createString(*content);
         }
 
         // The text added at the end of the file, the file made when missing
@@ -117,14 +113,10 @@ namespace pg
             auto filename = vm->asString(args[0]);
             auto content = vm->asString(args[1]);
 
-            std::ofstream file(filename, std::ios::app);
-            if (!file)
+            if (not fileBackend().write(filename, content, WriteMode::Append))
             {
                 throw std::runtime_error("Failed to append to file: " + filename);
             }
-
-            file << content;
-            file.close();
 
             return makeBoolValue(true);
         }
@@ -143,11 +135,7 @@ namespace pg
 
             auto filename = vm->asString(args[0]);
 
-            std::ifstream file(filename);
-            bool exists = file.good();
-            file.close();
-
-            return makeBoolValue(exists);
+            return makeBoolValue(UniversalFileAccessor::exists(filename));
         }
     };
 }

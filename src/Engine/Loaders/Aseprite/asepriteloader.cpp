@@ -5,6 +5,7 @@
 
 #include "asepriteloader.h"
 #include "Helpers/json.hpp"
+#include "Files/filemanager.h"
 
 #include <fstream>
 #include <filesystem>
@@ -20,9 +21,9 @@ namespace pg
     {
         AsepriteFile result;
 
-        std::ifstream in(path);
+        const auto bytes = UniversalFileAccessor::readBytes(path);
 
-        if (not in.is_open())
+        if (not bytes)
         {
             LOG_ERROR("AsepriteLoader", "Failed to open: " << path);
             return result;
@@ -32,7 +33,7 @@ namespace pg
         fs::path jsonDir = jsonPath.parent_path();               // directory of JSON
 
         json j;
-        in >> j;
+        j = json::parse(*bytes);
 
         // Parse metadata
         const auto& meta = j["meta"];

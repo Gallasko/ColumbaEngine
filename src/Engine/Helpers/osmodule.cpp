@@ -1,6 +1,8 @@
 #include "osmodule.h"
 #include "process.h"
 
+#include "Files/filemanager.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -201,16 +203,13 @@ namespace pg
     {
         const std::string path = stringArgument(vm, argCount, args, "listDir");
 
-        std::error_code error;
-        if (not std::filesystem::is_directory(path, error))
+        if (not UniversalFileAccessor::isFolder(path))
             throw std::runtime_error("os.listDir: '" + path + "' is not a folder");
 
+        // The layer gives each entry as folder + "/" + name
         std::vector<std::string> names;
-        for (const auto& entry : std::filesystem::directory_iterator(path, error))
-            names.push_back(entry.path().filename().string());
-
-        if (error)
-            throw std::runtime_error("os.listDir: cannot read '" + path + "': " + error.message());
+        for (const auto& entry : UniversalFileAccessor::listFolder(path))
+            names.push_back(entry.substr(entry.find_last_of('/') + 1));
 
         std::sort(names.begin(), names.end());
 

@@ -285,9 +285,11 @@ namespace pg
 
     ObjFunction* ChunkSerializer::deserializeFunctionFromFile(const std::string& filename, VM* vm)
     {
-        std::ifstream file(filename, std::ios::binary);
-        if (!file.is_open())
+        const auto bytes = UniversalFileAccessor::readBytes(filename);
+        if (not bytes)
             return nullptr;
+
+        std::istringstream file(*bytes, std::ios::binary);
 
         // Read and verify magic
         uint32_t magic = readUint32(file);

@@ -8,6 +8,7 @@
 #include "Compiler/vm.h"
 #include "ECS/functionhook.h"
 #include "Interpreter/lexer.h"
+#include "Files/filemanager.h"
 
 #include <fstream>
 
@@ -128,15 +129,15 @@ namespace pg
                 return it->second.handle;
         }
 
-        std::ifstream file(ref.file, std::ios::binary);
+        const auto sourceBytes = UniversalFileAccessor::readBytes(ref.file);
 
-        if (not file)
+        if (not sourceBytes)
         {
             error = "cannot read " + ref.file + " to make its handler function's hook";
             return nullptr;
         }
 
-        const std::string source((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        const std::string& source = *sourceBytes;
 
         // Compiled as the declaring file (its imports resolve from its folder), reduced to the hook program
         auto compiler = std::make_unique<VM>();
@@ -214,22 +215,12 @@ namespace pg
 
     std::vector<char> ScriptRegistry::readAllBytes(const std::string& path)
     {
-        std::ifstream file(path, std::ios::binary);
+        const auto bytes = UniversalFileAccessor::readBytes(path);
 
-        if (not file)
+        if (not bytes)
             return {};
 
-        file.seekg(0, std::ios::end);
-        size_t fileSize = file.tellg();
-        file.seekg(0, std::ios::beg);
-
-        std::vector<char> bytes(fileSize);
-        file.read(bytes.data(), fileSize);
-
-        if (not file)
-            return {};
-
-        return bytes;
+        return std::vector<char>(bytes->begin(), bytes->end());
     }
 
     bool ScriptRegistry::reloadEntryLocked(const std::string& sourcePath, Entry& entry)

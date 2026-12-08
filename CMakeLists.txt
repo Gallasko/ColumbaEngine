@@ -1895,6 +1895,8 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         add_executable(t1 test/maintest.cc)
 
         target_sources(t1 PRIVATE
+            src/Engine/Helpers/osmodule.cpp
+            src/Engine/Helpers/process.cpp
             test/achievement.cc
             test/collision2d.cc
             test/componentproxy.cc

@@ -3,8 +3,11 @@
 #include "chunk.h"
 #include "value_nanbox.h"
 #include <fstream>
+#include <sstream>
 #include <vector>
 #include <cstring>
+
+#include "Files/filemanager.h"
 
 namespace pg
 {
@@ -30,9 +33,11 @@ namespace pg
         // Deserialize a chunk from a binary file
         static bool deserializeFromFile(Chunk& chunk, const std::string& filename, VM* vm)
         {
-            std::ifstream file(filename, std::ios::binary);
-            if (!file.is_open())
+            const auto bytes = UniversalFileAccessor::readBytes(filename);
+            if (not bytes)
                 return false;
+
+            std::istringstream file(*bytes, std::ios::binary);
 
             return deserialize(chunk, file, vm);
         }

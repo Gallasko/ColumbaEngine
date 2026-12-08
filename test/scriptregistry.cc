@@ -7,6 +7,8 @@
 #include "ECS/scriptwatchersystem.h"
 
 #include "Systems/coresystems.h"
+#include "Compiler/vm.h"
+#include "bundlefixture.h"
 
 #include <filesystem>
 #include <fstream>
@@ -317,6 +319,47 @@ namespace pg
             auto newCode = handle->bytecode();
             ASSERT_NE(newCode, nullptr);
             EXPECT_NE(*newCode, *oldCode);
+        }
+
+        TEST(BundledReads, ARegisteredScriptFromTheBundle)
+        {
+            // h.pg compiled on disk, only its .pgc then goes to the bundle: a game ships its scripts compiled
+            std::string pgc;
+            {
+                const fs::path work = fs::temp_directory_path() / "pg_bundledreads_script";
+                fs::remove_all(work);
+                fs::create_directories(work);
+                writeFile(work / "h.pg", "var answer = 40 + 2\n");
+
+                EntitySystem compileEcs;
+                ASSERT_NE(compileEcs.scripts().load((work / "h.pg").string()), nullptr);
+
+                std::ifstream in(work / "h.pgc", std::ios::binary);
+                ASSERT_TRUE(in);
+                pgc.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                fs::remove_all(work);
+            }
+            ASSERT_FALSE(pgc.empty());
+
+            BundleOnly b({{"bundle_s/h.pgc", pgc}});
+
+            EntitySystem ecs;
+
+            auto handle = ecs.scripts().load("bundle_s/h.pgc");
+
+            ASSERT_NE(handle, nullptr);
+            ASSERT_NE(handle->bytecode(), nullptr);
+            EXPECT_FALSE(handle->bytecode()->empty());
+
+            auto vm = std::make_unique<VM>();
+            ecs.setupVm(*vm);
+
+            auto function = vm->prepareCachedFunction(*handle->bytecode(), "bundled");
+            ASSERT_NE(function, nullptr);
+            ASSERT_EQ(vm->runPreparedFunction(function, 0, "bundled"), InterpretResult::OK);
+
+            ASSERT_TRUE(IS_INT(vm->findGlobal("answer")));
+            EXPECT_EQ(AS_INT(vm->findGlobal("answer")), 42);
         }
     }
 }
