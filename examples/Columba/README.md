@@ -268,6 +268,8 @@ Run it with `columba examples/Columba/samples/hooks/main.pg`.
 
 It starts with 2,000 boids. On the machine it was written on a step of the flock takes about 11 to 14 ms at that count. `examples/BoidsCpp` is the same sample in C++, built as `boids-cpp` next to `columba`, for comparison: its step takes about 1.5 ms at that count.
 
+`samples/boids-native/` is the same flock with its neighbour loop as a `native fun`, `flockStep` in its `flock.pg`. `step()` reads the boids into typed lists, `flockStep` moves them, and `step()` writes them back. On the desktop it runs as bytecode. Exported with `--export-web`, `flockStep` runs as wasm. In headless Chrome (threads, software GL), the pass that steps the flock took about half the time of `samples/boids`' at 500 and at 2,000 boids (66 ms down to 33 ms at 2,000). The reading and writing back of the components stay interpreted.
+
 `samples/tiles/` is a grid editor:
 - hold the left button over the grid to paint;
 - the palette's buttons pick the tile;
