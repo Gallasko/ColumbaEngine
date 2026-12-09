@@ -1,0 +1,55 @@
+// t_story.pg - the "story" test group (run.pg imports it): story.md, where the tool puts the bits
+// and questions it found and the author writes their story, and `article story`.
+
+import "string"
+import "algorithm"
+import "file"
+import "os" as os
+
+if (wants("story"))
+{
+    // story.md written and read back
+    var bit = {when: "2026-11-18", kind: "dead end", what: "One string for the whole document.", quote: "it moved every byte", source: "Devlog/Days/2026-11-18.md"}
+    var text = storyText("T", "My story.\n\nTwo paragraphs.", [{question: "Why?", answer: "Because."}, {question: "When?", answer: ""}], [bit])
+    var parsed = parseStory(text)
+    checkEq("round trip: the story", parsed.story, "My story.\n\nTwo paragraphs.")
+    checkEq("round trip: two questions", len(parsed.questions), 2)
+    var q1 = parsed.questions[0]
+    var q2 = parsed.questions[1]
+    checkEq("round trip: first question", q1.question, "Why?")
+    checkEq("round trip: first answer", q1.answer, "Because.")
+    checkEq("round trip: empty answer", q2.answer, "")
+    check("round trip: the bit's source", contains(parsed.bitsText, "Devlog/Days/2026-11-18.md"))
+    check("the bit's line", contains(text, "- **2026-11-18 · dead end** One string for the whole document. *\"it moved every byte\"* (Devlog/Days/2026-11-18.md)"))
+    var noQuote = storyText("T", "", [], [{when: "2026-11-19", kind: "measure", what: "13x.", quote: "", source: "a.md"}])
+    check("a bit without a quote", contains(noQuote, "- **2026-11-19 · measure** 13x. (a.md)"))
+
+    var twoLines = storyText("T", "", [{question: "How?", answer: "First line.\nSecond line."}], [])
+    var twoParsed = parseStory(twoLines)
+    var tq = twoParsed.questions[0]
+    checkEq("a multi-line answer", tq.answer, "First line.\nSecond line.")
+
+    var bare = parseStory("# Story: T\n\n## The story\nabc\n")
+    checkEq("no questions heading: the story", bare.story, "abc")
+    checkEq("no questions heading: no questions", len(bare.questions), 0)
+    checkEq("no questions heading: no bits", bare.bitsText, "")
+    var noBits = parseStory("# Story: T\n\n## The story\n\nabc\n\n## Questions\n\n1. Why?\n\n   Answer: x\n")
+    checkEq("bits deleted by hand", noBits.bitsText, "")
+    var nb = noBits.questions[0]
+    checkEq("bits deleted by hand: the answer", nb.answer, "x")
+    checkEq("nothing at all", len(parseStory("").questions), 0)
+
+    var merged = mergeQuestions([{question: "Why?", answer: "A"}, {question: "Old?", answer: "B"}, {question: "Empty?", answer: ""}], [{question: "New?", answer: ""}, {question: "Why?", answer: ""}])
+    checkEq("merge: three", len(merged), 3)
+    var m0 = merged[0]
+    var m1 = merged[1]
+    var m2 = merged[2]
+    checkEq("merge: the new one first", m0.question, "New?")
+    checkEq("merge: the new one unanswered", m0.answer, "")
+    checkEq("merge: an answer kept", m1.answer, "A")
+    checkEq("merge: an old answered one kept", m2.question, "Old?")
+
+    var answered = answeredText(merged)
+    check("answered text", contains(answered, "Q: Why?\nA: A") and not contains(answered, "New?"))
+    checkEq("answered text of nothing", answeredText([]), "(none)")
+}

@@ -1,0 +1,202 @@
+// story.pg - story.md, where `article story` puts the bits and questions it found and the author
+// writes their story. The author's parts are "## The story" and each question's answer; the bits
+// are the tool's, replaced by `article story --again`.
+//
+//     # Story: <idea title>
+//     <!-- how the file is used -->
+//     ## The story
+//     <the author's story>
+//     ## Questions
+//     1. <question>
+//        Answer: <the author's answer, on this line or the lines under it>
+//     ## Bits
+//     - **<when> · <kind>** <what> *"<quote>"* (<source>)
+
+import "string"
+import "algorithm"
+
+var STORY_NOTE = "<!-- Written by `article story`. Write your story under \"The story\" and answer the questions: the plan and\nthe drafts read both, and the bits as sourced facts. `article story <id> --again` finds the bits again\nand keeps your story and your answers as they are; the bits are replaced. -->"
+
+fun storyFile(config, slug)
+{
+    return articleDir(config, slug) + "/story.md"
+}
+
+fun bitLine(bit)
+{
+    var line = "- **" + oneLine(bit.when) + " · " + oneLine(bit.kind) + "** " + oneLine(bit.what)
+    if (typeOf(bit.quote) == "string" and trim(bit.quote) != "")
+    {
+        line = line + " *\"" + oneLine(bit.quote) + "\"*"
+    }
+    return line + " (" + oneLine(bit.source) + ")"
+}
+
+// The file's text. questions: [{question, answer}]; bits: [{when, kind, what, quote, source}]
+fun storyText(title, story, questions, bits)
+{
+    var lines = ["# Story: " + oneLine(title), "", STORY_NOTE, "", "## The story", ""]
+    if (trim(story) != "")
+    {
+        push(lines, trim(story))
+        push(lines, "")
+    }
+    push(lines, "## Questions")
+    push(lines, "")
+    var n = 1
+    for (var q : questions)
+    {
+        push(lines, toString(n) + ". " + oneLine(q.question))
+        push(lines, "")
+        var answerLines = splitLines(trim(q.answer))
+        var first = true
+        for (var a : answerLines)
+        {
+            if (first)
+            {
+                push(lines, "   Answer: " + a)
+                first = false
+            }
+            else
+            {
+                push(lines, "   " + a)
+            }
+        }
+        if (first)
+        {
+            push(lines, "   Answer:")
+        }
+        push(lines, "")
+        n++
+    }
+    push(lines, "## Bits")
+    push(lines, "")
+    for (var bit : bits)
+    {
+        push(lines, bitLine(bit))
+    }
+    return join(lines, "\n") + "\n"
+}
+
+// A numbered question line ("12. Why?"): its question, or none
+fun questionOf(line)
+{
+    var dot = indexOf(line, ". ")
+    if (dot > 0 and allDigits(substring(line, 0, dot)))
+    {
+        return trim(substring(line, dot + 2, strlen(line)))
+    }
+    return none
+}
+
+// {story, questions, bitsText}: never fails, a missing part is "" or []
+fun parseStory(text)
+{
+    var section = ""
+    var storyLines = []
+    var bitsLines = []
+    var questions = []
+    var current = none
+    var answering = false
+    for (var raw : splitLines(text))
+    {
+        var line = replace(raw, "\r", "")
+        if (startsWith(line, "## "))
+        {
+            var head = trim(substring(line, 3, strlen(line)))
+            section = toLowerCase(head)
+            current = none
+            answering = false
+        }
+        else if (section == "the story")
+        {
+            push(storyLines, line)
+        }
+        else if (section == "bits")
+        {
+            push(bitsLines, line)
+        }
+        else if (section == "questions")
+        {
+            var asked = questionOf(line)
+            if (typeOf(asked) == "string")
+            {
+                current = {question: asked, answer: ""}
+                push(questions, current)
+                answering = false
+            }
+            else if (typeOf(current) == "table")
+            {
+                var t = trim(line)
+                if (not answering and startsWith(t, "Answer:"))
+                {
+                    current.answer = trim(substring(t, 7, strlen(t)))
+                    answering = true
+                }
+                else if (answering)
+                {
+                    if (current.answer == "")
+                    {
+                        current.answer = t
+                    }
+                    else
+                    {
+                        current.answer = current.answer + "\n" + t
+                    }
+                }
+            }
+        }
+    }
+    for (var q : questions)
+    {
+        q.answer = trim(q.answer)
+    }
+    return {story: trim(join(storyLines, "\n")), questions: questions, bitsText: trim(join(bitsLines, "\n"))}
+}
+
+// The fresh questions in their order, each with the old answer of the same question; then the old
+// questions answered that did not come back
+fun mergeQuestions(old, fresh)
+{
+    var out = []
+    var used = []
+    for (var f : fresh)
+    {
+        var answer = ""
+        for (var o : old)
+        {
+            if (trim(o.question) == trim(f.question))
+            {
+                answer = o.answer
+                push(used, trim(o.question))
+            }
+        }
+        push(out, {question: f.question, answer: answer})
+    }
+    for (var o : old)
+    {
+        if (trim(o.answer) != "" and not has(used, trim(o.question)))
+        {
+            push(out, {question: o.question, answer: o.answer})
+        }
+    }
+    return out
+}
+
+// The answered questions as "Q: ...\nA: ..." pairs, "(none)" when none is answered
+fun answeredText(questions)
+{
+    var pairs = []
+    for (var q : questions)
+    {
+        if (trim(q.answer) != "")
+        {
+            push(pairs, "Q: " + trim(q.question) + "\nA: " + trim(q.answer))
+        }
+    }
+    if (len(pairs) == 0)
+    {
+        return "(none)"
+    }
+    return join(pairs, "\n\n")
+}
