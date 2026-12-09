@@ -1,0 +1,8 @@
+{
+ "bits": [
+  {"when": "2026-11-16", "kind": "decision", "what": "Integer keys stored apart from string keys.", "quote": "t[5] is not t[\"5\"]", "source": "a.txt"},
+  {"when": "2026-11-17", "kind": "words", "what": "The author on the first version.", "quote": "it was slow", "source": "transcript zz 2026-11-16T11:00:00Z"},
+  {"when": "2026-11-18", "kind": "measure", "what": "1594 ms to 117 ms.", "quote": "", "source": "nothere.md"}
+ ],
+ "questions": ["What made you split the keys?", "Why measure on map_numeric?"]
+}

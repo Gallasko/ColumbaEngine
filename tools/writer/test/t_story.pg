@@ -53,3 +53,84 @@ if (wants("story"))
     check("answered text", contains(answered, "Q: Why?\nA: A") and not contains(answered, "New?"))
     checkEq("answered text of nothing", answeredText([]), "(none)")
 }
+
+if (wants("story"))
+{
+    // article story <id>: the bits and questions in story.md, the idea keeps its slug
+    var site = ideasSite()
+    var scan = runTool(site, ["ideas"], "")
+    var dir = site + "/writer/articles/" + PLANNED_SLUG
+    var storyPath = dir + "/story.md"
+    var r = runTool(site, ["story", "1"], "")
+    checkEq("story on a new idea: exit 0", r.code, 0)
+    check("story on a new idea: story.md", fileExists(storyPath))
+    var ideas = readJson(site + "/writer/ideas.json")
+    var idea = findIdea(ideas, 1)
+    checkEq("story: the idea accepted", idea.status, "accepted")
+    checkEq("story: the idea's slug", idea.slug, PLANNED_SLUG)
+    checkEq("story: the idea has a story", idea.story, true)
+    check("story: no record yet", not fileExists(dir + "/record.json"))
+
+    var written = readFile(storyPath)
+    check("bits checked: a.txt kept", contains(written, "(a.txt)"))
+    check("bits checked: no file, dropped", not contains(written, "nothere.md"))
+    check("bits checked: no digest, dropped", not contains(written, "transcript zz"))
+    check("bits checked: said", contains(r.out, "dropped 2 bits"))
+    var firstParse = parseStory(written)
+    checkEq("story: two questions", len(firstParse.questions), 2)
+    checkEq("story: an empty story", firstParse.story, "")
+
+    var twice = runTool(site, ["story", "1"], "")
+    checkEq("story twice: exit 0", twice.code, 0)
+    check("story twice says it exists", contains(twice.out, "exists"))
+    checkEq("story twice: file unchanged", readFile(storyPath), written)
+
+    // --again: the author's story and answers kept, the bits found again
+    var mine = replace(written, "## The story\n", "## The story\n\nI first tried one string.\n")
+    mine = replace(mine, "   Answer:\n", "   Answer: Because.\n")
+    writeText(storyPath, mine)
+    checkEq("story --again: exit 0", runTool(site, ["story", "1", "--again"], "").code, 0)
+    var againParse = parseStory(readFile(storyPath))
+    checkEq("--again keeps the author's story", againParse.story, "I first tried one string.")
+    var aq = againParse.questions[0]
+    checkEq("--again keeps the answer", aq.answer, "Because.")
+
+    var events = readFile(dir + "/history.jsonl")
+    check("history has the step", contains(events, "\"kind\":\"story\""))
+    check("history saw the author's edit", contains(events, "I first tried one string."))
+    check("the history keeps story.md", fileExists(dir + "/.history/story.md"))
+    checkEq("story.md edited before a plan: exit 0", runTool(site, ["edited", PLANNED_SLUG, "story.md"], "").code, 0)
+
+    // The commits written in the notes reach the prompt
+    var notesSite = ideasSite()
+    var engine = notesSite + "/engine"
+    var revParse = os.call(["git", "-C", engine, "rev-parse", "HEAD~1"])
+    var hash = trim(revParse.out)
+    var log = notesSite + "/fake.log"
+    runTool(notesSite, ["idea", "Mine", "Built in " + hash], "")
+    checkEq("story from notes: exit 0", runTool(notesSite, ["story", "1"], "FAKE_CLAUDE_LOG=" + shq(log)).code, 0)
+    check("commits from the notes reach the prompt", contains(readFile(log), "Tables: int keys are ints"))
+    var refs = commitRefs("see d694ddac..8f76b25f and 3552e2d8, not deadbeefx")
+    checkEq("commitRefs: two", len(refs), 2)
+    checkEq("commitRefs: the range", refs[0], "d694ddac..8f76b25f")
+    checkEq("commitRefs: the hash", refs[1], "3552e2d8")
+
+    // A planned idea gets a story in its folder; a declined one does not
+    var plannedS = plannedSite()
+    checkEq("story on a planned idea: exit 0", runTool(plannedS, ["story", "1"], "").code, 0)
+    check("story on a planned idea: story.md", fileExists(plannedS + "/writer/articles/" + PLANNED_SLUG + "/story.md"))
+    var plannedIdeas = readJson(plannedS + "/writer/ideas.json")
+    checkEq("story on a planned idea: still planned", findIdea(plannedIdeas, 1).status, "planned")
+    runTool(plannedS, ["decline", "2"], "")
+    checkEq("story on a declined idea fails", runTool(plannedS, ["story", "2"], "").code, 1)
+
+    // A source folder missing: skipped
+    var noDevlog = ideasSite()
+    var ndConfig = readJson(noDevlog + "/writer/config.json")
+    ndConfig.devlog = noDevlog + "/nowhere"
+    writeJson(noDevlog + "/writer/config.json", ndConfig)
+    runTool(noDevlog, ["ideas"], "")
+    var nd = runTool(noDevlog, ["story", "1"], "")
+    checkEq("a missing devlog: exit 0", nd.code, 0)
+    check("a missing devlog is skipped", contains(nd.out, "skipped devlog"))
+}

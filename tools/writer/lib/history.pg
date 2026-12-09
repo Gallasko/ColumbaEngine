@@ -40,7 +40,7 @@ fun isTracked(slug, rel)
     {
         return has(WRITER_FILES, rel)
     }
-    if (rel == "plan.md" or rel == "plan-new.md" or rel == "rules.md")
+    if (rel == "plan.md" or rel == "plan-new.md" or rel == "rules.md" or rel == "story.md")
     {
         return true
     }
@@ -69,7 +69,7 @@ fun trackedFiles(config, slug)
     var names = WRITER_FILES
     if (slug != "-")
     {
-        names = ["plan.md", "plan-new.md", "rules.md"]
+        names = ["plan.md", "plan-new.md", "rules.md", "story.md"]
         // By number, so the order is the same everywhere (99 chapters at most: NN.md)
         for (var sub : ["chapters", "code"])
         {
@@ -392,7 +392,8 @@ fun commandEdited(config, slug, rel, outside)
     {
         fail(rel + " is not a tracked file")
     }
-    if (slug != "-")
+    // story.md is written before the plan: its folder may have no record yet
+    if (slug != "-" and rel != "story.md")
     {
         needRecord(config, slug)
     }
@@ -401,7 +402,7 @@ fun commandEdited(config, slug, rel, outside)
         fail("no file " + rel)
     }
     var event = noteFile(config, slug, rel, "author", outside)
-    if (slug != "-")
+    if (slug != "-" and rel != "story.md")
     {
         reattachFigures(config, slug)
     }

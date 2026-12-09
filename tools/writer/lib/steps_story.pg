@@ -1,0 +1,322 @@
+// steps_story.pg - article story <id>: the moments behind an idea (bits, each with its source) and
+// questions for the author, in the article's story.md; the author writes the story there.
+
+import "string"
+import "algorithm"
+import "file"
+import "os" as os
+
+var STORY_KINDS = ["decision", "dead end", "measure", "bug", "surprise", "words"]
+var HEX = "0123456789abcdef"
+var COMMIT_LOG_LINES = 800
+
+fun storySchema()
+{
+    var bit = {type: "object", properties: {when: {type: "string"}, kind: {type: "string", enum: STORY_KINDS}, what: {type: "string"}, quote: {type: "string"}, source: {type: "string"}}, required: ["when", "kind", "what", "quote", "source"]}
+    return {type: "object", properties: {bits: {type: "array", items: bit}, questions: {type: "array", items: {type: "string"}}}, required: ["bits", "questions"]}
+}
+
+fun isHexChar(c)
+{
+    return indexOf(HEX, c) >= 0
+}
+
+fun isWordChar(c)
+{
+    return indexOf("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_", c) >= 0
+}
+
+// A commit hash: 7 to 40 lowercase hex characters
+fun isHash(text)
+{
+    var n = strlen(text)
+    if (n < 7 or n > 40)
+    {
+        return false
+    }
+    var i = 0
+    while (i < n)
+    {
+        if (not isHexChar(charAt(text, i)))
+        {
+            return false
+        }
+        i++
+    }
+    return true
+}
+
+// The commit hashes and ranges (<hash>..<hash>) written in a text, in order, once each
+fun commitRefs(text)
+{
+    var out = []
+    var n = strlen(text)
+    var i = 0
+    while (i < n)
+    {
+        var c = charAt(text, i)
+        if (isWordChar(c) and (i == 0 or not isWordChar(charAt(text, i - 1))))
+        {
+            var j = i
+            while (j < n and isWordChar(charAt(text, j)))
+            {
+                j++
+            }
+            var word = substring(text, i, j)
+            if (isHash(word))
+            {
+                var ref = word
+                // A range: ..<hash> right after
+                if (j + 2 < n and substring(text, j, j + 2) == "..")
+                {
+                    var k = j + 2
+                    while (k < n and isWordChar(charAt(text, k)))
+                    {
+                        k++
+                    }
+                    var second = substring(text, j + 2, k)
+                    if (isHash(second))
+                    {
+                        ref = word + ".." + second
+                        j = k
+                    }
+                }
+                if (not has(out, ref))
+                {
+                    push(out, ref)
+                }
+            }
+            i = j
+        }
+        else
+        {
+            i++
+        }
+    }
+    return out
+}
+
+// git log --stat of each ref (a range as it is, a hash alone), cut to COMMIT_LOG_LINES lines; a
+// ref git does not know is left out
+fun commitLog(engine, refs)
+{
+    var lines = []
+    for (var ref : refs)
+    {
+        var args = ["git", "-C", engine, "log", "--stat", "--date=short", "--format=commit %h %ad %s"]
+        if (not contains(ref, ".."))
+        {
+            push(args, "-1")
+        }
+        push(args, ref)
+        var r = os.call(args)
+        if (r.code == 0)
+        {
+            for (var line : splitLines(r.out))
+            {
+                push(lines, line)
+            }
+        }
+    }
+    if (len(lines) == 0)
+    {
+        return "(none)"
+    }
+    return join(capped(lines, COMMIT_LOG_LINES, "lines"), "\n")
+}
+
+// A path in a source with what follows it taken off: " (...)", ":12", "#heading"
+fun sourcePath(text)
+{
+    var p = trim(text)
+    var paren = indexOf(p, " (")
+    if (paren > 0)
+    {
+        p = trim(substring(p, 0, paren))
+    }
+    var hash = indexOf(p, "#")
+    if (hash > 0)
+    {
+        p = substring(p, 0, hash)
+    }
+    var colon = indexOf(p, ":")
+    if (colon > 0)
+    {
+        p = substring(p, 0, colon)
+    }
+    return trim(p)
+}
+
+// A folder of the config, or none when it is not set or missing
+fun storyFolder(config, key)
+{
+    var dir = config[key]
+    if (typeOf(dir) == "string" and dir != "" and os.isDir(dir))
+    {
+        return dir
+    }
+    return none
+}
+
+// Whether the author can open a bit's source: a transcript with its digest, a commit git knows, or
+// a file found as it is or under the engine, the devlog, the notes or their folders
+fun sourceExists(config, source)
+{
+    var s = trim(source)
+    if (startsWith(s, "transcript "))
+    {
+        var rest = trim(substring(s, 11, strlen(s)))
+        var words = split(rest, " ")
+        var id = words[0]
+        var archive = archiveDir(config)
+        return typeOf(archive) == "string" and fileExists(archive + "/" + id + ".md")
+    }
+    for (var word : split(replace(replace(s, ",", " "), ")", " "), " "))
+    {
+        if (isHash(word))
+        {
+            var r = os.call(["git", "-C", config.engine, "cat-file", "-e", word + "^{commit}"])
+            if (r.code == 0)
+            {
+                return true
+            }
+        }
+    }
+    var tokens = split(s, " ")
+    var paths = [sourcePath(s), sourcePath(tokens[0])]
+    var roots = [config.engine]
+    for (var key : ["devlog", "notes"])
+    {
+        var dir = storyFolder(config, key)
+        if (typeOf(dir) == "string")
+        {
+            push(roots, dir)
+            push(roots, dirOf(dir))
+        }
+    }
+    for (var p : paths)
+    {
+        if (p != "")
+        {
+            if (startsWith(p, "/") and fileExists(p))
+            {
+                return true
+            }
+            for (var root : roots)
+            {
+                if (fileExists(root + "/" + p))
+                {
+                    return true
+                }
+            }
+        }
+    }
+    return false
+}
+
+// article story <id> [--again] ["direction"]
+fun commandStory(config, idText, again, direction)
+{
+    var ideas = loadIdeas(config)
+    var idea = ideaArg(ideas, idText)
+    if (idea.status != "new" and idea.status != "accepted" and idea.status != "planned")
+    {
+        fail("idea " + idText + " is " + idea.status + ": only a new, accepted or planned idea gets a story")
+    }
+    var slug = slugForIdea(config, idea)
+    var path = storyFile(config, slug)
+    if (fileExists(path) and not again)
+    {
+        print(path + " exists: write your story in it, or `article story " + idText + " --again` to find the bits again (your story and answers are kept)")
+        return
+    }
+
+    updateArchive(config)
+
+    var folders = {}
+    var dirs = [config.engine]
+    for (var key : ["notes", "devlog", "transcripts"])
+    {
+        var dir = storyFolder(config, key)
+        if (typeOf(dir) == "string")
+        {
+            folders[key] = dir
+            push(dirs, dir)
+        }
+        else
+        {
+            folders[key] = "(not available)"
+            print("skipped " + key + ": " + toString(config[key]) + " not found")
+        }
+    }
+
+    var sources = "(none)"
+    if (typeOf(idea.sources) == "array" and len(idea.sources) > 0)
+    {
+        sources = "- " + join(idea.sources, "\n- ")
+    }
+    var ideaNotes = "(none)"
+    if (typeOf(idea.notes) == "string" and trim(idea.notes) != "")
+    {
+        ideaNotes = idea.notes
+    }
+    var said = direction
+    if (trim(said) == "")
+    {
+        said = "(none)"
+    }
+    var refs = commitRefs(sources + "\n" + ideaNotes)
+    var values = {title: idea.title, question: idea.question, why: idea.why, ideaNotes: ideaNotes, sources: sources, direction: said, commits: commitLog(config.engine, refs), engine: config.engine, specs: config.engine + "/docs/superpowers", notes: folders.notes, devlog: folders.devlog, transcripts: folders.transcripts}
+    var answer = askClaude(config, "story", fill(prompt(config, "story"), values), storySchema(), "Read,Grep,Glob", dirs)
+
+    var bits = []
+    var dropped = 0
+    for (var bit : answer.bits)
+    {
+        if (sourceExists(config, bit.source))
+        {
+            push(bits, bit)
+        }
+        else
+        {
+            dropped++
+        }
+    }
+    if (dropped > 0)
+    {
+        print("dropped " + toString(dropped) + " bits with no source found")
+    }
+    var fresh = []
+    for (var q : answer.questions)
+    {
+        push(fresh, {question: q, answer: ""})
+    }
+
+    var story = ""
+    var questions = fresh
+    var dir = articleDir(config, slug)
+    if (os.isDir(dir))
+    {
+        noteOutside(config, slug)
+    }
+    var before = fileText(path)
+    if (typeOf(before) == "string")
+    {
+        var old = parseStory(before)
+        story = old.story
+        questions = mergeQuestions(old.questions, fresh)
+    }
+    writeText(path, storyText(idea.title, story, questions, bits))
+    recordStep(config, slug, "story", "claude", {idea: idea.id, model: modelFor(config, "story"), again: again, bits: len(bits), dropped: dropped}, ["story.md"])
+
+    if (idea.status == "new")
+    {
+        idea.status = "accepted"
+    }
+    idea.slug = slug
+    idea.story = true
+    saveIdeas(config, ideas)
+
+    print("wrote " + path + " (" + toString(len(bits)) + " bits, " + toString(len(questions)) + " questions)")
+    print("next: write your story in story.md, then `article plan " + idText + "`")
+}
