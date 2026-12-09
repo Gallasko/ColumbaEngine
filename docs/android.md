@@ -336,7 +336,9 @@ How any game runs on a phone:
   Chronicle takes its phone page upright.
 - **Back ends the game.** The ECS is stopped, the save written, the window torn down, and the
   process ends: SDL 2.28 would otherwise enter `SDL_main` again over the old engine when the game
-  is opened from the launcher. Reopened, the game starts anew from its save.
+  is opened from the launcher. Reopened, the game starts anew from its save. A game that
+  wants Back for itself (a pause menu) sets `SDL_HINT_ANDROID_TRAP_BACK_BUTTON` to "1" and reads
+  `SDL_SCANCODE_AC_BACK` as any key.
 - **A rotation is a resize.** The window is resizable, so SDL follows the manifest's orientation
   (`fullSensor` for `sensor`, `sensorLandscape` for `landscape`) instead of locking the one the
   phone was held in at launch.

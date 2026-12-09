@@ -536,6 +536,13 @@ namespace pg
             case SDL_KEYUP:
                 inputHandler->registerKeyInput(event.key.keysym.scancode, Input::InputState::KEYRELEASED);
                 ecs->sendEvent(OnSDLScanCodeReleased{event.key.keysym.scancode, event.key.keysym.mod});
+#ifdef __ANDROID__
+                // SDL 2.28 takes the back key as a plain key, so the system's back (ending the activity,
+                // then SDL_QUIT) runs only when asked. A game that sets SDL_HINT_ANDROID_TRAP_BACK_BUTTON
+                // keeps the key for itself
+                if (event.key.keysym.scancode == SDL_SCANCODE_AC_BACK and not SDL_GetHintBoolean(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, SDL_FALSE))
+                    SDL_AndroidBackButton();
+#endif
                 break;
 
             case SDL_KEYDOWN:

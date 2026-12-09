@@ -16,6 +16,7 @@
 
 #include <android/log.h>
 #include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <unistd.h>
 #endif
@@ -714,7 +715,13 @@ int Engine::exec()
     delete mainWindow;
     mainWindow = nullptr;
 
-    std::exit(0);
+    // _exit, not exit: the activity's own threads (hwui) still run, and the static destructors exit
+    // runs would destroy mutexes they lock, which aborts the process. What is ours is written: only
+    // the streams are flushed
+    std::cout.flush();
+    std::cerr.flush();
+    std::fflush(nullptr);
+    _exit(0);
 #endif
 #endif
 
