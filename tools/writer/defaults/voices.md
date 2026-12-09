@@ -10,8 +10,9 @@ time, each step shown before it is named.
 
 ## story
 
-First person: how it was found, what was tried first and failed, what the numbers said. The
-explanation comes through the story, never instead of it.
+First person, from the author's story only: what they tried, what broke, what the numbers said,
+in their words. With no story, tell no path: say how it works. The explanation comes through the
+story, never instead of it.
 
 ## brief
 

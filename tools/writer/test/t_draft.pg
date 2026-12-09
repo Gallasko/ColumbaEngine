@@ -98,3 +98,26 @@ if (wants("draft"))
     checkEq("empty draft fails", emptyDraft.code, 1)
     checkEq("empty draft writes nothing", readFile(dir + "/chapters/04-guide.md"), before4)
 }
+
+if (wants("draft"))
+{
+    // The author's story reaches every voice's draft, with the chapter's part of it
+    var storySite = plannedSite()
+    var storyLog = storySite + "/fake.log"
+    var storySlug = PLANNED_SLUG
+    runTool(storySite, ["story", "1"], "")
+    var storyPath = storySite + "/writer/articles/" + storySlug + "/story.md"
+    writeText(storyPath, replace(readFile(storyPath), "## The story\n", "## The story\n\nI first tried one string.\n"))
+    checkEq("draft with a story: exit 0", runTool(storySite, ["draft", storySlug, "1"], "FAKE_CLAUDE_LOG=" + shq(storyLog)).code, 0)
+    var storyLogged = readFile(storyLog)
+    var calls = countOf(storyLogged, "=== call draft")
+    check("a draft call made", calls > 0)
+    checkEq("the story reaches every draft prompt", countOf(storyLogged, "I first tried one string."), calls)
+    check("the chapter's answers line kept", contains(storyLogged, "- it answers: what we measured"))
+    check("the chapter's story line", contains(storyLogged, "This chapter tells this part of it: the first version"))
+
+    var bareSite = plannedSite()
+    var bareLog = bareSite + "/fake.log"
+    runTool(bareSite, ["draft", PLANNED_SLUG, "1"], "FAKE_CLAUDE_LOG=" + shq(bareLog))
+    check("no story: none said", contains(readFile(bareLog), "The author's story:\n\n(none)"))
+}

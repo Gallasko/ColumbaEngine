@@ -219,6 +219,24 @@ fun commandDraft(config, slug, n, again, instructions)
         code = "(no code for this chapter)"
     }
     var previous = keptBefore(config, slug, plan, n)
+    // The author's story and answers, when story.md has them; the chapter's part of it
+    var story = "(none)"
+    var storyAnswers = "(none)"
+    var storySource = fileText(storyFile(config, slug))
+    if (typeOf(storySource) == "string")
+    {
+        var told = parseStory(storySource)
+        if (told.story != "")
+        {
+            story = told.story
+        }
+        storyAnswers = answeredText(told.questions)
+    }
+    var chapterStory = "none"
+    if (typeOf(chapter.story) == "string" and trim(chapter.story) != "")
+    {
+        chapterStory = chapter.story
+    }
     var schema = {type: "object", properties: {text: {type: "string"}}, required: ["text"]}
     var told = ""
     if (instructions != "")
@@ -237,7 +255,7 @@ fun commandDraft(config, slug, n, again, instructions)
         }
         else
         {
-            var values = {n: toString(n), title: chapter.title, answers: chapter.answers, core: chapter.core, visual: chapter.visual, facts: chapter.facts, plan: planText(plan), voice: voice.name, voiceText: voice.text, previous: previous, code: code, instructions: told}
+            var values = {n: toString(n), title: chapter.title, answers: chapter.answers, core: chapter.core, visual: chapter.visual, facts: chapter.facts, plan: planText(plan), voice: voice.name, voiceText: voice.text, previous: previous, code: code, instructions: told, story: story, storyAnswers: storyAnswers, chapterStory: chapterStory}
             var text = fill(prompt(config, "draft"), values)
             var answer = askClaude(config, "draft", text, schema, "", [])
             writeText(path, trim(answer.text) + "\n")

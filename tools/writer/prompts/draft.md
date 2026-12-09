@@ -15,6 +15,18 @@ The whole plan:
 
 {{plan}}
 
+The author's story:
+
+{{story}}
+
+The author's answers to questions about it:
+
+{{storyAnswers}}
+
+This chapter tells this part of it: {{chapterStory}}. Tell it as the author told it: keep their
+quotes word for word and add no event. When the story is (none) or the part is none, tell no path
+(no "first I tried", no "what failed"): say how it works.
+
 The chapters kept before this one (the reader has read them):
 
 {{previous}}
