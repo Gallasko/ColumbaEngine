@@ -134,3 +134,37 @@ if (wants("story"))
     checkEq("a missing devlog: exit 0", nd.code, 0)
     check("a missing devlog is skipped", contains(nd.out, "skipped devlog"))
 }
+
+if (wants("story"))
+{
+    // The author's text kept whatever its layout (the review's cases)
+    var sub = parseStory("# Story: T\n\n## The story\n\nPart one.\n\n## Then the rewrite\n\nPart two.\n\n## Questions\n\n1. Why?\n\n   Answer: x\n")
+    check("a sub-heading stays in the story", contains(sub.story, "Part one.") and contains(sub.story, "## Then the rewrite") and contains(sub.story, "Part two."))
+    checkEq("a sub-heading: the question still read", len(sub.questions), 1)
+
+    var listed = parseStory("## Questions\n\n1. Why?\n\n   Answer: Two reasons:\n1. speed\n2. memory\n\n2. When?\n\n   Answer:\n")
+    checkEq("a numbered list in an answer: two questions", len(listed.questions), 2)
+    var l0 = listed.questions[0]
+    checkEq("a numbered list in an answer: kept", l0.answer, "Two reasons:\n1. speed\n2. memory")
+
+    var unlabelled = parseStory("## Questions\n\n1. Why?\n\nBecause it was slow.\n\n2. When?\n\n   Answer:\n")
+    checkEq("an answer with no label: two questions", len(unlabelled.questions), 2)
+    var u0 = unlabelled.questions[0]
+    checkEq("an answer with no label: kept", u0.answer, "Because it was slow.")
+    var lower = parseStory("## Questions\n\n1. Why?\n\n   answer: lower case\n")
+    var lw = lower.questions[0]
+    checkEq("a lowercase answer label", lw.answer, "lower case")
+
+    var extra = parseStory("## The story\n\nMine.\n\n## Questions\n\n## Bits\n\n- a bit\n\n## Notes\n\nKeep me.\n")
+    check("a section of the author's is kept with the story", contains(extra.story, "Keep me.") and contains(extra.story, "Mine."))
+    check("a section of the author's is not a bit", not contains(extra.bitsText, "Keep me."))
+
+    var indented = parseStory("## The story\n\n    code line\n    second\n\n## Questions\n\n1. Q?\n\n   Answer: first\n       indented more\n")
+    check("the story's indentation kept", startsWith(indented.story, "    code line"))
+    var iq = indented.questions[0]
+    checkEq("an answer's indentation past the margin kept", iq.answer, "first\n    indented more")
+    var back = parseStory(storyText("T", indented.story, indented.questions, []))
+    checkEq("indentation round trip: story", back.story, indented.story)
+    var bq = back.questions[0]
+    checkEq("indentation round trip: answer", bq.answer, iq.answer)
+}

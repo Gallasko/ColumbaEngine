@@ -38,7 +38,7 @@ fun storyText(title, story, questions, bits)
     var lines = ["# Story: " + oneLine(title), "", STORY_NOTE, "", "## The story", ""]
     if (trim(story) != "")
     {
-        push(lines, trim(story))
+        push(lines, trimBlankLines(story))
         push(lines, "")
     }
     push(lines, "## Questions")
@@ -48,7 +48,7 @@ fun storyText(title, story, questions, bits)
     {
         push(lines, toString(n) + ". " + oneLine(q.question))
         push(lines, "")
-        var answerLines = splitLines(trim(q.answer))
+        var answerLines = splitLines(trimBlankLines(q.answer))
         var first = true
         for (var a : answerLines)
         {
@@ -89,26 +89,172 @@ fun questionOf(line)
     return none
 }
 
-// {story, questions, bitsText}: never fails, a missing part is "" or []
-fun parseStory(text)
+// A text without its blank first and last lines; the lines between kept as they are (indentation too)
+fun trimBlankLines(text)
 {
-    var section = ""
-    var storyLines = []
-    var bitsLines = []
+    var lines = splitLines(text)
+    var first = 0
+    var last = len(lines) - 1
+    while (first <= last and trim(lines[first]) == "")
+    {
+        first++
+    }
+    while (last >= first and trim(lines[last]) == "")
+    {
+        last--
+    }
+    var kept = []
+    var i = first
+    while (i <= last)
+    {
+        push(kept, lines[i])
+        i++
+    }
+    return join(kept, "\n")
+}
+
+// An "Answer:" line, in any case
+fun isAnswerLabel(line)
+{
+    return startsWith(toLowerCase(trim(line)), "answer:")
+}
+
+// A line of an answer with its margin (up to 3 spaces) taken off
+fun answerLine(line)
+{
+    var k = 0
+    while (k < 3 and k < strlen(line) and charAt(line, k) == " ")
+    {
+        k++
+    }
+    return substring(line, k, strlen(line))
+}
+
+// The questions read from the lines under "## Questions". A numbered line at the margin is a new
+// question unless it sits in an answer already labelled with no "Answer:" ahead of it before the
+// next numbered line: then it is the answer's own list. Text under a question is its answer, with
+// or without the label
+fun readQuestions(lines)
+{
     var questions = []
     var current = none
     var answering = false
+    var parts = []
+    var i = 0
+    while (i < len(lines))
+    {
+        var line = lines[i]
+        var asked = none
+        if (not startsWith(line, " "))
+        {
+            asked = questionOf(line)
+        }
+        var opens = false
+        if (typeOf(asked) == "string")
+        {
+            if (typeOf(current) == "none" or not answering)
+            {
+                opens = true
+            }
+            else
+            {
+                var j = i + 1
+                while (j < len(lines) and not opens)
+                {
+                    var ahead = lines[j]
+                    if (not startsWith(ahead, " ") and typeOf(questionOf(ahead)) == "string")
+                    {
+                        j = len(lines)
+                    }
+                    else if (isAnswerLabel(ahead))
+                    {
+                        opens = true
+                    }
+                    j++
+                }
+            }
+        }
+        if (opens)
+        {
+            if (typeOf(current) == "table")
+            {
+                current.answer = trimBlankLines(join(parts, "\n"))
+            }
+            current = {question: asked, answer: ""}
+            push(questions, current)
+            answering = false
+            parts = []
+        }
+        else if (typeOf(current) == "table")
+        {
+            if (not answering and isAnswerLabel(line))
+            {
+                var t = trim(line)
+                push(parts, trim(substring(t, 7, strlen(t))))
+                answering = true
+            }
+            else
+            {
+                push(parts, answerLine(line))
+            }
+        }
+        i++
+    }
+    if (typeOf(current) == "table")
+    {
+        current.answer = trimBlankLines(join(parts, "\n"))
+    }
+    return questions
+}
+
+// {story, questions, bitsText}: never fails, a missing part is "" or []. The author's text is never
+// left out: a heading the tool does not write ("## Then the rewrite", "## Notes") and any text above
+// a deleted "## The story" are part of the story
+fun parseStory(text)
+{
+    var section = "head"
+    var inComment = false
+    var storyLines = []
+    var bitsLines = []
+    var questionLines = []
     for (var raw : splitLines(text))
     {
         var line = replace(raw, "\r", "")
+        var head = ""
         if (startsWith(line, "## "))
         {
-            var head = trim(substring(line, 3, strlen(line)))
-            section = toLowerCase(head)
-            current = none
-            answering = false
+            head = toLowerCase(trim(substring(line, 3, strlen(line))))
         }
-        else if (section == "the story")
+        if (head == "the story")
+        {
+            section = "story"
+        }
+        else if (head == "questions")
+        {
+            section = "questions"
+        }
+        else if (head == "bits")
+        {
+            section = "bits"
+        }
+        else if (head != "")
+        {
+            section = "story"
+            push(storyLines, line)
+        }
+        else if (section == "head")
+        {
+            // The title and the tool's comment; anything else there is the author's
+            if (inComment or startsWith(trim(line), "<!--"))
+            {
+                inComment = not contains(line, "-->")
+            }
+            else if (not startsWith(line, "# "))
+            {
+                push(storyLines, line)
+            }
+        }
+        else if (section == "story")
         {
             push(storyLines, line)
         }
@@ -116,42 +262,12 @@ fun parseStory(text)
         {
             push(bitsLines, line)
         }
-        else if (section == "questions")
+        else
         {
-            var asked = questionOf(line)
-            if (typeOf(asked) == "string")
-            {
-                current = {question: asked, answer: ""}
-                push(questions, current)
-                answering = false
-            }
-            else if (typeOf(current) == "table")
-            {
-                var t = trim(line)
-                if (not answering and startsWith(t, "Answer:"))
-                {
-                    current.answer = trim(substring(t, 7, strlen(t)))
-                    answering = true
-                }
-                else if (answering)
-                {
-                    if (current.answer == "")
-                    {
-                        current.answer = t
-                    }
-                    else
-                    {
-                        current.answer = current.answer + "\n" + t
-                    }
-                }
-            }
+            push(questionLines, line)
         }
     }
-    for (var q : questions)
-    {
-        q.answer = trim(q.answer)
-    }
-    return {story: trim(join(storyLines, "\n")), questions: questions, bitsText: trim(join(bitsLines, "\n"))}
+    return {story: trimBlankLines(join(storyLines, "\n")), questions: readQuestions(questionLines), bitsText: trim(join(bitsLines, "\n"))}
 }
 
 // The fresh questions in their order, each with the old answer of the same question; then the old
