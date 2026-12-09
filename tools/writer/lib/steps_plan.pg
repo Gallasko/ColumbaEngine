@@ -30,7 +30,7 @@ fun slugForIdea(config, idea)
 
 fun planSchema()
 {
-    var chapter = {type: "object", properties: {title: {type: "string"}, answers: {type: "string"}, core: {type: "string"}, code: {type: "string"}, visual: {type: "string"}, facts: {type: "string"}}, required: ["title", "answers", "core", "code", "visual", "facts"]}
+    var chapter = {type: "object", properties: {title: {type: "string"}, answers: {type: "string"}, core: {type: "string"}, code: {type: "string"}, visual: {type: "string"}, facts: {type: "string"}, story: {type: "string"}}, required: ["title", "answers", "core", "code", "visual", "facts", "story"]}
     return {type: "object", properties: {title: {type: "string"}, theme: {type: "string"}, reader: {type: "string"}, knows: {type: "string"}, learns: {type: "string"}, question: {type: "string"}, chapters: {type: "array", items: chapter}}, required: ["title", "theme", "reader", "knows", "learns", "question", "chapters"]}
 }
 
@@ -74,7 +74,29 @@ fun commandPlan(config, idText, again)
     {
         ideaNotes = idea.notes
     }
-    var values = {title: idea.title, question: idea.question, why: idea.why, ideaNotes: ideaNotes, sources: sources, themes: join(themeNames(config), ", "), engine: config.engine, notes: toString(config.notes)}
+    // The author's story, when `article story` was run: their story, their answers, the bits
+    var story = "(none)"
+    var answers = "(none)"
+    var bits = "(none)"
+    var storySource = fileText(storyFile(config, slug))
+    if (typeOf(storySource) == "string")
+    {
+        var told = parseStory(storySource)
+        if (told.story != "")
+        {
+            story = told.story
+        }
+        else
+        {
+            print("story.md has no story written: planning from the bits and answers only")
+        }
+        answers = answeredText(told.questions)
+        if (told.bitsText != "")
+        {
+            bits = told.bitsText
+        }
+    }
+    var values = {title: idea.title, question: idea.question, why: idea.why, ideaNotes: ideaNotes, sources: sources, themes: join(themeNames(config), ", "), engine: config.engine, notes: toString(config.notes), story: story, answers: answers, bits: bits}
     var text = fill(prompt(config, "plan"), values)
 
     var dirs = [config.engine]
@@ -88,7 +110,7 @@ fun commandPlan(config, idText, again)
     var n = 1
     for (var chapter : answer.chapters)
     {
-        push(plan.chapters, {n: n, title: chapter.title, answers: chapter.answers, core: chapter.core, code: chapter.code, visual: chapter.visual, facts: chapter.facts})
+        push(plan.chapters, {n: n, title: chapter.title, answers: chapter.answers, core: chapter.core, code: chapter.code, visual: chapter.visual, facts: chapter.facts, story: chapter.story})
         n++
     }
     var check = parsePlan(planText(plan))

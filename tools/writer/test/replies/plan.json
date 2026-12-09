@@ -12,7 +12,8 @@
    "core": "PgScript tables",
    "code": "none",
    "visual": "chart before/after",
-   "facts": "none"
+   "facts": "none",
+   "story": "the first version"
   },
   {
    "title": "Two kinds of key",
@@ -20,7 +21,8 @@
    "core": "int run, string keys",
    "code": "ObjInstance::findInt",
    "visual": "none",
-   "facts": "1594 ms became 117 ms (notes/pgscript-table-int-keys.md)"
+   "facts": "1594 ms became 117 ms (notes/pgscript-table-int-keys.md)",
+   "story": "none"
   },
   {
    "title": "What changed",
@@ -28,7 +30,8 @@
    "core": "the run vector",
    "code": "none",
    "visual": "none",
-   "facts": "none"
+   "facts": "none",
+   "story": "none"
   }
  ]
 }

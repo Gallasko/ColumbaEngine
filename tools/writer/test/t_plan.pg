@@ -85,3 +85,54 @@ if (wants("plan"))
     var fourth = rec.chapters[3]
     checkEq("chapter 4 title", fourth.title, "A fourth chapter")
 }
+
+if (wants("plan"))
+{
+    // The author's story reaches the plan; a chapter says which part of it it tells
+    var storySite = ideasSite()
+    var storyLog = storySite + "/fake.log"
+    runTool(storySite, ["ideas"], "")
+    runTool(storySite, ["story", "1"], "")
+    var storyPath = storySite + "/writer/articles/" + PLANNED_SLUG + "/story.md"
+    var mine = replace(readFile(storyPath), "## The story\n", "## The story\n\nI first tried one string.\n")
+    mine = replace(mine, "   Answer:\n", "   Answer: Because the profile said so.\n")
+    writeText(storyPath, mine)
+    var planned = runTool(storySite, ["plan", "1"], "FAKE_CLAUDE_LOG=" + shq(storyLog))
+    checkEq("plan after a story: exit 0", planned.code, 0)
+    var logged = readFile(storyLog)
+    check("the story reaches the plan prompt", contains(logged, "I first tried one string."))
+    check("the answers reach the plan prompt", contains(logged, "A: Because the profile said so."))
+    check("the bits reach the plan prompt", contains(logged, "(a.txt)"))
+    var planText1 = readFile(storySite + "/writer/articles/" + PLANNED_SLUG + "/plan.md")
+    check("story lines in the plan", contains(planText1, "story: the first version"))
+    var storyParsed = parsePlan(planText1)
+    var sc1 = storyParsed.plan.chapters[0]
+    checkEq("a chapter's story line read back", sc1.story, "the first version")
+
+    var emptySite = ideasSite()
+    runTool(emptySite, ["ideas"], "")
+    runTool(emptySite, ["story", "1"], "")
+    var emptyPlan = runTool(emptySite, ["plan", "1"], "")
+    checkEq("an empty story: exit 0", emptyPlan.code, 0)
+    check("an empty story says so", contains(emptyPlan.out, "has no story written"))
+
+    var bareSite = ideasSite()
+    var bareLog = bareSite + "/fake.log"
+    runTool(bareSite, ["ideas"], "")
+    checkEq("no story.md: exit 0", runTool(bareSite, ["plan", "1"], "FAKE_CLAUDE_LOG=" + shq(bareLog)).code, 0)
+    check("no story.md: none said", contains(readFile(bareLog), "The author's story:\n\n(none)"))
+
+    // A plan written before story lines existed still reads
+    var oldLines = []
+    for (var line : splitLines(planText(samplePlan())))
+    {
+        if (not startsWith(line, "story:"))
+        {
+            push(oldLines, line)
+        }
+    }
+    var oldParsed = parsePlan(join(oldLines, "\n"))
+    check("an old plan without story lines parses", oldParsed.ok)
+    var oc1 = oldParsed.plan.chapters[0]
+    checkEq("an old plan: no story", oc1.story, "")
+}
