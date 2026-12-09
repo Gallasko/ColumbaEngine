@@ -362,16 +362,45 @@ namespace pg
                 std::string error;   // "" when started
             };
 
-            // argv started suspended with only `inherited` (stdin, stdout, stderr: one handle may be all three) passed
-            // on, put in a job of its own, then resumed
-            Spawned spawn(const std::vector<std::string>& argv, const std::string& cwd, const std::wstring* environment, HANDLE in, HANDLE out,
-                          HANDLE err, bool ownGroup)
+            // A command line as CreateProcessW takes it, and the program it starts (for the messages)
+            struct Command
+            {
+                std::wstring line;
+                std::string program;
+            };
+
+            // argv's words, each quoted as the C runtime splits them back
+            Command commandOf(const std::vector<std::string>& argv)
+            {
+                Command command{{}, argv.front()};
+
+                for (const auto& arg : argv)
+                    appendArgument(command.line, widen(arg));
+
+                return command;
+            }
+
+            // The line for cmd.exe, as given: cmd does not split its line as the C runtime does, and /s takes the
+            // outer quotes away whatever the line holds. /d: no AutoRun command of the registry before it
+            Command shellCommandOf(const std::string& line)
+            {
+                const wchar_t* comspec = _wgetenv(L"COMSPEC");
+                const std::wstring shell = comspec and *comspec ? comspec : L"cmd.exe";
+
+                Command command{{}, "cmd.exe"};
+                appendArgument(command.line, shell);
+                command.line += L" /d /s /c \"" + widen(line) + L"\"";
+
+                return command;
+            }
+
+            // The command started suspended with only `inherited` (stdin, stdout, stderr: one handle may be all three)
+            // passed on, put in a job of its own, then resumed
+            Spawned spawn(Command command, const std::string& cwd, const std::wstring* environment, HANDLE in, HANDLE out, HANDLE err,
+                          bool ownGroup)
             {
                 Spawned spawned;
-
-                std::wstring line;
-                for (const auto& arg : argv)
-                    appendArgument(line, widen(arg));
+                std::wstring& line = command.line;
 
                 std::vector<HANDLE> inherited;
                 for (HANDLE handle : {in, out, err})
@@ -387,7 +416,7 @@ namespace pg
                     or not UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited.data(), inherited.size() * sizeof(HANDLE),
                                                      nullptr, nullptr))
                 {
-                    spawned.error = "cannot start " + argv[0] + ": " + systemMessage(GetLastError());
+                    spawned.error = "cannot start " + command.program + ": " + systemMessage(GetLastError());
                     return spawned;
                 }
 
@@ -415,7 +444,7 @@ namespace pg
 
                 if (not started)
                 {
-                    spawned.error = "cannot start " + argv[0] + ": " + systemMessage(failure);
+                    spawned.error = "cannot start " + command.program + ": " + systemMessage(failure);
                     return spawned;
                 }
 
@@ -480,6 +509,128 @@ namespace pg
                 --chunks.open;
                 chunks.ready.notify_one();
             }
+
+            // A started command to its end: its input written, its outputs read, its code
+            Result runCommand(const Command& command, const Options& options)
+            {
+                Result result;
+
+                if (not options.cwd.empty())
+                {
+                    const DWORD attributes = GetFileAttributesW(widen(options.cwd).c_str());
+
+                    if (attributes == INVALID_FILE_ATTRIBUTES or not (attributes & FILE_ATTRIBUTE_DIRECTORY))
+                    {
+                        result.code = 127;
+                        result.err = "cannot run in '" + options.cwd + "': not a folder";
+                        return result;
+                    }
+                }
+
+                HANDLE in[2] = {}, out[2] = {}, err[2] = {};
+
+                if (not openPipe(in, 0) or not openPipe(out, 1) or not openPipe(err, 1))
+                {
+                    const std::string reason = systemMessage(GetLastError());
+
+                    for (HANDLE* ends : {in, out, err})
+                    {
+                        closeEnd(ends[0]);
+                        closeEnd(ends[1]);
+                    }
+
+                    result.code = 127;
+                    result.err = "cannot open pipes: " + reason;
+                    return result;
+                }
+
+                std::wstring environment;
+                if (not options.env.empty())
+                    environment = environmentWith(options.env);
+
+                auto spawned = spawn(command, options.cwd, options.env.empty() ? nullptr : &environment, in[0], out[1], err[1], options.ownGroup);
+
+                // The child's ends are the child's: ours closed, its outputs end when it does
+                closeEnd(in[0]);
+                closeEnd(out[1]);
+                closeEnd(err[1]);
+
+                if (not spawned.error.empty())
+                {
+                    closeEnd(in[1]);
+                    closeEnd(out[0]);
+                    closeEnd(err[0]);
+                    result.code = 127;
+                    result.err = spawned.error;
+                    return result;
+                }
+
+                const DWORD pid = spawned.info.dwProcessId;
+
+                if (options.onStart)
+                    options.onStart(static_cast<int>(pid));
+
+                // Written and read together, each on a thread of its own: a large input and a large output would each
+                // wait for the other. A command that stops reading ends the writing
+                HANDLE inEnd = in[1];
+                std::thread writer([inEnd, &options]() {
+                    size_t written = 0;
+
+                    while (written < options.input.size())
+                    {
+                        const size_t left = options.input.size() - written;
+                        DWORD n = 0;
+
+                        if (not WriteFile(inEnd, options.input.data() + written, static_cast<DWORD>(left < 65536 ? left : 65536), &n, nullptr))
+                            break;
+
+                        written += n;
+                    }
+
+                    CloseHandle(inEnd);
+                });
+
+                Chunks chunks;
+                std::thread outReader(readAll, out[0], false, std::ref(chunks));
+                std::thread errReader(readAll, err[0], true, std::ref(chunks));
+
+                for (;;)
+                {
+                    std::unique_lock<std::mutex> lock(chunks.mutex);
+                    chunks.ready.wait(lock, [&chunks]() { return not chunks.chunks.empty() or chunks.open == 0; });
+
+                    if (chunks.chunks.empty())
+                        break;
+
+                    auto [chunk, isErr] = std::move(chunks.chunks.front());
+                    chunks.chunks.pop_front();
+                    lock.unlock();
+
+                    (isErr ? result.err : result.out) += chunk;
+                    if (options.onOutput)
+                        options.onOutput(chunk, isErr);
+                }
+
+                outReader.join();
+                errReader.join();
+                closeEnd(out[0]);
+                closeEnd(err[0]);
+
+                WaitForSingleObject(spawned.info.hProcess, INFINITE);
+
+                // A child that closed its outputs early and never read its input: the writer waits on a pipe no one
+                // reads until the child is gone, which closes it
+                writer.join();
+
+                DWORD code = 0;
+                GetExitCodeProcess(spawned.info.hProcess, &code);
+                result.code = static_cast<int>(code);
+
+                CloseHandle(spawned.info.hProcess);
+                dropJob(pid);
+
+                return result;
+            }
         }
 #endif
 
@@ -494,121 +645,7 @@ namespace pg
                 return result;
             }
 
-            if (not options.cwd.empty())
-            {
-                const DWORD attributes = GetFileAttributesW(widen(options.cwd).c_str());
-
-                if (attributes == INVALID_FILE_ATTRIBUTES or not (attributes & FILE_ATTRIBUTE_DIRECTORY))
-                {
-                    result.code = 127;
-                    result.err = "cannot run in '" + options.cwd + "': not a folder";
-                    return result;
-                }
-            }
-
-            HANDLE in[2] = {}, out[2] = {}, err[2] = {};
-
-            if (not openPipe(in, 0) or not openPipe(out, 1) or not openPipe(err, 1))
-            {
-                const std::string reason = systemMessage(GetLastError());
-
-                for (HANDLE* ends : {in, out, err})
-                {
-                    closeEnd(ends[0]);
-                    closeEnd(ends[1]);
-                }
-
-                result.code = 127;
-                result.err = "cannot open pipes: " + reason;
-                return result;
-            }
-
-            std::wstring environment;
-            if (not options.env.empty())
-                environment = environmentWith(options.env);
-
-            auto spawned = spawn(argv, options.cwd, options.env.empty() ? nullptr : &environment, in[0], out[1], err[1], options.ownGroup);
-
-            // The child's ends are the child's: ours closed, its outputs end when it does
-            closeEnd(in[0]);
-            closeEnd(out[1]);
-            closeEnd(err[1]);
-
-            if (not spawned.error.empty())
-            {
-                closeEnd(in[1]);
-                closeEnd(out[0]);
-                closeEnd(err[0]);
-                result.code = 127;
-                result.err = spawned.error;
-                return result;
-            }
-
-            const DWORD pid = spawned.info.dwProcessId;
-
-            if (options.onStart)
-                options.onStart(static_cast<int>(pid));
-
-            // Written and read together, each on a thread of its own: a large input and a large output would each
-            // wait for the other. A command that stops reading ends the writing
-            HANDLE inEnd = in[1];
-            std::thread writer([inEnd, &options]() {
-                size_t written = 0;
-
-                while (written < options.input.size())
-                {
-                    const size_t left = options.input.size() - written;
-                    DWORD n = 0;
-
-                    if (not WriteFile(inEnd, options.input.data() + written, static_cast<DWORD>(left < 65536 ? left : 65536), &n, nullptr))
-                        break;
-
-                    written += n;
-                }
-
-                CloseHandle(inEnd);
-            });
-
-            Chunks chunks;
-            std::thread outReader(readAll, out[0], false, std::ref(chunks));
-            std::thread errReader(readAll, err[0], true, std::ref(chunks));
-
-            for (;;)
-            {
-                std::unique_lock<std::mutex> lock(chunks.mutex);
-                chunks.ready.wait(lock, [&chunks]() { return not chunks.chunks.empty() or chunks.open == 0; });
-
-                if (chunks.chunks.empty())
-                    break;
-
-                auto [chunk, isErr] = std::move(chunks.chunks.front());
-                chunks.chunks.pop_front();
-                lock.unlock();
-
-                (isErr ? result.err : result.out) += chunk;
-                if (options.onOutput)
-                    options.onOutput(chunk, isErr);
-            }
-
-            outReader.join();
-            errReader.join();
-            closeEnd(out[0]);
-            closeEnd(err[0]);
-
-            WaitForSingleObject(spawned.info.hProcess, INFINITE);
-
-            // A child that closed its outputs early and never read its input: the writer waits on a pipe no one
-            // reads until the child is gone, which closes it
-            writer.join();
-
-            DWORD code = 0;
-            GetExitCodeProcess(spawned.info.hProcess, &code);
-            result.code = static_cast<int>(code);
-
-            CloseHandle(spawned.info.hProcess);
-            dropJob(pid);
-
-            return result;
+            return runCommand(commandOf(argv), options);
 #else
             if (argv.empty())
             {
@@ -704,6 +741,15 @@ namespace pg
 #endif
         }
 
+        Result runShell(const std::string& line, const Options& options)
+        {
+#ifdef _WIN32
+            return runCommand(shellCommandOf(line), options);
+#else
+            return run({"/bin/sh", "-c", line}, options);
+#endif
+        }
+
         int start(const std::vector<std::string>& argv, const std::string& cwd)
         {
 #ifdef _WIN32
@@ -716,7 +762,7 @@ namespace pg
             if (nul == INVALID_HANDLE_VALUE)
                 return -1;
 
-            auto spawned = spawn(argv, cwd, nullptr, nul, nul, nul, true);
+            auto spawned = spawn(commandOf(argv), cwd, nullptr, nul, nul, nul, true);
             CloseHandle(nul);
 
             if (not spawned.error.empty())

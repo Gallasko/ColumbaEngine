@@ -196,7 +196,7 @@ a mod or the web build:
 import "os" as os
 
 var r = os.call(["git", "log", "--oneline", "-5"])   // a list runs directly, nothing interpreted
-var n = os.call("git log --oneline | wc -l")         // a string runs through /bin/sh -c
+var n = os.call("git log --oneline | wc -l")         // a string runs through /bin/sh -c (cmd.exe on Windows)
 var c = os.call(["curl", "-s", "--data-binary", "@-", url], {input: body, cwd: "/tmp"})
 print(r.out)   // also r.code (the exit code) and r.err
 
@@ -208,6 +208,9 @@ os.exit(1)
 
 A command that fails gives its exit code (no script error); one that cannot start gives 127 and the
 reason in `err`. Put the result in a `var` before reading its fields, as above.
+
+On Windows a string runs through `cmd.exe /d /s /c` (its syntax: `&` not `;`, `%VAR%` not `$VAR`), a list's
+program is found as `CreateProcess` finds it (`.exe` added), and the output keeps Windows' CRLF line ends.
 
 `os.call` returns once every program holding the command's output has closed it: a command that
 leaves something running in the background (`os.call("server &")`) waits for it, unless its output

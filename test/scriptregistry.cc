@@ -276,6 +276,10 @@ namespace pg
 
         TEST_F(ScriptRegistryTest, PollForChangesDetectsAndDebouncesMtimeChange)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "it sets a file's time, which std::filesystem cannot do on Windows (MinGW)";
+#endif
+
             EntitySystem ecs;
 
             auto path = scriptPath("watched.pg");
@@ -341,6 +345,10 @@ namespace pg
 
         TEST_F(ScriptRegistryTest, WatcherSystemHotReloadsEndToEnd)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "it sets a file's time, which std::filesystem cannot do on Windows (MinGW)";
+#endif
+
             EntitySystem ecs;
 
             auto* watcher = ecs.createSystem<ScriptWatcherSystem>();

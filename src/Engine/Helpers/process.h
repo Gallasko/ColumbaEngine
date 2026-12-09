@@ -39,6 +39,10 @@ namespace pg
         // Runs argv to its end; out and err are filled even when onOutput is given
         Result run(const std::vector<std::string>& argv, const Options& options);
 
+        // Runs a command line through the system's shell, as run does: /bin/sh -c on POSIX, cmd.exe /d /s /c on
+        // Windows (COMSPEC's), the line given to it as it is
+        Result runShell(const std::string& line, const Options& options);
+
         // Starts argv detached: its own process group, stdio to /dev/null. The pid, or -1
         int start(const std::vector<std::string>& argv, const std::string& cwd);
 

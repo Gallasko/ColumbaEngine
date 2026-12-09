@@ -12,12 +12,13 @@ namespace pg
      *
      *   import "os" as os
      *   var r = os.call(["git", "log", "--oneline", "-5"])   // a list runs directly, no shell
-     *   var s = os.call("git log --oneline | wc -l")         // a string runs through /bin/sh -c
+     *   var s = os.call("git log --oneline | wc -l")         // a string runs through /bin/sh -c (cmd.exe /d /s /c on Windows)
      *   var a = os.call(["cat"], {input: "text", cwd: "/tmp"})
      *   // r.code, r.out, r.err
      *
      * A command that fails gives its code; one that cannot start gives 127 and the reason in err;
-     * one killed by a signal gives 128 + the signal. Only wrong arguments are script errors.
+     * one killed by a signal gives 128 + the signal. Only wrong arguments are script errors. On Windows a
+     * program's text output comes as it writes it, with CRLF line ends.
      */
     class OsModule : public NativeModule
     {

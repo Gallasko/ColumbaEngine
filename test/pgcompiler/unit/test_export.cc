@@ -886,6 +886,10 @@ namespace pg
         // The stale check on a tree of its own: exe, libs and headers with the times set
         TEST(ExportStale, ComparesTheTimes)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "it sets a file's time, which std::filesystem cannot do on Windows (MinGW)";
+#endif
+
             Scratch scratch;
             const auto exe = scratch.dir / "PgCompilerBootstrap";
             const auto libA = scratch.dir / "libA.a";
@@ -942,6 +946,10 @@ namespace pg
         // Only the headers the export's compile read count: an unrelated one, newer, does not
         TEST(ExportStale, OnlyTheListedHeaders)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "it sets a file's time, which std::filesystem cannot do on Windows (MinGW)";
+#endif
+
             Scratch scratch;
             const auto exe = scratch.dir / "PgCompilerBootstrap";
             const auto lib = scratch.dir / "lib.a";
@@ -1082,6 +1090,10 @@ namespace pg
 
         TEST(ExportCore, StaleReasonGivesItsMessage)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "it sets a file's time, which std::filesystem cannot do on Windows (MinGW)";
+#endif
+
             Scratch scratch;
             const auto exe = scratch.dir / "libRunner.a";
             const auto lib = scratch.dir / "libEngine.a";

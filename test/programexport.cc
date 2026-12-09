@@ -620,6 +620,10 @@ namespace pg
 
         TEST(StaleEngine, StaleEngineTakesAHeaderOlderThanTheTreesLastBuild)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "it sets a file's time, which std::filesystem cannot do on Windows (MinGW)";
+#endif
+
             StaleTree tree;
 
             // The runner's archive older than its engine's (not remade when its objects did not change): current
@@ -634,6 +638,10 @@ namespace pg
 
         TEST(StaleEngine, StaleEngineSeesAHeaderNewerThanTheTreesLastBuild)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "it sets a file's time, which std::filesystem cannot do on Windows (MinGW)";
+#endif
+
             StaleTree tree;
             const std::string stale = "the engine changed since ColumbaWebRunner was built: run make ColumbaWebRunner in /x/em";
 
@@ -659,6 +667,10 @@ namespace pg
 
         TEST(StaleEngine, StaleEngineSeesAHeaderNewerThanColumba)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "it sets a file's time, which std::filesystem cannot do on Windows (MinGW)";
+#endif
+
             StaleTree tree;
 
             // The web tree built again after an edit, columba not: its bytecode is the old engine's
@@ -803,6 +815,10 @@ namespace pg
 
         TEST(StaleEngine, StaleEngineNamesItsRunner)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "it sets a file's time, which std::filesystem cannot do on Windows (MinGW)";
+#endif
+
             StaleTree tree;
 
             tree.at(tree.runner, 0);
@@ -994,6 +1010,10 @@ namespace pg
         // This tree's record in a tree of the test's own whose last build is older than every header
         TEST(DesktopExport, RunDesktopRefusesAStaleTree)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "it sets a file's time, which std::filesystem cannot do on Windows (MinGW)";
+#endif
+
             const fs::path record = fs::path(COLUMBA_DESKTOP_TREE) / "export" / "columba_desktop_toolchain.sz";
 
             if (not fs::exists(record))

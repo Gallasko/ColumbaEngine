@@ -9,7 +9,18 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace pg
 {
@@ -33,7 +44,28 @@ namespace pg
 
             void TearDown() override { std::filesystem::remove_all(dir); }
 
-            std::string path(const std::string& name) const { return (dir / name).string(); }
+            // text as a script's string literal: its quotes and backslashes escaped (a Windows path for cmd)
+            static std::string quoted(const std::string& text)
+            {
+                std::string literal = "\"";
+
+                for (const char c : text)
+                    literal += c == '"' ? std::string("\\\"") : c == '\\' ? std::string("\\\\") : std::string(1, c);
+
+                return literal + "\"";
+            }
+
+#ifdef _WIN32
+            static DWORD handleCount()
+            {
+                DWORD count = 0;
+                GetProcessHandleCount(GetCurrentProcess(), &count);
+                return count;
+            }
+#endif
+
+            // With / on every system: it goes inside a script's string, where a \ would start an escape
+            std::string path(const std::string& name) const { return (dir / name).generic_string(); }
 
             void writeBytes(const std::string& name, const std::string& bytes)
             {
@@ -66,68 +98,104 @@ namespace pg
         TEST_F(OsCall, StringRunsThroughTheShell)
         {
 #ifdef _WIN32
-            GTEST_SKIP() << "os.call is not available on Windows yet";
-#endif
+            // cmd's syntax: & between commands, its line ends CRLF
+            ASSERT_EQ(run("var r = os.call(\"echo hi& echo there\")\n__dprint(r.code)\nvar out = r.out\n__dprint(strlen(r.err))\n"), InterpretResult::OK);
+            EXPECT_EQ(output, "0\n0\n");
+            EXPECT_EQ(outGlobal, "hi\r\nthere\r\n");
+#else
             ASSERT_EQ(run("var r = os.call(\"echo hi | tr a-z A-Z\")\n__dprint(r.code)\nvar out = r.out\n__dprint(strlen(r.err))\n"), InterpretResult::OK);
             EXPECT_EQ(output, "0\n0\n");
             EXPECT_EQ(outGlobal, "HI\n");
+#endif
         }
 
         TEST_F(OsCall, ErrAndCode)
         {
 #ifdef _WIN32
-            GTEST_SKIP() << "os.call is not available on Windows yet";
-#endif
+            ASSERT_EQ(run("var r = os.call(\"(echo x)1>&2& exit /b 3\")\n__dprint(r.code)\nvar out = r.err\n"), InterpretResult::OK);
+            EXPECT_EQ(output, "3\n");
+            EXPECT_EQ(outGlobal, "x\r\n");
+#else
             ASSERT_EQ(run("var r = os.call(\"echo x >&2; exit 3\")\n__dprint(r.code)\nvar out = r.err\n"), InterpretResult::OK);
             EXPECT_EQ(output, "3\n");
             EXPECT_EQ(outGlobal, "x\n");
+#endif
         }
 
         TEST_F(OsCall, ListRunsDirectly)
         {
 #ifdef _WIN32
-            GTEST_SKIP() << "os.call is not available on Windows yet";
-#endif
+            // One word with a space, a quote and a $, nothing interpreted: findstr finds it whole in the input,
+            // and would take its pieces as file names were it split
+            ASSERT_EQ(run("var r = os.call([\"findstr\", \"/l\", \"/c:a'b $HOME c\"], {input: \"x a'b $HOME c y\\nother\\n\"})\n__dprint(r.code)\nvar out = r.out\n"),
+                      InterpretResult::OK);
+            EXPECT_EQ(output, "0\n");
+            EXPECT_EQ(outGlobal, "x a'b $HOME c y\n");
+#else
             ASSERT_EQ(run("var r = os.call([\"printf\", \"%s\", \"a'b $HOME c\"])\nvar out = r.out\n"), InterpretResult::OK);
             EXPECT_EQ(outGlobal, "a'b $HOME c");
+#endif
         }
 
         TEST_F(OsCall, InputReachesTheCommand)
         {
 #ifdef _WIN32
-            GTEST_SKIP() << "os.call is not available on Windows yet";
-#endif
+            ASSERT_EQ(run("var r = os.call([\"sort\"], {input: \"abc\"})\nvar out = r.out\n"), InterpretResult::OK);
+            EXPECT_EQ(outGlobal, "abc\r\n");
+#else
             ASSERT_EQ(run("var r = os.call([\"cat\"], {input: \"abc\"})\nvar out = r.out\n"), InterpretResult::OK);
             EXPECT_EQ(outGlobal, "abc");
+#endif
         }
 
         TEST_F(OsCall, NoInputIsAnEmptyStdin)
         {
 #ifdef _WIN32
-            GTEST_SKIP() << "os.call is not available on Windows yet";
-#endif
+            ASSERT_EQ(run("var r = os.call([\"sort\"])\n__dprint(r.code)\n__dprint(strlen(r.out))\n"), InterpretResult::OK);
+            EXPECT_EQ(output, "0\n0\n");
+#else
             ASSERT_EQ(run("var r = os.call([\"cat\"])\n__dprint(r.code)\n__dprint(strlen(r.out))\n"), InterpretResult::OK);
             EXPECT_EQ(output, "0\n0\n");
+#endif
         }
 
         TEST_F(OsCall, BigInputAndOutputTogether)
         {
 #ifdef _WIN32
-            GTEST_SKIP() << "os.call is not available on Windows yet";
-#endif
+            // 8 MB in lines (findstr takes lines of up to 8 KB), written to the command while it writes them back,
+            // then the same through cmd with the file also going to err. Only Windows' own programs: from Git Bash,
+            // cmd would find GNU's sort before Windows' one. readFile reads text, CRLF as LF: sizes are checked
+            // against what came in, not the file's
+            std::string big;
+            while (big.size() < 8 * 1024 * 1024)
+                big += std::string(1022, 'x') + "\r\n";
+            writeBytes("big.txt", big);
+
+            ASSERT_EQ(run("var big = readFile(\"" + path("big.txt") + "\")\n__dprint(strlen(big))\n"
+                          "var r = os.call([\"findstr\", \"^\"], {input: big})\n__dprint(strlen(r.out))\n"
+                          "var both = os.call(" + quoted("findstr ^^ & type \"" + (dir / "big.txt").string() + "\" 1>&2") + ", {input: big})\n"
+                          "__dprint(strlen(both.out))\n__dprint(strlen(both.err))\n"), InterpretResult::OK);
+
+            std::istringstream sizes(output);
+            size_t given = 0, direct = 0, shellOut = 0, shellErr = 0;
+            sizes >> given >> direct >> shellOut >> shellErr;
+
+            EXPECT_GT(given, 8000000u) << output;
+            EXPECT_GE(direct, given) << output;     // every line back, with CRLF
+            EXPECT_EQ(shellOut, direct) << output;
+            EXPECT_EQ(shellErr, big.size()) << output;   // type: the file's bytes as they are
+#else
             writeBytes("big.txt", std::string(8 * 1024 * 1024, 'x'));
 
             ASSERT_EQ(run("var big = readFile(\"" + path("big.txt") + "\")\n"
                           "var r = os.call([\"cat\"], {input: big})\n__dprint(strlen(r.out))\n"
                           "var both = os.call(\"cat | tee /dev/stderr\", {input: big})\n__dprint(strlen(both.out))\n__dprint(strlen(both.err))\n"), InterpretResult::OK);
             EXPECT_EQ(output, "8388608\n8388608\n8388608\n");
+#endif
         }
 
         TEST_F(OsCall, MissingProgramIs127)
         {
-#ifdef _WIN32
-            GTEST_SKIP() << "os.call is not available on Windows yet";
-#endif
             ASSERT_EQ(run("var r = os.call([\"no-such-program-xyz\"])\n__dprint(r.code)\nvar out = r.err\n"), InterpretResult::OK);
             EXPECT_EQ(output, "127\n");
             EXPECT_NE(outGlobal.find("no-such-program-xyz"), std::string::npos) << outGlobal;
@@ -136,21 +204,26 @@ namespace pg
         TEST_F(OsCall, Cwd)
         {
 #ifdef _WIN32
-            GTEST_SKIP() << "os.call is not available on Windows yet";
-#endif
+            ASSERT_EQ(run("var r = os.call([\"cmd\", \"/c\", \"cd\"], {cwd: \"" + dir.generic_string() + "\"})\nvar out = r.out\n"
+                          "var bad = os.call([\"cmd\", \"/c\", \"cd\"], {cwd: \"" + path("missing") + "\"})\n__dprint(bad.code)\n"), InterpretResult::OK);
+            EXPECT_EQ(outGlobal, dir.string() + "\r\n");
+            EXPECT_EQ(output, "127\n");
+#else
             ASSERT_EQ(run("var r = os.call([\"pwd\"], {cwd: \"" + dir.string() + "\"})\nvar out = r.out\n"
                           "var bad = os.call([\"pwd\"], {cwd: \"" + path("missing") + "\"})\n__dprint(bad.code)\n"), InterpretResult::OK);
             EXPECT_EQ(outGlobal, dir.string() + "\n");
             EXPECT_EQ(output, "127\n");
+#endif
         }
 
         TEST_F(OsCall, KilledBySignal)
         {
 #ifdef _WIN32
-            GTEST_SKIP() << "os.call is not available on Windows yet";
-#endif
+            GTEST_SKIP() << "Windows has no signals: a process ends with the code it is given";
+#else
             ASSERT_EQ(run("var r = os.call(\"kill -9 $$\")\n__dprint(r.code)\n"), InterpretResult::OK);
             EXPECT_EQ(output, "137\n");
+#endif
         }
 
         TEST_F(OsCall, UnknownOptionIsAnError)
@@ -169,19 +242,32 @@ namespace pg
         TEST_F(OsCall, InputNotReadNoSigpipe)
         {
 #ifdef _WIN32
-            GTEST_SKIP() << "os.call is not available on Windows yet";
-#endif
+            // A command that never reads its input: the writing stops, the call returns its code
+            writeBytes("big.txt", std::string(5 * 1024 * 1024, 'y'));
+
+            ASSERT_EQ(run("var r = os.call([\"cmd\", \"/c\", \"exit 0\"], {input: readFile(\"" + path("big.txt") + "\")})\n__dprint(r.code)\n"), InterpretResult::OK);
+            EXPECT_EQ(output, "0\n");
+#else
             writeBytes("big.txt", std::string(5 * 1024 * 1024, 'y'));
 
             ASSERT_EQ(run("var r = os.call([\"true\"], {input: readFile(\"" + path("big.txt") + "\")})\n__dprint(r.code)\n"), InterpretResult::OK);
             EXPECT_EQ(output, "0\n");
+#endif
         }
 
         TEST_F(OsCall, NoDescriptorLeak)
         {
 #ifdef _WIN32
-            GTEST_SKIP() << "os.call is not available on Windows yet";
-#endif
+            // Each call's pipes, threads and process closed: the handle count comes back (give or take the
+            // handles the system's own threads open meanwhile)
+            const DWORD before = handleCount();
+
+            ASSERT_EQ(run("var i = 0\nwhile (i < 300)\n{\n    var r = os.call([\"cmd\", \"/c\", \"exit 0\"])\n    i++\n}\nvar last = os.call([\"cmd\", \"/c\", \"echo ok\"])\nvar out = last.out\n"),
+                      InterpretResult::OK);
+            EXPECT_EQ(outGlobal, "ok\r\n");
+
+            EXPECT_LE(handleCount(), before + 20);
+#else
             auto openFds = [] {
                 size_t count = 0;
                 for ([[maybe_unused]] const auto& entry : std::filesystem::directory_iterator("/proc/self/fd"))
@@ -195,15 +281,20 @@ namespace pg
             EXPECT_EQ(outGlobal, "ok\n");
 
             EXPECT_EQ(openFds(), before);
+#endif
         }
 
         TEST_F(OsCall, BytesComeBackUnchanged)
         {
 #ifdef _WIN32
-            GTEST_SKIP() << "os.call is not available on Windows yet";
-#endif
+            writeBytes("ff.bin", "\xff");
+
+            ASSERT_EQ(run("var r = os.call(" + quoted("type \"" + (dir / "ff.bin").string() + "\"") + ")\nvar out = r.out\n"), InterpretResult::OK);
+            EXPECT_EQ(outGlobal, std::string("\xff"));
+#else
             ASSERT_EQ(run("var r = os.call([\"printf\", \"\\\\377\"])\nvar out = r.out\n"), InterpretResult::OK);
             EXPECT_EQ(outGlobal, std::string("\xff"));
+#endif
         }
 
         TEST_F(OsCall, NotInSetupVm)

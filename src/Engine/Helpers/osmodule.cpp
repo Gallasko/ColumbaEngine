@@ -73,7 +73,7 @@ namespace pg
         std::vector<std::string> argv;
         if (IS_STRING(args[0]))
         {
-            argv = {"sh", "-c", vm->asString(args[0])};
+            argv = {vm->asString(args[0])};
         }
         else if (IS_VECTOR(args[0]))
         {
@@ -89,7 +89,7 @@ namespace pg
         }
         else
         {
-            throw std::runtime_error("os.call: the command is a string (run by /bin/sh) or a list of strings (run directly)");
+            throw std::runtime_error("os.call: the command is a string (run by /bin/sh, cmd.exe on Windows) or a list of strings (run directly)");
         }
 
         const bool throughShell = IS_STRING(args[0]);
@@ -132,27 +132,19 @@ namespace pg
             }
         }
 
-#ifdef _WIN32
-        (void)throughShell;
-        (void)hasCwd;
-        throw std::runtime_error("os.call is not available on Windows yet");
-#else
-        if (throughShell)
-            argv[0] = "/bin/sh";
-
         process::Options options;
         options.input = input;
         if (hasCwd)
             options.cwd = cwd;
 
-        process::Result result = process::run(argv, options);
+        // A string through the shell, as it is; a list started directly
+        process::Result result = throughShell ? process::runShell(argv.front(), options) : process::run(argv, options);
 
         // What could not start says so as os.call did: "os.call: cannot ..."
         if (result.code == 127 and result.out.empty() and result.err.rfind("cannot ", 0) == 0)
             result.err = "os.call: " + result.err;
 
         return callResult(vm, result.code, result.out, result.err);
-#endif
     }
 
     Value OsModule::nativeEnv(VM* vm, int argCount, Value* args)
