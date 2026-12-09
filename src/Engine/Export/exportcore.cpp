@@ -2,6 +2,16 @@
 
 #include "Helpers/process.h"
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 #include <unistd.h>
 
 #include <algorithm>
@@ -23,6 +33,20 @@ namespace pg
 
                 if (not text.empty() and text.back() != '\n')
                     std::cout << '\n';
+            }
+
+            // from renamed over to, replacing it: std::filesystem::rename does not replace a file on every Windows
+            // libstdc++ (GCC 9's refuses an existing one)
+            void replaceFile(const std::filesystem::path& from, const std::filesystem::path& to, std::error_code& error)
+            {
+#ifdef _WIN32
+                if (MoveFileExW(from.wstring().c_str(), to.wstring().c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+                    error.clear();
+                else
+                    error = std::error_code(static_cast<int>(GetLastError()), std::system_category());
+#else
+                std::filesystem::rename(from, to, error);
+#endif
             }
         }
 
@@ -71,8 +95,12 @@ namespace pg
             return text;
         }
 
-        std::vector<std::filesystem::path> depfileHeaders(const std::string& text)
+        std::vector<std::filesystem::path> depfileHeaders(const std::string& written)
         {
+            // MinGW's g++ ends its lines with CRLF: read as LF
+            std::string text = written;
+            text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());
+
             // The first rule's words: a backslash before a space escapes it, before a newline continues the line
             std::vector<std::string> words;
             std::string word;
@@ -213,6 +241,33 @@ namespace pg
             return "";
         }
 
+        std::filesystem::path runningExecutable(std::error_code& error)
+        {
+            error.clear();
+
+#ifdef _WIN32
+            std::wstring buffer(MAX_PATH, L'\0');
+
+            for (;;)
+            {
+                const DWORD size = GetModuleFileNameW(nullptr, &buffer[0], static_cast<DWORD>(buffer.size()));
+
+                if (size == 0)
+                {
+                    error = std::error_code(static_cast<int>(GetLastError()), std::system_category());
+                    return {};
+                }
+
+                if (size < buffer.size())
+                    return std::filesystem::path(buffer.substr(0, size));
+
+                buffer.resize(buffer.size() * 2);
+            }
+#else
+            return std::filesystem::read_symlink("/proc/self/exe", error);
+#endif
+        }
+
         std::string runStep(const std::vector<std::string>& command, const std::string& what)
         {
             const auto result = process::run(command, {});
@@ -234,7 +289,7 @@ namespace pg
             std::filesystem::copy_file(built, beside, std::filesystem::copy_options::overwrite_existing, error);
 
             if (not error)
-                std::filesystem::rename(beside, out, error);
+                replaceFile(beside, out, error);
 
             if (error)
             {

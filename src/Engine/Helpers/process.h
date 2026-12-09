@@ -15,7 +15,8 @@ namespace pg
      *   auto r = process::run({"git", "log", "--oneline", "-5"}, {});   // r.code, r.out, r.err
      *
      * argv[0] is looked up in PATH. A program that cannot start gives 127 and the reason in err; one
-     * killed by a signal gives 128 + the signal. Not available on Windows (127 / -1).
+     * killed by a signal gives 128 + the signal. On Windows argv[0] is found as CreateProcess finds it
+     * (.exe added), each child runs in a job of its own, and one stop() ended gives 128 + 15.
      */
     namespace process
     {

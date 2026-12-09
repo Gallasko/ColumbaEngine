@@ -25,7 +25,7 @@ namespace pg
         {
             // Every file an export writes in its directory, and the one that marks a --temp directory as an export's
             const char* const exportFiles[] = {"program.pgc", "natives.sz", "natives.cpp", "natives.o", "natives.d",
-                                               "payload.cpp", "payload.o", "payload.d", "program", nullptr};
+                                               "payload.cpp", "payload.o", "payload.d", "program", "program.exe", nullptr};
             const char* const marker = ".pg_export";
 
             void step(const Request& request, const std::string& what, const std::vector<std::string>& command = {})
@@ -171,7 +171,8 @@ namespace pg
             for (const char* const* lib = toolchain::linkInputs; *lib; ++lib)
                 libs.push_back(*lib);
 
-            return staleReason("/proc/self/exe", libs, headers);
+            std::error_code self;
+            return staleReason(runningExecutable(self), libs, headers);
         }
 
         namespace
@@ -225,7 +226,7 @@ namespace pg
                     return "";
 
                 std::error_code self;
-                const auto exe = std::filesystem::read_symlink("/proc/self/exe", self);
+                const auto exe = runningExecutable(self);
 
                 if (self)
                     return "could not find the running executable: " + self.message();
@@ -375,7 +376,11 @@ namespace pg
 
             step(request, "the engine libraries are newer than the " + std::to_string(headers.size()) + " headers the compile read");
 
+#ifdef _WIN32
+            const auto linked = request.dir / "program.exe";   // the linker adds .exe to a name without it
+#else
             const auto linked = request.dir / "program";
+#endif
 
             if (const auto failure = linkProgram(request, objects, linked); not failure.empty())
                 return failed(request.dir, failure);

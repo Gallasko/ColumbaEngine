@@ -65,6 +65,9 @@ namespace pg
 
         TEST_F(OsCall, StringRunsThroughTheShell)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "os.call is not available on Windows yet";
+#endif
             ASSERT_EQ(run("var r = os.call(\"echo hi | tr a-z A-Z\")\n__dprint(r.code)\nvar out = r.out\n__dprint(strlen(r.err))\n"), InterpretResult::OK);
             EXPECT_EQ(output, "0\n0\n");
             EXPECT_EQ(outGlobal, "HI\n");
@@ -72,6 +75,9 @@ namespace pg
 
         TEST_F(OsCall, ErrAndCode)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "os.call is not available on Windows yet";
+#endif
             ASSERT_EQ(run("var r = os.call(\"echo x >&2; exit 3\")\n__dprint(r.code)\nvar out = r.err\n"), InterpretResult::OK);
             EXPECT_EQ(output, "3\n");
             EXPECT_EQ(outGlobal, "x\n");
@@ -79,24 +85,36 @@ namespace pg
 
         TEST_F(OsCall, ListRunsDirectly)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "os.call is not available on Windows yet";
+#endif
             ASSERT_EQ(run("var r = os.call([\"printf\", \"%s\", \"a'b $HOME c\"])\nvar out = r.out\n"), InterpretResult::OK);
             EXPECT_EQ(outGlobal, "a'b $HOME c");
         }
 
         TEST_F(OsCall, InputReachesTheCommand)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "os.call is not available on Windows yet";
+#endif
             ASSERT_EQ(run("var r = os.call([\"cat\"], {input: \"abc\"})\nvar out = r.out\n"), InterpretResult::OK);
             EXPECT_EQ(outGlobal, "abc");
         }
 
         TEST_F(OsCall, NoInputIsAnEmptyStdin)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "os.call is not available on Windows yet";
+#endif
             ASSERT_EQ(run("var r = os.call([\"cat\"])\n__dprint(r.code)\n__dprint(strlen(r.out))\n"), InterpretResult::OK);
             EXPECT_EQ(output, "0\n0\n");
         }
 
         TEST_F(OsCall, BigInputAndOutputTogether)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "os.call is not available on Windows yet";
+#endif
             writeBytes("big.txt", std::string(8 * 1024 * 1024, 'x'));
 
             ASSERT_EQ(run("var big = readFile(\"" + path("big.txt") + "\")\n"
@@ -107,6 +125,9 @@ namespace pg
 
         TEST_F(OsCall, MissingProgramIs127)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "os.call is not available on Windows yet";
+#endif
             ASSERT_EQ(run("var r = os.call([\"no-such-program-xyz\"])\n__dprint(r.code)\nvar out = r.err\n"), InterpretResult::OK);
             EXPECT_EQ(output, "127\n");
             EXPECT_NE(outGlobal.find("no-such-program-xyz"), std::string::npos) << outGlobal;
@@ -114,6 +135,9 @@ namespace pg
 
         TEST_F(OsCall, Cwd)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "os.call is not available on Windows yet";
+#endif
             ASSERT_EQ(run("var r = os.call([\"pwd\"], {cwd: \"" + dir.string() + "\"})\nvar out = r.out\n"
                           "var bad = os.call([\"pwd\"], {cwd: \"" + path("missing") + "\"})\n__dprint(bad.code)\n"), InterpretResult::OK);
             EXPECT_EQ(outGlobal, dir.string() + "\n");
@@ -122,6 +146,9 @@ namespace pg
 
         TEST_F(OsCall, KilledBySignal)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "os.call is not available on Windows yet";
+#endif
             ASSERT_EQ(run("var r = os.call(\"kill -9 $$\")\n__dprint(r.code)\n"), InterpretResult::OK);
             EXPECT_EQ(output, "137\n");
         }
@@ -141,6 +168,9 @@ namespace pg
 
         TEST_F(OsCall, InputNotReadNoSigpipe)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "os.call is not available on Windows yet";
+#endif
             writeBytes("big.txt", std::string(5 * 1024 * 1024, 'y'));
 
             ASSERT_EQ(run("var r = os.call([\"true\"], {input: readFile(\"" + path("big.txt") + "\")})\n__dprint(r.code)\n"), InterpretResult::OK);
@@ -149,6 +179,9 @@ namespace pg
 
         TEST_F(OsCall, NoDescriptorLeak)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "os.call is not available on Windows yet";
+#endif
             auto openFds = [] {
                 size_t count = 0;
                 for ([[maybe_unused]] const auto& entry : std::filesystem::directory_iterator("/proc/self/fd"))
@@ -166,6 +199,9 @@ namespace pg
 
         TEST_F(OsCall, BytesComeBackUnchanged)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "os.call is not available on Windows yet";
+#endif
             ASSERT_EQ(run("var r = os.call([\"printf\", \"\\\\377\"])\nvar out = r.out\n"), InterpretResult::OK);
             EXPECT_EQ(outGlobal, std::string("\xff"));
         }

@@ -3,7 +3,27 @@
 #include <chrono>
 #include <thread>
 
-#ifndef _WIN32
+#ifdef _WIN32
+// The handle list a child inherits (PROC_THREAD_ATTRIBUTE_HANDLE_LIST) is Vista's
+#if not defined(_WIN32_WINNT) or _WIN32_WINNT < 0x0600
+#undef _WIN32_WINNT
+#define _WIN32_WINNT 0x0600
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <algorithm>
+#include <condition_variable>
+#include <cwchar>
+#include <deque>
+#include <map>
+#include <mutex>
+#else
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
@@ -191,16 +211,403 @@ namespace pg
                 return kill(-pid, 0) == 0 or kill(pid, 0) == 0;
             }
         }
+#else
+        namespace
+        {
+            // A program's words as Windows takes them: UTF-8, or the code page's bytes when they are not UTF-8
+            std::wstring widen(const std::string& text)
+            {
+                if (text.empty())
+                    return {};
+
+                for (UINT page : {static_cast<UINT>(CP_UTF8), static_cast<UINT>(CP_ACP)})
+                {
+                    const DWORD flags = page == CP_UTF8 ? MB_ERR_INVALID_CHARS : 0;
+                    const int size = MultiByteToWideChar(page, flags, text.data(), static_cast<int>(text.size()), nullptr, 0);
+
+                    if (size <= 0)
+                        continue;
+
+                    std::wstring wide(static_cast<size_t>(size), L'\0');
+                    MultiByteToWideChar(page, flags, text.data(), static_cast<int>(text.size()), &wide[0], size);
+                    return wide;
+                }
+
+                return {};
+            }
+
+            std::string systemMessage(DWORD code)
+            {
+                char* buffer = nullptr;
+                const DWORD size = FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                                                  nullptr, code, 0, reinterpret_cast<char*>(&buffer), 0, nullptr);
+
+                std::string text = size and buffer ? std::string(buffer, size) : "error " + std::to_string(code);
+                LocalFree(buffer);
+
+                while (not text.empty() and (text.back() == '\n' or text.back() == '\r' or text.back() == ' ' or text.back() == '.'))
+                    text.pop_back();
+
+                return text;
+            }
+
+            // One word of the command line, as the C runtime splits it back: quoted when it holds a space, a tab or a
+            // quote, its quotes escaped and the backslashes before a quote (or the closing one) doubled
+            void appendArgument(std::wstring& line, const std::wstring& arg)
+            {
+                if (not line.empty())
+                    line += L' ';
+
+                if (not arg.empty() and arg.find_first_of(L" \t\n\v\"") == std::wstring::npos)
+                {
+                    line += arg;
+                    return;
+                }
+
+                line += L'"';
+
+                for (size_t i = 0;; ++i)
+                {
+                    size_t backslashes = 0;
+
+                    while (i < arg.size() and arg[i] == L'\\')
+                    {
+                        ++backslashes;
+                        ++i;
+                    }
+
+                    if (i == arg.size())
+                    {
+                        line.append(backslashes * 2, L'\\');
+                        break;
+                    }
+
+                    if (arg[i] == L'"')
+                        line.append(backslashes * 2 + 1, L'\\');
+                    else
+                        line.append(backslashes, L'\\');
+
+                    line += arg[i];
+                }
+
+                line += L'"';
+            }
+
+            // This environment with `changes` added or replacing a variable of the same name (names in any case):
+            // the block CreateProcessW takes, each entry ended by a zero and the block by another
+            std::wstring environmentWith(const std::vector<std::pair<std::string, std::string>>& changes)
+            {
+                std::vector<std::pair<std::wstring, std::wstring>> wideChanges;
+
+                for (const auto& [name, value] : changes)
+                    wideChanges.push_back({widen(name), widen(value)});
+
+                auto sameName = [](const std::wstring& entry, const std::wstring& name) {
+                    return entry.size() > name.size() and entry[name.size()] == L'='
+                        and CompareStringOrdinal(entry.data(), static_cast<int>(name.size()), name.data(), static_cast<int>(name.size()), TRUE) == CSTR_EQUAL;
+                };
+
+                std::wstring block;
+                wchar_t* strings = GetEnvironmentStringsW();
+
+                for (const wchar_t* e = strings; e and *e; e += wcslen(e) + 1)
+                {
+                    const std::wstring entry = e;
+                    bool replaced = false;
+
+                    for (const auto& change : wideChanges)
+                        if (sameName(entry, change.first))
+                            replaced = true;
+
+                    if (not replaced)
+                        block += entry + L'\0';
+                }
+
+                if (strings)
+                    FreeEnvironmentStringsW(strings);
+
+                for (const auto& [name, value] : wideChanges)
+                    block += name + L'=' + value + L'\0';
+
+                block += L'\0';
+                return block;
+            }
+
+            // Each child in a job of its own, so stop() ends what it started too: the jobs by pid until the run
+            // ends or the child is stopped
+            std::mutex jobsMutex;
+            std::map<DWORD, HANDLE> jobs;
+
+            void keepJob(DWORD pid, HANDLE job)
+            {
+                std::lock_guard<std::mutex> lock(jobsMutex);
+                jobs[pid] = job;
+            }
+
+            void dropJob(DWORD pid)
+            {
+                std::lock_guard<std::mutex> lock(jobsMutex);
+                auto it = jobs.find(pid);
+
+                if (it != jobs.end())
+                {
+                    CloseHandle(it->second);
+                    jobs.erase(it);
+                }
+            }
+
+            struct Spawned
+            {
+                PROCESS_INFORMATION info = {};
+                std::string error;   // "" when started
+            };
+
+            // argv started suspended with only `inherited` (stdin, stdout, stderr: one handle may be all three) passed
+            // on, put in a job of its own, then resumed
+            Spawned spawn(const std::vector<std::string>& argv, const std::string& cwd, const std::wstring* environment, HANDLE in, HANDLE out,
+                          HANDLE err, bool ownGroup)
+            {
+                Spawned spawned;
+
+                std::wstring line;
+                for (const auto& arg : argv)
+                    appendArgument(line, widen(arg));
+
+                std::vector<HANDLE> inherited;
+                for (HANDLE handle : {in, out, err})
+                    if (std::find(inherited.begin(), inherited.end(), handle) == inherited.end())
+                        inherited.push_back(handle);
+
+                SIZE_T size = 0;
+                InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+                std::vector<char> attributeBuffer(size);
+                auto attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributeBuffer.data());
+
+                if (not InitializeProcThreadAttributeList(attributes, 1, 0, &size)
+                    or not UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited.data(), inherited.size() * sizeof(HANDLE),
+                                                     nullptr, nullptr))
+                {
+                    spawned.error = "cannot start " + argv[0] + ": " + systemMessage(GetLastError());
+                    return spawned;
+                }
+
+                STARTUPINFOEXW startup = {};
+                startup.StartupInfo.cb = sizeof(startup);
+                startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+                startup.StartupInfo.hStdInput = in;
+                startup.StartupInfo.hStdOutput = out;
+                startup.StartupInfo.hStdError = err;
+                startup.lpAttributeList = attributes;
+
+                const std::wstring wideCwd = widen(cwd);
+
+                // No console window of its own: its output is ours to read
+                DWORD flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED | CREATE_NO_WINDOW;
+                if (ownGroup)
+                    flags |= CREATE_NEW_PROCESS_GROUP;
+
+                const BOOL started = CreateProcessW(nullptr, &line[0], nullptr, nullptr, TRUE, flags,
+                                                    environment ? const_cast<wchar_t*>(environment->data()) : nullptr,
+                                                    wideCwd.empty() ? nullptr : wideCwd.c_str(), &startup.StartupInfo, &spawned.info);
+                const DWORD failure = GetLastError();
+
+                DeleteProcThreadAttributeList(attributes);
+
+                if (not started)
+                {
+                    spawned.error = "cannot start " + argv[0] + ": " + systemMessage(failure);
+                    return spawned;
+                }
+
+                // A job can be refused (the parent's own job forbids it): the child still runs, stop() ends only it then
+                HANDLE job = CreateJobObjectW(nullptr, nullptr);
+
+                if (job and AssignProcessToJobObject(job, spawned.info.hProcess))
+                    keepJob(spawned.info.dwProcessId, job);
+                else if (job)
+                    CloseHandle(job);
+
+                ResumeThread(spawned.info.hThread);
+                CloseHandle(spawned.info.hThread);
+                spawned.info.hThread = nullptr;
+
+                return spawned;
+            }
+
+            // A pipe whose end `childEnd` (0 read, 1 write) the child may inherit, the other end only ours
+            bool openPipe(HANDLE ends[2], int childEnd)
+            {
+                SECURITY_ATTRIBUTES security = {sizeof(security), nullptr, TRUE};
+
+                if (not CreatePipe(&ends[0], &ends[1], &security, 0))
+                    return false;
+
+                SetHandleInformation(ends[1 - childEnd], HANDLE_FLAG_INHERIT, 0);
+                return true;
+            }
+
+            void closeEnd(HANDLE& handle)
+            {
+                if (handle)
+                {
+                    CloseHandle(handle);
+                    handle = nullptr;
+                }
+            }
+
+            // What the readers read, handed to the calling thread
+            struct Chunks
+            {
+                std::mutex mutex;
+                std::condition_variable ready;
+                std::deque<std::pair<std::string, bool>> chunks;
+                int open = 2;
+            };
+
+            void readAll(HANDLE handle, bool isErr, Chunks& chunks)
+            {
+                char buffer[65536];
+                DWORD n = 0;
+
+                while (ReadFile(handle, buffer, sizeof(buffer), &n, nullptr) and n > 0)
+                {
+                    std::lock_guard<std::mutex> lock(chunks.mutex);
+                    chunks.chunks.push_back({std::string(buffer, n), isErr});
+                    chunks.ready.notify_one();
+                }
+
+                std::lock_guard<std::mutex> lock(chunks.mutex);
+                --chunks.open;
+                chunks.ready.notify_one();
+            }
+        }
 #endif
 
         Result run(const std::vector<std::string>& argv, const Options& options)
         {
             Result result;
 #ifdef _WIN32
-            (void)argv;
-            (void)options;
-            result.code = 127;
-            result.err = "process::run is not available on Windows yet";
+            if (argv.empty())
+            {
+                result.code = 127;
+                result.err = "process::run: no program given";
+                return result;
+            }
+
+            if (not options.cwd.empty())
+            {
+                const DWORD attributes = GetFileAttributesW(widen(options.cwd).c_str());
+
+                if (attributes == INVALID_FILE_ATTRIBUTES or not (attributes & FILE_ATTRIBUTE_DIRECTORY))
+                {
+                    result.code = 127;
+                    result.err = "cannot run in '" + options.cwd + "': not a folder";
+                    return result;
+                }
+            }
+
+            HANDLE in[2] = {}, out[2] = {}, err[2] = {};
+
+            if (not openPipe(in, 0) or not openPipe(out, 1) or not openPipe(err, 1))
+            {
+                const std::string reason = systemMessage(GetLastError());
+
+                for (HANDLE* ends : {in, out, err})
+                {
+                    closeEnd(ends[0]);
+                    closeEnd(ends[1]);
+                }
+
+                result.code = 127;
+                result.err = "cannot open pipes: " + reason;
+                return result;
+            }
+
+            std::wstring environment;
+            if (not options.env.empty())
+                environment = environmentWith(options.env);
+
+            auto spawned = spawn(argv, options.cwd, options.env.empty() ? nullptr : &environment, in[0], out[1], err[1], options.ownGroup);
+
+            // The child's ends are the child's: ours closed, its outputs end when it does
+            closeEnd(in[0]);
+            closeEnd(out[1]);
+            closeEnd(err[1]);
+
+            if (not spawned.error.empty())
+            {
+                closeEnd(in[1]);
+                closeEnd(out[0]);
+                closeEnd(err[0]);
+                result.code = 127;
+                result.err = spawned.error;
+                return result;
+            }
+
+            const DWORD pid = spawned.info.dwProcessId;
+
+            if (options.onStart)
+                options.onStart(static_cast<int>(pid));
+
+            // Written and read together, each on a thread of its own: a large input and a large output would each
+            // wait for the other. A command that stops reading ends the writing
+            HANDLE inEnd = in[1];
+            std::thread writer([inEnd, &options]() {
+                size_t written = 0;
+
+                while (written < options.input.size())
+                {
+                    const size_t left = options.input.size() - written;
+                    DWORD n = 0;
+
+                    if (not WriteFile(inEnd, options.input.data() + written, static_cast<DWORD>(left < 65536 ? left : 65536), &n, nullptr))
+                        break;
+
+                    written += n;
+                }
+
+                CloseHandle(inEnd);
+            });
+
+            Chunks chunks;
+            std::thread outReader(readAll, out[0], false, std::ref(chunks));
+            std::thread errReader(readAll, err[0], true, std::ref(chunks));
+
+            for (;;)
+            {
+                std::unique_lock<std::mutex> lock(chunks.mutex);
+                chunks.ready.wait(lock, [&chunks]() { return not chunks.chunks.empty() or chunks.open == 0; });
+
+                if (chunks.chunks.empty())
+                    break;
+
+                auto [chunk, isErr] = std::move(chunks.chunks.front());
+                chunks.chunks.pop_front();
+                lock.unlock();
+
+                (isErr ? result.err : result.out) += chunk;
+                if (options.onOutput)
+                    options.onOutput(chunk, isErr);
+            }
+
+            outReader.join();
+            errReader.join();
+            closeEnd(out[0]);
+            closeEnd(err[0]);
+
+            WaitForSingleObject(spawned.info.hProcess, INFINITE);
+
+            // A child that closed its outputs early and never read its input: the writer waits on a pipe no one
+            // reads until the child is gone, which closes it
+            writer.join();
+
+            DWORD code = 0;
+            GetExitCodeProcess(spawned.info.hProcess, &code);
+            result.code = static_cast<int>(code);
+
+            CloseHandle(spawned.info.hProcess);
+            dropJob(pid);
+
             return result;
 #else
             if (argv.empty())
@@ -300,9 +707,23 @@ namespace pg
         int start(const std::vector<std::string>& argv, const std::string& cwd)
         {
 #ifdef _WIN32
-            (void)argv;
-            (void)cwd;
-            return -1;
+            if (argv.empty())
+                return -1;
+
+            SECURITY_ATTRIBUTES security = {sizeof(security), nullptr, TRUE};
+            HANDLE nul = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &security, OPEN_EXISTING, 0, nullptr);
+
+            if (nul == INVALID_HANDLE_VALUE)
+                return -1;
+
+            auto spawned = spawn(argv, cwd, nullptr, nul, nul, nul, true);
+            CloseHandle(nul);
+
+            if (not spawned.error.empty())
+                return -1;
+
+            CloseHandle(spawned.info.hProcess);
+            return static_cast<int>(spawned.info.dwProcessId);
 #else
             if (argv.empty())
                 return -1;
@@ -334,7 +755,31 @@ namespace pg
         void stop(int pid)
         {
 #ifdef _WIN32
-            (void)pid;
+            if (pid <= 0)
+                return;
+
+            // No SIGTERM to ask first: its job ended at once, what it started with it, as SIGTERM's 128 + 15
+            const DWORD terminated = 128 + 15;
+            HANDLE process = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid));
+
+            {
+                std::lock_guard<std::mutex> lock(jobsMutex);
+                auto it = jobs.find(static_cast<DWORD>(pid));
+
+                if (it != jobs.end())
+                    TerminateJobObject(it->second, terminated);
+                else if (process)
+                    TerminateProcess(process, terminated);
+            }
+
+            if (process)
+            {
+                WaitForSingleObject(process, 3000);
+                CloseHandle(process);
+            }
+
+            // A run's job is dropped when its run ends; a start's here
+            dropJob(static_cast<DWORD>(pid));
 #else
             if (pid <= 0)
                 return;

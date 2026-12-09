@@ -151,7 +151,7 @@ namespace pg
 
             for (const auto& input : toolchain.linkInputs)
             {
-                png = png or endsWith(input, "libpng16.a");
+                png = png or endsWith(input, "libpng16.a") or endsWith(input, "libpng.a");   // MinGW's has no version
                 z = z or endsWith(input, "libz.a");
 
                 // From the system, only what every Linux desktop has

@@ -55,6 +55,9 @@ namespace pg
         std::string staleReason(const std::filesystem::path& exe, const std::vector<std::filesystem::path>& libs,
                                 const std::vector<std::filesystem::path>& headers, const std::string& message);
 
+        // The path of the executable running this, or an empty path and `error` set
+        std::filesystem::path runningExecutable(std::error_code& error);
+
         // Runs command; "" when it exited 0, otherwise its output printed and "<what> exited with <code>"
         std::string runStep(const std::vector<std::string>& command, const std::string& what);
 

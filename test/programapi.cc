@@ -311,7 +311,7 @@ namespace pg
             auto main = writeProgram("font_from_hook",
                 "import \"ecs\"\n"
                 "import \"ui\"\n"
-                "createSystem(\"Fonts\").onDelta(fun() { loadFont(\"" + fs::absolute("fonts/Inter-Regular.ttf").string() + "\", \"x\") }).build()\n");
+                "createSystem(\"Fonts\").onDelta(fun() { loadFont(\"" + fs::absolute("fonts/Inter-Regular.ttf").generic_string() + "\", \"x\") }).build()\n");
 
             ASSERT_EQ(fixture.vm->interpretFromFile(main), InterpretResult::OK);
 
@@ -548,7 +548,7 @@ namespace pg
             auto main = writeProgram("font_from_event",
                 "import \"ecs\"\n"
                 "import \"ui\"\n"
-                "createSystem(\"Fonts\").onEvent(\"Load\", fun() { loadFont(\"" + fs::absolute("fonts/Inter-Regular.ttf").string() + "\", \"ev\") }).build()\n");
+                "createSystem(\"Fonts\").onEvent(\"Load\", fun() { loadFont(\"" + fs::absolute("fonts/Inter-Regular.ttf").generic_string() + "\", \"ev\") }).build()\n");
 
             ASSERT_EQ(fixture.vm->interpretFromFile(main), InterpretResult::OK);
 

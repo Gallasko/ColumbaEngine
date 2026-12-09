@@ -22,6 +22,17 @@ namespace pg
     {
         namespace
         {
+            // An export's file as the tests name it: on Windows an executable is found by its .exe
+#ifdef _WIN32
+            const char* const progName = "prog.exe";
+            const char* const myProgName = "my prog.exe";
+            const char* const linkedName = "program.exe";   // the executable a --temp directory keeps
+#else
+            const char* const progName = "prog";
+            const char* const myProgName = "my prog";
+            const char* const linkedName = "program";
+#endif
+
             // A directory of the test's own, removed when the test ends, failed or not. Not named
             // pg_export_*: those are the exporter's
             struct Scratch
@@ -44,6 +55,16 @@ namespace pg
                 return std::filesystem::current_path() / "PgCompilerBootstrap";
             }
 
+            // A child writes its text output with CRLF on Windows: read as LF, as the tests compare it
+            process::Result lf(process::Result result)
+            {
+#ifdef _WIN32
+                for (auto* text : {&result.out, &result.err})
+                    text->erase(std::remove(text->begin(), text->end(), '\r'), text->end());
+#endif
+                return result;
+            }
+
             void write(const std::filesystem::path& path, const std::string& text)
             {
                 std::filesystem::create_directories(path.parent_path());
@@ -61,7 +82,7 @@ namespace pg
                 process::Options options;
                 options.env = env;
 
-                return process::run(argv, options);
+                return lf(process::run(argv, options));
             }
 
             process::Result runExe(const std::filesystem::path& exe, const std::vector<std::string>& args, const std::filesystem::path& cwd,
@@ -74,7 +95,7 @@ namespace pg
                 options.cwd = cwd.string();
                 options.env = env;
 
-                return process::run(argv, options);
+                return lf(process::run(argv, options));
             }
 
             process::Result runCli(const std::filesystem::path& script, const std::vector<std::string>& args)
@@ -82,7 +103,7 @@ namespace pg
                 std::vector<std::string> argv = {bootstrap().string(), script.string()};
                 argv.insert(argv.end(), args.begin(), args.end());
 
-                return process::run(argv, {});
+                return lf(process::run(argv, {}));
             }
 
             // out without the lines drop(line) is true for
@@ -162,15 +183,15 @@ namespace pg
             std::filesystem::create_directories(elsewhere);
 
             const auto before = exportDirs();
-            const auto exported = exportScript(src / "main.pg", scratch.dir / "prog", {});
+            const auto exported = exportScript(src / "main.pg", scratch.dir / progName, {});
             ASSERT_EQ(exported.code, 0) << exported.out << exported.err;
-            ASSERT_TRUE(std::filesystem::exists(scratch.dir / "prog")) << exported.out << exported.err;
+            ASSERT_TRUE(std::filesystem::exists(scratch.dir / progName)) << exported.out << exported.err;
 
             // No script, no .pgc left behind: the executable carries the program
             std::filesystem::remove_all(src);
 
             const auto cli = runCli(copy / "main.pg", {"hello"});
-            const auto run = runExe(scratch.dir / "prog", {"hello"}, elsewhere, {});
+            const auto run = runExe(scratch.dir / progName, {"hello"}, elsewhere, {});
 
             EXPECT_EQ(run.code, 0) << run.out << run.err;
             EXPECT_EQ(withoutBanner(cli.out), run.out);
@@ -188,17 +209,36 @@ namespace pg
             write(scratch.dir / "s.pg", source);
             write(scratch.dir / "copy" / "s.pg", source);
 
-            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {});
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / progName, {});
             ASSERT_EQ(exported.code, 0) << exported.out << exported.err;
 
             const auto cli = runCli(scratch.dir / "copy" / "s.pg", {});
-            const auto run = runExe(scratch.dir / "prog", {}, scratch.dir, {});
+            const auto run = runExe(scratch.dir / progName, {}, scratch.dir, {});
 
             EXPECT_EQ(run.code, 1) << run.out << run.err;
             EXPECT_EQ(withoutLogs(cli.out), withoutLogs(run.out));
             EXPECT_NE(run.out.find("Undefined global variable 'notDefinedAnywhere'"), std::string::npos) << run.out;
             EXPECT_EQ(run.out.find("4"), std::string::npos) << run.out;
         }
+
+#ifdef _WIN32
+        // --export prog writes prog.exe, as the linker would name it
+        TEST(Export, WindowsAddsTheExeExtension)
+        {
+            Scratch scratch;
+            write(scratch.dir / "s.pg", "print(5)\n");
+
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {});
+            ASSERT_EQ(exported.code, 0) << exported.out << exported.err;
+            EXPECT_TRUE(std::filesystem::exists(scratch.dir / "prog.exe")) << exported.out;
+            EXPECT_FALSE(std::filesystem::exists(scratch.dir / "prog"));
+
+            // As a shell finds it: by its name without the extension
+            const auto run = runExe(scratch.dir / "prog", {}, scratch.dir, {});
+            EXPECT_EQ(run.code, 0) << run.out << run.err;
+            EXPECT_NE(run.out.find("5"), std::string::npos) << run.out;
+        }
+#endif
 
         TEST(Export, PathsWithSpaces)
         {
@@ -208,10 +248,10 @@ namespace pg
 
             write(script, "print(getArg(1))\n");
 
-            const auto exported = exportScript(script, dir / "my prog", {});
+            const auto exported = exportScript(script, dir / myProgName, {});
             ASSERT_EQ(exported.code, 0) << exported.out << exported.err;
 
-            const auto run = runExe(dir / "my prog", {}, scratch.dir, {});
+            const auto run = runExe(dir / myProgName, {}, scratch.dir, {});
 
             EXPECT_EQ(run.code, 0) << run.out << run.err;
             EXPECT_EQ(run.out.rfind(script.string() + "\n", 0), 0u) << run.out;
@@ -221,7 +261,7 @@ namespace pg
         {
             Scratch scratch;
             const auto script = scratch.dir / "s.pg";
-            const auto out = scratch.dir / "prog";
+            const auto out = scratch.dir / progName;
 
             write(script, "print(1)\n");
             const auto first = exportScript(script, out, {});
@@ -259,11 +299,11 @@ namespace pg
                 "print(getDist(\"r\", \"y\"))\n"
                 "print(getDist(\"y\", \"r\"))\n");
 
-            const auto exported = exportScript(src / "main.pg", scratch.dir / "prog", {});
+            const auto exported = exportScript(src / "main.pg", scratch.dir / progName, {});
             ASSERT_EQ(exported.code, 0) << exported.out << exported.err;
             EXPECT_EQ(exported.out.find("stays interpreted"), std::string::npos) << exported.out;
 
-            const auto run = runExe(scratch.dir / "prog", {}, scratch.dir, {{"PG_EXPORT_INFO", "1"}});
+            const auto run = runExe(scratch.dir / progName, {}, scratch.dir, {{"PG_EXPORT_INFO", "1"}});
 
             EXPECT_EQ(run.code, 0) << run.out << run.err;
             EXPECT_NE((run.out + run.err).find("native fun 'getDist': C++"), std::string::npos) << run.out << run.err;
@@ -285,12 +325,12 @@ namespace pg
             write(scratch.dir / "s.pg", source);
             write(scratch.dir / "copy" / "s.pg", source);
 
-            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {});
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / progName, {});
             ASSERT_EQ(exported.code, 0) << exported.out << exported.err;
             EXPECT_EQ(exported.out.find("stays interpreted"), std::string::npos) << exported.out;
 
             const auto cli = runCli(scratch.dir / "copy" / "s.pg", {});
-            const auto run = runExe(scratch.dir / "prog", {}, scratch.dir, {});
+            const auto run = runExe(scratch.dir / progName, {}, scratch.dir, {});
 
             EXPECT_EQ(run.code, 1) << run.out << run.err;
             EXPECT_NE((cli.out + cli.err).find("substring"), std::string::npos) << cli.out << cli.err;
@@ -305,7 +345,7 @@ namespace pg
             write(scratch.dir / "main.pg",
                 "native fun g(x: int): int\n{\n    import \"math\"\n    return x + 1\n}\nprint(g(1))\n");
 
-            const auto exported = exportScript(scratch.dir / "main.pg", scratch.dir / "prog", {});
+            const auto exported = exportScript(scratch.dir / "main.pg", scratch.dir / progName, {});
             ASSERT_EQ(exported.code, 0) << exported.out << exported.err;
 
             const std::string out = exported.out + exported.err;
@@ -315,7 +355,7 @@ namespace pg
             EXPECT_GT(warning, out.find("Exported")); // after the executable's path
             EXPECT_NE(out.find("has no typed AST form"), std::string::npos) << out;
 
-            const auto run = runExe(scratch.dir / "prog", {}, scratch.dir, {});
+            const auto run = runExe(scratch.dir / progName, {}, scratch.dir, {});
 
             EXPECT_EQ(run.code, 0) << run.out << run.err;
             EXPECT_NE(withoutLogs(run.out).find("2\n"), std::string::npos) << run.out;
@@ -340,10 +380,10 @@ namespace pg
             const auto object = process::run(exporter::compileCommand(scratch.dir / "payload.cpp", scratch.dir / "payload.o", scratch.dir / "payload.d"), {});
             ASSERT_EQ(object.code, 0) << object.out << object.err;
 
-            const auto built = process::run(exporter::linkCommand({scratch.dir / "payload.o"}, (scratch.dir / "prog").string()), {});
+            const auto built = process::run(exporter::linkCommand({scratch.dir / "payload.o"}, (scratch.dir / progName).string()), {});
             ASSERT_EQ(built.code, 0) << built.out << built.err;
 
-            const auto run = runExe(scratch.dir / "prog", {}, scratch.dir, {});
+            const auto run = runExe(scratch.dir / progName, {}, scratch.dir, {});
 
             EXPECT_EQ(run.code, 1) << run.out << run.err;
             EXPECT_NE((run.out + run.err).find("ghost"), std::string::npos) << run.out << run.err;
@@ -357,10 +397,10 @@ namespace pg
             write(scratch.dir / "s.pg", "print(1\nvar = = 2\n");
 
             const auto before = exportDirs();
-            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {});
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / progName, {});
 
             EXPECT_EQ(exported.code, 1) << exported.out << exported.err;
-            EXPECT_FALSE(std::filesystem::exists(scratch.dir / "prog"));
+            EXPECT_FALSE(std::filesystem::exists(scratch.dir / progName));
             EXPECT_EQ(exportDirs(), before);
         }
 
@@ -371,10 +411,10 @@ namespace pg
             write(scratch.dir / "s.pg", "native fun f(x)\n{\n    return x\n}\nprint(f(1))\n");
 
             const auto before = exportDirs();
-            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {});
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / progName, {});
 
             EXPECT_EQ(exported.code, 1) << exported.out << exported.err;
-            EXPECT_FALSE(std::filesystem::exists(scratch.dir / "prog"));
+            EXPECT_FALSE(std::filesystem::exists(scratch.dir / progName));
             EXPECT_NE((exported.out + exported.err).find("native"), std::string::npos) << exported.out << exported.err;
             EXPECT_EQ(exportDirs(), before);
         }
@@ -386,11 +426,11 @@ namespace pg
             write(scratch.dir / "s.pg", "print(1)\n");
 
             const auto before = exportDirs();
-            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {}, {{"PG_EXPORT_CXX", "/bin/false"}});
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / progName, {}, {{"PG_EXPORT_CXX", "/bin/false"}});
             const auto after = exportDirs();
 
             EXPECT_EQ(exported.code, 1) << exported.out << exported.err;
-            EXPECT_FALSE(std::filesystem::exists(scratch.dir / "prog"));
+            EXPECT_FALSE(std::filesystem::exists(scratch.dir / progName));
             ASSERT_EQ(after.size(), before.size() + 1);
 
             for (const auto& dir : after)
@@ -413,13 +453,13 @@ namespace pg
             for (size_t i = 0; i < flags.size(); ++i)
             {
                 const auto before = exportDirs();
-                const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", flags[i]);
+                const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / progName, flags[i]);
                 const auto text = withoutBanner(exported.out + exported.err);
 
                 EXPECT_EQ(exported.code, 1) << names[i] << ": " << text;
                 EXPECT_NE(text.find(names[i]), std::string::npos) << text;
                 EXPECT_EQ(std::count(text.begin(), text.end(), '\n'), 1) << text;
-                EXPECT_FALSE(std::filesystem::exists(scratch.dir / "prog"));
+                EXPECT_FALSE(std::filesystem::exists(scratch.dir / progName));
                 EXPECT_FALSE(std::filesystem::exists(scratch.dir / "x.pgc"));
                 EXPECT_FALSE(std::filesystem::exists(scratch.dir / "x.sz"));
                 EXPECT_EQ(exportDirs(), before);
@@ -433,7 +473,7 @@ namespace pg
             write(scratch.dir / "s.pg", "print(1)\n");
 
             const auto before = exportDirs();
-            const auto out = scratch.dir / "nope" / "prog";
+            const auto out = scratch.dir / "nope" / progName;
             const auto exported = exportScript(scratch.dir / "s.pg", out, {});
 
             EXPECT_EQ(exported.code, 1) << exported.out << exported.err;
@@ -452,11 +492,11 @@ namespace pg
 
             write(scratch.dir / "s.pg", "print(1)\n");
 
-            const auto run = process::run({(std::filesystem::current_path() / "PgCompiler").string(), "--export", (scratch.dir / "prog").string(), (scratch.dir / "s.pg").string()}, {});
+            const auto run = process::run({(std::filesystem::current_path() / "PgCompiler").string(), "--export", (scratch.dir / progName).string(), (scratch.dir / "s.pg").string()}, {});
 
             EXPECT_EQ(run.code, 1) << run.out << run.err;
             EXPECT_NE((run.out + run.err).find("PgCompilerBootstrap"), std::string::npos) << run.out << run.err;
-            EXPECT_FALSE(std::filesystem::exists(scratch.dir / "prog"));
+            EXPECT_FALSE(std::filesystem::exists(scratch.dir / progName));
         }
 
         TEST(Export, RefusesACompiledInput)
@@ -468,14 +508,14 @@ namespace pg
             const auto compiled = process::run({bootstrap().string(), "-c", "-o", (scratch.dir / "s.pgc").string(), (scratch.dir / "s.pg").string()}, {});
             ASSERT_EQ(compiled.code, 0) << compiled.out << compiled.err;
 
-            const auto exported = exportScript(scratch.dir / "s.pgc", scratch.dir / "prog", {});
+            const auto exported = exportScript(scratch.dir / "s.pgc", scratch.dir / progName, {});
             const auto text = withoutBanner(exported.out + exported.err);
 
             EXPECT_EQ(exported.code, 1) << text;
             EXPECT_NE(text.find(".pg"), std::string::npos) << text;
             EXPECT_EQ(std::count(text.begin(), text.end(), '\n'), 1) << text;
             EXPECT_EQ(withoutLogs(text).find("1\n"), std::string::npos) << text; // it did not run
-            EXPECT_FALSE(std::filesystem::exists(scratch.dir / "prog"));
+            EXPECT_FALSE(std::filesystem::exists(scratch.dir / progName));
         }
 
         TEST(Export, RefusesNoScript)
@@ -488,12 +528,12 @@ namespace pg
             for (const char* cli : {"PgCompilerBootstrap", "PgCompiler"})
             {
                 // An empty stdin: a REPL would end with "Goodbye!"
-                const auto run = process::run({(std::filesystem::current_path() / cli).string(), "--export", (scratch.dir / "prog").string()}, {});
+                const auto run = process::run({(std::filesystem::current_path() / cli).string(), "--export", (scratch.dir / progName).string()}, {});
                 const auto text = run.out + run.err;
 
                 EXPECT_EQ(run.code, 1) << cli << ": " << text;
                 EXPECT_EQ(text.find("REPL"), std::string::npos) << cli << ": " << text;
-                EXPECT_FALSE(std::filesystem::exists(scratch.dir / "prog"));
+                EXPECT_FALSE(std::filesystem::exists(scratch.dir / progName));
             }
         }
 
@@ -503,11 +543,13 @@ namespace pg
 
             write(scratch.dir / "s.pg", "print(1)\n");
 
-            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {}, {{"TMPDIR", (scratch.dir / "no_tmp").string()}});
+            // Windows finds its temp folder in TMP, then TEMP
+            const auto noTmp = (scratch.dir / "no_tmp").string();
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / progName, {}, {{"TMPDIR", noTmp}, {"TMP", noTmp}, {"TEMP", noTmp}});
 
             EXPECT_EQ(exported.code, 1) << exported.out << exported.err;
             EXPECT_NE((exported.out + exported.err).find("temporary"), std::string::npos) << exported.out << exported.err;
-            EXPECT_FALSE(std::filesystem::exists(scratch.dir / "prog"));
+            EXPECT_FALSE(std::filesystem::exists(scratch.dir / progName));
         }
 
         TEST(Export, FailedCopyKeepsTheEarlierOutput)
@@ -522,7 +564,7 @@ namespace pg
             Scratch scratch;
             const auto script = scratch.dir / "s.pg";
             const auto outDir = scratch.dir / "out";
-            const auto out = outDir / "prog";
+            const auto out = outDir / progName;
 
             write(script, "print(1)\n");
             std::filesystem::create_directories(outDir);
@@ -546,7 +588,7 @@ namespace pg
             for (const auto& entry : std::filesystem::directory_iterator(outDir))
             {
                 ++entries;
-                EXPECT_EQ(entry.path().filename(), "prog");
+                EXPECT_EQ(entry.path().filename(), progName);
             }
 
             EXPECT_EQ(entries, 1u);
@@ -565,13 +607,13 @@ namespace pg
             Scratch scratch;
 
             const auto before = exportDirs();
-            const auto exported = exportScript(scratch.dir / "missing.pg", scratch.dir / "prog", {});
+            const auto exported = exportScript(scratch.dir / "missing.pg", scratch.dir / progName, {});
             const auto text = withoutBanner(exported.out + exported.err);
 
             EXPECT_EQ(exported.code, 1) << text;
             EXPECT_NE(text.find("cannot read " + (scratch.dir / "missing.pg").string()), std::string::npos) << text;
             EXPECT_EQ(std::count(text.begin(), text.end(), '\n'), 1) << text;
-            EXPECT_FALSE(std::filesystem::exists(scratch.dir / "prog"));
+            EXPECT_FALSE(std::filesystem::exists(scratch.dir / progName));
             EXPECT_EQ(exportDirs(), before);
         }
 
@@ -582,11 +624,11 @@ namespace pg
             write(scratch.dir / "s.pg", "");
 
             const auto before = exportDirs();
-            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {});
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / progName, {});
             ASSERT_EQ(exported.code, 0) << exported.out << exported.err;
             EXPECT_EQ(exportDirs(), before);
 
-            const auto run = runExe(scratch.dir / "prog", {}, scratch.dir, {});
+            const auto run = runExe(scratch.dir / progName, {}, scratch.dir, {});
 
             EXPECT_EQ(run.code, 0) << run.out << run.err;
             EXPECT_EQ(withoutLogs(run.out).find_first_not_of("\n"), std::string::npos) << run.out;
@@ -604,7 +646,7 @@ namespace pg
             ASSERT_EQ(compiled.code, 0) << compiled.out << compiled.err;
             ASSERT_TRUE(std::filesystem::exists(sub / "lib.pgc"));
 
-            const auto exported = exportScript(sub / "main.pg", scratch.dir / "prog", {});
+            const auto exported = exportScript(sub / "main.pg", scratch.dir / progName, {});
             ASSERT_EQ(exported.code, 0) << exported.out << exported.err;
 
             const std::string out = exported.out + exported.err;
@@ -613,7 +655,7 @@ namespace pg
             ASSERT_NE(warning, std::string::npos) << out;
             EXPECT_GT(warning, out.find("Exported"));
 
-            const auto run = runExe(scratch.dir / "prog", {}, scratch.dir, {});
+            const auto run = runExe(scratch.dir / progName, {}, scratch.dir, {});
 
             EXPECT_EQ(run.code, 0) << run.out << run.err;
             EXPECT_EQ(withoutLogs(run.out).rfind("42\n", 0), 0u) << run.out;
@@ -626,7 +668,7 @@ namespace pg
             write(scratch.dir / "lib.pg", "native fun g(x: int): int\n{\n    import \"math\"\n    return x + 1\n}\n");
             write(scratch.dir / "main.pg", "import \"lib\"\nprint(g(1))\n");
 
-            const auto exported = exportScript(scratch.dir / "main.pg", scratch.dir / "prog", {});
+            const auto exported = exportScript(scratch.dir / "main.pg", scratch.dir / progName, {});
             ASSERT_EQ(exported.code, 0) << exported.out << exported.err;
 
             const std::string out = exported.out + exported.err;
@@ -692,14 +734,14 @@ namespace pg
             write(scratch.dir / "s.pg", "native fun twice(x: int): int\n{\n    return x * 2\n}\nprint(twice(21))\n");
 
             const auto before = exportDirs();
-            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {"--temp", temp.string()});
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / progName, {"--temp", temp.string()});
             const auto text = exported.out + exported.err;
 
             ASSERT_EQ(exported.code, 0) << text;
             EXPECT_EQ(exportDirs(), before);
             EXPECT_NE(text.find("The intermediate files are in " + temp.string()), std::string::npos) << text;
 
-            for (const char* name : {"program.pgc", "natives.sz", "natives.cpp", "payload.cpp", "payload.o", "natives.o", "program"})
+            for (const char* name : {"program.pgc", "natives.sz", "natives.cpp", "payload.cpp", "payload.o", "natives.o", linkedName})
                 EXPECT_TRUE(std::filesystem::exists(temp / name)) << name;
 
             std::ifstream in(temp / "natives.cpp");
@@ -721,18 +763,18 @@ namespace pg
             write(scratch.dir / "a.pg", "native fun twice(x: int): int\n{\n    return x * 2\n}\nprint(twice(21))\n");
             write(scratch.dir / "b.pg", "print(7)\n");
 
-            const auto first = exportScript(scratch.dir / "a.pg", scratch.dir / "prog", {"--temp", temp.string()});
+            const auto first = exportScript(scratch.dir / "a.pg", scratch.dir / progName, {"--temp", temp.string()});
             ASSERT_EQ(first.code, 0) << first.out << first.err;
             ASSERT_TRUE(std::filesystem::exists(temp / "natives.cpp"));
 
-            const auto second = exportScript(scratch.dir / "b.pg", scratch.dir / "prog", {"--temp", temp.string()});
+            const auto second = exportScript(scratch.dir / "b.pg", scratch.dir / progName, {"--temp", temp.string()});
             ASSERT_EQ(second.code, 0) << second.out << second.err;
 
             // b has no native: the natives a left are gone, not built into b
             EXPECT_FALSE(std::filesystem::exists(temp / "natives.cpp"));
             EXPECT_FALSE(std::filesystem::exists(temp / "natives.o"));
 
-            const auto run = runExe(scratch.dir / "prog", {}, scratch.dir, {});
+            const auto run = runExe(scratch.dir / progName, {}, scratch.dir, {});
 
             EXPECT_EQ(run.out.rfind("7\n", 0), 0u) << run.out << run.err;
             EXPECT_EQ(run.out.find("42"), std::string::npos) << run.out << run.err;
@@ -746,13 +788,13 @@ namespace pg
             write(scratch.dir / "s.pg", "print(1)\n");
             write(temp / "program", "not an export's\n");
 
-            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {"--temp", temp.string()});
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / progName, {"--temp", temp.string()});
             const auto text = withoutBanner(exported.out + exported.err);
 
             EXPECT_EQ(exported.code, 1) << text;
             EXPECT_NE(text.find("has other files in it"), std::string::npos) << text;
             EXPECT_EQ(std::count(text.begin(), text.end(), '\n'), 1) << text;
-            EXPECT_FALSE(std::filesystem::exists(scratch.dir / "prog"));
+            EXPECT_FALSE(std::filesystem::exists(scratch.dir / progName));
 
             std::ifstream in(temp / "program");
             const std::string kept((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -768,7 +810,7 @@ namespace pg
             write(scratch.dir / "s.pg", "print(1)\n");
 
             const auto before = exportDirs();
-            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {"--temp", temp.string()}, {{"PG_EXPORT_CXX", "/bin/false"}});
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / progName, {"--temp", temp.string()}, {{"PG_EXPORT_CXX", "/bin/false"}});
 
             EXPECT_EQ(exported.code, 1) << exported.out << exported.err;
             EXPECT_NE((exported.out + exported.err).find(temp.string()), std::string::npos) << exported.out << exported.err;
@@ -786,7 +828,7 @@ namespace pg
                 {bootstrap().string(), "--temp", (scratch.dir / "t").string(), (scratch.dir / "s.pg").string()},
                 {bootstrap().string(), "--verbose", (scratch.dir / "s.pg").string()},
                 {bootstrap().string(), "--verbose"},
-                {bootstrap().string(), "--export", (scratch.dir / "prog").string(), (scratch.dir / "s.pg").string(), "--temp"}};
+                {bootstrap().string(), "--export", (scratch.dir / progName).string(), (scratch.dir / "s.pg").string(), "--temp"}};
 
             for (const auto& argv : argvs)
             {
@@ -798,7 +840,7 @@ namespace pg
                 EXPECT_EQ(std::count(text.begin(), text.end(), '\n'), 1) << text;
                 EXPECT_EQ(text.find("12345"), std::string::npos) << text;
                 EXPECT_FALSE(std::filesystem::exists(scratch.dir / "t"));
-                EXPECT_FALSE(std::filesystem::exists(scratch.dir / "prog"));
+                EXPECT_FALSE(std::filesystem::exists(scratch.dir / progName));
             }
         }
 
@@ -808,7 +850,7 @@ namespace pg
 
             write(scratch.dir / "s.pg", "native fun twice(x: int): int\n{\n    return x * 2\n}\nprint(twice(21))\n");
 
-            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {"--verbose"});
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / progName, {"--verbose"});
             const auto text = exported.out + exported.err;
 
             ASSERT_EQ(exported.code, 0) << text;
@@ -818,7 +860,7 @@ namespace pg
                 "export: read ", "export: compiled at O3 into ", "program.pgc, ", "export: wrote the typed natives into ", "C++ for twice",
                 "export: wrote ", "payload.cpp, embedding the ", "export: generated the natives' C++ into ", "gen_natives.pg",
                 "export: compiled payload.cpp into ", "export: compiled natives.cpp into ", "export: the engine libraries are newer than the ",
-                "export: linked ", "export: copied it to " + (scratch.dir / "prog").string(), "Exported "};
+                "export: linked ", "export: copied it to " + (scratch.dir / progName).string(), "Exported "};
 
             size_t at = 0;
 
@@ -831,7 +873,7 @@ namespace pg
             }
 
             // Without --verbose, none of it
-            const auto quiet = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {});
+            const auto quiet = exportScript(scratch.dir / "s.pg", scratch.dir / progName, {});
 
             EXPECT_EQ((quiet.out + quiet.err).find("export: "), std::string::npos) << quiet.out;
         }
@@ -939,9 +981,29 @@ namespace pg
             EXPECT_EQ(headers, expected);
         }
 
+        // As MinGW's g++ writes it: CRLF lines, a drive's colon in every path
+        TEST(ExportStale, ReadsACrlfDepfile)
+        {
+            const auto headers = exporter::depfileHeaders(
+                "C:\\Temp\\x\\program.o: \\\r\n"
+                " C:\\Temp\\x\\program.cpp \\\r\n"
+                " X:/src/Engine/ECS/entitysystem.h \\\r\n"
+                " X:/src/Engine/Compiler/vm.h\r\n"
+                "\r\n"
+                "X:/src/Engine/ECS/entitysystem.h:\r\n");
+
+            const std::vector<std::filesystem::path> expected = {"X:/src/Engine/ECS/entitysystem.h", "X:/src/Engine/Compiler/vm.h"};
+
+            EXPECT_EQ(headers, expected);
+        }
+
         // A header the compile read, newer than the libraries: refused before the link, nothing written
         TEST(Export, StaleHeaderInTheCompileRefuses)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "the fake compiler is a shell script";
+#endif
+
             Scratch scratch;
             const auto fresh = scratch.dir / "fresh.h";
             const auto compiler = scratch.dir / "fakecxx";
@@ -959,12 +1021,12 @@ namespace pg
             std::filesystem::permissions(compiler, std::filesystem::perms::owner_exec, std::filesystem::perm_options::add);
 
             const auto before = exportDirs();
-            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / "prog", {}, {{"PG_EXPORT_CXX", compiler.string()}});
+            const auto exported = exportScript(scratch.dir / "s.pg", scratch.dir / progName, {}, {{"PG_EXPORT_CXX", compiler.string()}});
             const auto text = exported.out + exported.err;
 
             EXPECT_EQ(exported.code, 1) << text;
             EXPECT_NE(text.find("the engine changed since PgCompilerBootstrap was built: run make PgCompilerBootstrap"), std::string::npos) << text;
-            EXPECT_FALSE(std::filesystem::exists(scratch.dir / "prog"));
+            EXPECT_FALSE(std::filesystem::exists(scratch.dir / progName));
             EXPECT_EQ(exportDirs(), before);
         }
 

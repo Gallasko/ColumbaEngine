@@ -516,7 +516,7 @@ namespace pg
             // Every file an export writes in its temp folder, either target's
             const std::vector<std::string> tempFiles = {"stage", "program", "page", "folder", "linked", "natives.sz", "natives.cpp", "natives.o",
                                                         "natives.d", "program.cpp", "program.o", "program.d", "columba.js", "columba.wasm",
-                                                        "columba.data", "compile-systems.sz"};
+                                                        "columba.data", "compile-systems.sz", "linked.exe"};
 
             void printOutcomes(const std::vector<NativeOutcome>& outcomes)
             {
@@ -554,7 +554,7 @@ namespace pg
         {
             std::string name;
 
-            // A byte of a UTF-8 letter stays: a name in any script is a Linux file name
+            // A byte of a UTF-8 letter stays: a name in any script is a Linux or Windows file name
             for (const char c : folderName)
             {
                 const auto byte = static_cast<unsigned char>(c);
@@ -564,14 +564,20 @@ namespace pg
             // Not hidden, not taken for an option
             const auto start = name.find_first_not_of(".-");
 
-            if (start == std::string::npos)
-                return "game";
-
-            name = name.substr(start);
+            name = start == std::string::npos ? "game" : name.substr(start);
 
             // Never one of the folder's own entries, beside it
             if (name == "program" or name == "res" or name == "shader")
                 name += "-game";
+
+#ifdef _WIN32
+            // Windows runs a file by its extension, and the name stays Windows' to take (no trailing dot)
+            // (never all of it: it starts with neither a dot nor a dash)
+            while (name.back() == '.')
+                name.pop_back();
+
+            name += ".exe";
+#endif
 
             return name;
         }
@@ -604,8 +610,10 @@ namespace pg
 
             fs::copy_file(executable, folder / name, fs::copy_options::overwrite_existing, error);
 
+#ifndef _WIN32
             if (not error)
                 fs::permissions(folder / name, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add, error);
+#endif
 
             if (error)
                 return "cannot copy " + executable.string() + ": " + error.message();
@@ -673,10 +681,10 @@ namespace pg
 
         int runDesktop(const RunnerOptions& options, const std::string& tree)
         {
-#ifndef __linux__
+#if not defined(__linux__) and not defined(_WIN32)
             (void)options;
             (void)tree;
-            std::cout << "Export failed: --export is for Linux builds for now" << std::endl;
+            std::cout << "Export failed: --export is for Linux and Windows builds for now" << std::endl;
             return 1;
 #else
             return exportTo(options, Target::Desktop, tree);
@@ -855,7 +863,7 @@ namespace pg
 
             // What the compile read must be what the libraries were built from
             std::error_code self;
-            const auto columba = fs::read_symlink("/proc/self/exe", self);
+            const auto columba = exporter::runningExecutable(self);
             const auto stale = staleEngineReason(toolchain.linkInputs, fs::path(tree) / "export" / facts.stamp, headers, tree, columba, facts.runner);
 
             if (not stale.empty())
@@ -909,7 +917,11 @@ namespace pg
             {
                 // The executable named after the program, or the project when it has no main.pg
                 const std::string name = executableName(mainPg.empty() and not projectName.empty() ? projectName : folder.filename().string());
+#ifdef _WIN32
+                const auto linked = dir / "linked.exe";   // the linker adds .exe to a name without it
+#else
                 const auto linked = dir / "linked";
+#endif
                 const auto link = desktopLinkCommand(toolchain, objects, linked);
 
                 if (const auto failure = exporter::runStep(link, "the linker"); not failure.empty())

@@ -278,7 +278,15 @@ void CompilerApp::setLoggerSink()
         else if (arg == "--export")
         {
             if (i + 1 < m_argc)
+            {
                 exportFile = m_argv[++i];
+
+#ifdef _WIN32
+                // As the linker names it: a Windows executable without .exe is not run
+                if (std::filesystem::path(exportFile).extension().empty() and not std::filesystem::path(exportFile).filename().empty())
+                    exportFile += ".exe";
+#endif
+            }
             else
                 exportWithoutFile = true;
         }

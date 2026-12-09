@@ -202,11 +202,11 @@ An `onDelta` hook runs in a pass only when time has passed since its last run, s
 
 ## Desktop
 
-`columba --export <out> path/to/main.pg` writes the program as a folder that runs it on Linux, with no `columba` beside it:
+`columba --export <out> path/to/main.pg` writes the program as a folder that runs it on Linux or Windows (the system `columba` was built on), with no `columba` beside it:
 
 ```
 <out>/
-  <name>        the executable: the program folder's name (the project's for a project without main.pg)
+  <name>        the executable: the program folder's name (the project's for a project without main.pg), <name>.exe on Windows
   res/ shader/  the engine's files
   program/      the program's bytecode and its other files, no source; its saves in program/save/
 ```
@@ -215,10 +215,11 @@ An `onDelta` hook runs in a pass only when time has passed since its last run, s
 - **Bytecode, no source,** as on the web: every script and the hook program of every function that can be a handler are compiled by the export. Unlike a page, a desktop program may import `os`.
 - **Runs from anywhere:** `<out>/<name>`, or double-clicked. Its command line is the program's `args`; `launchFolder` is the folder it was started from.
 - **Runs on any recent Linux** of the same architecture: the C++ runtime, SDL, freetype, GLEW, libpng and zlib are inside the executable. It takes from the system only glibc, OpenGL (GLVND) and X11, and needs a glibc as new as the build machine's or newer.
+- **Runs on any 64-bit Windows** when exported from a MinGW-w64 `columba`: everything is linked statically (MinGW's C++ runtime and winpthread too), so the folder holds no DLL; the executable takes only Windows' own (OpenGL32, GDI32, WinMM...). It is a console program: its window comes with a console showing its log.
 - **Saves survive a re-export:** exporting the same program over `<out>` keeps `program/save/`. Another program's saves go with the old folder.
-- **Built with this tree's toolchain:** `make Columba` builds what an export links (`ColumbaDesktopRunner`) and its record. An export after an engine change is refused until `make ColumbaDesktopRunner` (or `make Columba`) runs again. `libpng16.a` and `libz.a` must be installed (`apt install libpng-dev zlib1g-dev`).
+- **Built with this tree's toolchain:** `make Columba` builds what an export links (`ColumbaDesktopRunner`) and its record. An export after an engine change is refused until `make ColumbaDesktopRunner` (or `make Columba`) runs again. `libpng16.a` and `libz.a` must be installed (`apt install libpng-dev zlib1g-dev`); on Windows MinGW's static `libpng.a` and `libz.a` (MSYS2: `pacman -S mingw-w64-x86_64-libpng mingw-w64-x86_64-zlib`). An MSVC build writes no record.
 - **Closing it from a script:** `COLUMBA_QUIT_AFTER=S` in the environment closes its window after S seconds, as `--quit-after` does for `columba`, saves written.
-- **Linux only for now:** a `columba` built on another system refuses `--export`.
+- **Linux and Windows only for now:** a `columba` built on another system refuses `--export`. Each system exports for itself: a Windows folder is made on Windows.
 
 ## Web
 

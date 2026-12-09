@@ -16,10 +16,10 @@
 // The command line's words are the program's `args`
 int main(int argc, char** argv)
 {
-#ifndef __linux__
+#if not defined(__linux__) and not defined(_WIN32)
     (void)argc;
     (void)argv;
-    std::cerr << "this program was exported for Linux" << std::endl;
+    std::cerr << "this program was exported for Linux or Windows" << std::endl;
     return 1;
 #else
     std::ios_base::sync_with_stdio(false);

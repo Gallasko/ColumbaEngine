@@ -205,6 +205,13 @@ if(NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
 
     if(${CMAKE_HOST_SYSTEM} MATCHES "Windows")
         set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wextra -pthread -Wa,-mbig-obj -s")
+        if(MINGW)
+            # Threads get the executable's stack reserve: 2 MB by default here, 8 MB on Linux. A script VM
+            # holds its 2 MB value stack, and a VM on the stack (the tests', ScriptRunnerSystem::execute's)
+            # overflowed it. Match Linux; the exports link with the same (PG_MINGW_STACK_FLAG)
+            set(PG_MINGW_STACK_FLAG "-Wl,--stack,8388608")
+            set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${PG_MINGW_STACK_FLAG}")
+        endif()
     endif()
 endif()
 
@@ -678,6 +685,19 @@ if(NOT CMAKE_CROSSCOMPILING)
     separate_arguments(PG_EXPORT_COMPILE_FLAGS UNIX_COMMAND "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${PG_EXPORT_CONFIG}}")
     list(APPEND PG_EXPORT_COMPILE_FLAGS ${CMAKE_CXX17_EXTENSION_COMPILE_OPTION} -DPG_MINIMAL_BUILD)
 
+    # Static on Windows, winpthread too: an exported executable needs no MinGW DLL beside it. Stripped (-s)
+    # as this tree's executables are
+    if(MINGW)
+        set(PG_EXPORT_LINK_FLAGS ${PG_MINGW_STACK_FLAG} -s -static -pthread -static-libstdc++ -static-libgcc)
+    else()
+        set(PG_EXPORT_LINK_FLAGS -pthread -static-libstdc++ -static-libgcc)
+    endif()
+
+    set(PG_EXPORT_LINK_FLAG_LINES "")
+    foreach(flag ${PG_EXPORT_LINK_FLAGS})
+        string(APPEND PG_EXPORT_LINK_FLAG_LINES "\"${flag}\", ")
+    endforeach()
+
     set(PG_EXPORT_FLAG_LINES "")
     foreach(flag ${PG_EXPORT_COMPILE_FLAGS})
         string(REPLACE "\\" "\\\\" flag "${flag}")
@@ -708,7 +728,7 @@ ${PG_EXPORT_FLAG_LINES}                \"-I$<JOIN:$<TARGET_PROPERTY:ColumbaEngin
                 nullptr
             };
 
-            const char* const linkFlags[] = {\"-pthread\", \"-static-libstdc++\", \"-static-libgcc\", nullptr};
+            const char* const linkFlags[] = {${PG_EXPORT_LINK_FLAG_LINES}nullptr};
 
             const char* const genNatives = \"${CMAKE_SOURCE_DIR}/tools/gen_natives.pg\";
         }
@@ -2007,15 +2027,24 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
             )
             add_dependencies(ColumbaDesktopRunner ColumbaDesktopRunnerLibrary)
 
-            # An export runs on any recent Linux: libpng and zlib linked in, the C++ runtime too
-            find_library(COLUMBA_EXPORT_PNG libpng16.a)
+            # An export runs on any recent Linux, or any Windows with MinGW-w64: libpng and zlib linked in, the C++
+            # runtime too (on Windows winpthread as well, so the folder holds no DLL)
+            if(WIN32)
+                find_library(COLUMBA_EXPORT_PNG NAMES libpng16.a libpng.a)
+            else()
+                find_library(COLUMBA_EXPORT_PNG libpng16.a)
+            endif()
             find_library(COLUMBA_EXPORT_Z libz.a)
 
             # The in-tree freetype links what it finds of bzip2, brotli and harfbuzz: the record does not list them, and
             # they would be system libraries a friend's machine lacks. Found and not disabled, the export cannot link
             set(COLUMBA_DESKTOP_BLOCKER "")
 
-            if(NOT COLUMBA_EXPORT_PNG OR NOT COLUMBA_EXPORT_Z)
+            if(WIN32 AND NOT MINGW)
+                set(COLUMBA_DESKTOP_BLOCKER "the Windows export compiles and links with MinGW-w64's g++, not ${CMAKE_CXX_COMPILER_ID}")
+            elseif((NOT COLUMBA_EXPORT_PNG OR NOT COLUMBA_EXPORT_Z) AND WIN32)
+                set(COLUMBA_DESKTOP_BLOCKER "it needs MinGW's static libpng.a and libz.a (MSYS2: pacman -S mingw-w64-x86_64-libpng mingw-w64-x86_64-zlib)")
+            elseif(NOT COLUMBA_EXPORT_PNG OR NOT COLUMBA_EXPORT_Z)
                 set(COLUMBA_DESKTOP_BLOCKER "it needs the static libpng16.a and libz.a (apt install libpng-dev zlib1g-dev)")
             elseif((BZIP2_LIBRARY_RELEASE AND NOT FT_DISABLE_BZIP2) OR (BROTLIDEC_LIBRARIES AND NOT FT_DISABLE_BROTLI)
                    OR (HarfBuzz_LIBRARY AND NOT FT_DISABLE_HARFBUZZ))
@@ -2061,14 +2090,27 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
                     "$<TARGET_LINKER_FILE:libglew_static>"
                     "$<TARGET_LINKER_FILE:freetype>"
                     "${COLUMBA_EXPORT_PNG}"
-                    "${COLUMBA_EXPORT_Z}"
-                    "${X11_Xext_LIB}"
-                    "${X11_X11_LIB}"
-                    "${OPENGL_glx_LIBRARY}"
-                    "${OPENGL_opengl_LIBRARY}")
-                columba_sz_strings(COLUMBA_DESKTOP_INPUTS_SZ ${COLUMBA_DESKTOP_INPUTS})
+                    "${COLUMBA_EXPORT_Z}")
 
-                columba_sz_strings(COLUMBA_DESKTOP_LINK_FLAGS_SZ -pthread -lm -ldl -static-libstdc++ -static-libgcc)
+                if(WIN32)
+                    # The system's DLLs SDL2, GLEW and the engine call (SDL2-static's own list, then OpenGL's and the
+                    # dialogs'), and SDL2main's WinMain, which calls the runner's main (SDL_main once SDL.h renamed it:
+                    # asked for from the start, as the runner's library comes before SDL2main). Stripped (-s) as this tree's
+                    # executables are; -static: winpthread linked in
+                    columba_sz_strings(COLUMBA_DESKTOP_LINK_FLAGS_SZ
+                        -Wl,--undefined=WinMain -Wl,--undefined=SDL_main ${PG_MINGW_STACK_FLAG} -s -static -pthread -static-libstdc++ -static-libgcc
+                        -lm -lkernel32 -luser32 -lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -luuid -ladvapi32
+                        -lsetupapi -lshell32 -ldinput8 -lws2_32 -liphlpapi -lopengl32 -lwinspool -lcomdlg32)
+                else()
+                    list(APPEND COLUMBA_DESKTOP_INPUTS
+                        "${X11_Xext_LIB}"
+                        "${X11_X11_LIB}"
+                        "${OPENGL_glx_LIBRARY}"
+                        "${OPENGL_opengl_LIBRARY}")
+                    columba_sz_strings(COLUMBA_DESKTOP_LINK_FLAGS_SZ -pthread -lm -ldl -static-libstdc++ -static-libgcc)
+                endif()
+
+                columba_sz_strings(COLUMBA_DESKTOP_INPUTS_SZ ${COLUMBA_DESKTOP_INPUTS})
 
                 # The engine's files, copied beside the executable: "source@destination in <out>"
                 columba_sz_strings(COLUMBA_DESKTOP_ENGINE_FILES_SZ

@@ -144,7 +144,7 @@ namespace pg
             EXPECT_EQ(programexport::folderPath("page/"), cwd / "page");
             EXPECT_EQ(programexport::folderPath("page/").filename(), "page");
             EXPECT_EQ(programexport::folderPath("."), cwd);
-            EXPECT_EQ(programexport::folderPath("/a/b/../c/"), fs::path("/a/c"));
+            EXPECT_EQ(programexport::folderPath("/a/b/../c/"), fs::absolute("/a/c").lexically_normal());   // X:\a\c on Windows
         }
 
         TEST(StageSources, StageSourcesCopiesTheSourcesOnly)
@@ -463,7 +463,7 @@ namespace pg
                 toolchain.tree = tree.string();
                 toolchain.compiler = "/emsdk/em++";
                 toolchain.compileFlags = {"-O3", "-I/repo/src/Engine"};
-                toolchain.linkInputs = {(tree / "libColumbaWebRunner.a").string(), (tree / "libColumbaEngine.a").string()};
+                toolchain.linkInputs = {(tree / "libColumbaWebRunner.a").generic_string(), (tree / "libColumbaEngine.a").generic_string()};
                 toolchain.linkFlags = {"-sFORCE_FILESYSTEM=1"};
                 toolchain.engineFiles = {"/repo/shader@/engine/shader", "/repo/res/None.png@/engine/res/None.png"};
                 toolchain.threads = threads;
@@ -862,20 +862,34 @@ namespace pg
 
         TEST(DesktopExport, ExecutableNameOfAnOddFolder)
         {
-            EXPECT_EQ(programexport::executableName("boids-native"), "boids-native");
-            EXPECT_EQ(programexport::executableName("my game!"), "my-game-");
-            EXPECT_EQ(programexport::executableName(".hidden"), "hidden");
-            EXPECT_EQ(programexport::executableName("***"), "game");
-            EXPECT_EQ(programexport::executableName(""), "game");
+            // On Windows each name ends with .exe
+            auto exe = [](const std::string& name) {
+#ifdef _WIN32
+                return name + ".exe";
+#else
+                return name;
+#endif
+            };
+
+            EXPECT_EQ(programexport::executableName("boids-native"), exe("boids-native"));
+            EXPECT_EQ(programexport::executableName("my game!"), exe("my-game-"));
+            EXPECT_EQ(programexport::executableName(".hidden"), exe("hidden"));
+            EXPECT_EQ(programexport::executableName("***"), exe("game"));
+            EXPECT_EQ(programexport::executableName(""), exe("game"));
 
             // Never one of the folder's own entries
-            EXPECT_EQ(programexport::executableName("program"), "program-game");
-            EXPECT_EQ(programexport::executableName("res"), "res-game");
-            EXPECT_EQ(programexport::executableName("shader"), "shader-game");
+            EXPECT_EQ(programexport::executableName("program"), exe("program-game"));
+            EXPECT_EQ(programexport::executableName("res"), exe("res-game"));
+            EXPECT_EQ(programexport::executableName("shader"), exe("shader-game"));
 
             // A name in any script stays as it is written (UTF-8 is a file name on Linux)
-            EXPECT_EQ(programexport::executableName("caf\xC3\xA9"), "caf\xC3\xA9");
-            EXPECT_EQ(programexport::executableName("\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0"), "\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0");
+            EXPECT_EQ(programexport::executableName("caf\xC3\xA9"), exe("caf\xC3\xA9"));
+            EXPECT_EQ(programexport::executableName("\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0"), exe("\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0"));
+
+#ifdef _WIN32
+            // Windows drops a name's trailing dots: never a name it would change
+            EXPECT_EQ(programexport::executableName("game."), "game.exe");
+#endif
         }
 
         TEST(DesktopExport, DesktopLinkCommandLinksEverything)
@@ -912,12 +926,15 @@ namespace pg
             fs::create_directories(shipped);
             std::ofstream(shipped / "main.pgc") << "bytecode";
 
-            ASSERT_EQ(programexport::gatherDesktopFolder(toolchain, executable, "game", shipped, scratch.out()), "");
+            // Windows sees an executable by its extension
+            const std::string game = programexport::executableName("game");
+
+            ASSERT_EQ(programexport::gatherDesktopFolder(toolchain, executable, game, shipped, scratch.out()), "");
 
             const auto folder = scratch.out() / "folder";
 
-            EXPECT_EQ(filesUnder(folder), (std::vector<std::string>{".columba_export", "game", "program/main.pgc", "res/None.png", "res/logManager.pg"}));
-            EXPECT_NE(fs::status(folder / "game").permissions() & fs::perms::owner_exec, fs::perms::none);
+            EXPECT_EQ(filesUnder(folder), (std::vector<std::string>{".columba_export", game, "program/main.pgc", "res/None.png", "res/logManager.pg"}));
+            EXPECT_NE(fs::status(folder / game).permissions() & fs::perms::owner_exec, fs::perms::none);
         }
 
         TEST(DesktopExport, KeepSavesOfTheSameProgram)

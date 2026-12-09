@@ -478,6 +478,7 @@ namespace pg
             ASSERT_TRUE(in);
             const std::string pgc((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
             ASSERT_FALSE(pgc.empty());
+            in.close();   // Windows removes no open file
             fs::remove_all(work);
 
             BundleOnly b({{"bundle_p/lib.pgc", pgc},

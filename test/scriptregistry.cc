@@ -389,6 +389,7 @@ namespace pg
                 std::ifstream in(work / "h.pgc", std::ios::binary);
                 ASSERT_TRUE(in);
                 pgc.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                in.close();   // Windows removes no open file
                 fs::remove_all(work);
             }
             ASSERT_FALSE(pgc.empty());

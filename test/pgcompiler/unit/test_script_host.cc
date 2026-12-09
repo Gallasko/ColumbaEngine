@@ -40,6 +40,7 @@ namespace pg
 
                 std::ifstream in(pgc, std::ios::binary);
                 std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                in.close();   // Windows removes no open file
 
                 std::filesystem::remove_all(dir);
 
@@ -88,7 +89,7 @@ namespace pg
 
             EXPECT_EQ(run.code, 0);
             EXPECT_NE(run.out.find("abc"), std::string::npos) << run.out << run.err;
-            EXPECT_NE(run.out.find("1\n"), std::string::npos) << run.out << run.err;
+            EXPECT_TRUE(run.out.find("1\n") != std::string::npos or run.out.find("1\r\n") != std::string::npos) << run.out << run.err;   // CRLF on Windows
 
             std::filesystem::remove_all(dir);
         }

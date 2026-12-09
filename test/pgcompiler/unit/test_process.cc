@@ -6,6 +6,7 @@
 #include <cerrno>
 #include <chrono>
 #include <string>
+#include <thread>
 
 #ifndef _WIN32
 #include <signal.h>
@@ -113,6 +114,128 @@ namespace pg
             EXPECT_EQ(calls, 1);
             EXPECT_GT(given, 0);
             EXPECT_TRUE(leads);
+        }
+    }
+}
+
+#else
+
+// The same contract on Windows, through cmd.exe
+namespace pg
+{
+    namespace test
+    {
+        TEST(ProcessRun, CodeAndOutputs)
+        {
+            auto r = process::run({"cmd", "/c", "echo out& echo err 1>&2& exit /b 3"}, {});
+            EXPECT_EQ(r.code, 3);
+            EXPECT_EQ(r.out, "out\r\n");
+            EXPECT_EQ(r.err, "err \r\n");
+        }
+
+        TEST(ProcessRun, InputAndCwd)
+        {
+            process::Options withInput;
+            withInput.input = "abc\r\n";
+
+            auto r = process::run({"findstr", "b"}, withInput);
+            EXPECT_EQ(r.code, 0);
+            EXPECT_EQ(r.out, "abc\r\n");
+
+            process::Options inWindows;
+            inWindows.cwd = "C:\\Windows";
+
+            auto cwd = process::run({"cmd", "/c", "cd"}, inWindows);
+            EXPECT_EQ(cwd.out, "C:\\Windows\r\n");
+        }
+
+        TEST(ProcessRun, LargeInputAndOutputTogether)
+        {
+            // Both larger than a pipe's buffer: written and read together, neither waits on the other
+            process::Options options;
+            for (int i = 0; i < 1024; ++i)
+                options.input += std::string(1022, 'x') + "\r\n";   // findstr takes lines of up to 8 KB
+
+            auto r = process::run({"findstr", "x"}, options);
+            EXPECT_EQ(r.code, 0);
+            EXPECT_EQ(r.out.size(), options.input.size());
+        }
+
+        TEST(ProcessRun, ArgumentsKeepTheirSpacesAndQuotes)
+        {
+            // A word given to a C program comes back as it was: findstr /c: takes the whole literal
+            process::Options options;
+            options.input = "say \"a b\" here\r\nother\r\n";
+
+            auto r = process::run({"findstr", "/c:\"a b\""}, options);
+            EXPECT_EQ(r.code, 0) << r.err;
+            EXPECT_EQ(r.out, "say \"a b\" here\r\n");
+        }
+
+        TEST(ProcessRun, EnvAdded)
+        {
+            process::Options options;
+            options.env = {{"PG_PROCESS_TEST", "v w"}};
+
+            auto r = process::run({"cmd", "/c", "echo %PG_PROCESS_TEST%"}, options);
+            EXPECT_EQ(r.out, "v w\r\n");
+        }
+
+        TEST(ProcessRun, CannotStart)
+        {
+            auto r = process::run({"pg_no_such_program_xyz"}, {});
+            EXPECT_EQ(r.code, 127);
+            EXPECT_NE(r.err.find("cannot start"), std::string::npos) << r.err;
+
+            process::Options nowhere;
+            nowhere.cwd = "C:\\pg_no_such_folder_xyz";
+            EXPECT_EQ(process::run({"cmd", "/c", "exit 0"}, nowhere).code, 127);
+        }
+
+        TEST(ProcessRun, ChunksArriveAsTheyCome)
+        {
+            process::Options options;
+            std::string seen;
+            options.onOutput = [&seen](const std::string& chunk, bool isErr) {
+                if (not isErr)
+                    seen += chunk;
+            };
+
+            auto r = process::run({"cmd", "/c", "echo one& echo two"}, options);
+            EXPECT_EQ(r.code, 0);
+            EXPECT_EQ(seen, r.out);
+            EXPECT_EQ(r.out, "one\r\ntwo\r\n");
+        }
+
+        TEST(ProcessRun, StopEndsTheRunAndWhatItStarted)
+        {
+            process::Options options;
+            std::atomic<int> pid{0};
+            options.onStart = [&pid](int started) { pid = started; };
+
+            const auto start = std::chrono::steady_clock::now();
+
+            std::thread stopper([&pid]() {
+                while (pid == 0)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+
+                std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                process::stop(pid);
+            });
+
+            // cmd's child (ping) holds the pipes open: the run ends only when the job took both
+            auto r = process::run({"cmd", "/c", "ping -n 30 127.0.0.1 >nul"}, options);
+            stopper.join();
+
+            EXPECT_EQ(r.code, 128 + 15);
+            EXPECT_LT(std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(), 10.0);
+        }
+
+        TEST(ProcessStart, StartsDetachedAndStops)
+        {
+            const int pid = process::start({"cmd", "/c", "ping -n 30 127.0.0.1 >nul"}, "");
+            ASSERT_GT(pid, 0);
+            process::stop(pid);
         }
     }
 }

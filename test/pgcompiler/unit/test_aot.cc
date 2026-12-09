@@ -364,7 +364,7 @@ namespace pg
             ASSERT_TRUE(std::filesystem::exists(natives)) << run.out << run.err;
 
             // The file reads with the sz module, as the generator will read it
-            const Compiled back = compile("import \"sz\" as sz\nimport \"file\"\nvar f = sz.parse(readFile(\"" + natives.string() + "\"))\n"
+            const Compiled back = compile("import \"sz\" as sz\nimport \"file\"\nvar f = sz.parse(readFile(\"" + natives.generic_string() + "\"))\n"
                                           "__dprint(f.typednatives.version)\n__dprint(f.typednatives.natives[0].name)\n");
             EXPECT_EQ(back.result, InterpretResult::OK);
             EXPECT_EQ(back.output, std::to_string(aot::AotVersion) + "\nsumSquares\n");
