@@ -17,7 +17,7 @@ For the bytecode passes, see :doc:`passes_reference`.
 Pipeline
 --------
 
-The VM includes **11 AST passes**. They run in this order:
+The VM includes **16 AST passes**. They run in this order:
 
 .. list-table::
    :header-rows: 1
@@ -36,38 +36,58 @@ The VM includes **11 AST passes**. They run in this order:
      - What the whole program shows to be made once, read before any pass rewrites it.
      - Yes
    * - 3
+     - :ref:`TypeInference <typeinference>`
+     - A ``native fun`` types fully, or the program does not compile (typed natives design, section 3).
+     - Yes
+   * - 4
      - :ref:`EntityLoopLowering <entitylooplowering>`
      - Lower eager getEntities() loops to lazy entity iteration.
      - No
-   * - 4
+   * - 5
      - :ref:`FunctionInlining <functioninlining>`
      - A call to a function that is a single ``return <expression>`` becomes that expression, its arguments in the place of its parameters.
      - No
-   * - 5
+   * - 6
+     - :ref:`NativeOverloads <nativeoverloads>`
+     - A native's call goes to one of its overloads when the compiler proves the arguments fit.
+     - No
+   * - 7
      - :ref:`UselessStatements <uselessstatements>`
      - A statement whose value is dropped and that can do nothing else is removed.
      - No
-   * - 6
+   * - 8
+     - :ref:`SettledConditions <settledconditions>`
+     - A test an ``if`` that leaves has already answered is not made again.
+     - No
+   * - 9
      - :ref:`StaticLoopEvaluation <staticloopevaluation>`
      - Execute fully-static loops at compile time.
      - No
-   * - 7
+   * - 10
      - :ref:`LengthHoisting <lengthhoisting>`
      - ``len(x)`` read by a loop's condition is read once, before the loop.
      - No
-   * - 8
+   * - 11
      - :ref:`LoopInvariantHoisting <loopinvarianthoisting>`
      - Hoist loop-invariant pure expressions out of loops.
      - No
-   * - 9
+   * - 12
      - :ref:`RowHoisting <rowhoisting>`
      - ``t[k]`` read over and over by a loop is read once, before it.
      - No
-   * - 10
+   * - 13
+     - :ref:`FieldHoisting <fieldhoisting>`
+     - AST pass (O3): a field of an instance read over and over by a loop is read once, before it.
+     - No
+   * - 14
+     - :ref:`FieldReuse <fieldreuse>`
+     - AST pass (O3): a field of a local read again in a block, with nothing between that could change it, is read once.
+     - No
+   * - 15
      - :ref:`RunOnce <runonce>`
      - Top-level code a script would run the same on every run of a VM is run once.
      - No
-   * - 11
+   * - 16
      - :ref:`AstSurvey <astsurvey>`
      - AST "pass" that changes nothing and reports what other passes could do.
      - No
@@ -141,8 +161,14 @@ same statements. For the script compiled and every module it imports (ast::Progr
   (VariableStatement::keptFills): it is part of making it. The passes after this one do not see
   it: it runs once.
 
+- At O3, what the analysis found of an expression is marked on it (ProgramEffects::Marks): a field
+  read of what is surely an instance, an element read of a counted loop in range, the classes a field
+  write may write into, the fields a call may write. The passes after read them; a mark not set means
+  nothing is known.
+
 A module is compiled from a parse of its own, of the same source as the one analyzed: what was
-decided is applied by index. A file that does not line up has nothing applied.
+decided is applied by index, the marks by the order of a walk of the expressions. A file that does
+not line up has nothing applied, nor marked.
 
 A ``constexpr`` is a promise the compiler checks, and what a program means rests on what joins it. So
 the pass runs at every level: below O3 (``everything`` off) it reads the program for a constexpr, and
@@ -150,6 +176,30 @@ only a program that has one is analyzed, then gets what O3 gets. One not proved 
 (ast::ConstexprProblem).
 
 **Source**: `program_consts.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/ast/pass/program_consts.h>`_
+
+
+.. _typeinference:
+
+TypeInference
+~~~~~~~~~~~~~
+
+**Purpose**: A ``native fun`` types fully, or the program does not compile (typed natives design, section 3).
+
+**Properties**:
+
+* Class name: ``TypeInferencePass``
+* Runs with optimizations off: Yes
+
+Each ``native fun`` of the file is typed with its parameters' specifiers (analysis/typer.h), and so is
+every function it reaches. Anything the C++ could not be written for refuses the compile, saying
+where and what to do: a value of more than one type or of none known ("give it a specifier"), a
+closure, ``this``, a call of a value, a call of what cannot be compiled, a native with no signature,
+recursion without a return type, a write into a typed list of another type.
+
+It changes nothing in the program. A file without a ``native fun`` costs nothing: it is not read
+further. A module is compiled with its own run of the passes, which checks its own.
+
+**Source**: `type_inference.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/ast/pass/type_inference.h>`_
 
 
 .. _entitylooplowering:
@@ -251,6 +301,69 @@ passes: what it folds away leaves fewer calls for them to refuse.
 **Source**: `function_inlining.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/ast/pass/function_inlining.h>`_
 
 
+.. _nativeoverloads:
+
+NativeOverloads
+~~~~~~~~~~~~~~~
+
+**Purpose**: A native's call goes to one of its overloads when the compiler proves the arguments fit.
+
+**Properties**:
+
+* Class name: ``NativeOverloadsPass``
+* Runs with optimizations off: No
+
+.. code-block:: text
+
+    fun f() { var xs = [3, 1, 2]; xs.push(4); return sort(xs) }
+
+becomes
+
+.. code-block:: text
+
+    fun f() { var xs = [3, 1, 2]; xs.push(4); return sort@0(xs) }
+
+An overload (NativeModule::addOverload) is a specific function for a name, defined as a global under
+its hidden name (overloadName: "sort@0") wherever its general one's module is loaded, a .pgc's
+replayed import too. Calling the name never reaches it; this rewrite does. A script can still call
+the hidden name itself (the lexer takes ``@``), so the overload checks the shape of what it is given,
+though not what a list holds.
+
+Safety rules: the call can run nothing but the general native, and its arguments are proved.
+
+- The callee is a name that is no local where it is called, no ``fun`` of the program and never
+  written anywhere in it (ProgramView's ``defined`` and ``poisoned``, the program read whole: a module
+  read as bytecode only could define it).
+- No hidden name of its overloads is defined or written by the program (ProgramView again).
+- The name is a global of the VM when the pass runs that still holds the native defined with the
+  declaration holding the overload, and each hidden name its own (a script, this one or one run before
+  on the VM, may have written either: VM::holdsInstalledNative); or no global yet, and exported by a
+  native module the file imports at its top level
+  (with no file of that name beside it, which the import would take first). A script calling ``sort``
+  with no import still fails on ``sort``, not on its hidden name.
+- Its arguments are typed by the function holding the call, typed alone (ProgramTypes::typeOf(f, {}),
+  no parameter known), and one of the overload's shapes takes them as proved (ProgramTypes::argumentFits):
+  no unknown, nothing not yet known, every element of every list proved at every level. A list that
+  left the function (given to a call, stored, captured by a lambda) is not proved, nor one that is not,
+  at every level, a site of the function (a literal, a call making one): a specifier's or a
+  parameter's list is a type given, not writes followed (FunctionTypes::foreign). A site made from such
+  a list (a script function's return type or parameter, a copy) stays foreign, and a function that
+  reads entries of one is left alone (FunctionTypes::readsForeign): what is read may be anything.
+
+A module compiled below the script is typed with its own files' functions, every other name the
+program defines or writes taken as unknown: what it proves rests on its sources and on which names the
+program owns, which a module cache entry is keyed by (factsAboutIdentifiers).
+
+Its cost: nothing is typed unless a top-level ``fun`` holds a call to a native with overloads, and only
+those functions are typed. The program is read once a script, as the other whole-program passes read
+it, and only when the script calls such a native in a ``fun`` or imports a file that may.
+
+Known (accepted) limits: only the top-level `fun`s are typed. Top-level code, a class's methods and
+the bodies of lambdas are not, and their calls keep the general function.
+
+**Source**: `native_overloads.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/ast/pass/native_overloads.h>`_
+
+
 .. _uselessstatements:
 
 UselessStatements
@@ -288,6 +401,48 @@ A body of an ``if`` or a loop that was such a statement becomes an empty block. 
 functions are left as they are.
 
 **Source**: `useless_statements.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/ast/pass/useless_statements.h>`_
+
+
+.. _settledconditions:
+
+SettledConditions
+~~~~~~~~~~~~~~~~~
+
+**Purpose**: A test an ``if`` that leaves has already answered is not made again.
+
+**Properties**:
+
+* Class name: ``SettledConditionsPass``
+* Runs with optimizations off: No
+
+.. code-block:: text
+
+    if (table[i] == none)
+    {
+        table[i] = value
+        return
+    }
+
+    if (table[i] != none and table[i].dist > value.dist)
+
+The second ``if`` only runs when the first was false, so ``table[i] != none`` is true there: it becomes
+
+.. code-block:: text
+
+    if (table[i].dist > value.dist)
+
+What is learned: an ``if`` with no else whose body always leaves (return, break, continue, or an
+if/else whose two branches do) and whose condition is false. Each of its ``or`` operands is false
+then: ``x == none`` says x is not none, ``x != none`` that it is. Learned facts last while the
+statements that follow are such `if`s whose conditions run no code; the first other statement ends
+them. A test on the left of the next ``if``'s condition (its first ``and`` operands) that a fact
+answers true is taken out; an ``if`` whose whole condition is answered true becomes its then branch.
+
+x is a name or ``a[b]`` of names and literals, nested: nothing runs between the two reads, so they
+read the same. A program that names a metamethod (or is not read whole) is left alone, as a read
+may then run code.
+
+**Source**: `settled_conditions.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/ast/pass/settled_conditions.h>`_
 
 
 .. _staticloopevaluation:
@@ -505,6 +660,123 @@ A statement that writes back what it reads, ``t[a][k] += 1``, reads ``t[a]`` onc
 same names, read one right after the other.
 
 **Source**: `row_hoisting.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/ast/pass/row_hoisting.h>`_
+
+
+.. _fieldhoisting:
+
+FieldHoisting
+~~~~~~~~~~~~~
+
+**Purpose**: AST pass (O3): a field of an instance read over and over by a loop is read once, before it.
+
+**Properties**:
+
+* Class name: ``FieldHoistingPass``
+* Runs with optimizations off: No
+
+.. code-block:: text
+
+    for (var j = 0; j < @len1; j++)
+    {
+        const p1 = points[i]
+        res += p1.x * p1.y
+    }
+
+becomes
+
+.. code-block:: text
+
+    {
+        var @row0 = points[i]
+        var @field0 = @row0.x
+        var @field1 = @row0.y
+        for (var j = 0; j < @len1; j++)
+        {
+            res += @field0 * @field1
+        }
+    }
+
+It rests on the marks the whole-program analysis left on the AST (ProgramConstsPass at O3): below
+O3 there are none and it changes nothing. A loop at a time, the outermost first.
+
+- ``x.f`` moves when its Get is marked surely an instance of some classes (instanceClasses): a field
+  read on an instance cannot fail, a field not there reads none, before the loop as in it.
+- x holds the same value all through the loop: a local the loop never assigns, nor a function
+  the function defines (a closure called in the loop could). Or a local the loop declares once and
+  never assigns, from ``t[k]`` (t and k such locals) or from such a local. ``t[k]`` then moves too: it
+  is an entry the list holds (IndexGet::inRange) or an integer read of a list (RowHoisting's rule),
+  which cannot fail either, and nothing in the loop writes an entry (an index write into a table
+  or a list whose key may be an integer, a call that may write a table's entries).
+- Nothing in the loop writes field f of those classes: a field or index write marked with a class
+  of them (an index write with a key not a constant string writes every field), a call whose
+  marked writes hold one. A write with no mark may write anything, and so may what the analysis
+  did not follow (a dprint, a class below the top level, ``this`` outside a method): a loop holding
+  one is left alone. A copy FunctionInlining made carries no mark: its reads stay, its writes
+  count as anything.
+- A program that names a metamethod anywhere is left alone, as RowHoisting leaves it.
+- The declaration a row moved out of (``const p1 = @row0``, given a hidden local now) goes when nothing
+  after it in its block reads or assigns its name, a function it defines included, and it has no type
+  to convert to: reading a local cannot fail.
+
+The hidden declarations go right before the loop: into the block holding the hidden ones another
+pass put there, or a block of their own.
+
+**Source**: `field_hoisting.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/ast/pass/field_hoisting.h>`_
+
+
+.. _fieldreuse:
+
+FieldReuse
+~~~~~~~~~~
+
+**Purpose**: AST pass (O3): a field of a local read again in a block, with nothing between that could change it, is read once.
+
+**Properties**:
+
+* Class name: ``FieldReusePass``
+* Runs with optimizations off: No
+
+.. code-block:: text
+
+    const dx = p2.x - @field0
+    const dy = p2.y - @field1
+    const x3 = p2.x - dy
+    const y3 = p2.y + dx
+
+becomes
+
+.. code-block:: text
+
+    var @field2 = p2.x
+    const dx = @field2 - @field0
+    var @field3 = p2.y
+    const dy = @field3 - @field1
+    const x3 = @field2 - dy
+    const y3 = @field3 + dx
+
+A block at a time, statement by statement, keeping the reads still good: ``x.f`` with x a local of the
+function (a block's local at top level, not a global: a function could change it) that no function the
+function defines assigns. ``p.x.y`` never starts one on purpose: only a field of a name.
+
+- The first read is marked by the whole-program analysis surely an instance (of a class, or a table a
+  literal made): a component's proxy may make a new table at each read, or run code on a write, and
+  nothing tells it apart without the analysis. Below O3 nothing is marked and nothing changes.
+- The first read is the first thing its statement evaluates, or comes after literals and names that
+  cannot fail only (a local in sight, a global a top-level statement before defined; in a function no
+  global: ast::firstOperand): the hidden declaration goes right before that statement, and a read that
+  stops the script stops it at the same place. A read on the right of ``and`` / ``or`` is no first read:
+  it may not run.
+- A later read takes the hidden local, in a branch or a loop of a later statement too (the first ran
+  before it), as long as no statement from the first on (that one too) could change the field: x
+  assigned or declared, code the analysis does not follow (a dprint, a class, an import, ``this`` outside
+  a method), a write that may reach field f of x, by class as FieldHoisting reads the marks. A write or a
+  call with no mark may write anything: a write into what the analysis does not know (a component's proxy)
+  runs a setter that may send an event handled at once, whose listeners write what they reach.
+- Only two reads or more: a single one stays.
+- A program that names a metamethod anywhere is left alone, as RowHoisting leaves it: a field read
+  could run code.
+
+**Source**: `field_reuse.h <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Compiler/ast/pass/field_reuse.h>`_
 
 
 .. _runonce:
