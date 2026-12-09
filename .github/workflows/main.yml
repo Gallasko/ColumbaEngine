@@ -123,14 +123,14 @@ jobs:
         shell: bash
         run: |
           cd build
-          ./t1 --gtest_brief=1
+          ./t1 --gtest_brief=1 || { code=$?; echo "t1 exited $code"; ls -la t1*; ldd ./t1* 2>&1 || true; exit $code; }
 
       - name: Run test_compiler
         if: success() || failure()
         shell: bash
         run: |
           cd build
-          ./test_compiler --gtest_brief=1
+          ./test_compiler --gtest_brief=1 || { code=$?; echo "test_compiler exited $code"; ls -la test_compiler*; ldd ./test_compiler* 2>&1 || true; exit $code; }
 
       - name: Run the other engine tests
         if: success() || failure()
