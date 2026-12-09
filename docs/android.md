@@ -25,7 +25,7 @@ sudo apt install openjdk-17-jdk
 
 **The Android command-line tools.** Download "Command line tools only" for Linux from
 <https://developer.android.com/studio#command-line-tools-only>. The zip holds a `cmdline-tools/`
-folder, which `sdkmanager` wants at `cmdline-tools/latest/` under the SDK:
+folder, which the SDK tools want at `cmdline-tools/latest/` under the SDK:
 
 ```bash
 export ANDROID_HOME=$HOME/Android/Sdk
@@ -33,27 +33,27 @@ mkdir -p $ANDROID_HOME/cmdline-tools
 unzip commandlinetools-linux-*_latest.zip -d $ANDROID_HOME/cmdline-tools
 mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest
 export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH
-sdkmanager --licenses
 ```
 
-**The platform, the build tools and the NDK.** Pick the NDK from the list: the newest `ndk;27.*`
-(r27, the current LTS when this was written):
+**The platform, the build tools and the NDK.** Since command-line tools 24, `sdkmanager` is
+deprecated for the `android` tool (`android sdk`), which takes package names with `/` and needs no
+separate licence step (using it accepts the SDK terms it prints on first run). Pick the newest
+`ndk/27.*` (r27, the LTS SDL 2.28 needs):
 
 ```bash
-sdkmanager --list | grep -E '"?ndk;|platforms;android-3|build-tools;3'
-sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
+android --no-metrics sdk list --all --all-versions | grep -E '^ *(ndk/27|platforms/android-36 |build-tools/36)'
+android --no-metrics sdk install platform-tools platforms/android-36 build-tools/36.0.0 ndk/27.3.13750724
 ```
 
-`ndk;27.2.12479018` (r27c) is the recommended version; confirm it, or a later 27.x, is in
-`sdkmanager --list` before installing. SDL 2.28 compiles the NDK's
-`sources/android/cpufeatures/cpu-features.c`, which r27 still ships: a newer NDK that dropped it
-fails at configure, inside SDL.
+`ndk/27.3.13750724` (r27d) is the version this was set up with; r27c (`27.2.12479018`) also works.
+SDL 2.28 compiles the NDK's `sources/android/cpufeatures/cpu-features.c`, which r27 still ships: a
+newer NDK that dropped it fails at configure, inside SDL.
 
 **The environment**, in `~/.bashrc` so every shell has it:
 
 ```bash
 export ANDROID_HOME=$HOME/Android/Sdk
-export ANDROID_NDK=$ANDROID_HOME/ndk/27.2.12479018
+export ANDROID_NDK=$ANDROID_HOME/ndk/27.3.13750724
 export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH
 ```
 
@@ -67,7 +67,7 @@ java -version          # 17
 **An emulator** (optional, for `/android-x86_64`):
 
 ```bash
-sdkmanager "emulator" "system-images;android-36;google_apis;x86_64"
+android --no-metrics sdk install emulator system-images/android-36/google_apis/x86_64
 avdmanager create avd -n columba36 -k "system-images;android-36;google_apis;x86_64"
 $ANDROID_HOME/emulator/emulator -avd columba36
 ```
