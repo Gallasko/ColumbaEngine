@@ -25,8 +25,9 @@ jobs:
     if: ${{ !contains(fromJSON('["install","columba","web","android"]'), inputs.platforms) }}
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.target == 'windows-mingw' && 'windows-latest' || matrix.target == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
-    # macOS is not ported yet (SDL/GL includes are Linux/Windows only): its job
-    # reports the failures without failing the workflow. Drop this once it passes.
+    # macOS is not ported yet (SDL/GL includes are Linux/Windows only): it runs only
+    # when picked from the Actions tab, and reports its failures without failing the
+    # workflow. Drop this, and add it back to the push targets, once it passes.
     continue-on-error: ${{ matrix.target == 'macos' }}
 
     env:
@@ -37,10 +38,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # On a push every target; from the Actions tab, the one picked.
+        # On a push (or "all") every ported target; from the Actions tab, the one
+        # picked, macos included. A cancelled job fails the run even under
+        # continue-on-error, and macOS runners often go unacquired for 15 minutes.
         # MSVC is not in CI yet: it needs import/glew-cmake/rc/glew.rc copied to
         # import/glew-cmake/build/ before configuring, and ilammy/msvc-dev-cmd@v1.
-        target: ${{ fromJSON((!inputs.platforms || inputs.platforms == 'all') && '["linux-gcc","linux-clang","windows-mingw","macos"]' || format('["{0}"]', inputs.platforms)) }}
+        target: ${{ fromJSON((!inputs.platforms || inputs.platforms == 'all') && '["linux-gcc","linux-clang","windows-mingw"]' || format('["{0}"]', inputs.platforms)) }}
 
     steps:
       - name: Checkout repository
