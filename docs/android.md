@@ -134,7 +134,7 @@ Each game's library is written in a folder of its name, since every one is named
 `android/EmptyApp/libmain.so`, `android/Chronicle/libmain.so`.
 
 Check what it links: no `libSDL2.so`, no `libc++_shared.so`, only system libraries
-(`libGLESv3.so`, `libEGL.so`, `libandroid.so`, `liblog.so`, `libOpenSLES.so`, `libdl.so`,
+(`libGLESv3.so`, `libGLESv2.so` and `libGLESv1_CM.so` (SDL's), `libEGL.so`, `libandroid.so`, `liblog.so`, `libOpenSLES.so`, `libdl.so`,
 `libm.so`, `libc.so`, maybe `libz.so`):
 
 ```bash

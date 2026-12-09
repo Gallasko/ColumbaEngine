@@ -13,7 +13,7 @@ on:
         description: Which jobs to run (one platform is the fast loop when porting or fixing it)
         type: choice
         default: all
-        options: [all, linux-gcc, linux-clang, windows-mingw, macos, install]
+        options: [all, linux-gcc, linux-clang, windows-mingw, macos, install, columba, web, android]
 
 # A newer push to the same branch cancels the run still going on the old one.
 concurrency:
@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   build-and-test:
-    if: ${{ inputs.platforms != 'install' }}
+    if: ${{ !contains(fromJSON('["install","columba","web","android"]'), inputs.platforms) }}
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.target == 'windows-mingw' && 'windows-latest' || matrix.target == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
     # macOS is not ported yet (SDL/GL includes are Linux/Windows only): its job
@@ -105,21 +105,39 @@ jobs:
           Copy-Item "$Env:MINGW_BIN/libgcc_s_seh-1.dll" build
           Copy-Item "$Env:MINGW_BIN/libwinpthread-1.dll" build -ErrorAction SilentlyContinue
 
-      - name: Build tests only
+      # PgCompiler: two of test_compiler's export tests run it
+      - name: Build the tests and PgCompiler
         shell: bash
         run: |
-          cmake --build build --target t1 test_compiler -- -j$(nproc 2>/dev/null || sysctl -n hw.ncpu)
+          cmake --build build --target t1 test_compiler PgCompiler -- -j$(nproc 2>/dev/null || sysctl -n hw.ncpu)
 
       - name: Compiler cache hits
         if: always()
         shell: bash
         run: ccache -s || true
 
-      - name: Run unit tests
+      # Each suite as one process, as it is run by hand: under ctest every test is a
+      # process of its own, and parallel ones meet in the same temp folders (their
+      # names count from 0 in each process)
+      - name: Run t1
         shell: bash
         run: |
           cd build
-          ctest --output-on-failure --parallel $(nproc 2>/dev/null || sysctl -n hw.ncpu)
+          ./t1 --gtest_brief=1
+
+      - name: Run test_compiler
+        if: success() || failure()
+        shell: bash
+        run: |
+          cd build
+          ./test_compiler --gtest_brief=1
+
+      - name: Run the other engine tests
+        if: success() || failure()
+        shell: bash
+        run: |
+          cd build
+          ctest -R android_index_format --output-on-failure
 
   # Installs the engine into a fresh prefix and builds templates/quickstart against
   # it, the way a user's game finds it: find_package(ColumbaEngine) and nothing from
@@ -177,3 +195,258 @@ jobs:
             -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/columba"
           cmake --build "$RUNNER_TEMP/app/build" -- -j$(nproc)
           test -x "$RUNNER_TEMP/app/build/ColumbaEngineTestApp"
+
+  # columba itself on Linux: each sample runs a few seconds under a virtual X
+  # server, then `columba --export` makes a desktop folder of samples/natives
+  # that runs with no columba beside it (examples/Columba/README.md, Desktop).
+  columba:
+    if: ${{ !inputs.platforms || inputs.platforms == 'all' || inputs.platforms == 'columba' }}
+    runs-on: ubuntu-latest
+
+    env:
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      # The static libpng/zlib an export links, and xvfb + mesa's software GL to
+      # open the window on a runner with no screen
+      - name: Install prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1-mesa-dev libglu1-mesa-dev libgl1-mesa-dri \
+            libx11-dev libxrandr-dev libxi-dev libxinerama-dev libxcursor-dev libxss-dev libxxf86vm-dev \
+            libpng-dev zlib1g-dev xvfb
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ runner.os }}-columba
+          max-size: 1G
+          evict-old-files: job
+
+      # An export links freetype as it is: without these it may have found
+      # bzip2, brotli or harfbuzz on the runner, and the desktop record is refused
+      - name: Configure with CMake
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPG_UNITY_BUILD=ON \
+            -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_HARFBUZZ=ON
+          test -f build/export/columba_desktop_toolchain.sz
+
+      - name: Build columba
+        run: cmake --build build --target Columba -- -j$(nproc)
+
+      - name: Compiler cache hits
+        if: always()
+        run: ccache -s || true
+
+      # Every sample runs 3 s then closes: exit 0 when it compiled, ran and closed
+      - name: Run the samples
+        run: |
+          failed=""
+          for sample in examples/Columba/samples/*/; do
+            echo "::group::$sample"
+            xvfb-run -a -s "-screen 0 1280x720x24" build/columba/columba --quit-after 3 "$sample" || failed="$failed $sample"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "::error::samples failed:$failed"; exit 1; fi
+
+      - name: Export samples/natives for the desktop
+        run: build/columba/columba --export "$RUNNER_TEMP/natives" examples/Columba/samples/natives
+
+      # Only glibc, GL (GLVND) and X11 from the system; the native funs as C++
+      - name: Run the export
+        run: |
+          app="$RUNNER_TEMP/natives/natives"
+          ldd "$app"
+          if ldd "$app" | grep -E "libstdc\+\+|libgcc_s|libpng|libz\.|libSDL|libfreetype|libGLEW"; then
+            echo "::error::the export links a library it should hold"; exit 1
+          fi
+          COLUMBA_QUIT_AFTER=3 xvfb-run -a -s "-screen 0 1280x720x24" "$app" 2>&1 | tee "$RUNNER_TEMP/natives.log"
+          test "${PIPESTATUS[0]}" -eq 0
+          grep -q "native fun 'pulse': C++" "$RUNNER_TEMP/natives.log"
+          grep -q "native fun 'shade': C++" "$RUNNER_TEMP/natives.log"
+
+      - name: Upload the export
+        uses: actions/upload-artifact@v4
+        with:
+          name: columba-natives-linux
+          path: ${{ runner.temp }}/natives
+          retention-days: 7
+
+  # columba --export-web, with threads and without: the two emscripten trees
+  # build the runner the export links with, the desktop columba exports
+  # samples/natives both ways, and web/check.mjs opens both pages in headless
+  # Chrome (examples/Columba/README.md, Web).
+  web:
+    if: ${{ !inputs.platforms || inputs.platforms == 'all' || inputs.platforms == 'web' }}
+    runs-on: ubuntu-latest
+
+    env:
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+      EMSDK_VERSION: 5.0.2
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1-mesa-dev libglu1-mesa-dev \
+            libx11-dev libxrandr-dev libxi-dev libxinerama-dev libxcursor-dev libxss-dev libxxf86vm-dev
+
+      - name: Set up emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: ${{ env.EMSDK_VERSION }}
+          actions-cache-folder: emsdk-cache
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ runner.os }}-web
+          max-size: 2G
+          evict-old-files: job
+
+      # The desktop tree only builds columba and the bootstrap that writes the
+      # natives' C++; the web trees are where columba was told they are
+      - name: Configure the trees
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPG_UNITY_BUILD=ON \
+            -DCOLUMBA_WEB_TREE="$GITHUB_WORKSPACE/em" -DCOLUMBA_WEB_NOTHREADS_TREE="$GITHUB_WORKSPACE/em-nothreads"
+          emcmake cmake -S . -B em -DCMAKE_BUILD_TYPE=Release
+          emcmake cmake -S . -B em-nothreads -DCMAKE_BUILD_TYPE=Release -DWEB_THREADS=OFF
+
+      - name: Build the web runners
+        run: |
+          cmake --build em --target ColumbaWebRunner -- -j$(nproc)
+          cmake --build em-nothreads --target ColumbaWebRunner -- -j$(nproc)
+
+      # After the runners: columba refuses an export from a columba built before them
+      - name: Build columba
+        run: cmake --build build --target Columba -- -j$(nproc)
+
+      - name: Compiler cache hits
+        if: always()
+        run: ccache -s || true
+
+      - name: Export samples/natives for the web
+        run: |
+          build/columba/columba --export-web "$RUNNER_TEMP/natives-web" examples/Columba/samples/natives
+          build/columba/columba --export-web "$RUNNER_TEMP/natives-web-nt" --no-threads examples/Columba/samples/natives
+
+      # The runner image has Google Chrome, which check.mjs launches
+      - name: Check both pages in headless Chrome
+        run: |
+          mkdir -p "$RUNNER_TEMP/check"
+          cd "$RUNNER_TEMP/check"
+          npm install --no-save --no-audit --no-fund playwright-core@1.49.1
+          node "$GITHUB_WORKSPACE/examples/Columba/web/check.mjs" "$RUNNER_TEMP/natives-web" "$RUNNER_TEMP/natives-web-nt"
+
+      - name: Upload the pages
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: columba-natives-web
+          path: |
+            ${{ runner.temp }}/natives-web
+            ${{ runner.temp }}/natives-web-nt
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # The Android build (docs/android.md): EmptyApp and InvadersBreaker as
+  # libmain.so for arm64-v8a, the checks of section 3, then their APKs
+  android:
+    if: ${{ !inputs.platforms || inputs.platforms == 'all' || inputs.platforms == 'android' }}
+    runs-on: ubuntu-latest
+
+    env:
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+      # r27: SDL 2.28 compiles the NDK's cpufeatures, which later NDKs dropped
+      NDK_VERSION: 27.3.13750724
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # The runner image has the SDK (ANDROID_HOME) but not this platform, build tools and NDK
+      - name: Install the SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "build-tools;36.0.0" "ndk;$NDK_VERSION" > /dev/null
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ runner.os }}-android-arm64
+          max-size: 1G
+          evict-old-files: job
+
+      # Gradle and the Android Gradle plugin, downloaded by the first pack
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('templates/android/**') }}
+
+      - name: Configure with CMake
+        run: |
+          cmake -S . -B android \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DANDROID_STL=c++_static \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build the games
+        run: cmake --build android --target EmptyApp InvadersBreaker -- -j$(nproc)
+
+      - name: Compiler cache hits
+        if: always()
+        run: ccache -s || true
+
+      # No libSDL2.so nor libc++_shared.so, SDL's entry points the Java side calls,
+      # and 16 KB pages
+      - name: Check the libraries
+        run: |
+          bin="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for game in EmptyApp InvadersBreaker; do
+            lib="android/$game/libmain.so"
+            echo "== $lib"
+            needed=$("$bin/llvm-readelf" -d "$lib" | grep NEEDED | sed -E 's/.*\[(.*)\]/\1/')
+            echo "$needed"
+            extra=$(echo "$needed" | grep -vxE "lib(GLESv3|GLESv2|GLESv1_CM|EGL|android|log|OpenSLES|dl|m|c|z)\.so" || true)
+            if [ -n "$extra" ]; then echo "::error::$game links $extra"; exit 1; fi
+            entries=$("$bin/llvm-nm" -D --defined-only "$lib" \
+              | grep -cE ' (SDL_main|JNI_OnLoad|Java_org_libsdl_app_SDLActivity_nativeSetupJNI|Java_org_libsdl_app_HIDDeviceManager_HIDDeviceRegisterCallback)$')
+            if [ "$entries" -ne 4 ]; then echo "::error::$game has $entries of SDL's 4 entry points"; exit 1; fi
+            if "$bin/llvm-readelf" -lW "$lib" | grep LOAD | grep -v "0x4000$"; then
+              echo "::error::$game is not linked for 16 KB pages"; exit 1
+            fi
+          done
+
+      - name: Pack the APKs
+        run: |
+          cmake --build android --target EmptyAppApk InvadersBreakerApk
+          ls -l android/*.apk
+
+      - name: Upload the APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: android/*.apk
+          retention-days: 7

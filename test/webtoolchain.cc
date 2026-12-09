@@ -94,8 +94,10 @@ namespace pg
         {
             for (const auto& [tree, threads] : {std::pair<std::string, bool>{COLUMBA_WEB_TREE, true}, {COLUMBA_WEB_NOTHREADS_TREE, false}})
             {
-                if (not fs::exists(fs::path(tree) / "export" / "columba_web_toolchain.sz"))
-                    GTEST_SKIP() << "no record in " << tree << ": make ColumbaWebRunner there";
+                // The record is written by the configure, the stamp by the runner's build
+                if (not fs::exists(fs::path(tree) / "export" / "columba_web_toolchain.sz") or
+                    not fs::exists(fs::path(tree) / "export" / "columba_web_built.stamp"))
+                    GTEST_SKIP() << "no runner built in " << tree << ": make ColumbaWebRunner there";
 
                 WebToolchain toolchain;
                 std::string error;

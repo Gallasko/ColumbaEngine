@@ -444,6 +444,10 @@ namespace pg
 
         TEST(Export, CompilerRefuses)
         {
+            // test_compiler does not build PgCompiler, which links the whole engine
+            if (not std::filesystem::exists(std::filesystem::current_path() / "PgCompiler"))
+                GTEST_SKIP() << "no PgCompiler beside the tests: make PgCompiler";
+
             Scratch scratch;
 
             write(scratch.dir / "s.pg", "print(1)\n");
@@ -476,6 +480,9 @@ namespace pg
 
         TEST(Export, RefusesNoScript)
         {
+            if (not std::filesystem::exists(std::filesystem::current_path() / "PgCompiler"))
+                GTEST_SKIP() << "no PgCompiler beside the tests: make PgCompiler";
+
             Scratch scratch;
 
             for (const char* cli : {"PgCompilerBootstrap", "PgCompiler"})

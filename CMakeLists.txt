@@ -2344,7 +2344,18 @@ ${COLUMBA_DESKTOP_ENGINE_FILES_SZ}
                            COMMAND ${CMAKE_COMMAND} -E copy_directory
                            ${CMAKE_SOURCE_DIR}/tools $<TARGET_FILE_DIR:t1>/tools
                            COMMAND ${CMAKE_COMMAND} -E copy_directory
-                           ${CMAKE_SOURCE_DIR}/res/scripts $<TARGET_FILE_DIR:t1>/res/scripts)
+                           ${CMAKE_SOURCE_DIR}/res/scripts $<TARGET_FILE_DIR:t1>/res/scripts
+                           # The files the loader tests read from the disk, so a fresh tree has them
+                           COMMAND ${CMAKE_COMMAND} -E make_directory
+                           $<TARGET_FILE_DIR:t1>/res/sprites $<TARGET_FILE_DIR:t1>/res/audio/OST $<TARGET_FILE_DIR:t1>/res/audio/SFX
+                           COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                           ${CMAKE_SOURCE_DIR}/res/None.png $<TARGET_FILE_DIR:t1>/res/None.png
+                           COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                           ${CMAKE_SOURCE_DIR}/res/sprites/bazooka.png $<TARGET_FILE_DIR:t1>/res/sprites/bazooka.png
+                           COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                           ${CMAKE_SOURCE_DIR}/res/audio/OST/Normal.mp3 $<TARGET_FILE_DIR:t1>/res/audio/OST/Normal.mp3
+                           COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                           ${CMAKE_SOURCE_DIR}/res/audio/SFX/Shot1.mp3 $<TARGET_FILE_DIR:t1>/res/audio/SFX/Shot1.mp3)
 
         include(GoogleTest)
 
@@ -2358,6 +2369,7 @@ ${COLUMBA_DESKTOP_ENGINE_FILES_SZ}
         add_test(NAME android_index_format
                  COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_SOURCE_DIR} -DWORK=${CMAKE_BINARY_DIR}/android_index_format
                          -P ${CMAKE_SOURCE_DIR}/test/android_index/check.cmake)
+        set_tests_properties(android_index_format PROPERTIES LABELS engine)
 
         ###  Chronicle
 

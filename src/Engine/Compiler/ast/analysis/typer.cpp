@@ -40,7 +40,7 @@ namespace pg
 
                 using Scope = std::map<std::string, Local>;
 
-                struct Env
+                struct TypeEnv
                 {
                     std::vector<Scope> scopes;
                     bool live = true;  // false past a return, a break or a continue, until a join
@@ -58,7 +58,7 @@ namespace pg
                         return nullptr;
                     }
 
-                    bool operator==(const Env& other) const
+                    bool operator==(const TypeEnv& other) const
                     {
                         if (live != other.live or scopes.size() != other.scopes.size())
                             return false;
@@ -82,7 +82,7 @@ namespace pg
                 };
 
                 // Two envs that reach one point: a dead one adds nothing
-                Env join(const Env& a, const Env& b)
+                TypeEnv join(const TypeEnv& a, const TypeEnv& b)
                 {
                     if (not a.live)
                         return b;
@@ -90,7 +90,7 @@ namespace pg
                     if (not b.live)
                         return a;
 
-                    Env out = a;
+                    TypeEnv out = a;
 
                     for (size_t i = 0; i < out.scopes.size() and i < b.scopes.size(); ++i)
                     {
@@ -108,10 +108,10 @@ namespace pg
                     return out;
                 }
 
-                struct Loop
+                struct TypeLoop
                 {
-                    std::vector<Env> breaks;
-                    std::vector<Env> continues;
+                    std::vector<TypeEnv> breaks;
+                    std::vector<TypeEnv> continues;
                 };
 
                 // A parameter of a shape takes the argument: its kinds (none aside) fit, a float takes an int
@@ -314,7 +314,7 @@ namespace pg
                             const auto sitesBefore = facts.sites;
                             const Type returnsBefore = returns;
 
-                            env = Env{};
+                            env = TypeEnv{};
                             env.scopes.emplace_back();
 
                             size_t index = 0;
@@ -374,9 +374,9 @@ namespace pg
                     ProgramTypes& program;
                     FunctionTypes& facts;
 
-                    Env env;
+                    TypeEnv env;
                     Type returns;
-                    std::vector<Loop> loops;
+                    std::vector<TypeLoop> loops;
 
                     std::map<std::pair<const void*, int>, uint32_t> siteOf;  // A literal's (or a call's, by level) site id, the same each round
                     std::set<uint32_t> escaped;
@@ -1499,11 +1499,11 @@ namespace pg
                                 auto i = std::static_pointer_cast<IfStatement>(s);
                                 expression(i->condition);
 
-                                Env before = env;
+                                TypeEnv before = env;
 
                                 narrow(i->condition, true);
                                 statement(i->thenBranch);
-                                Env afterThen = env;
+                                TypeEnv afterThen = env;
 
                                 env = before;
                                 narrow(i->condition, false);
@@ -1597,9 +1597,9 @@ namespace pg
 
                     void loop(const ExprPtr& condition, const StatementPtr& body, const ExprPtr& increment, const ForInStatement* forIn)
                     {
-                        Env header = env;
-                        Env previous = header;
-                        std::vector<Env> breaks;
+                        TypeEnv header = env;
+                        TypeEnv previous = header;
+                        std::vector<TypeEnv> breaks;
 
                         for (int round = 0; round < MaxRounds; ++round)
                         {
@@ -1641,7 +1641,7 @@ namespace pg
                             if (forIn and env.live and not env.scopes.empty())
                                 env.scopes.pop_back();
 
-                            Loop done = std::move(loops.back());
+                            TypeLoop done = std::move(loops.back());
                             loops.pop_back();
 
                             for (auto& c : done.continues)
@@ -1663,7 +1663,7 @@ namespace pg
                                 breaks.push_back(b);
                             }
 
-                            Env next = join(header, env);
+                            TypeEnv next = join(header, env);
                             next.live = true;
 
                             previous = header;
@@ -1684,7 +1684,7 @@ namespace pg
                             env = join(env, b);
                     }
 
-                    void widen(Env& header, const Env& previous)
+                    void widen(TypeEnv& header, const TypeEnv& previous)
                     {
                         for (size_t i = 0; i < header.scopes.size() and i < previous.scopes.size(); ++i)
                         {
