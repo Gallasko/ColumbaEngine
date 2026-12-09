@@ -1,0 +1,379 @@
+// transcripts.pg - the transcript archive: a digest a Claude Code session (the user's and Claude's
+// texts, with their times), kept after the session's .jsonl is deleted (Claude Code deletes them
+// after 30 days), until the author forgets it. The tool never deletes a digest by itself.
+//
+//     <archive>/<session id>.md   the digest
+//     <archive>/index.json        {sessions: {<id>: {size, mtime, first, last, opening, forgotten}}}
+
+import "string"
+import "algorithm"
+import "file"
+import "json" as json
+import "os" as os
+
+// The archive folder, none when the config names none
+fun archiveDir(config)
+{
+    if (typeOf(config.transcripts) == "string" and config.transcripts != "")
+    {
+        return config.transcripts
+    }
+    return none
+}
+
+// A file's name without its folder and its extension
+fun baseNameOf(path)
+{
+    var name = substring(path, strlen(dirOf(path)) + 1, strlen(path))
+    if (dirOf(path) == "")
+    {
+        name = path
+    }
+    var dot = strlen(name) - 1
+    while (dot > 0 and charAt(name, dot) != ".")
+    {
+        dot--
+    }
+    if (dot > 0)
+    {
+        return substring(name, 0, dot)
+    }
+    return name
+}
+
+// A user text that the IDE or the harness wrote, not the author
+fun foreignText(text)
+{
+    var t = trim(text)
+    return startsWith(t, "<ide_") or startsWith(t, "<system-reminder>") or startsWith(t, "<command-") or startsWith(t, "<local-command")
+}
+
+// A message's text: its content when a string, else its text blocks joined (never thinking, tool
+// calls or tool results)
+fun messageText(content, isUser)
+{
+    if (typeOf(content) == "string")
+    {
+        if (isUser and foreignText(content))
+        {
+            return ""
+        }
+        return trim(content)
+    }
+    var parts = []
+    if (typeOf(content) == "array")
+    {
+        for (var block : content)
+        {
+            if (typeOf(block) == "table" and block.type == "text" and typeOf(block.text) == "string")
+            {
+                if (not (isUser and foreignText(block.text)))
+                {
+                    push(parts, trim(block.text))
+                }
+            }
+        }
+    }
+    return trim(join(parts, "\n\n"))
+}
+
+// One line of a session cut to a line: the opening shown by the list
+fun oneLineCut(text, most)
+{
+    var line = trim(replace(replace(text, "\r", ""), "\n", " "))
+    if (strlen(line) > most)
+    {
+        return substring(line, 0, most) + "..."
+    }
+    return line
+}
+
+// A session's digest: {text, first, last, branch, opening}; text is "" when it has no message.
+// Only the user and assistant lines are read (grep), and a line is skipped before it is parsed
+// when it holds a tool result, a meta or sidechain message, or an assistant line with no text
+fun digestSession(path)
+{
+    var r = os.call(["grep", "-F", "-e", "\"type\":\"user\"", "-e", "\"type\":\"assistant\"", path])
+    var entries = []
+    var first = ""
+    var last = ""
+    var branch = ""
+    var opening = ""
+    for (var line : splitLines(r.out))
+    {
+        if (contains(line, "\"tool_use_id\"") or contains(line, "\"isMeta\":true") or contains(line, "\"isSidechain\":true"))
+        {
+            continue
+        }
+        if (contains(line, "\"type\":\"assistant\"") and not contains(line, "\"type\":\"text\""))
+        {
+            continue
+        }
+        if (typeOf(json.check(line)) != "none")
+        {
+            continue
+        }
+        var object = json.parse(line)
+        if (typeOf(object) != "table" or typeOf(object.message) != "table")
+        {
+            continue
+        }
+        var isUser = object.type == "user"
+        if (not isUser and object.type != "assistant")
+        {
+            continue
+        }
+        var text = messageText(object.message.content, isUser)
+        if (text == "")
+        {
+            continue
+        }
+        var at = ""
+        if (typeOf(object.timestamp) == "string")
+        {
+            at = object.timestamp
+        }
+        if (first == "")
+        {
+            first = at
+        }
+        last = at
+        if (branch == "" and typeOf(object.gitBranch) == "string")
+        {
+            branch = object.gitBranch
+        }
+        if (opening == "" and isUser)
+        {
+            opening = oneLineCut(text, 100)
+        }
+        var who = "assistant"
+        if (isUser)
+        {
+            who = "user"
+        }
+        push(entries, "## " + at + " " + who + "\n" + text)
+    }
+    if (len(entries) == 0)
+    {
+        return {text: "", first: "", last: "", branch: "", opening: ""}
+    }
+    var head = "# Session " + baseNameOf(path) + "\nfirst: " + first + "  last: " + last + "  branch: " + branch
+    return {text: head + "\n\n" + join(entries, "\n\n") + "\n", first: first, last: last, branch: branch, opening: opening}
+}
+
+// A file's size and modification time, as "size mtime"; "" when it cannot be read
+fun fileStamp(path)
+{
+    var r = os.call(["stat", "-c", "%s %Y", path])
+    return trim(r.out)
+}
+
+fun loadArchiveIndex(archive)
+{
+    var index = readJson(archive + "/index.json")
+    if (typeOf(index) != "table" or typeOf(index.sessions) != "table")
+    {
+        index = {sessions: {}}
+    }
+    return index
+}
+
+// Every new or changed session digested: {digested, unchanged, forgotten, ms}; prints one line.
+// A session the author forgot (or whose digest they deleted) is never written again
+fun updateArchive(config)
+{
+    var archive = archiveDir(config)
+    if (typeOf(archive) == "none")
+    {
+        print("no transcript archive (config: transcripts)")
+        return {digested: 0, unchanged: 0, forgotten: 0, ms: 0}
+    }
+    var started = os.time()
+    os.makeDir(archive)
+    var index = loadArchiveIndex(archive)
+    var digested = 0
+    var unchanged = 0
+    var forgotten = 0
+    var sessions = config.sessions
+    if (typeOf(sessions) == "string" and os.isDir(sessions))
+    {
+        var names = os.listDir(sessions)
+        sort(names)
+        for (var name : names)
+        {
+            if (endsWith(name, ".jsonl"))
+            {
+                var id = baseNameOf(name)
+                var path = sessions + "/" + name
+                var entry = index.sessions[id]
+                var stamp = fileStamp(path)
+                if (typeOf(entry) == "table" and (entry.forgotten == true or not fileExists(archive + "/" + id + ".md")))
+                {
+                    entry.forgotten = true
+                    forgotten++
+                }
+                else if (typeOf(entry) == "table" and entry.stamp == stamp)
+                {
+                    unchanged++
+                }
+                else
+                {
+                    var digest = digestSession(path)
+                    if (digest.text != "")
+                    {
+                        writeText(archive + "/" + id + ".md", digest.text)
+                        index.sessions[id] = {stamp: stamp, first: digest.first, last: digest.last, opening: digest.opening, forgotten: false}
+                        digested++
+                    }
+                }
+            }
+        }
+    }
+    else
+    {
+        print("no sessions folder (config: sessions)")
+    }
+    writeJson(archive + "/index.json", index)
+    var ms = os.time() - started
+    print("transcripts: " + toString(digested) + " digested, " + toString(unchanged) + " unchanged, " + toString(forgotten) + " forgotten (" + toString(ms) + " ms)")
+    return {digested: digested, unchanged: unchanged, forgotten: forgotten, ms: ms}
+}
+
+// Session id -> the slugs whose story.md cites it ("transcript <id> ...")
+fun citedBy(config)
+{
+    var out = {}
+    var root = config.writer + "/articles"
+    if (not os.isDir(root))
+    {
+        return out
+    }
+    var slugs = os.listDir(root)
+    sort(slugs)
+    for (var slug : slugs)
+    {
+        var text = fileText(root + "/" + slug + "/story.md")
+        if (typeOf(text) == "string")
+        {
+            var pieces = split(text, "transcript ")
+            var k = 1
+            while (k < len(pieces))
+            {
+                var rest = pieces[k]
+                var end = 0
+                while (end < strlen(rest) and charAt(rest, end) != " " and charAt(rest, end) != ")" and charAt(rest, end) != "\n")
+                {
+                    end++
+                }
+                var id = substring(rest, 0, end)
+                if (id != "")
+                {
+                    if (typeOf(out[id]) != "array")
+                    {
+                        out[id] = []
+                    }
+                    if (not has(out[id], slug))
+                    {
+                        push(out[id], slug)
+                    }
+                }
+                k++
+            }
+        }
+    }
+    return out
+}
+
+// The archive listed, newest first: a line a session the author has not forgotten
+fun listArchive(config)
+{
+    var archive = archiveDir(config)
+    if (typeOf(archive) == "none")
+    {
+        print("no transcript archive (config: transcripts)")
+        return
+    }
+    var index = loadArchiveIndex(archive)
+    var cited = citedBy(config)
+    var keys = []
+    for (var id : index.sessions)
+    {
+        var entry = index.sessions[id]
+        if (entry.forgotten != true and fileExists(archive + "/" + id + ".md"))
+        {
+            push(keys, entry.last + " " + id)
+        }
+    }
+    sort(keys)
+    print(toString(len(keys)) + " sessions in " + archive)
+    var k = len(keys) - 1
+    while (k >= 0)
+    {
+        var id = substring(keys[k], indexOf(keys[k], " ") + 1, strlen(keys[k]))
+        var entry = index.sessions[id]
+        var size = split(fileStamp(archive + "/" + id + ".md"), " ")[0]
+        var kb = toString(toInt(size) / 1024 + 1) + " KB"
+        print(id + " " + substring(entry.first, 0, 10) + " " + substring(entry.last, 0, 10) + " " + kb + " " + entry.opening)
+        if (typeOf(cited[id]) == "array")
+        {
+            print("  cited by: " + join(cited[id], ", "))
+        }
+        k--
+    }
+}
+
+// The digests deleted and marked forgotten: never written again
+fun forgetSessions(config, ids)
+{
+    var archive = archiveDir(config)
+    if (typeOf(archive) == "none")
+    {
+        fail("no transcript archive (config: transcripts)")
+    }
+    var index = loadArchiveIndex(archive)
+    for (var id : ids)
+    {
+        var path = archive + "/" + id + ".md"
+        if (fileExists(path))
+        {
+            var r = os.call(["rm", path])
+        }
+        var entry = index.sessions[id]
+        if (typeOf(entry) != "table")
+        {
+            entry = {stamp: "", first: "", last: "", opening: ""}
+            index.sessions[id] = entry
+        }
+        entry.forgotten = true
+        print("forgot " + id)
+    }
+    writeJson(archive + "/index.json", index)
+}
+
+// article transcripts | transcripts --update | transcripts forget <id>...
+fun commandTranscripts(config, args)
+{
+    if (len(args) == 0)
+    {
+        listArchive(config)
+    }
+    else if (len(args) == 1 and args[0] == "--update")
+    {
+        updateArchive(config)
+    }
+    else if (len(args) >= 2 and args[0] == "forget")
+    {
+        var ids = []
+        var k = 1
+        while (k < len(args))
+        {
+            push(ids, args[k])
+            k++
+        }
+        forgetSessions(config, ids)
+    }
+    else
+    {
+        fail("usage: article transcripts [--update | forget <session id>...]")
+    }
+}

@@ -2,7 +2,10 @@
   "claude": "/home/corse/.local/bin/claude",
   "engine": "/home/corse/Documents/PgEngine",
   "notes": "/home/corse/.claude/projects/-home-corse-Documents-PgEngine/memory",
+  "sessions": "/home/corse/.claude/projects/-home-corse-Documents-PgEngine",
+  "transcripts": "/home/corse/Documents/Transcripts",
+  "devlog": "/home/corse/Documents/Devlog",
   "site": "/home/corse/Documents/AstroTest",
   "author": "PigeonCodeur",
-  "models": { "ideas": "opus", "plan": "opus", "draft": "sonnet", "code": "sonnet", "stitch": "opus", "share": "sonnet", "ask": "sonnet", "visual": "sonnet", "visualsvg": "sonnet" }
+  "models": { "ideas": "opus", "plan": "opus", "draft": "sonnet", "code": "sonnet", "stitch": "opus", "share": "sonnet", "ask": "sonnet", "visual": "sonnet", "visualsvg": "sonnet", "story": "opus" }
 }

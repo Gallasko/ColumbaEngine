@@ -1,0 +1,91 @@
+// t_transcripts.pg - the "transcripts" test group (run.pg imports it): the archive of session
+// digests, kept after Claude Code deletes a session, pruned only by the author.
+
+import "string"
+import "algorithm"
+import "file"
+import "os" as os
+
+if (wants("transcripts"))
+{
+    var fixture = tool + "/test/sessions/a.jsonl"
+
+    // The digest: the user's and Claude's texts, nothing else
+    var digest = digestSession(fixture)
+    var text = digest.text
+    check("digest keeps two texts", contains(text, "Start the editor") and contains(text, "Let us draw a glyph") and countOf(text, "\n## ") == 2)
+    check("digest drops tool output and thinking", not contains(text, "tool output here") and not contains(text, "tool_use_id") and not contains(text, "secret musing") and not contains(text, "/clear"))
+    check("digest header", startsWith(text, "# Session a\nfirst: 2026-11-16T11:00:00Z") and contains(text, "branch: dev"))
+    checkEq("digest opening", digest.opening, "Start the editor")
+
+    // The IDE's and the harness's own blocks in a user message are not the author's words
+    var site0 = tempSite()
+    var ide = site0 + "/ide.jsonl"
+    writeText(ide, "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<ide_opened_file>x.pg</ide_opened_file>\"},{\"type\":\"text\",\"text\":\"why so slow\"}]},\"timestamp\":\"2026-11-17T09:00:00Z\",\"sessionId\":\"ide\"}\n")
+    var ideText = digestSession(ide).text
+    check("digest drops ide blocks", contains(ideText, "why so slow") and not contains(ideText, "ide_opened_file"))
+
+    // The archive
+    var site = tempSite()
+    var config = readJson(site + "/writer/config.json")
+    var sessions = config.sessions
+    var archive = config.transcripts
+    writeText(sessions + "/a.jsonl", readFileExact(fixture))
+    var up = runTool(site, ["transcripts", "--update"], "")
+    checkEq("update exits 0", up.code, 0)
+    check("update digests a new session", fileExists(archive + "/a.md"))
+    var index = readJson(archive + "/index.json")
+    check("index has the session", typeOf(index.sessions["a"]) == "table")
+
+    var again = runTool(site, ["transcripts", "--update"], "")
+    check("update leaves an unchanged session", contains(again.out, "0 digested, 1 unchanged"))
+
+    appendFile(sessions + "/a.jsonl", "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Second message\"},\"timestamp\":\"2026-11-16T12:00:00Z\",\"sessionId\":\"a\"}\n")
+    runTool(site, ["transcripts", "--update"], "")
+    check("a grown session is digested again", contains(readFile(archive + "/a.md"), "Second message"))
+
+    var rm = os.call(["rm", sessions + "/a.jsonl"])
+    runTool(site, ["transcripts", "--update"], "")
+    check("a deleted jsonl leaves its digest", fileExists(archive + "/a.md"))
+
+    // forget: deleted, and never written again
+    writeText(sessions + "/b.jsonl", readFileExact(fixture))
+    runTool(site, ["transcripts", "--update"], "")
+    check("b digested", fileExists(archive + "/b.md"))
+    checkEq("forget exits 0", runTool(site, ["transcripts", "forget", "b"], "").code, 0)
+    check("forget deletes the digest", not fileExists(archive + "/b.md"))
+    var indexB = readJson(archive + "/index.json")
+    var forgotten = indexB.sessions["b"]
+    checkEq("forget marks it", forgotten.forgotten, true)
+    appendFile(sessions + "/b.jsonl", "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"More\"},\"timestamp\":\"2026-11-16T13:00:00Z\",\"sessionId\":\"b\"}\n")
+    runTool(site, ["transcripts", "--update"], "")
+    check("a forgotten session is not digested again", not fileExists(archive + "/b.md"))
+
+    // A digest deleted by hand counts as forgotten
+    var rmA = os.call(["rm", archive + "/a.md"])
+    writeText(sessions + "/a.jsonl", readFileExact(fixture))
+    runTool(site, ["transcripts", "--update"], "")
+    check("a digest deleted by hand is not written again", not fileExists(archive + "/a.md"))
+    var indexA = readJson(archive + "/index.json")
+    var handA = indexA.sessions["a"]
+    checkEq("a digest deleted by hand is forgotten", handA.forgotten, true)
+
+    // The list: which articles' stories cite a session
+    writeText(sessions + "/c.jsonl", readFileExact(fixture))
+    runTool(site, ["transcripts", "--update"], "")
+    writeText(site + "/writer/articles/some-slug/story.md", "# Story: x\n\n## Bits\n\n- **2026-11-16 · words** x (transcript c 2026-11-16T11:00:00Z)\n")
+    var listed = runTool(site, ["transcripts"], "")
+    checkEq("list exits 0", listed.code, 0)
+    check("list shows the session", contains(listed.out, "c 2026-11-16"))
+    check("list shows cited by", contains(listed.out, "cited by: some-slug"))
+    check("list leaves forgotten sessions out", not contains(listed.out, "\nb "))
+
+    // No archive configured: said, not fatal
+    var bare = tempSite()
+    var bareConfig = readJson(bare + "/writer/config.json")
+    bareConfig.transcripts = none
+    writeJson(bare + "/writer/config.json", bareConfig)
+    var noArchive = runTool(bare, ["transcripts", "--update"], "")
+    checkEq("no archive exits 0", noArchive.code, 0)
+    check("no archive said", contains(noArchive.out, "no transcript archive"))
+}

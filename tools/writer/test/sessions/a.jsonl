@@ -1,0 +1,7 @@
+{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-16T10:59:59Z","sessionId":"a"}
+{"type":"user","message":{"role":"user","content":"Start the editor"},"timestamp":"2026-11-16T11:00:00Z","gitBranch":"dev","sessionId":"a","isSidechain":false}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":"secret musing"},{"type":"text","text":"Let us draw a glyph"}]},"timestamp":"2026-11-16T11:00:05Z","gitBranch":"dev","sessionId":"a","isSidechain":false}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"tool output here"}]},"timestamp":"2026-11-16T11:00:06Z","sessionId":"a","isSidechain":false}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]},"timestamp":"2026-11-16T11:00:07Z","sessionId":"a","isSidechain":false}
+{"type":"user","message":{"role":"user","content":"<command-name>/clear</command-name>"},"timestamp":"2026-11-16T11:00:08Z","sessionId":"a","isSidechain":false}
+{"type":"user","mess

@@ -84,12 +84,17 @@ fun tempSite()
     config.claude = fake
     config.engine = repo
     config.notes = site + "/notes"
+    config.sessions = site + "/sessions"
+    config.transcripts = site + "/transcripts"
+    config.devlog = site + "/devlog"
     config.site = site
     config.author = "PigeonCodeur"
     // Never the real Chrome: a figure's picture comes from the stand-in
     config.chrome = tool + "/test/fake-chrome.sh"
     config.models = {ideas: "opus", plan: "opus", draft: "sonnet", code: "sonnet", stitch: "opus", share: "sonnet"}
     os.makeDir(site + "/notes")
+    os.makeDir(site + "/sessions")
+    os.makeDir(site + "/devlog")
     writeJson(site + "/writer/config.json", config)
     return site
 }
