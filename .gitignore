@@ -14,6 +14,7 @@ CMakeCache.txt
 /em*
 /debug*
 /linux*
+/android*/
 .idea*
 /clang*
 save/*
