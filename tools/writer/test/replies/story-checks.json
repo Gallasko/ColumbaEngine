@@ -1,0 +1,11 @@
+{
+ "bits": [
+  {"when": "2026-11-16", "kind": "decision", "what": "Keys split.", "quote": "we split the   keys\napart", "source": "story-a.md"},
+  {"when": "2026-11-16", "kind": "decision", "what": "An invented quote.", "quote": "an invented line", "source": "story-a.md"},
+  {"when": "2026-11-17", "kind": "words", "what": "Invented words.", "quote": "invented words", "source": "story-a.md"},
+  {"when": "2026-11-17", "kind": "words", "what": "Words with no quote.", "quote": "", "source": "story-a.md"},
+  {"when": "2026-11-18", "kind": "measure", "what": "A folder as source.", "quote": "", "source": "docs"},
+  {"when": "2026-11-19", "kind": "words", "what": "From a session, short id.", "quote": "the author said this", "source": "transcript abcdef12 2026-11-19T10:00:00Z"}
+ ],
+ "questions": ["Why?"]
+}

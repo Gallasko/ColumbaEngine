@@ -168,3 +168,25 @@ if (wants("story"))
     var bq = back.questions[0]
     checkEq("indentation round trip: answer", bq.answer, iq.answer)
 }
+
+if (wants("story"))
+{
+    // A bit's quote is found in its source; a folder is no source; a short session id is resolved
+    var site = ideasSite()
+    var engine = site + "/engine"
+    writeText(engine + "/story-a.md", "Notes.\nOn monday we split the keys apart, and it was fast.\n")
+    os.makeDir(engine + "/docs")
+    var config = readJson(site + "/writer/config.json")
+    writeText(config.transcripts + "/abcdef12-3456-7890.md", "# Session abcdef12-3456-7890\n\n## 2026-11-19T10:00:00Z user\nI think the author said this out loud.\n")
+    runTool(site, ["ideas"], "")
+    var r = runTool(site, ["story", "1"], "FAKE_CLAUDE_VARIANT=checks")
+    checkEq("checks: exit 0", r.code, 0)
+    var text = readFile(site + "/writer/articles/" + PLANNED_SLUG + "/story.md")
+    check("a quote found in its source is kept", contains(text, "*\"we split the   keys apart\"*") or contains(text, "*\"we split the keys apart\"*"))
+    check("a quote not in its source is dropped", contains(text, "An invented quote.") and not contains(text, "an invented line"))
+    check("a words bit with a wrong quote is dropped", not contains(text, "Invented words."))
+    check("a words bit with no quote is dropped", not contains(text, "Words with no quote."))
+    check("a folder is no source", not contains(text, "A folder as source."))
+    check("a short session id is resolved", contains(text, "(transcript abcdef12-3456-7890 2026-11-19T10:00:00Z)"))
+    check("the quotes dropped are said", contains(r.out, "2 quotes not found"))
+}

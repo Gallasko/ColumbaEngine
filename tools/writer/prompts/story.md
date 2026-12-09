@@ -22,7 +22,8 @@ Where to look (read-only; a folder marked "(not available)" is missing):
 - the author's memory notes (one fact a file, with dates): {{notes}}
 - the author's devlog (Obsidian: Days/ a note per day, Topics/, Open points.md): {{devlog}}
 - the transcripts of the author's sessions with Claude, one digest a session
-  (`<session id>.md`, every message under a `## <timestamp> user|assistant` line): {{transcripts}}
+  (`<session id>.md`, every message under a `## <timestamp> user|assistant` line; cite a session
+  by its whole id, the file name without `.md`): {{transcripts}}
 
 The transcripts are large: never read one whole. Grep them for what the idea names (commit hashes,
 file and function names, the idea's own words), then read around the lines that match. The user's
@@ -41,8 +42,9 @@ For each, give:
 - when: its date, YYYY-MM-DD
 - kind: one of decision, dead end, measure, bug, surprise, words
 - what: what happened, in one or two plain sentences
-- quote: the author's or the text's exact words when they say it best, copied verbatim; "" when
-  there is none. A "words" moment always has a quote, and it is the author's (a user message), never
+- quote: the author's or the text's exact words when they say it best, copied verbatim from the
+  source (the tool checks it there and takes off a quote it does not find); "" when there is
+  none. A "words" moment always has a quote, and it is the author's (a user message), never
   Claude's
 - source: where the author can open it: a file path (with `:line` or `#heading` when it helps), a
   commit hash, or `transcript <session id> <timestamp>` for a transcript message

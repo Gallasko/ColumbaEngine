@@ -158,27 +158,74 @@ fun storyFolder(config, key)
     return none
 }
 
-// Whether the author can open a bit's source: a transcript with its digest, a commit git knows, or
-// a file found as it is or under the engine, the devlog, the notes or their folders
-fun sourceExists(config, source)
+// A transcript id as the archive names it: the id itself, or the one digest it begins (an id cut
+// short, 6 characters at least); none when there is none or more than one
+fun transcriptId(config, id)
+{
+    var archive = archiveDir(config)
+    if (typeOf(archive) != "string" or id == "")
+    {
+        return none
+    }
+    if (fileExists(archive + "/" + id + ".md"))
+    {
+        return id
+    }
+    if (strlen(id) < 6 or not os.isDir(archive))
+    {
+        return none
+    }
+    var found = none
+    var count = 0
+    for (var name : os.listDir(archive))
+    {
+        if (endsWith(name, ".md") and startsWith(name, id))
+        {
+            found = substring(name, 0, strlen(name) - 3)
+            count++
+        }
+    }
+    if (count == 1)
+    {
+        return found
+    }
+    return none
+}
+
+// A file that is a file, not a folder
+fun isFile(path)
+{
+    return fileExists(path) and not os.isDir(path)
+}
+
+// A bit's source as the author can open it: {source, text} (the source with a short session id made
+// whole; the text a quote must be found in), none when it cannot be found. A transcript needs its
+// digest, a commit git must know (its message is the text), a file is found as it is or under the
+// engine, the devlog, the notes or their folders; a folder is no source
+fun sourceFound(config, source)
 {
     var s = trim(source)
     if (startsWith(s, "transcript "))
     {
         var rest = trim(substring(s, 11, strlen(s)))
         var words = split(rest, " ")
-        var id = words[0]
-        var archive = archiveDir(config)
-        return typeOf(archive) == "string" and fileExists(archive + "/" + id + ".md")
+        var given = words[0]
+        var id = transcriptId(config, given)
+        if (typeOf(id) == "none")
+        {
+            return none
+        }
+        var whole = "transcript " + id + substring(rest, strlen(given), strlen(rest))
+        return {source: whole, text: readFile(archiveDir(config) + "/" + id + ".md")}
     }
     for (var word : split(replace(replace(s, ",", " "), ")", " "), " "))
     {
         if (isHash(word))
         {
-            var r = os.call(["git", "-C", config.engine, "cat-file", "-e", word + "^{commit}"])
+            var r = os.call(["git", "-C", config.engine, "log", "-1", "--format=%B", word + "^{commit}"])
             if (r.code == 0)
             {
-                return true
+                return {source: s, text: r.out}
             }
         }
     }
@@ -198,20 +245,79 @@ fun sourceExists(config, source)
     {
         if (p != "")
         {
-            if (startsWith(p, "/") and fileExists(p))
+            var candidates = []
+            if (startsWith(p, "/"))
             {
-                return true
+                push(candidates, p)
             }
             for (var root : roots)
             {
-                if (fileExists(root + "/" + p))
+                push(candidates, root + "/" + p)
+            }
+            for (var c : candidates)
+            {
+                if (isFile(c))
                 {
-                    return true
+                    return {source: s, text: readFile(c)}
                 }
             }
         }
     }
-    return false
+    return none
+}
+
+// A text with every run of white space made one space
+fun squeezed(text)
+{
+    var t = replace(replace(replace(text, "\r", " "), "\n", " "), "\t", " ")
+    while (contains(t, "  "))
+    {
+        t = replace(t, "  ", " ")
+    }
+    return trim(t)
+}
+
+// The bits whose source is found, each quote checked in its source: {bits, dropped, quotes}. A quote
+// not found is taken off its bit (quotes counts them); a "words" bit is the author's own words, so
+// one with no quote found is dropped
+fun checkedBits(config, bits)
+{
+    var kept = []
+    var dropped = 0
+    var quotes = 0
+    for (var bit : bits)
+    {
+        var found = sourceFound(config, bit.source)
+        var keep = typeOf(found) == "table"
+        if (keep)
+        {
+            bit.source = found.source
+            var quote = ""
+            if (typeOf(bit.quote) == "string")
+            {
+                quote = squeezed(bit.quote)
+            }
+            if (quote != "" and not contains(squeezed(found.text), quote))
+            {
+                bit.quote = ""
+                quotes++
+                quote = ""
+            }
+            if (bit.kind == "words" and quote == "")
+            {
+                keep = false
+            }
+        }
+        if (keep)
+        {
+            push(kept, bit)
+        }
+        else
+        {
+            dropped++
+        }
+    }
+    return {bits: kept, dropped: dropped, quotes: quotes}
 }
 
 // article story <id> [--again] ["direction"]
@@ -269,22 +375,16 @@ fun commandStory(config, idText, again, direction)
     var values = {title: idea.title, question: idea.question, why: idea.why, ideaNotes: ideaNotes, sources: sources, direction: said, commits: commitLog(config.engine, refs), engine: config.engine, specs: config.engine + "/docs/superpowers", notes: folders.notes, devlog: folders.devlog, transcripts: folders.transcripts}
     var answer = askClaude(config, "story", fill(prompt(config, "story"), values), storySchema(), "Read,Grep,Glob", dirs)
 
-    var bits = []
-    var dropped = 0
-    for (var bit : answer.bits)
-    {
-        if (sourceExists(config, bit.source))
-        {
-            push(bits, bit)
-        }
-        else
-        {
-            dropped++
-        }
-    }
+    var checked = checkedBits(config, answer.bits)
+    var bits = checked.bits
+    var dropped = checked.dropped
     if (dropped > 0)
     {
-        print("dropped " + toString(dropped) + " bits with no source found")
+        print("dropped " + toString(dropped) + " bits with no source found (or words with no quote found)")
+    }
+    if (checked.quotes > 0)
+    {
+        print(toString(checked.quotes) + " quotes not found in their source: taken off their bits")
     }
     var fresh = []
     for (var q : answer.questions)
