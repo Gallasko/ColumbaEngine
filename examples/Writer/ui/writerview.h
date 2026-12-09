@@ -102,6 +102,9 @@ namespace writer
         bool leaveReadNotes();
         void saveReadNotes();
         void refreshReading();
+        // The idea read has a story.md: its panel edits that file instead of the notes
+        const Idea* readIdeaEntry() const;
+        bool readingStory() const;
         void showIdeaFields(bool ideasTab);
         bool isTextField(pg::_unique_id id) const;
 

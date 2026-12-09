@@ -117,7 +117,21 @@ namespace writer
         return true;
     }
 
-    // notes <id> "<text>"
+    const Idea* WriterSystem::readIdeaEntry() const
+    {
+        for (const auto& i : ideas)
+            if (i.id == readingId)
+                return &i;
+        return nullptr;
+    }
+
+    bool WriterSystem::readingStory() const
+    {
+        const Idea* idea = readIdeaEntry();
+        return idea and idea->story and not idea->slug.empty();
+    }
+
+    // notes <id> "<text>"; for an idea with a story, its story.md written, then `edited <slug> story.md`
     void WriterSystem::saveReadNotes()
     {
         if (readingId == 0 or not readNotesDirty)
@@ -132,6 +146,18 @@ namespace writer
         }
         readNotesDirty = false;
         notesAutosave.saved();
+        if (readingStory())
+        {
+            const Idea* idea = readIdeaEntry();
+            if (not writeFile(storyPath(paths.writer, idea->slug), ent->get<TextEditorComponent>()->text()))
+            {
+                readNotesDirty = true;
+                addLog("story.md could not be written: " + storyPath(paths.writer, idea->slug), LogKind::Failed);
+                return;
+            }
+            requestRun({"edited", idea->slug, "story.md"}, "");
+            return;
+        }
         requestRun({"notes", std::to_string(readingId), ent->get<TextEditorComponent>()->text()}, "");
     }
 
@@ -190,12 +216,16 @@ namespace writer
         if (auto ent = ecsRef->getEntity(readNotesField))
         {
             auto box = ent->get<TextEditorComponent>();
-            if (not readNotesDirty and box->text() != idea->notes)
+            // An idea with a story: the panel edits its story.md, as on disk
+            const bool story = readingStory();
+            const std::string text = story ? readFile(storyPath(paths.writer, idea->slug)).value_or("") : idea->notes;
+            if (not readNotesDirty and box->text() != text)
             {
-                box->setText(idea->notes);
-                box->buffer.docEnd(false);      // to add to them
+                box->setText(text);
+                if (not story)
+                    box->buffer.docEnd(false);      // to add to them
             }
-            box->readOnly = not notesEditable(*idea);
+            box->readOnly = not story and not notesEditable(*idea);
         }
     }
 
@@ -316,17 +346,20 @@ namespace writer
         for (const auto& i : ideas)
             if (i.id == readingId)
                 idea = &i;
-        const bool editable = idea and notesEditable(*idea);
+        const bool story = readingStory();
+        const bool editable = idea and (story or notesEditable(*idea));
         const float infoH = std::max(80.0f, (y1 - y0) * 0.45f);
         placeField(readInfoField, x, y, w, infoH);
         y += infoH + 12.0f;
-        painter.text("idea.read.label", x, y, editable ? "Your notes (Ctrl+S or Save notes)" : "Your notes (planned: the plan has them now)", Dim, 3.0f, "ui", Painter::SmallScale);
+        const std::string label = story ? "Your story (story.md: write under \"The story\", answer the questions; Ctrl+S)"
+                                        : editable ? "Your notes (Ctrl+S or Save notes)" : "Your notes (planned: the plan has them now)";
+        painter.text("idea.read.label", x, y, painter.fit(label, w, "ui", Painter::SmallScale), Dim, 3.0f, "ui", Painter::SmallScale);
         y += slh + 4.0f;
         const float notesH = std::max(50.0f, y1 - 12.0f - bh - 12.0f - y);
         placeField(readNotesField, x, y, w, notesH);
         y += notesH + 12.0f;
         button("idea.close", x0 + 16.0f + w - 100.0f, y, 100.0f, bh, "Close", true, [this]() { readIdea(0); });
         if (editable)
-            button("idea.savenotes", x0 + 16.0f + w - 100.0f - 8.0f - 130.0f, y, 130.0f, bh, "Save notes", idle and readNotesDirty, [this]() { saveReadNotes(); });
+            button("idea.savenotes", x0 + 16.0f + w - 100.0f - 8.0f - 130.0f, y, 130.0f, bh, story ? "Save story" : "Save notes", idle and readNotesDirty, [this]() { saveReadNotes(); });
     }
 }

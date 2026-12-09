@@ -16,8 +16,9 @@ namespace writer
         std::string opens;
     };
 
-    // new: Accept, Decline; accepted: Plan, Decline; planned: Open, Plan again; written: Open;
-    // declined: Restore. Open only when the idea has its article's slug
+    // new: Accept, Decline; accepted: Story, Plan, Decline; planned: Open, Plan again, Story;
+    // written: Open; declined: Restore. Open only when the idea has its article's slug; Story
+    // again (story --again) once the idea has a story
     std::vector<IdeaAction> ideaActions(const Idea& idea);
 
     struct IdeaGroup
@@ -32,6 +33,9 @@ namespace writer
 
     // "3/6 kept · next: draft chapter 4", " · published" after it when published
     std::string articleRowText(const ArticleEntry& article);
+
+    // An idea's story.md: <writer>/articles/<slug>/story.md
+    std::string storyPath(const std::string& writerDir, const std::string& slug);
 
     // Until it is planned, an idea's notes can change
     bool notesEditable(const Idea& idea);

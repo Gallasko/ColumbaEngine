@@ -33,11 +33,12 @@ TEST(WriterHome, IdeaActionsPerStatus)
     EXPECT_EQ(sort[1].args, (std::vector<std::string>{"decline", "4"}));
 
     auto accepted = ideaActions(ideaOf(5, "accepted"));
-    EXPECT_EQ(labels(accepted), (std::vector<std::string>{"Plan", "Decline"}));
-    EXPECT_EQ(accepted[0].args, (std::vector<std::string>{"plan", "5"}));
+    EXPECT_EQ(labels(accepted), (std::vector<std::string>{"Story", "Plan", "Decline"}));
+    EXPECT_EQ(accepted[0].args, (std::vector<std::string>{"story", "5"}));
+    EXPECT_EQ(accepted[1].args, (std::vector<std::string>{"plan", "5"}));
 
     auto planned = ideaActions(ideaOf(6, "planned", "a-b"));
-    EXPECT_EQ(labels(planned), (std::vector<std::string>{"Open", "Plan again"}));
+    EXPECT_EQ(labels(planned), (std::vector<std::string>{"Open", "Plan again", "Story"}));
     EXPECT_EQ(planned[0].opens, "a-b");
     EXPECT_TRUE(planned[0].args.empty());
     EXPECT_EQ(planned[1].args, (std::vector<std::string>{"plan", "6", "--again"}));
@@ -49,8 +50,27 @@ TEST(WriterHome, IdeaActionsPerStatus)
     EXPECT_EQ(declined[0].args, (std::vector<std::string>{"restore", "8"}));
 
     // Planned or written with no article to open: no Open
-    EXPECT_EQ(labels(ideaActions(ideaOf(9, "planned"))), (std::vector<std::string>{"Plan again"}));
+    EXPECT_EQ(labels(ideaActions(ideaOf(9, "planned"))), (std::vector<std::string>{"Plan again", "Story"}));
     EXPECT_TRUE(ideaActions(ideaOf(10, "written")).empty());
+}
+
+// With a story: Story again in place of Story, run with --again
+TEST(WriterHome, IdeaActionsWithStory)
+{
+    auto accepted = ideaOf(5, "accepted", "a-b");
+    accepted.story = true;
+    auto actions = ideaActions(accepted);
+    EXPECT_EQ(labels(actions), (std::vector<std::string>{"Story again", "Plan", "Decline"}));
+    EXPECT_EQ(actions[0].args, (std::vector<std::string>{"story", "5", "--again"}));
+
+    auto planned = ideaOf(6, "planned", "c-d");
+    planned.story = true;
+    EXPECT_EQ(labels(ideaActions(planned)), (std::vector<std::string>{"Open", "Plan again", "Story again"}));
+}
+
+TEST(WriterHome, StoryPath)
+{
+    EXPECT_EQ(storyPath("/w", "a-b"), "/w/articles/a-b/story.md");
 }
 
 TEST(WriterHome, GroupsInOrder)

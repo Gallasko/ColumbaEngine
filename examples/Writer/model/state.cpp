@@ -250,6 +250,7 @@ namespace writer
             idea.status = textOrNull(i.value("status", Json())).value_or("");
             idea.slug = textOrNull(i.value("slug", Json())).value_or("");
             idea.notes = textOrNull(i.value("notes", Json())).value_or("");
+            idea.story = i.contains("story") and i["story"].is_boolean() and i["story"].get<bool>();
             if (i.contains("sources") and i["sources"].is_array())
                 for (const auto& source : i["sources"])
                     if (source.is_string())

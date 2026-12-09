@@ -5,9 +5,11 @@ namespace writer
     std::vector<IdeaAction> ideaActions(const Idea& idea)
     {
         const std::string id = std::to_string(idea.id);
+        const IdeaAction story = idea.story ? IdeaAction{"Story again", {"story", id, "--again"}, ""} : IdeaAction{"Story", {"story", id}, ""};
         std::vector<IdeaAction> actions;
         if (idea.status == "accepted")
         {
+            actions.push_back(story);
             actions.push_back({"Plan", {"plan", id}, ""});
             actions.push_back({"Decline", {"decline", id}, ""});
         }
@@ -16,7 +18,10 @@ namespace writer
             if (not idea.slug.empty())
                 actions.push_back({"Open", {}, idea.slug});
             if (idea.status == "planned")
+            {
                 actions.push_back({"Plan again", {"plan", id, "--again"}, ""});
+                actions.push_back(story);
+            }
         }
         else if (idea.status == "declined")
             actions.push_back({"Restore", {"restore", id}, ""});
@@ -50,6 +55,11 @@ namespace writer
         if (article.published)
             text += " · published";
         return text;
+    }
+
+    std::string storyPath(const std::string& writerDir, const std::string& slug)
+    {
+        return writerDir + "/articles/" + slug + "/story.md";
     }
 
     bool notesEditable(const Idea& idea)

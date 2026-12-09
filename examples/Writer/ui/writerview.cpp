@@ -1,6 +1,8 @@
 #include "writerview.h"
 #include "common.h"
 
+#include "model/home.h"
+
 #include "2D/position.h"
 #include "UI/focusable.h"
 
@@ -190,8 +192,16 @@ namespace writer
 
     void WriterSystem::onShutdown()
     {
-        // The read idea's unsent notes, sent now (the window waits for it)
-        if (readingId != 0 and readNotesDirty)
+        // The read idea's unsent notes, sent now (the window waits for it); its story, written
+        if (readingId != 0 and readNotesDirty and readingStory())
+        {
+            const Idea* idea = readIdeaEntry();
+            if (auto ent = ecsRef->getEntity(readNotesField); ent and writeFile(storyPath(paths.writer, idea->slug), ent->get<TextEditorComponent>()->text()))
+                runner->query({"edited", idea->slug, "story.md"});
+            else
+                std::cerr << "writer: the story of idea " << readingId << " could not be saved" << std::endl;
+        }
+        else if (readingId != 0 and readNotesDirty)
             if (auto ent = ecsRef->getEntity(readNotesField))
             {
                 auto result = runner->query({"notes", std::to_string(readingId), ent->get<TextEditorComponent>()->text()});
@@ -319,7 +329,7 @@ namespace writer
         if (command == "ask" and event.failed and fieldText(consoleInput).find_first_not_of(" \t\r\n") == std::string::npos)
             if (auto ent = ecsRef->getEntity(consoleInput))
                 ent->get<TextEditorComponent>()->setText(lastRequest);
-        if (command == "ideas" or command == "idea" or command == "decline" or command == "plan" or command == "accept" or command == "restore" or command == "notes")
+        if (command == "ideas" or command == "idea" or command == "decline" or command == "plan" or command == "accept" or command == "restore" or command == "notes" or command == "story")
         {
             loadIdeas();
             reloadArticles();
@@ -351,8 +361,9 @@ namespace writer
         savedDuringCommand = false;
         needsLayout = true;
 
-        // A command that waited for the notes to be sent: run now that they are
-        if (command == "notes" and not afterNotes.empty())
+        // A command that waited for the notes (or the story) to be saved: run now that they are
+        const bool storySaved = command == "edited" and event.args.size() >= 3 and event.args[2] == "story.md";
+        if ((command == "notes" or storySaved) and not afterNotes.empty())
         {
             auto next = afterNotes;
             afterNotes.clear();

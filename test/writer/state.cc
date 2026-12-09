@@ -130,6 +130,11 @@ TEST(WriterState, IdeaNotesAndSources)
     EXPECT_EQ((*ideas)[0].sources, (std::vector<std::string>{"a.cpp", "b.md"}));
     EXPECT_EQ((*ideas)[1].notes, "");
     EXPECT_TRUE((*ideas)[1].sources.empty());
+
+    auto withStory = parseIdeas(Json::parse(R"({"ideas":[{"id":1,"title":"A","status":"accepted","slug":"a","story":true},{"id":2,"title":"B","status":"new"}]})"));
+    ASSERT_TRUE(withStory.has_value());
+    EXPECT_TRUE((*withStory)[0].story);
+    EXPECT_FALSE((*withStory)[1].story);
 }
 
 TEST(WriterState, ArticleNumbers)

@@ -74,6 +74,7 @@ namespace writer
         int id = 0;
         std::string title, question, why, theme, status, slug;
         std::string notes;                  // the author's
+        bool story = false;                 // `article story` wrote its story.md
         std::vector<std::string> sources;
     };
 
