@@ -105,6 +105,9 @@ namespace writer
         // The idea read has a story.md: its panel edits that file instead of the notes
         const Idea* readIdeaEntry() const;
         bool readingStory() const;
+        // story.md written from the panel, never over a file changed since it was loaded (the text
+        // then goes to story-unsaved.md beside it); now: at shutdown, the window waits
+        bool saveStoryPanel(const std::string& text, bool now);
         void showIdeaFields(bool ideasTab);
         bool isTextField(pg::_unique_id id) const;
 
@@ -200,6 +203,8 @@ namespace writer
         int readingId = 0;                  // the idea read, 0 for My idea
         bool readNotesDirty = false;        // its notes changed and not sent yet
         Autosave notesAutosave;             // they are sent 2 s after the last change
+        bool panelStory = false;            // the panel was filled with the idea's story.md, not its notes
+        std::string panelSlug, panelLoaded; // that story's article, and the text it was filled with
         std::vector<std::string> afterNotes;    // a command waiting for the notes to be sent first
         float listW = 0.0f;                 // the Ideas list's width
         // The console: the conversation shown, the proposal's box, the request typed

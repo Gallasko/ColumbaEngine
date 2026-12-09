@@ -68,6 +68,17 @@ TEST(WriterHome, IdeaActionsWithStory)
     EXPECT_EQ(labels(ideaActions(planned)), (std::vector<std::string>{"Open", "Plan again", "Story again"}));
 }
 
+// What a save of the idea panel does: by what the panel was filled with, and never over a story.md
+// that changed on disk since
+TEST(WriterHome, PanelSave)
+{
+    EXPECT_EQ(panelSave(false, "notes", std::nullopt), PanelSave::Notes);
+    EXPECT_EQ(panelSave(false, "notes", std::string("a story on disk")), PanelSave::Notes);
+    EXPECT_EQ(panelSave(true, "the file", std::string("the file")), PanelSave::Story);
+    EXPECT_EQ(panelSave(true, "the file", std::string("new bits")), PanelSave::Conflict);
+    EXPECT_EQ(panelSave(true, "the file", std::nullopt), PanelSave::Conflict);
+}
+
 TEST(WriterHome, StoryPath)
 {
     EXPECT_EQ(storyPath("/w", "a-b"), "/w/articles/a-b/story.md");

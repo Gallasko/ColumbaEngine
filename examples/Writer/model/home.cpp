@@ -62,6 +62,13 @@ namespace writer
         return writerDir + "/articles/" + slug + "/story.md";
     }
 
+    PanelSave panelSave(bool filledWithStory, const std::string& loaded, const std::optional<std::string>& onDisk)
+    {
+        if (not filledWithStory)
+            return PanelSave::Notes;
+        return onDisk and *onDisk == loaded ? PanelSave::Story : PanelSave::Conflict;
+    }
+
     bool notesEditable(const Idea& idea)
     {
         return idea.status == "new" or idea.status == "accepted";

@@ -2,6 +2,7 @@
 
 #include "state.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,12 @@ namespace writer
 
     // An idea's story.md: <writer>/articles/<slug>/story.md
     std::string storyPath(const std::string& writerDir, const std::string& slug);
+
+    // What saving the idea panel does: send the notes when it was filled with them; write story.md
+    // when it was filled with that file and the file on disk is still what it was filled with;
+    // otherwise a conflict (`story --again` or another editor changed it): never written over
+    enum class PanelSave { Notes, Story, Conflict };
+    PanelSave panelSave(bool filledWithStory, const std::string& loaded, const std::optional<std::string>& onDisk);
 
     // Until it is planned, an idea's notes can change
     bool notesEditable(const Idea& idea);

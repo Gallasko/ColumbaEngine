@@ -146,19 +146,48 @@ namespace writer
         }
         readNotesDirty = false;
         notesAutosave.saved();
-        if (readingStory())
+        // Saved as what the panel was filled with, not what the idea has become since
+        if (panelStory)
         {
-            const Idea* idea = readIdeaEntry();
-            if (not writeFile(storyPath(paths.writer, idea->slug), ent->get<TextEditorComponent>()->text()))
-            {
-                readNotesDirty = true;
-                addLog("story.md could not be written: " + storyPath(paths.writer, idea->slug), LogKind::Failed);
-                return;
-            }
-            requestRun({"edited", idea->slug, "story.md"}, "");
+            saveStoryPanel(ent->get<TextEditorComponent>()->text(), false);
             return;
         }
         requestRun({"notes", std::to_string(readingId), ent->get<TextEditorComponent>()->text()}, "");
+    }
+
+    bool WriterSystem::saveStoryPanel(const std::string& text, bool now)
+    {
+        const std::string path = storyPath(paths.writer, panelSlug);
+        auto say = [this, now](const std::string& line, LogKind kind) {
+            if (now)
+                std::cerr << "writer: " << line << std::endl;
+            else
+                addLog(line, kind);
+        };
+        if (panelSave(true, panelLoaded, readFile(path)) == PanelSave::Conflict)
+        {
+            // Changed on disk since the panel was filled: the author's text beside it, the panel
+            // shows the file as it is now
+            const std::string aside = path.substr(0, path.size() - std::string("story.md").size()) + "story-unsaved.md";
+            const bool kept = writeFile(aside, text);
+            say("story.md changed on disk while you typed: your text is in " + (kept ? aside : std::string("(could not be written)")) + ", story.md is left as it is", LogKind::Failed);
+            readNotesDirty = false;
+            if (not now)
+                refreshReading();
+            return false;
+        }
+        if (not writeFile(path, text))
+        {
+            readNotesDirty = true;
+            say("story.md could not be written: " + path, LogKind::Failed);
+            return false;
+        }
+        panelLoaded = text;
+        if (now)
+            runner->query({"edited", panelSlug, "story.md"});
+        else
+            requestRun({"edited", panelSlug, "story.md"}, "");
+        return true;
     }
 
     bool WriterSystem::readIdea(int id)
@@ -216,16 +245,23 @@ namespace writer
         if (auto ent = ecsRef->getEntity(readNotesField))
         {
             auto box = ent->get<TextEditorComponent>();
-            // An idea with a story: the panel edits its story.md, as on disk
-            const bool story = readingStory();
-            const std::string text = story ? readFile(storyPath(paths.writer, idea->slug)).value_or("") : idea->notes;
-            if (not readNotesDirty and box->text() != text)
+            // An idea with a story: the panel edits its story.md, as on disk. What it was filled with
+            // is kept, so a save goes where the text came from
+            if (not readNotesDirty)
             {
-                box->setText(text);
-                if (not story)
-                    box->buffer.docEnd(false);      // to add to them
+                const bool story = readingStory();
+                const std::string text = story ? readFile(storyPath(paths.writer, idea->slug)).value_or("") : idea->notes;
+                panelStory = story;
+                panelSlug = idea->slug;
+                panelLoaded = text;
+                if (box->text() != text)
+                {
+                    box->setText(text);
+                    if (not story)
+                        box->buffer.docEnd(false);      // to add to them
+                }
             }
-            box->readOnly = not story and not notesEditable(*idea);
+            box->readOnly = not panelStory and not notesEditable(*idea);
         }
     }
 
@@ -346,7 +382,7 @@ namespace writer
         for (const auto& i : ideas)
             if (i.id == readingId)
                 idea = &i;
-        const bool story = readingStory();
+        const bool story = panelStory;
         const bool editable = idea and (story or notesEditable(*idea));
         const float infoH = std::max(80.0f, (y1 - y0) * 0.45f);
         placeField(readInfoField, x, y, w, infoH);

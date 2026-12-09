@@ -193,13 +193,10 @@ namespace writer
     void WriterSystem::onShutdown()
     {
         // The read idea's unsent notes, sent now (the window waits for it); its story, written
-        if (readingId != 0 and readNotesDirty and readingStory())
+        if (readingId != 0 and readNotesDirty and panelStory)
         {
-            const Idea* idea = readIdeaEntry();
-            if (auto ent = ecsRef->getEntity(readNotesField); ent and writeFile(storyPath(paths.writer, idea->slug), ent->get<TextEditorComponent>()->text()))
-                runner->query({"edited", idea->slug, "story.md"});
-            else
-                std::cerr << "writer: the story of idea " << readingId << " could not be saved" << std::endl;
+            if (auto ent = ecsRef->getEntity(readNotesField))
+                saveStoryPanel(ent->get<TextEditorComponent>()->text(), true);
         }
         else if (readingId != 0 and readNotesDirty)
             if (auto ent = ecsRef->getEntity(readNotesField))
