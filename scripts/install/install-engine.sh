@@ -152,8 +152,10 @@ download_ColumbaEngine() {
     git clone --recursive "$ColumbaEngine_REPO" ColumbaEngine
     cd ColumbaEngine
 
+    # A tag, branch or commit; the submodules were cloned for main's, so they follow it
     if [[ "$ColumbaEngine_VERSION" != "main" ]]; then
         git checkout "$ColumbaEngine_VERSION"
+        git submodule update --init --recursive
     fi
 
     log_success "ColumbaEngine source downloaded to: $INSTALL_DIR/ColumbaEngine"

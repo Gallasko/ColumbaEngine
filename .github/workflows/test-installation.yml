@@ -13,6 +13,11 @@ on:
       - '.github/workflows/test-installation.yml'
   workflow_dispatch:
 
+# The scripts clone the engine; they build the commit under test (a pull request's
+# head, which a clone can reach, not its merge commit), not the repository's main
+env:
+  ENGINE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+
 jobs:
   test-installation:
     name: Test on ${{ matrix.distro }}
@@ -42,6 +47,7 @@ jobs:
         docker run --rm \
           -v ${{ github.workspace }}/scripts/install:/home/tester/scripts:ro \
           -e "ColumbaEngine_REPO=${{ github.server_url }}/${{ github.repository }}.git" \
+          -e "ColumbaEngine_VERSION=$ENGINE_COMMIT" \
           -e "BUILD_JOBS=2" \
           columbaengine-test-${{ matrix.distro }} \
           bash -c "
@@ -90,6 +96,7 @@ jobs:
         docker run --rm \
           -v ${{ github.workspace }}/scripts/install:/home/tester/scripts:ro \
           -e "ColumbaEngine_REPO=${{ github.server_url }}/${{ github.repository }}.git" \
+          -e "ColumbaEngine_VERSION=$ENGINE_COMMIT" \
           columbaengine-test-ubuntu \
           bash -c "
             cd /home/tester
@@ -179,7 +186,8 @@ jobs:
         export BUILD_JOBS=2
 
         echo '=== Full Integration Test ==='
-        ./install-engine.sh -p "$INSTALL_PREFIX" -j 2
+        ./install-engine.sh -p "$INSTALL_PREFIX" -j 2 \
+          -r "${{ github.server_url }}/${{ github.repository }}.git" -v "$ENGINE_COMMIT"
 
         echo '=== Validating Installation ==='
         ./validate-installation.sh -p "$INSTALL_PREFIX"
