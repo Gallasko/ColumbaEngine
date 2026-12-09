@@ -1112,6 +1112,16 @@ if(NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
         FILES_MATCHING PATTERN "*.h"
     )
 
+    # And under SDL2/, as the engine includes them (<SDL2/SDL.h>): the copies SDL's build makes, with this
+    # platform's SDL_config.h. A machine without the system's SDL finds them nowhere else
+    install(DIRECTORY ${CMAKE_BINARY_DIR}/${SDL2_DIR}/include/SDL2/
+        DESTINATION include/SDL2
+        FILES_MATCHING PATTERN "*.h"
+    )
+    install(FILES ${CMAKE_BINARY_DIR}/${SDL2_DIR}/include-config-$<LOWER_CASE:$<CONFIG>>/SDL2/SDL_config.h
+        DESTINATION include/SDL2
+    )
+
     # Install SDL2_mixer headers - be explicit about the path
     install(FILES ${SDL2MIXER_DIR}/include/SDL_mixer.h
         DESTINATION include

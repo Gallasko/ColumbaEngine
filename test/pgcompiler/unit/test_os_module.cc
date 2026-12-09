@@ -182,8 +182,13 @@ namespace pg
 
         TEST_F(OsFunctions, Env)
         {
+#ifdef _WIN32
+            _putenv_s("PG_OS_TEST", "v");
+            _putenv_s("PG_OS_UNSET_XYZ", "");   // an empty value removes it
+#else
             setenv("PG_OS_TEST", "v", 1);
             unsetenv("PG_OS_UNSET_XYZ");
+#endif
 
             ASSERT_EQ(run("var out = os.env(\"PG_OS_TEST\")\n__dprint(typeOf(os.env(\"PG_OS_UNSET_XYZ\")))\n"), InterpretResult::OK);
             EXPECT_EQ(outGlobal, "v");

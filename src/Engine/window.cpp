@@ -236,12 +236,18 @@ namespace pg
         LOG_INFO(DOM, "Initializing SDL...");
 
         // if (SDL_Init(SDL_INIT_EVERYTHING) == 0)
-        if (not (SDL_Init(SDL_INIT_AUDIO | SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) == 0))
+        if (not (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) == 0))
         {
             LOG_ERROR(DOM, "SDL initialisation failed");
             LOG_ERROR(DOM, SDL_GetError());
 
             return false;
+        }
+
+        // Audio on its own: a machine with no sound device (a server, a CI runner) runs the game silent
+        if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0)
+        {
+            LOG_ERROR(DOM, "No audio, the game runs without sound: " << SDL_GetError());
         }
 
         LOG_INFO(DOM, "SDL initialized successfully");

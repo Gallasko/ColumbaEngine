@@ -306,6 +306,12 @@ jobs:
           version: ${{ env.EMSDK_VERSION }}
           actions-cache-folder: emsdk-cache
 
+      # The SDL ports first, alone. Built on demand inside the threaded build, SDL2_net's
+      # compile asks for the plain SDL2 under the cache lock its parent holds, and emcc
+      # stops ("attempt to lock the cache while a parent process is holding the lock")
+      - name: Build the emscripten ports
+        run: embuilder build sdl2 sdl2-mt zlib ogg vorbis
+
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1.2
         with:

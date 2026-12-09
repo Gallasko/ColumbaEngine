@@ -663,7 +663,13 @@ int Engine::exec()
 
     {
         PROFILE_SCOPE("Window::init", "Init");
-        mainWindow->init(config.width, config.height, config.fullscreen);
+
+        // Its reason is in the logs (SDL's error): going on would crash on a window it has not
+        if (not mainWindow->init(config.width, config.height, config.fullscreen))
+        {
+            printf("Failed to initialize the window on desktop\n");
+            return -1;
+        }
     }
 
     {

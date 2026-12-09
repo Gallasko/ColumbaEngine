@@ -29,7 +29,7 @@ namespace pg
             // Opens the mixer on the dummy driver; the reason when it cannot
             bool openDummyAudio(std::string& why)
             {
-                setenv("SDL_AUDIODRIVER", "dummy", 1);
+                SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
 
                 if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0)
                 {

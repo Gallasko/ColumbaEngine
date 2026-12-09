@@ -512,8 +512,12 @@ namespace pg
 
         TEST(Export, FailedCopyKeepsTheEarlierOutput)
         {
+#ifdef _WIN32
+            GTEST_SKIP() << "a folder's write permission cannot be taken away through std::filesystem on Windows";
+#else
             if (geteuid() == 0)
                 GTEST_SKIP() << "root writes anywhere";
+#endif
 
             Scratch scratch;
             const auto script = scratch.dir / "s.pg";
