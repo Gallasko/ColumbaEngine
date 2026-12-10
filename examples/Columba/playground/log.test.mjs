@@ -30,21 +30,27 @@ test('run sets started, no entry', () => {
   assert.deepEqual(log.entries(), []);
 });
 
-test('out after run is a print', () => {
+test('a marked out line is a print', () => {
   const log = started();
-  log.push('out', 'hi there');
-  assert.deepEqual(log.entries(), [{ kind: 'print', text: 'hi there' }]);
+  log.push('out', '@pg:out hi there');
+  log.push('out', '@pg:out Starting my game');
+  assert.deepEqual(log.entries(), [
+    { kind: 'print', text: 'hi there' },
+    { kind: 'print', text: 'Starting my game' },
+  ]);
 });
 
-test('an engine line after run is dropped, a visitor print is kept', () => {
+test('an empty print is an empty line', () => {
   const log = started();
-  log.push('out', 'Engine initialized successfully');
-  log.push('out', 'Resizing window to 960x540...');
-  log.push('out', 'Window resize completed');
-  log.push('out', 'Full initialization complete - entering main loop');
-  log.push('out', 'Quit requested, cancelling main loop');
-  log.push('out', 'Starting my game');
-  assert.deepEqual(log.entries(), [{ kind: 'print', text: 'Starting my game' }]);
+  log.push('out', '@pg:out ');
+  assert.deepEqual(log.entries(), [{ kind: 'print', text: '' }]);
+});
+
+test('a plain out line after run is dropped', () => {
+  const log = started();
+  log.push('out', 'Saving data to disk...');
+  log.push('out', 'hello');
+  assert.deepEqual(log.entries(), []);
 });
 
 test('syntax error, older wording', () => {
@@ -112,7 +118,7 @@ test('note entries', () => {
 
 test('keeps the last 500 entries', () => {
   const log = started();
-  for (let i = 1; i <= 600; i++) log.push('out', 'line ' + i);
+  for (let i = 1; i <= 600; i++) log.push('out', '@pg:out line ' + i);
   const e = log.entries();
   assert.equal(e.length, 500);
   assert.equal(e[0].text, 'line 101');

@@ -7,13 +7,16 @@ const WIDTH = 960
 // A system is code that runs on its own, again and again.
 var mover = createSystem("Mover")
 
-// The system owns a component called Mover. Anything that has it gets moved.
+// The system owns a component called Mover. Anything that has
+// it gets moved.
 mover.ownComponent("Mover")
 
-// onInit runs once, when the program starts. This is where the square is made.
+// onInit runs once, when the program starts. This is where
+// the square is made.
 mover.onInit(fun()
 {
-    // An entity is a thing in your program. You give it parts, called components.
+    // An entity is a thing in your program. You give it
+    // parts, called components.
     var square = createEntity()
 
     // Position says where it is and how big it is.
@@ -22,21 +25,24 @@ mover.onInit(fun()
     // Viewport says which view draws it.
     square.attachComp("Viewport")
 
-    // Simple2DObject says what it looks like: a plain square, with a colour (red, green, blue).
+    // Simple2DObject says what it looks like: a plain square,
+    // with a colour (red, green, blue).
     square.attachComp("Simple2DObject", "shape", "Square", "colors", [70, 150, 230])
     square.attachComp("Mover")
 
     print("the square is on the canvas")
 })
 
-// onDelta runs every frame. deltaTime is the seconds since the last frame.
+// onDelta runs every frame. deltaTime is the seconds since
+// the last frame.
 mover.onDelta(fun()
 {
     for (var thing : getEntities("Mover"))
     {
         var pos = thing["PositionComponent"]
 
-        // Move to the right at 100 pixels a second, and start over at the left edge.
+        // Move to the right at 100 pixels a second, and start
+        // over at the left edge.
         pos.x = pos.x + 100 * deltaTime
 
         if (pos.x > WIDTH)

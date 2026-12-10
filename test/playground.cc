@@ -95,6 +95,16 @@ namespace pg
             EXPECT_EQ(out.str(), "@pg:error a\n@pg:error b\n");
         }
 
+        TEST(playground_test, a_print_with_newlines_is_one_out_line_each)
+        {
+            std::ostringstream out;
+
+            // The runner's print sink is this call, with "out"
+            writePlaygroundLine(out, "out", "a\nb");
+
+            EXPECT_EQ(out.str(), "@pg:out a\n@pg:out b\n");
+        }
+
         TEST(playground_test, stopped_is_written_once_per_flag)
         {
             std::ostringstream out;

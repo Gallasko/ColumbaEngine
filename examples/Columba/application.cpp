@@ -182,6 +182,15 @@ namespace pg
 
                 setScriptErrorSink([](const std::string& text) { writePlaygroundLine(std::cerr, "error", text); });
 
+                // The script's own prints, marked: the engine's stdout lines stay unmarked
+                // (an empty print is an empty line, which writePlaygroundLine would skip)
+                setScriptPrintSink([](const std::string& line) {
+                    if (line.empty())
+                        std::cout << "@pg:out " << std::endl;
+                    else
+                        writePlaygroundLine(std::cout, "out", line);
+                });
+
                 ecs.setHookErrorHandler([stopped = playgroundStopped](const std::string&) {
                     writePlaygroundStopped(std::cerr, *stopped);
                     requestClose();

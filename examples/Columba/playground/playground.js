@@ -114,6 +114,7 @@ export function mountPlayground(root, { base = './' } = {}) {
     const d = event.data;
     if (!d || typeof d !== 'object') return;
     if (d.type === 'ready') {
+      clearTimeout(readyTimer);
       frame.contentWindow.postMessage({ type: 'run', source }, '*');
     } else if (d.type === 'line' && typeof d.text === 'string') {
       onLine(d.stream === 'err' ? 'err' : 'out', d.text);
@@ -124,7 +125,12 @@ export function mountPlayground(root, { base = './' } = {}) {
     }
   });
 
+  // The frame says 'ready' once the runner is up; without it the visitor is told, not left waiting
+  let readyTimer = null;
+  const READY_WAIT_MS = 20000;
+
   function runProgram() {
+    clearTimeout(readyTimer);
     source = area.value;
     log = createLog();
     starting = true;
@@ -137,6 +143,13 @@ export function mountPlayground(root, { base = './' } = {}) {
     frame.setAttribute('sandbox', 'allow-scripts');
     frame.src = base + 'runner.html';
     stage.appendChild(frame);
+    const mine = frame;
+    readyTimer = setTimeout(() => {
+      if (frame !== mine) return;
+      starting = false;
+      log.note('The runner did not start. Reload the page to try again.');
+      renderLog();
+    }, READY_WAIT_MS);
   }
 
   function refresh() {
