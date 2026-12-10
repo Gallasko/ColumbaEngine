@@ -42,9 +42,7 @@
 
       print: function (text) { post({ type: 'line', stream: 'out', text: String(text) }); },
       printErr: function (text) { post({ type: 'line', stream: 'err', text: String(text) }); },
-      onAbort: function (what) { post({ type: 'abort', text: String(what) }); },
-
-      onRuntimeInitialized: function () { canvas.focus(); }
+      onAbort: function (what) { post({ type: 'abort', text: String(what) }); }
     };
 
     canvas.addEventListener('contextmenu', function (event) { event.preventDefault(); });

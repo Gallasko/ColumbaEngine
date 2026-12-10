@@ -1,5 +1,13 @@
-# Removes the playground folder's check files from the copy that is served: cmake -DDIR=<copy> -P this
-file(GLOB_RECURSE PRUNED "${DIR}/*.test.mjs" "${DIR}/check.mjs")
+# Removes what the page does not serve from the copy of the playground folder: cmake -DDIR=<copy> -P this
+# (the checks, the README and any node_modules)
+file(GLOB_RECURSE PRUNED "${DIR}/*.test.mjs" "${DIR}/check.mjs" "${DIR}/README.md")
 if(PRUNED)
     file(REMOVE ${PRUNED})
 endif()
+file(GLOB_RECURSE ALL LIST_DIRECTORIES true "${DIR}/*")
+foreach(M ${ALL})
+    get_filename_component(NAME "${M}" NAME)
+    if(IS_DIRECTORY "${M}" AND NAME STREQUAL "node_modules" AND EXISTS "${M}")
+        file(REMOVE_RECURSE "${M}")
+    endif()
+endforeach()

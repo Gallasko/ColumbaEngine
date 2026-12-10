@@ -17,8 +17,10 @@ test('ignores lines from a previous frame', () => {
 });
 
 test('canIsolateFrames reads the Chromium brand', () => {
-  assert.equal(canIsolateFrames({ userAgentData: { brands: [{ brand: 'Chromium' }] } }), true);
-  assert.equal(canIsolateFrames({ userAgentData: { brands: [{ brand: 'Not A Brand' }] } }), false);
+  assert.equal(canIsolateFrames({ userAgentData: { brands: [{ brand: 'Chromium' }], mobile: false } }), true);
+  assert.equal(canIsolateFrames({ userAgentData: { brands: [{ brand: 'Chromium' }], mobile: true } }), false);
+  assert.equal(canIsolateFrames({ userAgentData: { brands: [{ brand: 'Chromium' }] } }), false);
+  assert.equal(canIsolateFrames({ userAgentData: { brands: [{ brand: 'Not A Brand' }], mobile: false } }), false);
   assert.equal(canIsolateFrames({}), false);
 });
 

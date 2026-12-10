@@ -1,4 +1,4 @@
-/* The playground page. The site's tokens are used when present, the fallbacks suit the bare index.html. */
+/* The playground page. The site's tokens are used when present, the fallbacks suit the bare local.html. */
 .pgp-page {
   margin: 0;
   padding: 16px;
@@ -140,8 +140,14 @@
 .pgp-stopped { color: #d6336c; font-weight: 700; margin-top: 4px; }
 .pgp-note { color: var(--text-muted, #adb5bd); font-style: italic; }
 
+/* The site switches theme with data-theme on the root, not with the OS setting */
+[data-theme="dark"] .pgp-error, [data-theme="dark"] .pgp-where, [data-theme="dark"] .pgp-stopped { color: #ff6b8b; }
+
+/* The page on its own (local.html) has no theme switch: it follows the OS */
 @media (prefers-color-scheme: dark) {
-  .pgp-error, .pgp-where, .pgp-stopped { color: #ff6b8b; }
+  .pgp-page:not([data-theme="light"]) .pgp-error,
+  .pgp-page:not([data-theme="light"]) .pgp-where,
+  .pgp-page:not([data-theme="light"]) .pgp-stopped { color: #ff6b8b; }
 }
 
 .pgp-bc {

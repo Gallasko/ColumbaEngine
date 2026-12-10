@@ -28,7 +28,7 @@ const START_LIMIT_MS = 3000;
 function serve() {
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
-    const file = path.join(folder, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
+    const file = path.join(folder, url.pathname === '/' ? 'local.html' : decodeURIComponent(url.pathname));
 
     if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
       response.writeHead(404);
@@ -247,6 +247,29 @@ try {
           `log ${JSON.stringify(log)}`);
   } else {
     console.log('SKIP an endless loop does not take the page: the page stopped answering, this browser runs the sandboxed frame on the page\'s thread');
+  }
+
+  await context.close().catch(() => {});
+
+  // Run pressed one second into an endless loop, before the hang verdict: the next program must still start
+  ({ context, page } = await fresh());
+  await setSource(page, 'while (true) {}');
+  await page.click('.pgp-run').catch(() => {});
+  await wait(1000);
+
+  const alive = await Promise.race([
+    page.evaluate(() => 1).then(() => true, () => false),
+    wait(2000).then(() => false),
+  ]);
+
+  if (alive) {
+    await setSource(page, sample('square'));
+    await page.click('.pgp-run');
+    log = await waitLog(page, (l) => l.some((e) => e.kind === 'print'), 10000);
+    check('Run pressed 1 s into an endless loop starts the next program', log.some((e) => e.kind === 'print' && e.text === squarePrints[0]),
+          `log ${JSON.stringify(log)}`);
+  } else {
+    console.log('SKIP Run pressed 1 s into an endless loop: the page stopped answering');
   }
 
   await context.close().catch(() => {});
