@@ -16,6 +16,7 @@ import "../../component_lib"
 import "../rst"
 import "../components_page"
 import "../cpp_scan"
+import "../modules_page"
 
 var passed = 0
 var failed = 0
@@ -128,9 +129,116 @@ fun testScan()
     checkEq("line of", lineOf("a\nb\nc", 4), 3)
 }
 
+// ---- modules
+
+// A module class around the given members
+fun moduleText(name, members)
+{
+    return "class " + name + " : public NativeModule\n{\npublic:\n" + members + "\n};\n"
+}
+
+// The function of the module of that name, none when it has none
+fun functionNamed(module, name)
+{
+    for (var f : module.functions)
+    {
+        if (f.name == name)
+        {
+            return f
+        }
+    }
+
+    return none
+}
+
+fun registration(importName, className, path)
+{
+    return {importName: importName, className: className, path: path, line: 1}
+}
+
+fun testModules()
+{
+    var algoPath = "src/Engine/Helpers/algorithmmodule.h"
+    var algoText = readFile(algoPath)
+    var stringText = readFile("src/Engine/Helpers/stringmodule.h")
+
+    var spec = parseSpec("\"float\", {Param(\"int|float\"), Param(\"int|float\")}, Outside")
+    checkEq("parse spec result", spec.result, "float")
+    checkEq("parse spec params", join(spec.params, "|"), "int|float|int|float")
+    checkEq("parse spec no params", len(parseSpec("\"float\", {}, Outside").params), 0)
+    // Into a var first: indexing a table a call has just returned reads garbage (f()[k])
+    var algoSpecs = scanSpecs(algoText)
+    checkEq("multiLineSpec", prototype("merge", algoSpecs["mergeSpec"]), "merge({any}, {any}) -> {any}")
+    checkEq("generic prototype", prototype("push", algoSpecs["pushSpec"]), "<T> push([T], any) -> [T]")
+    checkEq("no spec", prototype("writeFile", none), "writeFile(...)")
+
+    var stringModules = scanModules(stringText, "src/Engine/Helpers/stringmodule.h")
+    var stringModule = stringModules[0]
+    checkEq("module class", stringModule.className, "StringModule")
+    checkEq("named specs", len(functionNamed(stringModule, "substring").specs), 2)
+    check("module doc", contains(stringModule.doc, "string operations"))
+
+    var commented = moduleText("C", "    C()\n    {\n        // addNativeFunction(\"gone\", f);\n        /* addNativeFunction(\"gone2\", f); */\n        addNativeFunction(\"kept\", f);\n    }")
+    var cs = scanModules(commented, "c.h")
+    var c = cs[0]
+    checkEq("commentedOut", len(c.functions), 1)
+    checkEq("kept function", c.functions[0].name, "kept")
+
+    var ecsLike = moduleText("E", "    void init()\n    {\n" + LAMBDA + "\n    }")
+    var es = scanModules(ecsLike, "e.h")
+    checkEq("lambdaWithTrickyBody", es[0].functions[0].name, "removeEntity")
+
+    var lambdaSpec = moduleText("L", "    static inline const NativeSpec oneSpec{\"int\", {Param(\"string\")}};\n    L()\n    {\n        addNativeFunction(\"count\", [](VM*, int, Value*) -> Value { return makeIntValue(0); }, {oneSpec});\n    }")
+    var ls = scanModules(lambdaSpec, "l.h")
+    checkEq("spec after lambda", len(ls[0].functions[0].specs), 1)
+    var inPlace = moduleText("P", "    P()\n    {\n        addNativeFunction(\"f\", f, {NativeSpec{\"bool\", {Param(\"int\")}}});\n    }")
+    var ps = scanModules(inPlace, "p.h")
+    checkEq("spec in place", prototype("f", ps[0].functions[0].specs[0]), "f(int) -> bool")
+
+    var badName = moduleText("B", "    B()\n    {\n        addNativeFunction(\"f\", f, {missingSpec});\n    }")
+    var bs = scanModules(badName, "b.h")
+    checkEq("unresolved spec is a problem", len(bs[0].problems), 1)
+
+    var variables = moduleText("M", "    M()\n    {\n        addNativeVariable(\"PI\", 3.14);\n    }")
+    var ms = scanModules(variables, "m.h")
+    checkEq("variable", ms[0].variables[0].value, "3.14")
+
+    var r1 = scanRegistrations("vm.addNativeModule(\"math\", MathModule{});", "x.cpp")
+    checkEq("registrations", r1[0].className, "MathModule")
+    var r2 = scanRegistrations("ecs->registerCustomVmModule(\"input\", InputModuleVM{input});", "x.cpp")
+    checkEq("registration name", r2[0].importName, "input")
+    checkEq("registration declaration skipped", len(scanRegistrations("void registerCustomVmModule(const std::string& name, ModuleType&& module);\n// ecs.registerCustomVmModule(\"particle\", ParticleModule{&ecs});", "x.h")), 0)
+    checkEq("globals", join(scanGlobals("vm.registerNative(\"print\", f);\nvm.defineNative(\"log\", g);", "x.cpp"), "|"), "print|log")
+
+    var inputLike = scanModules(moduleText("InputLike", "    InputLike()\n    {\n        addNativeFunction(\"isKeyPressed\", f);\n        addNativeFunction(\"__hidden\", g);\n    }"), "i.h")
+    var page2 = modulesPage(inputLike, [registration("input", "InputLike", "src/Engine/ECS/entitysystem.cpp"), registration("input", "InputLike", "src/Engine/ECS/system.cpp")], [])
+    check("twoRegistrations", contains(page2, "system scripts") and contains(page2, "every script of the engine"))
+    checkEq("one section for two registrations", len(split(page2, "import \"input\"")), 2)
+    check("no spec listed undeclared", contains(page2, "isKeyPressed(...)") and contains(page2, "Signature not declared"))
+    check("internal names hidden", not contains(page2, "__hidden"))
+
+    var page3 = modulesPage(inputLike, [registration("input", "InputLike", "src/Other/place.cpp")], [])
+    check("unknownContextFile", contains(page3, "src/Other/place.cpp"))
+
+    var page4 = modulesPage(inputLike, [], [])
+    check("unregistered module listed", contains(page4, "Not registered") and contains(page4, "InputLike"))
+
+    var pageAlgo = modulesPage(scanModules(algoText, algoPath), [registration("algorithm", "AlgorithmModule", "src/Engine/ECS/entitysystem.cpp")], [])
+    check("overload skipped", not contains(pageAlgo, "sort([int|float])"))
+    check("general sort listed", contains(pageAlgo, "<T> sort([T]"))
+
+    var pageGlobals = modulesPage([], [], [{name: "print", path: "src/Engine/ECS/entitysystem.cpp"}, {name: "log", path: "src/Engine/Helpers/scripthost.cpp"}])
+    check("globals listed", contains(pageGlobals, "print(...)") and contains(pageGlobals, "command-line tools"))
+}
+
 if (wants("components"))
 {
     testComponents()
+}
+
+if (wants("modules"))
+{
+    testModules()
 }
 
 if (wants("scan"))

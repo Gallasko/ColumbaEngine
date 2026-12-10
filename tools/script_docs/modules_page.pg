@@ -1,0 +1,566 @@
+// modules_page.pg - the modules reference page: what each native module gives a script, read from the
+// C++ that registers it. A function's prototypes come from its NativeSpecs (native_spec.h); a function
+// without one is listed as not declared.
+//
+// Imports only natives: the script that runs it imports cpp_scan and rst first (an import is found from
+// the folder of the script run).
+
+import "string"
+import "algorithm"
+
+// Where each registering file makes a module available, as a sentence: the one hand-kept list, of files,
+// not of functions. A registering file missing here prints as its path, with a warning
+var CONTEXTS = {
+    "src/Engine/ECS/entitysystem.cpp": "every script of the engine",
+    "src/Engine/ECS/entitysystem_full.cpp": "scripts of the full engine (input: when the app has an input handler)",
+    "src/Engine/ECS/system.cpp": "system scripts",
+    "src/Engine/ECS/functionhook.cpp": "system scripts",
+    "src/Engine/ECS/scriptregistry.cpp": "system scripts",
+    "src/Engine/Helpers/scripthost.cpp": "command-line tools (PgCompilerBootstrap)",
+    "src/Engine/Init/scriptmodules.cpp": "games with a window (window, theme: only when there is one)",
+    "src/Engine/Init/rendersystems.cpp": "games with a renderer",
+    "src/Engine/window.cpp": "the window's boot script",
+    "src/application.cpp": "the engine's application",
+    "examples/Columba/application.cpp": "Columba programs, desktop only",
+    "examples/Columba/programexport.cpp": "exported Columba programs"
+}
+
+// The index of needle in text at or after start, -1 when it is not there
+fun findFrom(text, needle, start)
+{
+    if (start >= strlen(text))
+    {
+        return -1
+    }
+
+    var at = indexOf(substring(text, start), needle)
+    if (at < 0)
+    {
+        return -1
+    }
+
+    return at + start
+}
+
+var IDENT_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+
+// Strings have no < or >: a character is looked up in the set
+fun isIdentChar(c)
+{
+    return c != "" and contains(IDENT_CHARS, c)
+}
+
+// Every index of a call `name(` in the text, the name not the end of a longer identifier
+fun callsOf(text, name)
+{
+    var at = []
+    var needle = name + "("
+    var i = findFrom(text, needle, 0)
+    while (i >= 0)
+    {
+        if (i == 0 or not isIdentChar(text[i - 1]))
+        {
+            at.push(i)
+        }
+
+        i = findFrom(text, needle, i + 1)
+    }
+
+    return at
+}
+
+// The arguments of the call whose name starts at index: [arguments, index of its closing paren], none
+// when the call does not close
+fun callArguments(text, index)
+{
+    var open = findFrom(text, "(", index)
+    var close = matching(text, open)
+    if (close < 0)
+    {
+        return none
+    }
+
+    return [splitTopLevel(substring(text, open + 1, close)), close]
+}
+
+// The leading identifier of a piece of code ("MathModule{}" gives MathModule)
+fun leadingIdentifier(code)
+{
+    var out = []
+    for (var i = 0; i < strlen(code) and isIdentChar(code[i]); i++)
+    {
+        out.push(code[i])
+    }
+
+    return join(out, "")
+}
+
+// The inside of a {...} piece, "" when it is not one
+fun braced(code)
+{
+    var t = trim(code)
+    if (strlen(t) < 2 or t[0] != "{" or t[strlen(t) - 1] != "}")
+    {
+        return ""
+    }
+
+    return substring(t, 1, strlen(t) - 1)
+}
+
+// What a NativeSpec{...} says, from the text inside its braces: {result, params}, none when it is not read
+fun parseSpec(body)
+{
+    var parts = []
+    for (var part : splitTopLevel(body))
+    {
+        if (part != "")
+        {
+            parts.push(part)
+        }
+    }
+
+    if (len(parts) < 2)
+    {
+        return none
+    }
+
+    var result = firstString(parts[0])
+    if (typeOf(result) == "none")
+    {
+        return none
+    }
+
+    var params = []
+    for (var param : splitTopLevel(braced(parts[1])))
+    {
+        var type = firstString(param)
+        if (typeOf(type) == "none")
+        {
+            return none
+        }
+
+        params.push(type)
+    }
+
+    return {result: result, params: params}
+}
+
+// Every named spec of the text, `NativeSpec name{...}`: name -> {result, params} (none when not read)
+fun scanSpecs(text)
+{
+    var stripped = stripComments(text)
+    var specs = {}
+    var i = findFrom(stripped, "NativeSpec ", 0)
+    while (i >= 0)
+    {
+        var nameEnd = i + 11 + 200
+        if (nameEnd > strlen(stripped))
+        {
+            nameEnd = strlen(stripped)
+        }
+
+        var name = leadingIdentifier(trim(substring(stripped, i + 11, nameEnd)))
+        var open = findFrom(stripped, "{", i)
+        var semicolon = findFrom(stripped, ";", i)
+        if (name != "" and open >= 0 and (semicolon < 0 or open < semicolon))
+        {
+            var close = matching(stripped, open)
+            if (close > 0)
+            {
+                specs[name] = parseSpec(substring(stripped, open + 1, close))
+            }
+        }
+
+        i = findFrom(stripped, "NativeSpec ", i + 1)
+    }
+
+    return specs
+}
+
+// The specs a registration lists, its third argument: [specs, problems]
+fun specsOfArgument(argument, named, functionName)
+{
+    var specs = []
+    var problems = []
+    for (var entry : splitTopLevel(braced(argument)))
+    {
+        if (entry == "")
+        {
+            continue
+        }
+
+        if (startsWith(entry, "NativeSpec"))
+        {
+            var open = indexOf(entry, "{")
+            var spec = none
+            if (open >= 0)
+            {
+                spec = parseSpec(braced(substring(entry, open)))
+            }
+
+            if (typeOf(spec) == "none")
+            {
+                problems.push(functionName + ": a spec written in place is not read")
+            }
+            else
+            {
+                specs.push(spec)
+            }
+        }
+        else if (typeOf(named[entry]) == "none")
+        {
+            problems.push(functionName + ": the spec " + entry + " is not found in its file")
+        }
+        else
+        {
+            specs.push(named[entry])
+        }
+    }
+
+    return [specs, problems]
+}
+
+// Each NativeModule class of the text: {className, path, line, doc, functions: [{name, specs, line}],
+// variables: [{name, value}], problems: [string]}
+fun scanModules(text, path)
+{
+    var stripped = stripComments(text)
+    var named = scanSpecs(text)
+    var modules = []
+
+    var i = findFrom(stripped, "public NativeModule", 0)
+    while (i >= 0)
+    {
+        // Back to the class or struct keyword
+        var head = i
+        while (head > 0 and not (substring(stripped, head, head + 6) == "class " or substring(stripped, head, head + 7) == "struct "))
+        {
+            head--
+        }
+
+        var keyword = 6
+        if (substring(stripped, head, head + 7) == "struct ")
+        {
+            keyword = 7
+        }
+
+        var className = leadingIdentifier(trim(substring(stripped, head + keyword, i)))
+        var open = findFrom(stripped, "{", i)
+        var close = matching(stripped, open)
+        var module = {className: className, path: path, line: lineOf(stripped, head), doc: docCommentBefore(text, head),
+            functions: [], variables: [], problems: []}
+
+        for (var at : callsOf(stripped, "addNativeFunction"))
+        {
+            if (at < open or at > close)
+            {
+                continue
+            }
+
+            var call = callArguments(stripped, at)
+            if (typeOf(call) == "none")
+            {
+                module.problems.push("line " + toString(lineOf(stripped, at)) + ": a registration that does not close")
+                continue
+            }
+
+            var args = call[0]
+            var name = firstString(args[0])
+            if (typeOf(name) == "none" or not startsWith(trim(args[0]), "\""))
+            {
+                module.problems.push("line " + toString(lineOf(stripped, at)) + ": a registration whose name is not a string")
+                continue
+            }
+
+            var specs = []
+            if (len(args) >= 3)
+            {
+                var read = specsOfArgument(args[2], named, name)
+                specs = read[0]
+                for (var problem : read[1])
+                {
+                    module.problems.push(problem)
+                }
+            }
+
+            module.functions.push({name: name, specs: specs, line: lineOf(stripped, at)})
+        }
+
+        for (var at : callsOf(stripped, "addNativeVariable"))
+        {
+            if (at < open or at > close)
+            {
+                continue
+            }
+
+            var call = callArguments(stripped, at)
+            if (typeOf(call) != "none" and len(call[0]) >= 2)
+            {
+                module.variables.push({name: firstString(call[0][0]), value: call[0][1]})
+            }
+        }
+
+        modules.push(module)
+        i = findFrom(stripped, "public NativeModule", i + 1)
+    }
+
+    return modules
+}
+
+// Every module registration of the text, `addNativeModule("name", Class{...})` or
+// `registerCustomVmModule("name", Class{...})`: [{importName, className, path, line}]
+fun scanRegistrations(text, path)
+{
+    var stripped = stripComments(text)
+    var found = []
+    for (var callName : ["addNativeModule", "registerCustomVmModule"])
+    {
+        for (var at : callsOf(stripped, callName))
+        {
+            var call = callArguments(stripped, at)
+            if (typeOf(call) == "none" or len(call[0]) < 2 or not startsWith(call[0][0], "\""))
+            {
+                continue
+            }
+
+            found.push({importName: firstString(call[0][0]), className: leadingIdentifier(call[0][1]), path: path,
+                line: lineOf(stripped, at)})
+        }
+    }
+
+    return found
+}
+
+// The names of the globals the text defines, `registerNative("name", ...)` or `defineNative("name", ...)`
+fun scanGlobals(text, path)
+{
+    var stripped = stripComments(text)
+    var names = []
+    var calls = []
+    for (var callName : ["registerNative", "defineNative"])
+    {
+        for (var at : callsOf(stripped, callName))
+        {
+            calls.push(at)
+        }
+    }
+
+    sort(calls)
+    for (var at : calls)
+    {
+        var call = callArguments(stripped, at)
+        if (typeOf(call) != "none" and len(call[0]) >= 1 and startsWith(call[0][0], "\""))
+        {
+            names.push(firstString(call[0][0]))
+        }
+    }
+
+    return names
+}
+
+// One prototype line: `name(t1, t2) -> result`, the <T> of a generic result first; `name(...)` with no spec
+fun prototype(name, spec)
+{
+    if (typeOf(spec) == "none")
+    {
+        return name + "(...)"
+    }
+
+    var generic = ""
+    var result = spec.result
+    if (startsWith(result, "<"))
+    {
+        var close = indexOf(result, ">")
+        generic = substring(result, 0, close + 1) + " "
+        result = trim(substring(result, close + 1))
+    }
+
+    return generic + name + "(" + join(spec.params, ", ") + ") -> " + result
+}
+
+// The sentence of a registering file, or its path when the table does not know it
+fun contextOf(path)
+{
+    if (typeOf(CONTEXTS[path]) == "string")
+    {
+        return CONTEXTS[path]
+    }
+
+    return path
+}
+
+// Names a script is not meant to call: the compiler's own (__ecsEntityIds)
+fun isInternal(name)
+{
+    return startsWith(name, "__")
+}
+
+// The section of one module, its import name and the registrations that give it
+fun moduleSection(importName, module, registrations)
+{
+    var out = [anchor("module-" + importName), heading(importName, "~"), literal("import \"" + importName + "\"") + "\n\n"]
+
+    var contexts = []
+    var seen = {}
+    for (var registration : registrations)
+    {
+        var sentence = contextOf(registration.path)
+        if (typeOf(seen[sentence]) == "none")
+        {
+            seen[sentence] = true
+            contexts.push(sentence)
+        }
+    }
+
+    out.push("Available in: " + join(contexts, "; ") + ".\n\n")
+    out.push("Defined by " + literal(module.className) + " in " + literal(module.path) + ".\n\n")
+
+    if (module.doc != "")
+    {
+        out.push(module.doc + "\n\n")
+    }
+
+    var declared = []
+    var undeclared = []
+    for (var f : module.functions)
+    {
+        if (isInternal(f.name))
+        {
+            continue
+        }
+
+        if (len(f.specs) == 0)
+        {
+            undeclared.push(literal(prototype(f.name, none)))
+        }
+        else
+        {
+            for (var spec : f.specs)
+            {
+                declared.push("   " + prototype(f.name, spec) + "\n")
+            }
+        }
+    }
+
+    if (len(declared) > 0)
+    {
+        out.push(".. code-block:: text\n\n" + join(declared, "") + "\n")
+    }
+
+    if (len(undeclared) > 0)
+    {
+        out.push("Signature not declared: " + join(undeclared, ", ") + ".\n\n")
+    }
+
+    if (len(module.variables) > 0)
+    {
+        var variables = []
+        for (var variable : module.variables)
+        {
+            variables.push(literal(variable.name + " = " + variable.value))
+        }
+
+        out.push("Variables: " + join(variables, ", ") + ".\n\n")
+    }
+
+    for (var problem : module.problems)
+    {
+        out.push("Not read: " + problem + ".\n\n")
+    }
+
+    return join(out, "")
+}
+
+// The whole page. modules: what scanModules found in every file; registrations: what scanRegistrations
+// found; globals: [{name, path}]
+fun modulesPage(modules, registrations, globals)
+{
+    var out = [heading("Modules Reference", "="),
+        ".. note::\n   This page is generated by " + literal("tools/gen_script_docs.pg") + " from the C++ that " +
+        "registers each module. Do not edit it by hand.\n\n",
+        "The native modules a script imports, and the functions each gives. A prototype comes from the " +
+        "function's declared specs; a function may take several shapes, one line each. A function whose " +
+        "specs are not declared yet is listed by name.\n\n",
+        ".. contents:: Modules\n   :local:\n   :depth: 1\n\n",
+        heading("Type notation", "-"),
+        "* " + literal("int") + ", " + literal("float") + ", " + literal("bool") + ", " + literal("string") +
+        ", " + literal("none") + ": the values of those types; " + literal("any") + ": any value.\n" +
+        "* " + literal("int|float") + ": either.\n" +
+        "* " + literal("[T]") + ": a list of " + literal("T") + "; " + literal("{T}") + ": a table of " +
+        literal("T") + ".\n" +
+        "* " + literal("T?") + ": a " + literal("T") + " or none.\n" +
+        "* " + literal("(A,B)->R") + ": a function taking " + literal("A") + " and " + literal("B") + ".\n" +
+        "* " + literal("<T>") + " before a prototype: " + literal("T") +
+        " is the type the call is given, the same in each place it is written.\n\n"]
+
+    if (len(globals) > 0)
+    {
+        out.push(heading("Globals", "-"))
+        out.push("Functions a script calls without an import. Signature not declared.\n\n")
+        var rows = []
+        for (var global : globals)
+        {
+            rows.push([literal(global.name + "(...)"), contextOf(global.path)])
+        }
+
+        out.push(listTable(["Function", "Available in"], rows))
+    }
+
+    // The registrations of each module class, by import name
+    var byClass = {}
+    for (var module : modules)
+    {
+        byClass[module.className] = module
+    }
+
+    var importNames = []
+    var registrationsOf = {}
+    var registered = {}
+    for (var registration : registrations)
+    {
+        if (typeOf(byClass[registration.className]) == "none")
+        {
+            continue
+        }
+
+        var key = registration.importName + " " + registration.className
+        if (typeOf(registrationsOf[key]) == "none")
+        {
+            registrationsOf[key] = []
+            importNames.push(key)
+        }
+
+        registrationsOf[key].push(registration)
+        registered[registration.className] = true
+    }
+
+    sort(importNames)
+
+    if (len(importNames) > 0)
+    {
+        out.push(heading("Modules", "-"))
+    }
+
+    for (var key : importNames)
+    {
+        var parts = split(key, " ")
+        out.push(moduleSection(parts[0], byClass[parts[1]], registrationsOf[key]))
+    }
+
+    var unregistered = []
+    for (var module : modules)
+    {
+        if (typeOf(registered[module.className]) == "none")
+        {
+            unregistered.push(literal(module.className) + " (" + literal(module.path) + ")")
+        }
+    }
+
+    if (len(unregistered) > 0)
+    {
+        out.push(heading("Not registered", "-"))
+        out.push("Module classes no scanned file registers: " + join(unregistered, ", ") + ".\n\n")
+    }
+
+    return join(out, "")
+}
