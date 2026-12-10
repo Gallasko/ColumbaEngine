@@ -1,5 +1,5 @@
-// The playground page: an editor with a cheat sheet that slides in over it, the program's canvas frame, and tabs
-// for the log and the bytecode.
+// The playground page: an editor, a cheat sheet that slides in from the left edge of the window, the program's
+// canvas frame, and tabs for the log and the bytecode.
 import { createLog } from './log.js';
 
 export const STORAGE_KEY = 'pg-playground-source';
@@ -163,11 +163,8 @@ export function mountPlayground(root, { base = './' } = {}) {
   sheetBox.id = 'pgp-sheet-body';
   drawer.append(drawerHead, sheetBox);
 
-  const editWrap = el('div', 'pgp-editwrap');
-  editWrap.append(editor, drawer);
-
   const left = el('div', 'pgp-left');
-  left.append(bar, warn, editWrap);
+  left.append(bar, warn, editor);
 
   const stage = el('div', 'pgp-stage');
   const stageNote = el('div', 'pgp-stage-note', 'Press Run to start your program.');
@@ -329,7 +326,7 @@ export function mountPlayground(root, { base = './' } = {}) {
   const right = el('div', 'pgp-right');
   right.append(stage, tabList, logPanel, bcText);
 
-  root.append(left, right);
+  root.append(left, right, drawer);
 
   let log = createLog();
   let frame = null;

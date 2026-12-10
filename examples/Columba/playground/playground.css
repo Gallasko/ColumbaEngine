@@ -182,7 +182,7 @@
   font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-/* The book button, and the cheat sheet sliding in over the editor from the left */
+/* The book button, and the cheat sheet sliding in from the left edge of the window */
 .pgp-book {
   display: inline-flex;
   align-items: center;
@@ -199,21 +199,18 @@
 .pgp-book:hover, .pgp-book[aria-expanded="true"] { color: var(--accent, #6366f1); border-color: var(--accent, #6366f1); }
 .pgp-book:focus-visible, .pgp-drawer-close:focus-visible { outline: 2px solid var(--accent, #6366f1); outline-offset: 2px; }
 
-.pgp-editwrap { position: relative; overflow: hidden; border-radius: var(--radius, 12px); }
-
 .pgp-drawer {
-  position: absolute;
+  position: fixed;
   top: 0;
   bottom: 0;
   left: 0;
-  z-index: 2;
+  z-index: 1000;
   display: flex;
   flex-direction: column;
-  width: min(100%, 460px);
+  width: min(90vw, 460px);
   background: var(--bg-card, #ffffff);
-  border: 1px solid var(--border, #e9ecef);
-  border-radius: var(--radius, 12px);
-  box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+  border-right: 1px solid var(--border, #e9ecef);
+  box-shadow: 0 0 32px rgb(0 0 0 / 0.25);
   transform: translateX(-105%);
   visibility: hidden;
   transition: transform 0.25s ease, visibility 0s linear 0.25s;

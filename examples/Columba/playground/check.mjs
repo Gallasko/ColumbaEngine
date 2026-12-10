@@ -290,10 +290,12 @@ try {
   await page.waitForFunction(() => document.querySelector('.pgp-copy-status').textContent === 'Copied', null, { timeout: 3000 }).catch(() => {});
   check('copy says Copied', (await page.textContent('.pgp-copy-status')) === 'Copied');
 
-  // The book button opened the cheat sheet over the editor; Escape closes it and gives the focus back
+  // The book button opened the cheat sheet at the window's left edge; Escape closes it and gives the focus back
   const opened = await page.evaluate(() => ({
     expanded: document.querySelector('.pgp-book').getAttribute('aria-expanded'),
     open: document.querySelector('.pgp-drawer').classList.contains('pgp-open'),
+    edge: Math.round(document.querySelector('.pgp-drawer').getBoundingClientRect().left) === 0
+      && Math.round(document.querySelector('.pgp-drawer').getBoundingClientRect().top) === 0,
   }));
   await page.focus('.pgp-drawer-close');
   await page.keyboard.press('Escape');
@@ -305,7 +307,7 @@ try {
     focus: document.activeElement && document.activeElement.classList.contains('pgp-book'),
   }));
   check('the book button opens the cheat sheet, Escape closes it',
-        opened.expanded === 'true' && opened.open && closed.expanded === 'false' && !closed.open && closed.hidden && closed.focus,
+        opened.expanded === 'true' && opened.open && opened.edge && closed.expanded === 'false' && !closed.open && closed.hidden && closed.focus,
         JSON.stringify([opened, closed]));
 
   // The start time: from the Run click to the first DOM sign of @pg:run, which is the "Starting..." note going
