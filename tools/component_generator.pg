@@ -6,116 +6,11 @@ import "file"
 import "algorithm"
 
 import "yaml_parser"
-
-// ============================================================================
-// Component Schema
-// ============================================================================
-
-class ComponentSchema
-{
-    init(data)
-    {
-        this.name = data["name"]
-        this.namespace = data["namespace"]
-        this.fields = data["fields"]
-        this.includes = data["includes"]
-        this.forwards = data["forwards"]
-        this.events = data["events"]
-        this.methods = data["methods"]
-        this.baseClass = data["base_class"]
-        this.shortname = data["shortname"]
-        this.constructors = data["constructors"]
-        this.enums = data["enums"]
-
-        // Missing table keys index as boolean false, which would silently
-        // disable serialization for every spec without the key — default first.
-        this.serialization = true
-        if (contain(data, "serialization"))
-        {
-            this.serialization = data["serialization"]
-        }
-    }
-
-    getField(index)
-    {
-        return this.fields[index]
-    }
-
-    getFieldCount()
-    {
-        return len(this.fields)
-    }
-}
+import "component_lib"
 
 // ============================================================================
 // Code Generators
 // ============================================================================
-
-fun getFieldType(field)
-{
-    var fieldType = field["type"]
-
-    if (fieldType == "string")
-    {
-        return "std::string"
-    }
-
-    return fieldType
-}
-
-// Returns true if typeName is one of the enums declared in the schema
-fun isEnumType(schema, typeName)
-{
-    if (not contain(schema, "enums") or typeOf(schema["enums"]) != "array")
-    {
-        return false
-    }
-
-    for (var i = 0; i < len(schema["enums"]); i = i + 1)
-    {
-        if (schema["enums"][i]["name"] == typeName)
-        {
-            return true
-        }
-    }
-
-    return false
-}
-
-// Returns the first field name of the given enum type (used as default value)
-fun getEnumFirstField(schema, typeName)
-{
-    if (not contain(schema, "enums") or typeOf(schema["enums"]) != "array")
-    {
-        return ""
-    }
-
-    for (var i = 0; i < len(schema["enums"]); i = i + 1)
-    {
-        var enumDef = schema["enums"][i]
-        if (enumDef["name"] == typeName and contain(enumDef, "fields") and len(enumDef["fields"]) > 0)
-        {
-            return enumDef["fields"][0]
-        }
-    }
-
-    return ""
-}
-
-// Returns true unless the spec sets top-level `serialization: false`
-// (components outside namespace pg cannot specialize pg::serialize anyway).
-// The typeOf guard matters: a spec without the key yields nil, and nil == false.
-fun serializationEnabled(schema)
-{
-    var flag = schema["serialization"]
-
-    if (typeOf(flag) == "bool" and flag == false)
-    {
-        return false
-    }
-
-    return true
-}
 
 class HeaderGenerator
 {
@@ -545,20 +440,16 @@ class ProxyMetadataGenerator
             var fieldType = getFieldType(field)
 
             // Skip fields that shouldn't be exposed
-            if (contain(field, "serialize") and field["serialize"] == false)
+            if (not isExposed(field))
             {
                 continue
             }
 
             // Determine PropertyType enum value
-            var propType = this.mapTypeToPropertyType(fieldType)
+            var propType = propertyTypeOf(this.schema, fieldType)
 
             // Determine if writable (has a setter that's not "none")
-            var writable = false
-            if (contain(field, "setter") and field["setter"] != "none")
-            {
-                writable = true
-            }
+            var writable = isWritable(field)
 
             code += "        // Property: " + fieldName + "\n"
             code += "        metadata.addProperty(PropertyMetadata{\n"
@@ -617,25 +508,6 @@ class ProxyMetadataGenerator
         }
 
         return code
-    }
-
-    mapTypeToPropertyType(cppType)
-    {
-        if (cppType == "float") return "Float"
-        if (cppType == "double") return "Double"
-        if (cppType == "int") return "Int"
-        if (cppType == "bool") return "Bool"
-        if (cppType == "std::string" or cppType == "string") return "String"
-        if (cppType == "_unique_id") return "UniqueId"
-        if (cppType == "unsigned int" or cppType == "size_t") return "UnsignedInt"
-        if (cppType == "constant::Vector3D" or cppType == "pg::constant::Vector3D") return "Vector3D"
-        if (cppType == "constant::Vector4D" or cppType == "pg::constant::Vector4D") return "Vector4D"
-
-        // Enum types are represented as strings in the proxy
-        if (isEnumType(this.schema, cppType)) return "String"
-
-        // Default to Custom for unknown types
-        return "Custom"
     }
 
     generateGetterCall(componentName, field)
@@ -1126,7 +998,7 @@ class SerializationGenerator
             var setterName = "set" + capitalize(fieldName)
 
             // Use setter if available, otherwise direct assignment
-            if (contain(field, "setter") and field["setter"] != "none")
+            if (isWritable(field))
             {
                 code += "    comp." + setterName + "(" + fieldName + ");\n"
             }
@@ -1143,20 +1015,7 @@ class SerializationGenerator
         code += "}\n\n"
 
         // Register the attach handler - use shortname if provided, otherwise extract from component name
-        var componentShortName = ""
-        if (contain(schema, "shortname") and typeOf(schema["shortname"]) == "string" and len(schema["shortname"]) > 0)
-        {
-            componentShortName = schema["shortname"]
-        }
-        else
-        {
-            componentShortName = schema.name
-            if (contains(componentShortName, "Component"))
-            {
-                var idx = indexOf(componentShortName, "Component")
-                componentShortName = substring(componentShortName, 0, idx)
-            }
-        }
+        var componentShortName = attachName(schema)
         code += "// Register the " + componentShortName + " component attach handler\n"
         code += "REGISTER_COMPONENT_ATTACH_HANDLER(" + componentShortName + ", attach" + schema.name + ");\n\n"
 
@@ -1290,16 +1149,7 @@ class CppGenerator
                         code += "        {\n"
 
                         // Get the event name from schema or use default
-                        var eventName = ""
-
-                        if (contain(schema, "events") and len(schema["events"]) > 0)
-                        {
-                            eventName = schema["events"][0]
-                        }
-                        else
-                        {
-                            eventName = schema.name + "Changed"
-                        }
+                        var eventName = writeEvent(schema, field)
 
                         code += "            ecsRef->sendEvent(" + eventName + "{entityId});\n"
                         code += "        }\n"
@@ -1308,15 +1158,7 @@ class CppGenerator
                     else if (setterMode == "custom_event")
                     {
                         // Custom event setter: check if changed, then assign + send custom event
-                        var eventType = ""
-                        if (contain(field, "event_type"))
-                        {
-                            eventType = field["event_type"]
-                        }
-                        else
-                        {
-                            eventType = capitalize(fieldName) + "Changed"
-                        }
+                        var eventType = writeEvent(schema, field)
 
                         code += "    if (" + fieldName + " != value)\n"
                         code += "    {\n"
@@ -1402,7 +1244,7 @@ class CppGenerator
 
             // Skip fields explicitly marked with serialize: false
             var shouldSerialize = true
-            if (contain(field, "serialize") and field["serialize"] == false)
+            if (not isExposed(field))
             {
                 shouldSerialize = false
             }
@@ -1439,7 +1281,7 @@ class CppGenerator
 
             // Skip fields explicitly marked with serialize: false
             var shouldSerialize = true
-            if (contain(field, "serialize") and field["serialize"] == false)
+            if (not isExposed(field))
             {
                 shouldSerialize = false
             }

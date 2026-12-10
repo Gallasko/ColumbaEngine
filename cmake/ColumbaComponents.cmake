@@ -60,6 +60,7 @@ function(columba_generate_components)
                 PgCompilerBootstrap
                 ${COMP_DEF}
                 ${COLUMBA_TOOLS_DIR}/component_generator.pg
+                ${COLUMBA_TOOLS_DIR}/component_lib.pg
                 ${COLUMBA_TOOLS_DIR}/yaml_parser.pg
             WORKING_DIRECTORY ${ARG_OUTPUT_DIR}
             COMMENT "Regenerating ${COMP_NAME} from ${COMP_DEF}"

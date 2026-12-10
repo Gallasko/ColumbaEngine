@@ -1,0 +1,206 @@
+// component_lib.pg - what a .pgcomp says, read once for every tool that reads one.
+//
+// The schema of a .pgcomp and the rules the generated code follows: which fields a script sees, which it
+// may write, the type the proxy gives them, the event a write sends, the name attachComp() takes.
+// tools/component_generator.pg writes the C++ from these rules and tools/gen_script_docs.pg the script
+// reference from them, so the two cannot disagree. No main: importing it runs nothing.
+
+import "string"
+import "algorithm"
+
+// ============================================================================
+// Component Schema
+// ============================================================================
+
+class ComponentSchema
+{
+    init(data)
+    {
+        this.name = data["name"]
+        this.namespace = data["namespace"]
+        this.fields = data["fields"]
+        this.includes = data["includes"]
+        this.forwards = data["forwards"]
+        this.events = data["events"]
+        this.methods = data["methods"]
+        this.baseClass = data["base_class"]
+        this.shortname = data["shortname"]
+        this.constructors = data["constructors"]
+        this.enums = data["enums"]
+        this.doc = data["doc"]
+
+        // Missing table keys index as boolean false, which would silently
+        // disable serialization for every spec without the key — default first.
+        this.serialization = true
+        if (contain(data, "serialization"))
+        {
+            this.serialization = data["serialization"]
+        }
+    }
+
+    getField(index)
+    {
+        return this.fields[index]
+    }
+
+    getFieldCount()
+    {
+        return len(this.fields)
+    }
+}
+
+// ============================================================================
+// Rules
+// ============================================================================
+
+fun getFieldType(field)
+{
+    var fieldType = field["type"]
+
+    if (fieldType == "string")
+    {
+        return "std::string"
+    }
+
+    return fieldType
+}
+
+// Returns true if typeName is one of the enums declared in the schema
+fun isEnumType(schema, typeName)
+{
+    if (not contain(schema, "enums") or typeOf(schema["enums"]) != "array")
+    {
+        return false
+    }
+
+    for (var i = 0; i < len(schema["enums"]); i = i + 1)
+    {
+        if (schema["enums"][i]["name"] == typeName)
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+// Returns the first field name of the given enum type (used as default value)
+fun getEnumFirstField(schema, typeName)
+{
+    if (not contain(schema, "enums") or typeOf(schema["enums"]) != "array")
+    {
+        return ""
+    }
+
+    for (var i = 0; i < len(schema["enums"]); i = i + 1)
+    {
+        var enumDef = schema["enums"][i]
+        if (enumDef["name"] == typeName and contain(enumDef, "fields") and len(enumDef["fields"]) > 0)
+        {
+            return enumDef["fields"][0]
+        }
+    }
+
+    return ""
+}
+
+// Returns true unless the spec sets top-level `serialization: false`
+// (components outside namespace pg cannot specialize pg::serialize anyway).
+// The typeOf guard matters: a spec without the key yields nil, and nil == false.
+fun serializationEnabled(schema)
+{
+    var flag = schema["serialization"]
+
+    if (typeOf(flag) == "bool" and flag == false)
+    {
+        return false
+    }
+
+    return true
+}
+
+// The proxy's type of a field of C++ type cppType: a PropertyType name of
+// /src/Engine/Compiler/componentproxy.h ("Custom" when the proxy cannot read it)
+fun propertyTypeOf(schema, cppType)
+{
+    if (cppType == "float") return "Float"
+    if (cppType == "double") return "Double"
+    if (cppType == "int") return "Int"
+    if (cppType == "bool") return "Bool"
+    if (cppType == "std::string" or cppType == "string") return "String"
+    if (cppType == "_unique_id") return "UniqueId"
+    if (cppType == "unsigned int" or cppType == "size_t") return "UnsignedInt"
+    if (cppType == "constant::Vector3D" or cppType == "pg::constant::Vector3D") return "Vector3D"
+    if (cppType == "constant::Vector4D" or cppType == "pg::constant::Vector4D") return "Vector4D"
+
+    // Enum types are represented as strings in the proxy
+    if (isEnumType(schema, cppType)) return "String"
+
+    // Default to Custom for unknown types
+    return "Custom"
+}
+
+// Whether the field is serialized and seen by a script (false only for `serialize: false`)
+fun isExposed(field)
+{
+    return not (contain(field, "serialize") and field["serialize"] == false)
+}
+
+// Whether a script may write the field: it has a setter that is not "none"
+fun isWritable(field)
+{
+    return contain(field, "setter") and field["setter"] != "none"
+}
+
+// The event the field's setter sends, "" when it sends none: for `setter: event` the component's first
+// event (or <Name>Changed), for `setter: custom_event` the field's event_type (or <Field>Changed)
+fun writeEvent(schema, field)
+{
+    if (not contain(field, "setter"))
+    {
+        return ""
+    }
+
+    var setterMode = field["setter"]
+
+    if (setterMode == "event")
+    {
+        if (contain(schema, "events") and len(schema["events"]) > 0)
+        {
+            return schema["events"][0]
+        }
+
+        return schema.name + "Changed"
+    }
+
+    if (setterMode == "custom_event")
+    {
+        if (contain(field, "event_type"))
+        {
+            return field["event_type"]
+        }
+
+        return capitalize(field["name"]) + "Changed"
+    }
+
+    return ""
+}
+
+// The name attachComp() takes: the shortname if given, else the name cut before "Component"
+fun attachName(schema)
+{
+    if (contain(schema, "shortname") and typeOf(schema["shortname"]) == "string" and len(schema["shortname"]) > 0)
+    {
+        return schema["shortname"]
+    }
+
+    var shortName = schema.name
+
+    if (contains(shortName, "Component"))
+    {
+        var idx = indexOf(shortName, "Component")
+        shortName = substring(shortName, 0, idx)
+    }
+
+    return shortName
+}
