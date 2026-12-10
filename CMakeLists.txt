@@ -1657,6 +1657,7 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         # and the record a desktop columba reads to compile and link them as this tree does
         add_library(ColumbaWebRunnerLibrary STATIC
             examples/Columba/application.cpp
+            examples/Columba/playground.cpp
             examples/Columba/runneroptions.cpp
             examples/Columba/webprogram.cpp
             examples/Columba/webmain.cpp
@@ -1990,6 +1991,7 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
         target_include_directories(Columba PUBLIC examples/Columba)
         target_sources(Columba PRIVATE
             examples/Columba/application.cpp
+            examples/Columba/playground.cpp
             examples/Columba/runneroptions.cpp
             examples/Columba/webprogram.cpp
             examples/Columba/webtoolchain.cpp
@@ -2023,6 +2025,7 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
             # and the record columba reads to compile and link them as this tree does
             add_library(ColumbaDesktopRunnerLibrary STATIC
                 examples/Columba/application.cpp
+                examples/Columba/playground.cpp
                 examples/Columba/runneroptions.cpp
                 examples/Columba/webprogram.cpp
                 examples/Columba/desktopmain.cpp
@@ -2358,8 +2361,10 @@ ${COLUMBA_DESKTOP_ENGINE_FILES_SZ}
             test/programexport.cc
             test/standardsystem.cc
             test/functionhook.cc
+            test/playground.cc
             test/programapi.cc
             test/rendermodule.cc
+            examples/Columba/playground.cpp
             examples/Columba/runneroptions.cpp
             examples/Columba/webprogram.cpp
             examples/Columba/webtoolchain.cpp

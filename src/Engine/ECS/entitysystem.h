@@ -897,6 +897,8 @@ namespace pg
             vmOptimizationLevel = level;
         }
 
+        inline VmOptimizationLevel getVMOptimizationLevel() const { return vmOptimizationLevel; }
+
         /**
          * @brief Select the compiler front-end (Pratt or AST) used by every
          * VM this ECS sets up, including ScriptRegistry compilations.

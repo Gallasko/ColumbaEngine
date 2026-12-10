@@ -50,6 +50,9 @@ namespace pg
         /** @brief --temp <dir>: the export's intermediate files there, kept */
         std::string tempDir;
 
+        /** @brief The browser playground's run (its web main sets it, no switch): errors and the bytecode go out as @pg: lines, a failure stops the program */
+        bool playground = false;
+
         /** @brief --verbose: each step of the export, with its time and command */
         bool verbose = false;
     };

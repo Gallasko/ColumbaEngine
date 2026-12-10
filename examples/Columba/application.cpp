@@ -5,12 +5,15 @@
 #include <chrono>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <system_error>
 
 #include "logger.h"
+#include "playground.h"
 #include "window.h"
 
 #include "Compiler/vm.h"
+#include "Compiler/script_errors.h"
 #include "ECS/entitysystem.h"
 #include "ECS/entitysystem_vm_modules.h"
 #include "ECS/scriptwatchersystem.h"
@@ -160,6 +163,37 @@ namespace pg
             if (this->project)
                 scripts.insert(scripts.end(), this->project->scripts.begin(), this->project->scripts.end());
 
+            // The playground page reads these lines: the script's errors, the program's bytecode, the moment it runs
+            // and its stop (once, however many hooks fail in a frame)
+            if (this->options.playground)
+            {
+                // The listing compiles the scripts: their errors come once, from the run, so the sink is set after it
+                for (const auto& script : scripts)
+                {
+                    if (not UniversalFileAccessor::exists(script))
+                        continue;
+
+                    bool compiled = false;
+                    writePlaygroundLine(std::cout, "bc", bytecodeListing(ecs, script, compiled));
+                }
+
+                setScriptErrorSink([](const std::string& text) { writePlaygroundLine(std::cerr, "error", text); });
+
+                auto stopped = std::make_shared<bool>(false);
+
+                ecs.setHookErrorHandler([stopped](const std::string&) {
+                    if (not *stopped)
+                    {
+                        *stopped = true;
+                        std::cerr << "@pg:stopped" << std::endl;
+                    }
+
+                    requestClose();
+                });
+
+                std::cout << "@pg:run" << std::endl;
+            }
+
             for (const auto& script : scripts)
             {
                 LOG_INFO(DOM, "Running " << script);
@@ -170,6 +204,9 @@ namespace pg
 
                 if (result != InterpretResult::OK)
                 {
+                    if (this->options.playground)
+                        std::cerr << "@pg:stopped" << std::endl;
+
                     LOG_ERROR(DOM, script << " failed to run, closing");
 
 #ifdef __EMSCRIPTEN__

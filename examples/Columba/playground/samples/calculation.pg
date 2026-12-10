@@ -1,0 +1,31 @@
+import "string"
+
+// A variable keeps a value. Make one with var.
+var apples = 3
+var pears = 4
+
+// The usual arithmetic works: + - * /
+var fruit = apples + pears
+print("fruit: " + toString(fruit))
+
+// A function is a few lines you can use again and again.
+// This one takes a number and gives back its double.
+fun double(n)
+{
+    return n * 2
+}
+
+print("double of fruit: " + toString(double(fruit)))
+
+// A loop repeats lines. This one counts from 1 to 5
+// and adds up what it sees.
+var total = 0
+
+for (var i = 1; i <= 5; i++)
+{
+    total = total + i
+}
+
+print("1 + 2 + 3 + 4 + 5 = " + toString(total))
+
+// Change a number above and press Run to see the results change.
