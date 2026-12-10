@@ -163,6 +163,9 @@ namespace pg
             if (this->project)
                 scripts.insert(scripts.end(), this->project->scripts.begin(), this->project->scripts.end());
 
+            // One flag for the run: @pg:stopped is written once, by a hook or by main.pg
+            auto playgroundStopped = std::make_shared<bool>(false);
+
             // The playground page reads these lines: the script's errors, the program's bytecode, the moment it runs
             // and its stop (once, however many hooks fail in a frame)
             if (this->options.playground)
@@ -179,15 +182,8 @@ namespace pg
 
                 setScriptErrorSink([](const std::string& text) { writePlaygroundLine(std::cerr, "error", text); });
 
-                auto stopped = std::make_shared<bool>(false);
-
-                ecs.setHookErrorHandler([stopped](const std::string&) {
-                    if (not *stopped)
-                    {
-                        *stopped = true;
-                        std::cerr << "@pg:stopped" << std::endl;
-                    }
-
+                ecs.setHookErrorHandler([stopped = playgroundStopped](const std::string&) {
+                    writePlaygroundStopped(std::cerr, *stopped);
                     requestClose();
                 });
 
@@ -205,7 +201,7 @@ namespace pg
                 if (result != InterpretResult::OK)
                 {
                     if (this->options.playground)
-                        std::cerr << "@pg:stopped" << std::endl;
+                        writePlaygroundStopped(std::cerr, *playgroundStopped);
 
                     LOG_ERROR(DOM, script << " failed to run, closing");
 

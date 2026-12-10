@@ -60,4 +60,13 @@ namespace pg
 
         out.flush();
     }
+
+    void writePlaygroundStopped(std::ostream& out, bool& stopped)
+    {
+        if (stopped)
+            return;
+
+        stopped = true;
+        out << "@pg:stopped" << std::endl;
+    }
 }

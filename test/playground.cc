@@ -95,6 +95,17 @@ namespace pg
             EXPECT_EQ(out.str(), "@pg:error a\n@pg:error b\n");
         }
 
+        TEST(playground_test, stopped_is_written_once_per_flag)
+        {
+            std::ostringstream out;
+            bool stopped = false;
+
+            writePlaygroundStopped(out, stopped);
+            writePlaygroundStopped(out, stopped);
+
+            EXPECT_EQ(out.str(), "@pg:stopped\n");
+        }
+
         TEST(playground_test, each_sample_compiles_and_runs)
         {
             for (const std::string name : {"square.pg", "calculation.pg"})

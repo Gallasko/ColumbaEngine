@@ -16,4 +16,7 @@ namespace pg
 
     /** @brief One `@pg:<tag> <line>` line per line of `text`, for the playground page to read */
     void writePlaygroundLine(std::ostream& out, const std::string& tag, const std::string& text);
+
+    /** @brief `@pg:stopped` on `out`, once for the flag whatever number of times it is called */
+    void writePlaygroundStopped(std::ostream& out, bool& stopped);
 }
