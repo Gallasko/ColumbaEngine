@@ -540,6 +540,38 @@ namespace pg
             EXPECT_EQ(wall->get<int>("hit"), 2);
         }
 
+        TEST(standard_system_test, a_failing_on_collision_handler_tells_the_host)
+        {
+            MockLogger logger;
+
+            SystemFixture fixture;
+            fixture.ecs.createSystem<PositionComponentSystem>();
+            fixture.ecs.enableCollision();
+
+            std::vector<std::string> failed;
+            fixture.ecs.setHookErrorHandler([&failed](const std::string& name) { failed.push_back(name); });
+
+            auto result = runProgram(fixture, "collisionfail",
+                "import \"ecs\"\n"
+                "createSystem(\"Things\").ownComponent(\"Ball\").ownComponent(\"Wall\").build()\n"
+                "var w = createEntity()\n"
+                "w.attachComp(\"Position\", \"x\", 5, \"y\", 5, \"width\", 10, \"height\", 10)\n"
+                "w.attachComp(\"Collision\")\n"
+                "w.attachComp(\"Wall\", \"hit\", 0)\n"
+                "var b = createEntity()\n"
+                "b.attachComp(\"Position\", \"x\", 0, \"y\", 0, \"width\", 10, \"height\", 10)\n"
+                "b.attachComp(\"Collision\")\n"
+                "b.attachComp(\"Ball\", \"hit\", 0)\n"
+                "onCollision(\"Ball\", \"Wall\", fun() { var x = 1 + none })\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+
+            fixture.ecs.executeOnce();
+            fixture.ecs.executeOnce();
+
+            EXPECT_GE(failed.size(), 1u);
+        }
+
         TEST(standard_system_test, on_collision_without_collisions_is_an_error)
         {
             MockLogger logger;

@@ -948,6 +948,10 @@ namespace pg
          * @brief Set a handler told, once per failed hook run, the script name of the hook
          *
          * Called after the hook's errors were logged. Unset (the default): a failed hook is only logged.
+         *
+         * Threads: set it before scripts run (it is not guarded). On desktop the hooks run on the ECS worker
+         * threads, so the handler may be called from any of them, at the same time. The playground's handler
+         * has no lock and relies on its build having no threads.
          */
         void setHookErrorHandler(std::function<void(const std::string& scriptName)> handler) { hookErrorHandler = std::move(handler); }
 

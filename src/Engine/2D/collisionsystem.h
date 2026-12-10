@@ -439,7 +439,14 @@ namespace pg
 
                 PROFILE_END(fnName + " [setup]", "Script");
 
-                testVm.interpretFromCachedBytecode(*code, 0, fnName);
+                auto result = testVm.interpretFromCachedBytecode(*code, 0, fnName);
+
+                // Like the StandardSystem hooks: a failed handler is told to the host
+                if (result != InterpretResult::OK)
+                {
+                    LOG_ERROR("CollisionHandleScript", "Collision script handler error for: " << fnName);
+                    ecsRef->notifyHookError(fnName);
+                }
             }
         }
 

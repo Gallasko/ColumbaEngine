@@ -6,6 +6,7 @@
 #include "ECS/entitysystem_fwd.h"
 
 #include "logger.h"
+#include "script_errors.h"
 #include "pgconstant.h"
 
 #include "vm.h"
@@ -70,7 +71,7 @@ namespace pg
             if (IS_INT(args[index]))
                 return static_cast<float>(AS_INT(args[index]));
 
-            LOG_ERROR("Component Attach", "Expected float argument at index " << index);
+            LOG_SCRIPT_ERROR("Component Attach", "Expected float argument at index " << index);
 
             return 0.0f;
         }
@@ -80,7 +81,7 @@ namespace pg
             if (IS_BOOL(args[index]))
                 return AS_BOOL(args[index]);
 
-            LOG_ERROR("Component Attach", "Expected bool argument at index " << index);
+            LOG_SCRIPT_ERROR("Component Attach", "Expected bool argument at index " << index);
 
             return false;
         }
@@ -90,7 +91,7 @@ namespace pg
             if (IS_INT(args[index]))
                 return static_cast<int>(AS_INT(args[index]));
 
-            LOG_ERROR("Component Attach", "Expected int argument at index " << index);
+            LOG_SCRIPT_ERROR("Component Attach", "Expected int argument at index " << index);
 
             return 0;
         }
@@ -100,7 +101,7 @@ namespace pg
             if (IS_STRING(args[index]))
                 return vm->asString(args[index]);
 
-            LOG_ERROR("Component Attach", "Expected string argument at index " << index);
+            LOG_SCRIPT_ERROR("Component Attach", "Expected string argument at index " << index);
 
             return "";
         }
@@ -142,7 +143,7 @@ namespace pg
             if (read)
                 return result;
 
-            LOG_ERROR("Component Attach", "Expected a vector ([x, y, z] or {x, y, z}) at index " << index);
+            LOG_SCRIPT_ERROR("Component Attach", "Expected a vector ([x, y, z] or {x, y, z}) at index " << index);
 
             return fallback;
         }
@@ -185,7 +186,7 @@ namespace pg
             if (read)
                 return result;
 
-            LOG_ERROR("Component Attach", "Expected a colour ([r, g, b], [r, g, b, a] or {x, y, z, w}) at index " << index);
+            LOG_SCRIPT_ERROR("Component Attach", "Expected a colour ([r, g, b], [r, g, b, a] or {x, y, z, w}) at index " << index);
 
             return fallback;
         }

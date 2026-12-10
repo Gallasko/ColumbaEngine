@@ -9,6 +9,11 @@ namespace pg
 {
     // What a script tells the host: its errors and its prints. Every seam is off until set.
     //
+    // Threads: set the sinks before any script runs; they are not guarded. On desktop scripts run on the
+    // ECS worker threads, so a sink may be called from several threads at once. The playground's sinks
+    // have no lock and rely on its build having no threads (the same goes for
+    // EntitySystem::setHookErrorHandler).
+    //
     // Script errors the visitor must see. LOG_ERROR is compiled out of web Release builds, so the
     // script-facing error sites call LOG_SCRIPT_ERROR, which also hands the text to this sink.
     // An empty function means no sink.
