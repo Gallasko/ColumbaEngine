@@ -3,8 +3,10 @@
 // columba --export and --export-web compile flockStep to C++ / wasm; run by columba it stays bytecode,
 // as slow as the grid step.
 //
-// A native fun takes typed lists, not entities: nativeStep() reads every boid into lists, flockStep moves
-// them, and nativeStep() writes the results back into the components.
+// A native fun takes typed lists, not entities. Reading every boid's components into lists each frame
+// cost more than flockStep itself, so the flock is kept in lists from one frame to the next: the
+// components are read once, and again only when boids were added or another step moved them. A frame
+// then writes back only the positions, and a colour when a heading turned.
 
 import "ecs"
 import "math"
@@ -12,14 +14,14 @@ import "algorithm"
 import "window"
 import "boids"
 
-// One frame of the flock: dt seconds
-fun nativeStep(dt)
-{
-    var bounds = size()
-    var width = toFloat(bounds.width)
-    var height = toFloat(bounds.height)
+// The kept flock: a const, as a top-level var is made again each time a handler runs. count is the number
+// of boids in the lists, -1 before the first read
+const KEPT = {count: -1}
 
-    // Read every boid once: its proxies, position and velocity
+// Every boid into KEPT's lists: its proxies, position, velocity and the heading of its colour. flockStep
+// writes into the out lists, one slot a boid
+fun readFlock()
+{
     var positions = []
     var moves = []
     var shapes = []
@@ -27,6 +29,11 @@ fun nativeStep(dt)
     var ys = []
     var vxs = []
     var vys = []
+    var headings = []
+    var outX = []
+    var outY = []
+    var outVx = []
+    var outVy = []
 
     for (var boid : getEntities("Boid"))
     {
@@ -40,20 +47,67 @@ fun nativeStep(dt)
         ys.push(toFloat(pos.y))
         vxs.push(toFloat(move.vx))
         vys.push(toFloat(move.vy))
+        headings.push(toFloat(move.heading))
+        outX.push(0.0)
+        outY.push(0.0)
+        outVx.push(0.0)
+        outVy.push(0.0)
     }
 
-    var n = len(xs)
+    KEPT.positions = positions
+    KEPT.moves = moves
+    KEPT.shapes = shapes
+    KEPT.xs = xs
+    KEPT.ys = ys
+    KEPT.vxs = vxs
+    KEPT.vys = vys
+    KEPT.headings = headings
+    KEPT.outX = outX
+    KEPT.outY = outY
+    KEPT.outVx = outVx
+    KEPT.outVy = outVy
+    KEPT.count = len(xs)
+}
+
+// The kept velocities and headings back into the Boid components, for a step that reads them there
+fun flushFlock()
+{
+    if (KEPT.count < 0) { return }
+
+    var moves = KEPT.moves
+    var vxs = KEPT.vxs
+    var vys = KEPT.vys
+    var headings = KEPT.headings
+
+    for (var i = 0; i < KEPT.count; i++)
+    {
+        var move = moves[i]
+        move.vx = vxs[i]
+        move.vy = vys[i]
+        move.heading = headings[i]
+    }
+}
+
+// One frame of the flock: dt seconds. boids is the number of boids spawned; fresh is true when another
+// step ran the last frame, so the components hold newer values than the lists
+fun nativeStep(dt, boids, fresh)
+{
+    if (fresh or KEPT.count != boids) { readFlock() }
+
+    var bounds = size()
+    var width = toFloat(bounds.width)
+    var height = toFloat(bounds.height)
+
+    var xs = KEPT.xs
+    var ys = KEPT.ys
+    var vxs = KEPT.vxs
+    var vys = KEPT.vys
+    var n = KEPT.count
 
     // The grid: each cell lists the boids in it, and each boid's cell is kept for flockStep
     var grid = {}
     var cxs = []
     var cys = []
-
-    // flockStep's results, one slot a boid
-    var outX = []
-    var outY = []
-    var outVx = []
-    var outVy = []
 
     for (var i = 0; i < n; i++)
     {
@@ -74,36 +128,44 @@ fun nativeStep(dt)
         }
 
         cell.push(i)
-
-        outX.push(0.0)
-        outY.push(0.0)
-        outVx.push(0.0)
-        outVy.push(0.0)
     }
 
+    var outX = KEPT.outX
+    var outY = KEPT.outY
+    var outVx = KEPT.outVx
+    var outVy = KEPT.outVy
+
     flockStep(xs, ys, vxs, vys, cxs, cys, grid, n, dt, width, height, outX, outY, outVx, outVy)
+
+    // The new values become the kept ones, and the old lists next frame's out lists
+    KEPT.xs = outX
+    KEPT.ys = outY
+    KEPT.vxs = outVx
+    KEPT.vys = outVy
+    KEPT.outX = xs
+    KEPT.outY = ys
+    KEPT.outVx = vxs
+    KEPT.outVy = vys
+
+    var positions = KEPT.positions
+    var shapes = KEPT.shapes
+    var headings = KEPT.headings
 
     for (var i = 0; i < n; i++)
     {
         var pos = positions[i]
-        var move = moves[i]
-        var vx = outVx[i]
-        var vy = outVy[i]
-
         pos.x = outX[i]
         pos.y = outY[i]
-        move.vx = vx
-        move.vy = vy
 
         // The colour follows the heading, written only when it turned by more than 30 degrees
-        var angle = atan2(vy, vx)
-        var turned = abs(angle - move.heading)
+        var angle = atan2(outVy[i], outVx[i])
+        var turned = abs(angle - headings[i])
 
         if (turned > PI) { turned = 2.0 * PI - turned }
 
         if (turned > 0.52)
         {
-            move.heading = angle
+            headings[i] = angle
 
             var shape = shapes[i]
             shape.colors = headingColour(angle)

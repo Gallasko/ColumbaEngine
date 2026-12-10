@@ -73,12 +73,17 @@ fun fitScale(text, most, width)
     return most
 }
 
-// One step of the flock by the chosen way
+// One step of the flock by the chosen way. Step 3 keeps the flock in lists: leaving it writes the
+// velocities back to the components, and coming back to it reads them again
 fun runStep(step, dt)
 {
+    if (sysData.ran == "native" and step != "native") { flushFlock() }
+
     if (step == "naive") { naiveStep(dt) }
-    else if (step == "native") { nativeStep(dt) }
+    else if (step == "native") { nativeStep(dt, sysData.boids, sysData.ran != "native") }
     else { gridStep(dt) }
+
+    sysData.ran = step
 }
 
 // The sum of every boid's x and y: the same after one step, whichever step moved the flock
@@ -137,6 +142,7 @@ fun spawnMore()
 {
     var bounds = size()
     spawn(MORE, toFloat(bounds.width) / 2.0, toFloat(bounds.height) / 2.0, 300.0)
+    sysData.boids = sysData.boids + MORE
 }
 
 var flock = createSystem("Flock")
@@ -163,6 +169,10 @@ flock.onInit(fun()
     sysData.benchSteps = 0
     sysData.benchMs = 0.0
 
+    // The boids spawned, and the step that ran the last frame: step 3 reads them both
+    sysData.boids = 0
+    sysData.ran = ""
+
     // The first refresh comes at the first step, so the overlay is never blank
     sysData.step = "grid"
     sysData.seconds = 0.5
@@ -184,6 +194,7 @@ flock.onEvent("BoidsStart", fun()
 
     var bounds = size()
     spawn(event.values.count, toFloat(bounds.width) / 2.0, toFloat(bounds.height) / 2.0, 300.0)
+    sysData.boids = sysData.boids + event.values.count
 
     sysData.started = true
 })
@@ -293,6 +304,7 @@ flock.onEvent("OnMouseClick", fun()
     if (sysData.bench or event.values.y < BAND) { return }
 
     spawn(50, event.values.x, event.values.y, 20.0)
+    sysData.boids = sysData.boids + 50
 })
 
 flock.build()

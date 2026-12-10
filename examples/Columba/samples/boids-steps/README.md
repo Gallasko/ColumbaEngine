@@ -6,7 +6,7 @@ One flock, three ways of stepping it, switched while it flies. It's the demo of 
 |---|---|---|
 | 1 naive | `naive.pg`, `naiveStep` | it checks every boid of the flock |
 | 2 grid | `grid.pg`, `gridStep` | it checks the nine grid cells around its own |
-| 3 native | `native.pg`, `nativeStep` | as the grid, with the neighbour loop as `native fun flockStep` |
+| 3 native | `native.pg`, `nativeStep` | as the grid, with the neighbour loop as `native fun flockStep` and the flock kept in lists |
 
 `boids.pg` holds what the three share: the constants, `spawn`, the colour of a heading, `cellKey`. It also holds `flockStep`, because a native fun is typed from the file it's written in, and it reads those constants. The three steps give the same flock: after one seeded step their checksums are equal.
 
@@ -55,7 +55,7 @@ Measured on 2026-12-10 on an Intel i7-1185G7 (8 threads), Linux, the `/release` 
 | 3 native fun (desktop export) | 0.37 | 1.51 | 8.11 | 32.5 |
 | C++ by hand (`boids-cpp`) | 0.05 | 0.29 | 1.41 | 12.6 |
 
-- In step 3 only `flockStep`, the neighbour loop, is C++. `nativeStep` still reads every boid's components into lists and writes the results back in bytecode, and at 2,000 boids that part is most of the step.
+- In step 3 only `flockStep`, the neighbour loop, is C++. The rest of `nativeStep` is bytecode, so it keeps the flock in lists from one frame to the next: reading every boid's components each frame cost more than `flockStep` itself. It reads them again only when boids were added or another step moved them, and leaving step 3 writes the velocities back.
 - `boids-cpp` times the Flock system's task in the ECS, which is a little more than the step alone.
 - One run each: expect a few percent between runs.
 
