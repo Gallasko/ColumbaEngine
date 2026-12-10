@@ -129,8 +129,9 @@ Per module, by import name, in name order:
 
 - Where it is available (see "Contexts").
 - The class's `/** ... */` comment, if any, as the module's description.
-- Per `addNativeFunction("name", fn, {specs...})`, in registration order, its prototypes, one line per spec
-  and per `addOverload` spec:
+- Per `addNativeFunction("name", fn, {specs...})`, in registration order, its prototypes, one line per
+  spec. `addOverload` specs are not listed: an overload is a fast path the compiler picks for a call the
+  general specs already describe (planning call, 2026-12-10):
 
       substring(string, int) -> string
       substring(string, int, int) -> string
