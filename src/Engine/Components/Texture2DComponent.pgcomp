@@ -1,4 +1,5 @@
 name: Texture2DComponent
+doc: A texture drawn in the entity's box.
 namespace: pg
 base_class: Component
 
@@ -8,16 +9,19 @@ includes:
 
 fields:
   - name: textureName
+    doc: Name of the texture, as loaded by the renderer.
     type: string
     default: ""
     setter: event
 
   - name: opacity
+    doc: Opacity of the texture.
     type: float
     default: 1.0f
     setter: event
 
   - name: overlappingColor
+    doc: Colour mixed over the texture, RGB.
     type: constant::Vector3D
     default: "{0.0f, 0.0f, 0.0f}"
     setter: event
@@ -43,6 +47,7 @@ fields:
         return INT_VAL(0);"
 
   - name: overlappingColorRatio
+    doc: How much of overlappingColor is mixed in, from 0 to 1.
     type: float
     default: 0.0f
     setter: event

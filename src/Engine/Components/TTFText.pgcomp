@@ -1,4 +1,5 @@
 name: TTFText
+doc: Text drawn with a TrueType font.
 shortname: TTFText
 namespace: pg
 base_class: Component
@@ -15,6 +16,7 @@ enums:
 
 fields:
   - name: text
+    doc: The text shown.
     type: string
     default: ""
     setter: event
@@ -30,16 +32,19 @@ fields:
     serialize: false
 
   - name: fontPath
+    doc: Path of the TrueType font file.
     type: string
     default: ""
     setter: event
 
   - name: scale
+    doc: Scale factor applied to the rendered text.
     type: float
     default: 1.0f
     setter: event
 
   - name: colors
+    doc: Colour of the text, RGBA from 0 to 255.
     type: constant::Vector4D
     default: "{255.0f, 255.0f, 255.0f, 255.0f}"
     setter: event
@@ -65,26 +70,31 @@ fields:
         return INT_VAL(0);"
 
   - name: overflow
+    doc: How the text treats its box width; Grow sizes the box to the text, Wrap breaks lines at the box width, Ellipsis cuts one line with an ellipsis.
     type: TextOverflow
     default: Grow
     setter: event
 
   - name: align
+    doc: Alignment of each line inside the box width; only used when overflow is not Grow.
     type: TextAlign
     default: Left
     setter: event
 
   - name: maxLines
+    doc: With Wrap, the most lines shown, the last cut with an ellipsis; 0 means no limit.
     type: int
     default: 0
     setter: event
 
   - name: spacing
+    doc: Extra space between lines, in pixels.
     type: float
     default: 0.0f
     setter: event
 
   - name: letterSpacing
+    doc: Extra space between letters, scaled with the text.
     type: float
     default: 0.0f
     setter: event

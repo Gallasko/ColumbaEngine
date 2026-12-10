@@ -1,9 +1,11 @@
 name: ViewportComponent
+doc: Which viewport the entity belongs to.
 namespace: pg
 base_class: Component
 
 fields:
   - name: viewport
+    doc: Number of the viewport; an entity without this component is in viewport 0.
     type: size_t
     default: 0
     setter: event

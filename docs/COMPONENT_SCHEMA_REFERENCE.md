@@ -306,6 +306,28 @@ _unique_id id = 0;
 
 ---
 
+## Documentation (`doc`)
+
+`doc` is an optional string, on the component (a top-level key) and on a field. It is read only by
+`tools/gen_script_docs.pg`, which writes `docs/source/script/components_reference.rst`: the component's
+`doc` heads its section, a field's `doc` fills the last column of its table. It changes no generated code.
+
+```yaml
+name: PositionComponent
+doc: Where an entity is and how big it is; every drawn entity has one.
+
+fields:
+  - name: x
+    doc: Left edge, in pixels.
+    type: float
+    default: 0.0f
+    setter: event
+```
+
+Write one plain sentence, without `:` or `#` (the YAML parser would read them as a key or a comment).
+
+---
+
 ## Setter Levels Reference
 
 | Level | Value | Description | Use Case |

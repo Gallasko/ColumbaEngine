@@ -1,4 +1,5 @@
 name: PositionComponent
+doc: Where an entity is and how big it is; every drawn entity has one.
 namespace: pg
 base_class: Component
 
@@ -7,41 +8,49 @@ forwards:
 
 fields:
   - name: x
+    doc: Left edge, in pixels.
     type: float
     default: 0.0f
     setter: event
 
   - name: y
+    doc: Top edge, in pixels.
     type: float
     default: 0.0f
     setter: event
 
   - name: z
+    doc: Depth; a higher z is drawn over a lower one.
     type: float
     default: 0.0f
     setter: event
 
   - name: width
+    doc: Width, in pixels.
     type: float
     default: 0.0f
     setter: event
 
   - name: height
+    doc: Height, in pixels.
     type: float
     default: 0.0f
     setter: event
 
   - name: rotation
+    doc: Rotation of the entity.
     type: float
     default: 0.0f
     setter: event
 
   - name: visible
+    doc: Whether the entity is drawn; false hides it.
     type: bool
     default: true
     setter: event
 
   - name: observable
+    doc: Set by the engine; false when a layout culls the entity out of its visible area.
     type: bool
     default: true
     setter: event

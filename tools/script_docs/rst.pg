@@ -1,0 +1,69 @@
+// rst.pg - reStructuredText pieces for the generated reference pages.
+
+import "string"
+import "algorithm"
+
+// `text` repeated `count` times
+fun repeated(text, count)
+{
+    var out = []
+    for (var i = 0; i < count; i++)
+    {
+        out.push(text)
+    }
+
+    return join(out, "")
+}
+
+// A title underlined by `underlineChar`, then a blank line
+fun heading(text, underlineChar)
+{
+    return text + "\n" + repeated(underlineChar, strlen(text)) + "\n\n"
+}
+
+// Inline code
+fun literal(text)
+{
+    return "``" + text + "``"
+}
+
+// The label a :ref: names, then a blank line
+fun anchor(name)
+{
+    return ".. _" + name + ":\n\n"
+}
+
+// A list-table, its first row the headers; `rows` a list of lists of strings, as long as `headers`
+fun listTable(headers, rows)
+{
+    var out = [".. list-table::\n   :header-rows: 1\n\n"]
+    var all = [headers]
+    for (var row : rows)
+    {
+        all.push(row)
+    }
+
+    for (var row : all)
+    {
+        for (var i = 0; i < len(row); i++)
+        {
+            var lead = "     -"
+            if (i == 0)
+            {
+                lead = "   * -"
+            }
+
+            if (row[i] == "")
+            {
+                out.push(lead + "\n")
+            }
+            else
+            {
+                out.push(lead + " " + row[i] + "\n")
+            }
+        }
+    }
+
+    out.push("\n")
+    return join(out, "")
+}

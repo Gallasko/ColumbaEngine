@@ -1,4 +1,5 @@
 name: Simple2DObject
+doc: A filled shape drawn in the entity's box.
 namespace: pg
 base_class: Component
 
@@ -11,11 +12,13 @@ enums:
 
 fields:
   - name: shape
+    doc: The shape drawn.
     type: Shape2D
     default: Triangle
     setter: event
 
   - name: colors
+    doc: Fill colour, RGBA from 0 to 255.
     type: constant::Vector4D
     default: "{255.0f, 255.0f, 255.0f, 255.0f}"
     setter: event

@@ -1,0 +1,107 @@
+// run.pg - the tests of the script reference pages (tools/gen_script_docs.pg).
+//
+// Usage (from the repo root):
+//     release/PgCompilerBootstrap tools/script_docs/test/run.pg [group]
+//
+// Groups: components, scan, modules. Each check prints FAIL with what it got; the last line counts them,
+// and the exit code is 1 when one failed.
+
+import "string"
+import "algorithm"
+import "file"
+import "os" as os
+
+import "../../yaml_parser"
+import "../../component_lib"
+import "../rst"
+import "../components_page"
+
+var passed = 0
+var failed = 0
+var group = ""
+if (getArgCount() > 2)
+{
+    group = getArg(2)
+}
+
+fun check(name, condition)
+{
+    if (condition)
+    {
+        passed = passed + 1
+    }
+    else
+    {
+        failed = failed + 1
+        print("FAIL " + name)
+    }
+}
+
+fun checkEq(name, got, want)
+{
+    if (got == want)
+    {
+        passed = passed + 1
+    }
+    else
+    {
+        failed = failed + 1
+        print("FAIL " + name + ": got [" + toString(got) + "] want [" + toString(want) + "]")
+    }
+}
+
+fun wants(name)
+{
+    return group == "" or group == name
+}
+
+// A schema from .pgcomp text
+fun schemaOf(text)
+{
+    return ComponentSchema(YamlParser().parse(text))
+}
+
+// ---- components
+
+fun testComponents()
+{
+    var s1 = schemaOf("name: PositionComponent\nnamespace: pg\nfields:\n  - name: x\n    type: float\n    default: 0.0f\n    setter: event\nevents:\n  - PositionComponentChangedEvent\n")
+    var s2 = schemaOf("name: Clock\nfields:\n  - name: ticks\n    type: int\n    default: 0\n")
+    var s3 = schemaOf("name: Label\nfields:\n  - name: text\n    type: string\n    default: \"\"\n    setter: basic\n  - name: textWidth\n    type: float\n    default: 0.0f\n    serialize: false\n")
+    var s4 = schemaOf("name: Shape\nenums:\n  - name: Shape2D\n    fields: [Triangle, Square, Circle]\nfields:\n  - name: shape\n    type: Shape2D\n    default: Triangle\n    setter: event\n  - name: colors\n    type: constant::Vector4D\n    default: \"{1.0f, 1.0f, 1.0f, 1.0f}\"\n    setter: event\n")
+    var s5 = schemaOf("name: Odd\nfields:\n  - name: blob\n    type: std::vector<int>\n    default: \"{}\"\n")
+    var s6 = schemaOf("name: Box\nfields:\n  - name: size\n    type: float\n    default: 0.0f\n    setter: custom_event\n    event_type: SizeChanged\n")
+    var s7 = schemaOf("name: Edge\ndoc: Where an edge is.\nfields:\n  - name: left\n    type: float\n    default: 0.0f\n    setter: basic\n    doc: Left edge, in pixels.\n")
+    var sA = schemaOf("name: Apple\nfields:\n  - name: a\n    type: int\n    default: 0\n")
+    var sB = schemaOf("name: Banana\nfields:\n  - name: b\n    type: int\n    default: 0\n")
+
+    checkEq("rows: float event", join(fieldRows(s1)[0], "|"), "x|float|read / write|sends PositionComponentChangedEvent|")
+    checkEq("rows: setter none", fieldRows(s2)[0][2], "read only")
+    checkEq("rows: basic sends nothing", fieldRows(s3)[0][3], "")
+    checkEq("rows: serialize false hidden", len(fieldRows(s3)), 1)
+    checkEq("rows: enum", fieldRows(s4)[0][1], "string")
+    check("section: enum values listed", contains(componentSection(s4), "Triangle"))
+    checkEq("rows: vector4", fieldRows(s4)[1][1], "table {x, y, z, w}")
+    checkEq("rows: custom type", fieldRows(s5)[0][1], "not read")
+    checkEq("rows: custom_event", fieldRows(s6)[0][3], "sends SizeChanged")
+    check("section: attach name", contains(componentSection(s1), "attachComp(\"Position\""))
+    check("section: entity key", contains(componentSection(s1), "e[\"PositionComponent\"]"))
+    checkEq("rows: field doc", fieldRows(s7)[0][4], "Left edge, in pixels.")
+    check("section: component doc", contains(componentSection(s7), "Where an edge is."))
+    check("section: no doc column without docs", not contains(componentSection(s1), "- Doc"))
+    check("section: doc column with docs", contains(componentSection(s7), "- Doc"))
+    var page = componentsPage([sB, sA])
+    check("page sorted", indexOf(page, "Apple") < indexOf(page, "Banana"))
+}
+
+if (wants("components"))
+{
+    testComponents()
+}
+
+print("passed " + toString(passed) + " failed " + toString(failed))
+
+if (failed > 0)
+{
+    os.exit(1)
+}

@@ -165,7 +165,7 @@ fun writeEvent(schema, field)
 
     if (setterMode == "event")
     {
-        if (contain(schema, "events") and len(schema["events"]) > 0)
+        if (typeOf(schema.events) == "array" and len(schema.events) > 0)
         {
             return schema["events"][0]
         }

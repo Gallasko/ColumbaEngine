@@ -1,4 +1,5 @@
 name: StrokeRect2DObject
+doc: The outline of a rectangle.
 namespace: pg
 base_class: Component
 
@@ -7,26 +8,31 @@ includes:
 
 fields:
   - name: colors
+    doc: Colour of the outline, RGBA from 0 to 255.
     type: constant::Vector4D
     default: "{255.0f, 255.0f, 255.0f, 255.0f}"
     setter: event
 
   - name: strokeWidth
+    doc: Width of the outline, in pixels.
     type: float
     default: 1.0f
     setter: event
 
   - name: gap
+    doc: Space between the two outlines when doubled, in pixels.
     type: float
     default: 0.0f
     setter: event
 
   - name: doubled
+    doc: Whether the outline is drawn twice, one inside the other.
     type: bool
     default: false
     setter: event
 
   - name: cornerRadius
+    doc: Radius of the rounded corners, in pixels.
     type: float
     default: 0.0f
     setter: event
