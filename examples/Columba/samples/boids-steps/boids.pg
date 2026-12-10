@@ -1,0 +1,158 @@
+// What the three steps share: the flock's constants, spawning a boid, the colour of a heading and the
+// key of a grid cell. naive.pg, grid.pg and native.pg each hold one way of stepping the flock.
+//
+// flockStep, the neighbour loop of step 3 as a native fun, is here too: a native fun is typed from the
+// file it is written in, and it reads the constants above, so it must sit beside them.
+
+import "ecs"
+import "math"
+import "random"
+
+const RADIUS = 40.0
+const SEPARATION_RADIUS = 16.0
+const SEPARATION = 2400.0
+const ALIGNMENT = 1.0
+const COHESION = 0.8
+const MIN_SPEED = 60.0
+const MAX_SPEED = 160.0
+const SIZE = 6
+
+// The colour of a heading: a hue wheel, so a group flying together shares a colour
+fun headingColour(angle)
+{
+    return [128 + 127 * cos(angle), 128 + 127 * cos(angle - 2.094), 128 + 127 * cos(angle + 2.094)]
+}
+
+// n boids around (x, y), each with a random velocity
+fun spawn(n, x, y, spread)
+{
+    for (var i = 0; i < n; i++)
+    {
+        var angle = randomRange(0.0, 2.0 * PI)
+        var speed = randomRange(MIN_SPEED, MAX_SPEED)
+
+        var boid = createEntity()
+        boid.attachComp("Position", "x", x + randomRange(-spread, spread), "y", y + randomRange(-spread, spread), "width", SIZE, "height", SIZE)
+        boid.attachComp("Viewport")
+        boid.attachComp("Simple2DObject", "shape", "Square", "colors", headingColour(angle))
+        boid.attachComp("Boid", "vx", speed * cos(angle), "vy", speed * sin(angle), "heading", angle)
+    }
+}
+
+// The grid key of a cell: typed, as flockStep calls it
+fun cellKey(cx: int, cy: int): int
+{
+    return cx * 10000 + cy
+}
+
+// Every boid's new position and velocity, into outX, outY, outVx, outVy: the neighbours of boid i are found
+// in the nine cells around (cxs[i], cys[i]) of grid, which lists the boids of each cell
+native fun flockStep(xs: [float], ys: [float], vxs: [float], vys: [float], cxs: [int], cys: [int], grid: {[int]}, n: int, dt: float, width: float, height: float, outX: [float], outY: [float], outVx: [float], outVy: [float])
+{
+    var radius2 = RADIUS * RADIUS
+    var separation2 = SEPARATION_RADIUS * SEPARATION_RADIUS
+
+    for (var i = 0; i < n; i++)
+    {
+        var x = xs[i]
+        var y = ys[i]
+        var vx = vxs[i]
+        var vy = vys[i]
+
+        var cx = cxs[i]
+        var cy = cys[i]
+
+        var count = 0
+        var meanVx = 0.0
+        var meanVy = 0.0
+        var centreX = 0.0
+        var centreY = 0.0
+        var awayX = 0.0
+        var awayY = 0.0
+
+        // The nine cells around the boid's own. The boid finds itself there
+        // too: it is counted like a neighbour and taken out after the loop,
+        // cheaper than asking "is it me" of each boid looked at
+        for (var dx = -1; dx <= 1; dx++)
+        {
+            var column = cellKey(cx + dx, cy)
+
+            for (var dy = -1; dy <= 1; dy++)
+            {
+                var cell = grid[column + dy]
+
+                if (cell != none)
+                {
+                    for (var j : cell)
+                    {
+                        var ox = xs[j] - x
+                        var oy = ys[j] - y
+                        var d2 = ox * ox + oy * oy
+
+                        if (d2 < radius2)
+                        {
+                            count++
+                            meanVx = meanVx + vxs[j]
+                            meanVy = meanVy + vys[j]
+                            centreX = centreX + xs[j]
+                            centreY = centreY + ys[j]
+
+                            // Two boids at one place push nothing: there is no direction to push along
+                            if (d2 < separation2 and d2 > 0.0001)
+                            {
+                                awayX = awayX - ox / d2
+                                awayY = awayY - oy / d2
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // The boid itself, counted above
+        count = count - 1
+        meanVx = meanVx - vx
+        meanVy = meanVy - vy
+        centreX = centreX - x
+        centreY = centreY - y
+
+        if (count > 0)
+        {
+            var c = toFloat(count)
+
+            var ax = ALIGNMENT * (meanVx / c - vx) + COHESION * (centreX / c - x) + SEPARATION * awayX
+            var ay = ALIGNMENT * (meanVy / c - vy) + COHESION * (centreY / c - y) + SEPARATION * awayY
+
+            vx = vx + ax * dt
+            vy = vy + ay * dt
+        }
+
+        // The speed stays between MIN_SPEED and MAX_SPEED
+        var speed = sqrt(vx * vx + vy * vy)
+
+        if (speed > MAX_SPEED)
+        {
+            vx = vx * MAX_SPEED / speed
+            vy = vy * MAX_SPEED / speed
+        }
+        else if (speed < MIN_SPEED and speed > 0.0001)
+        {
+            vx = vx * MIN_SPEED / speed
+            vy = vy * MIN_SPEED / speed
+        }
+
+        // Out of one edge, in at the other
+        x = x + vx * dt
+        y = y + vy * dt
+
+        if (x < 0.0) { x = x + width }
+        if (x >= width) { x = x - width }
+        if (y < 0.0) { y = y + height }
+        if (y >= height) { y = y - height }
+
+        outX[i] = x
+        outY[i] = y
+        outVx[i] = vx
+        outVy[i] = vy
+    }
+}

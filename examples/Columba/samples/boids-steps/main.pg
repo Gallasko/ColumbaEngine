@@ -1,0 +1,180 @@
+// The boids, step by step: one flock, three ways of stepping it, switched while it flies.
+//
+//   1  naive.pg:  every boid checks every other boid
+//   2  grid.pg:   a boid checks only the nine grid cells around it
+//   3  native.pg: the grid step with its neighbour loop as a native fun (compiled by an export)
+//
+//   - keys 1, 2, 3 or the buttons choose the step; A or the "+500" button adds 500 boids
+//   - a click below the buttons adds a flock of 50 where it lands
+//   - the top line shows the step, the count and the flock's step time: clockMs() read before and
+//     after the step, the mean of the steps of the last half second. The line under it is the
+//     window's timings()
+//
+// One system, "Flock", owns the Boid component (a boid's velocity and the heading its colour was
+// last set for) and runs the chosen step every frame.
+
+import "ecs"
+import "ui"
+import "window"
+import "input"
+import "string"
+import "algorithm"
+import "boids"
+import "naive"
+import "grid"
+import "native"
+
+const START = 500
+const MORE = 500
+
+// Clicks above this line are on the overlay or the buttons: they add no boids
+const BAND = 90
+
+setTitle("Boids, step by step")
+setClearColor(12, 14, 24)
+
+// The step in words, as the top line shows it
+fun stepName(step)
+{
+    if (step == "naive") { return "1  Everyone checks everyone" }
+    if (step == "native") { return "3  Compiled native fun" }
+
+    return "2  Only look nearby"
+}
+
+// One step of the flock by the chosen way
+fun runStep(step, dt)
+{
+    if (step == "naive") { naiveStep(dt) }
+    else if (step == "native") { nativeStep(dt) }
+    else { gridStep(dt) }
+}
+
+// MORE boids around the window's centre
+fun spawnMore()
+{
+    var bounds = size()
+    spawn(MORE, toFloat(bounds.width) / 2.0, toFloat(bounds.height) / 2.0, 300.0)
+}
+
+var flock = createSystem("Flock")
+flock.ownComponent("Boid", "vx", 0.0, "vy", 0.0, "heading", 0.0)
+flock.ownComponent("Title")
+flock.ownComponent("Stats")
+flock.noSave()
+
+flock.onInit(fun()
+{
+    var bounds = size()
+    spawn(START, toFloat(bounds.width) / 2.0, toFloat(bounds.height) / 2.0, 300.0)
+
+    var title = createText("default", "", 10, 8, 0.7, 240, 240, 250, 255)
+    title.attachComp("Title")
+
+    var stats = createText("default", "", 10, BAND + 4, 0.35, 200, 200, 215, 255)
+    stats.attachComp("Stats")
+
+    sysData.step = "grid"
+    sysData.seconds = 0.0
+    sysData.stepMs = 0.0
+    sysData.steps = 0
+
+    sysData.down1 = false
+    sysData.down2 = false
+    sysData.down3 = false
+    sysData.downA = false
+})
+
+flock.onDelta(fun()
+{
+    // Keys, once a press
+    var down1 = isKeyPressed(KEY_1)
+    var down2 = isKeyPressed(KEY_2)
+    var down3 = isKeyPressed(KEY_3)
+    var downA = isKeyPressed(KEY_A)
+
+    var chosen = sysData.step
+
+    if (down1 and not sysData.down1) { chosen = "naive" }
+    if (down2 and not sysData.down2) { chosen = "grid" }
+    if (down3 and not sysData.down3) { chosen = "native" }
+    if (downA and not sysData.downA) { spawnMore() }
+
+    sysData.down1 = down1
+    sysData.down2 = down2
+    sysData.down3 = down3
+    sysData.downA = downA
+
+    // A new step starts its own mean
+    if (chosen != sysData.step)
+    {
+        sysData.step = chosen
+        sysData.stepMs = 0.0
+        sysData.steps = 0
+    }
+
+    // The flock's step, timed alone
+    var t0 = clockMs()
+    runStep(sysData.step, deltaTime)
+    sysData.stepMs = sysData.stepMs + (clockMs() - t0)
+    sysData.steps = sysData.steps + 1
+
+    sysData.seconds = sysData.seconds + deltaTime
+
+    if (sysData.seconds >= 0.5)
+    {
+        var mean = 0.0
+        if (sysData.steps > 0) { mean = sysData.stepMs / toFloat(sysData.steps) }
+        var line = stepName(sysData.step) + "     " + toString(len(getEntities("Boid"))) + " boids     flock step " + formatNumber(mean, 1) + " ms"
+
+        for (var title : getEntities("Title"))
+        {
+            title["TTFText"].text = line
+        }
+
+        var t = timings()
+        var timing = "ECS pass " + formatNumber(t.passMs, 1) + " ms (longest " + formatNumber(t.passMaxMs, 1) + "), " + toString(toInt(t.passesPerSecond)) + " a second   window " + toString(toInt(t.picturesPerSecond)) + " new pictures of " + toString(toInt(t.framesPerSecond)) + " fps"
+
+        for (var stats : getEntities("Stats"))
+        {
+            stats["TTFText"].text = timing
+        }
+
+        sysData.seconds = 0.0
+        sysData.stepMs = 0.0
+        sysData.steps = 0
+    }
+})
+
+flock.onEvent("OnButton", fun()
+{
+    var name = event.values.name
+
+    if (name == "more")
+    {
+        spawnMore()
+    }
+    else if (name != sysData.step)
+    {
+        sysData.step = name
+        sysData.stepMs = 0.0
+        sysData.steps = 0
+    }
+})
+
+flock.onEvent("OnMouseClick", fun()
+{
+    if (event.values.y < BAND) { return }
+
+    spawn(50, event.values.x, event.values.y, 20.0)
+})
+
+flock.build()
+
+// The buttons, under the top line: a press chooses the step, and adds no boids
+buildTree({kind: "Panel", x: 10, y: 44, width: 476, height: 42, r: 30, g: 34, b: 52, a: 220,
+    flow: "horizontal", padding: 6, spacing: 8,
+    children: [{kind: "Button", name: "naive", text: "1 Everyone", scale: 0.4, width: 110, height: 30},
+               {kind: "Button", name: "grid", text: "2 Nearby", scale: 0.4, width: 110, height: 30},
+               {kind: "Button", name: "native", text: "3 Native", scale: 0.4, width: 110, height: 30},
+               {kind: "Button", name: "more", text: "+500", scale: 0.4, width: 110, height: 30}]})

@@ -1,0 +1,112 @@
+// Step 3, "Compiled native fun": the grid step with its neighbour loop as a native fun, flockStep (in
+// boids.pg, beside the constants it reads). The step of samples/boids-native/flock.pg, renamed.
+// columba --export and --export-web compile flockStep to C++ / wasm; run by columba it stays bytecode,
+// as slow as the grid step.
+//
+// A native fun takes typed lists, not entities: nativeStep() reads every boid into lists, flockStep moves
+// them, and nativeStep() writes the results back into the components.
+
+import "ecs"
+import "math"
+import "algorithm"
+import "window"
+import "boids"
+
+// One frame of the flock: dt seconds
+fun nativeStep(dt)
+{
+    var bounds = size()
+    var width = toFloat(bounds.width)
+    var height = toFloat(bounds.height)
+
+    // Read every boid once: its proxies, position and velocity
+    var positions = []
+    var moves = []
+    var shapes = []
+    var xs = []
+    var ys = []
+    var vxs = []
+    var vys = []
+
+    for (var boid : getEntities("Boid"))
+    {
+        var pos = boid["PositionComponent"]
+        var move = boid["Boid"]
+
+        positions.push(pos)
+        moves.push(move)
+        shapes.push(boid["Simple2DObject"])
+        xs.push(toFloat(pos.x))
+        ys.push(toFloat(pos.y))
+        vxs.push(toFloat(move.vx))
+        vys.push(toFloat(move.vy))
+    }
+
+    var n = len(xs)
+
+    // The grid: each cell lists the boids in it, and each boid's cell is kept for flockStep
+    var grid = {}
+    var cxs = []
+    var cys = []
+
+    // flockStep's results, one slot a boid
+    var outX = []
+    var outY = []
+    var outVx = []
+    var outVy = []
+
+    for (var i = 0; i < n; i++)
+    {
+        // Positions are wrapped into the window, never negative: toInt is the floor
+        var cx = toInt(xs[i] / RADIUS)
+        var cy = toInt(ys[i] / RADIUS)
+
+        cxs.push(cx)
+        cys.push(cy)
+
+        var key = cellKey(cx, cy)
+        var cell = grid[key]
+
+        if (cell == none)
+        {
+            cell = []
+            grid[key] = cell
+        }
+
+        cell.push(i)
+
+        outX.push(0.0)
+        outY.push(0.0)
+        outVx.push(0.0)
+        outVy.push(0.0)
+    }
+
+    flockStep(xs, ys, vxs, vys, cxs, cys, grid, n, dt, width, height, outX, outY, outVx, outVy)
+
+    for (var i = 0; i < n; i++)
+    {
+        var pos = positions[i]
+        var move = moves[i]
+        var vx = outVx[i]
+        var vy = outVy[i]
+
+        pos.x = outX[i]
+        pos.y = outY[i]
+        move.vx = vx
+        move.vy = vy
+
+        // The colour follows the heading, written only when it turned by more than 30 degrees
+        var angle = atan2(vy, vx)
+        var turned = abs(angle - move.heading)
+
+        if (turned > PI) { turned = 2.0 * PI - turned }
+
+        if (turned > 0.52)
+        {
+            move.heading = angle
+
+            var shape = shapes[i]
+            shape.colors = headingColour(angle)
+        }
+    }
+}

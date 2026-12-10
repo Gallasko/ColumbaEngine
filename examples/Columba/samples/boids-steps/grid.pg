@@ -1,0 +1,198 @@
+// Step 2, "Only look nearby": a grid of RADIUS-sized cells (a spatial hash), so a boid reads the nine
+// cells around its own instead of the whole flock. The step of samples/boids/flock.pg, renamed.
+//
+// Each frame every boid looks at its neighbours, the boids within RADIUS of it. Three urges steer it:
+//   - separation: away from the neighbours that are too close;
+//   - alignment:  towards the neighbours' mean velocity;
+//   - cohesion:   towards the neighbours' centre.
+
+import "ecs"
+import "math"
+import "algorithm"
+import "window"
+import "boids"
+
+// One frame of the flock: dt seconds
+fun gridStep(dt)
+{
+    var bounds = size()
+    var width = toFloat(bounds.width)
+    var height = toFloat(bounds.height)
+
+    // Read every boid once: its proxies, position and velocity
+    var positions = []
+    var moves = []
+    var shapes = []
+    var xs = []
+    var ys = []
+    var vxs = []
+    var vys = []
+
+    for (var boid : getEntities("Boid"))
+    {
+        var pos = boid["PositionComponent"]
+        var move = boid["Boid"]
+
+        positions.push(pos)
+        moves.push(move)
+        shapes.push(boid["Simple2DObject"])
+        xs.push(pos.x)
+        ys.push(pos.y)
+        vxs.push(move.vx)
+        vys.push(move.vy)
+    }
+
+    var n = len(xs)
+
+    // The grid: each cell lists the boids in it. A boid's cell is kept: the
+    // second loop reads it rather than working it out again
+    var grid = {}
+    var cxs = []
+    var cys = []
+
+    for (var i = 0; i < n; i++)
+    {
+        // Positions are wrapped into the window, never negative: toInt is the floor
+        var cx = toInt(xs[i] / RADIUS)
+        var cy = toInt(ys[i] / RADIUS)
+
+        cxs.push(cx)
+        cys.push(cy)
+
+        var key = cellKey(cx, cy)
+        var cell = grid[key]
+
+        if (cell == none)
+        {
+            cell = []
+            grid[key] = cell
+        }
+
+        cell.push(i)
+    }
+
+    var radius2 = RADIUS * RADIUS
+    var separation2 = SEPARATION_RADIUS * SEPARATION_RADIUS
+
+    for (var i = 0; i < n; i++)
+    {
+        var x = xs[i]
+        var y = ys[i]
+        var vx = vxs[i]
+        var vy = vys[i]
+
+        var cx = cxs[i]
+        var cy = cys[i]
+
+        var count = 0
+        var meanVx = 0.0
+        var meanVy = 0.0
+        var centreX = 0.0
+        var centreY = 0.0
+        var awayX = 0.0
+        var awayY = 0.0
+
+        // The nine cells around the boid's own. The boid finds itself there
+        // too: it is counted like a neighbour and taken out after the loop,
+        // cheaper than asking "is it me" of each of the tens of thousands of
+        // boids a frame looks at
+        for (var dx = -1; dx <= 1; dx++)
+        {
+            var column = cellKey(cx + dx, cy)
+
+            for (var dy = -1; dy <= 1; dy++)
+            {
+                var cell = grid[column + dy]
+
+                if (cell != none)
+                {
+                    for (var j : cell)
+                    {
+                        var ox = xs[j] - x
+                        var oy = ys[j] - y
+                        var d2 = ox * ox + oy * oy
+
+                        if (d2 < radius2)
+                        {
+                            count++
+                            meanVx = meanVx + vxs[j]
+                            meanVy = meanVy + vys[j]
+                            centreX = centreX + xs[j]
+                            centreY = centreY + ys[j]
+
+                            // Two boids at one place push nothing: there is no direction to push along
+                            if (d2 < separation2 and d2 > 0.0001)
+                            {
+                                awayX = awayX - ox / d2
+                                awayY = awayY - oy / d2
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // The boid itself, counted above
+        count = count - 1
+        meanVx = meanVx - vx
+        meanVy = meanVy - vy
+        centreX = centreX - x
+        centreY = centreY - y
+
+        if (count > 0)
+        {
+            var c = toFloat(count)
+
+            var ax = ALIGNMENT * (meanVx / c - vx) + COHESION * (centreX / c - x) + SEPARATION * awayX
+            var ay = ALIGNMENT * (meanVy / c - vy) + COHESION * (centreY / c - y) + SEPARATION * awayY
+
+            vx = vx + ax * dt
+            vy = vy + ay * dt
+        }
+
+        // The speed stays between MIN_SPEED and MAX_SPEED
+        var speed = sqrt(vx * vx + vy * vy)
+
+        if (speed > MAX_SPEED)
+        {
+            vx = vx * MAX_SPEED / speed
+            vy = vy * MAX_SPEED / speed
+        }
+        else if (speed < MIN_SPEED and speed > 0.0001)
+        {
+            vx = vx * MIN_SPEED / speed
+            vy = vy * MIN_SPEED / speed
+        }
+
+        // Out of one edge, in at the other
+        x = x + vx * dt
+        y = y + vy * dt
+
+        if (x < 0.0) { x = x + width }
+        if (x >= width) { x = x - width }
+        if (y < 0.0) { y = y + height }
+        if (y >= height) { y = y - height }
+
+        var pos = positions[i]
+        var move = moves[i]
+
+        pos.x = x
+        pos.y = y
+        move.vx = vx
+        move.vy = vy
+
+        // The colour follows the heading, written only when it turned by more than 30 degrees
+        var angle = atan2(vy, vx)
+        var turned = abs(angle - move.heading)
+
+        if (turned > PI) { turned = 2.0 * PI - turned }
+
+        if (turned > 0.52)
+        {
+            move.heading = angle
+
+            var shape = shapes[i]
+            shape.colors = headingColour(angle)
+        }
+    }
+}
