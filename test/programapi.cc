@@ -2,7 +2,9 @@
 
 #include <filesystem>
 #include <fstream>
+#include <chrono>
 #include <memory>
+#include <thread>
 
 #include "gtest/gtest.h"
 
@@ -536,6 +538,73 @@ namespace pg
             EXPECT_DOUBLE_EQ(AS_DOUBLE(vm->findGlobal("pictures")), 45.0);
             EXPECT_DOUBLE_EQ(AS_DOUBLE(vm->findGlobal("pass")), 12.5);
             EXPECT_DOUBLE_EQ(AS_DOUBLE(vm->findGlobal("longest")), 20.0);
+        }
+
+        TEST(program_api_test, clock_ms_moves_with_time)
+        {
+            MockLogger logger;
+
+            WindowRequests requests;
+
+            auto vm = std::make_unique<VM>();
+            vm->addNativeModule("window", WindowModule{&requests});
+
+            ASSERT_EQ(vm->interpretFromText("import \"window\"\nvar a = clockMs()\n"), InterpretResult::OK);
+            ASSERT_TRUE(IS_DOUBLE(vm->findGlobal("a")));
+            const double a = AS_DOUBLE(vm->findGlobal("a"));
+
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+
+            ASSERT_EQ(vm->interpretFromText("import \"window\"\nvar b = clockMs()\n"), InterpretResult::OK);
+            ASSERT_TRUE(IS_DOUBLE(vm->findGlobal("b")));
+            const double b = AS_DOUBLE(vm->findGlobal("b"));
+
+            EXPECT_GE(b - a, 19.0);
+            EXPECT_LT(b - a, 5000.0);
+        }
+
+        // Two reads around work in one script: the optimizer keeps both, in place
+        TEST(program_api_test, clock_ms_reads_around_work_differ)
+        {
+            MockLogger logger;
+
+            WindowRequests requests;
+
+            auto vm = std::make_unique<VM>();
+            vm->addNativeModule("window", WindowModule{&requests});
+
+            auto result = vm->interpretFromText(
+                "import \"window\"\n"
+                "var sum = 0\n"
+                "var a = clockMs()\n"
+                "for (var i = 0; i < 3000000; i++) { sum = sum + i }\n"
+                "var b = clockMs()\n");
+
+            ASSERT_EQ(result, InterpretResult::OK);
+            ASSERT_TRUE(IS_DOUBLE(vm->findGlobal("a")));
+            ASSERT_TRUE(IS_DOUBLE(vm->findGlobal("b")));
+            EXPECT_GT(AS_DOUBLE(vm->findGlobal("b")) - AS_DOUBLE(vm->findGlobal("a")), 0.0);
+            EXPECT_GT(AS_INT(vm->findGlobal("sum")), 0);
+        }
+
+        TEST(program_api_test, clock_ms_takes_no_argument)
+        {
+            MockLogger<KeepSink> logger;
+            KeepSink::messages().clear();
+
+            WindowRequests requests;
+
+            auto vm = std::make_unique<VM>();
+            vm->addNativeModule("window", WindowModule{&requests});
+
+            EXPECT_EQ(vm->interpretFromText("import \"window\"\nvar a = clockMs(1)\n"), InterpretResult::RUNTIME_ERROR);
+
+            bool named = false;
+            for (const auto& message : KeepSink::messages())
+                if (message.find("clockMs expects no argument") != std::string::npos)
+                    named = true;
+
+            EXPECT_TRUE(named);
         }
 
         TEST(program_api_test, a_font_from_an_event_handler_loads)

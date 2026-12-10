@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <stdexcept>
 
 #include "Compiler/native_module.h"
@@ -10,7 +11,7 @@ namespace pg
 {
     /**
      * Window Module
-     * Sets the window's title, size and clear colour, and reads its size and its timings
+     * Sets the window's title, size and clear colour, and reads its size, its timings and a clock
      *
      * A change is a request the window applies at its next frame, on the main thread: a hook may ask from
      * any thread. size() is what the window last told, so it reads the new size once the frame applied it.
@@ -98,6 +99,16 @@ namespace pg
                 instance->setField("passMaxMs", makeDoubleValue(timings.passMaxMs), vm);
 
                 return table;
+            });
+
+            /** clockMs() gives a steady clock in milliseconds, for timing: only the difference of two reads means something */
+            addNativeFunction("clockMs", [](VM*, int argCount, Value*) -> Value {
+                if (argCount != 0)
+                    throw std::runtime_error("clockMs expects no argument");
+
+                const auto now = std::chrono::steady_clock::now().time_since_epoch();
+
+                return makeDoubleValue(std::chrono::duration<double, std::milli>(now).count());
             });
         }
     };

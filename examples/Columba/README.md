@@ -92,7 +92,7 @@ If a handler uses one of those variables, `build()` stops the program with an er
 | `texture` | `createTexture(name, w, h)` |
 | `ui` | `createText`, `loadFont`, `buildTree`, `find` |
 | `input` | `isKeyPressed`, `isKeyReleased`, `isKeyGrabbed`, `KEY_*`, `mousePosition`, `isMouseDown`, `MOUSE_*` |
-| `window` | `setTitle`, `setSize`, `setClearColor`, `size`, `timings` |
+| `window` | `setTitle`, `setSize`, `setClearColor`, `size`, `timings`, `clockMs` |
 | `log` | log filters |
 | `theme` | the UI theme |
 | `math`, `algorithm`, `string`, `random` | the usual |
@@ -199,6 +199,8 @@ Build trees in `main.pg` or in an `onEvent` handler: their nodes exist at once, 
 | `passMs`, `passMaxMs` | a pass, on average and the longest |
 
 An `onDelta` hook runs in a pass only when time has passed since its last run, so the passes between are short: when one is, `passMaxMs` is closer to a pass that ran it than `passMs` is.
+
+**A clock.** `clockMs()` reads a steady clock in milliseconds, on the desktop and the web: take two reads and subtract them to time a piece of a script. Browsers round it to about 0.1 ms.
 
 ## Desktop
 
