@@ -104,7 +104,7 @@ export function mountPlayground(root, { base = './' } = {}) {
   let source = '';
   let starting = false;
   let lastSeen = 0;
-  let hungAt = 0;
+  let respawnAt = 0;
   let heard = false;
   let hungTimer = null;
 
@@ -156,8 +156,8 @@ export function mountPlayground(root, { base = './' } = {}) {
     stageNote.hidden = true;
     lastSeen = Date.now();
     heard = false;
-    const wait = Math.max(0, hungAt + RESPAWN_WAIT_MS - Date.now());
-    hungAt = 0;
+    // Every Run keeps the deadline: a second press during the wait must not append earlier
+    const wait = Math.max(0, respawnAt - Date.now());
     const mine = frame = document.createElement('iframe');
     mine.className = 'pgp-frame';
     mine.title = 'Program canvas';
@@ -174,16 +174,19 @@ export function mountPlayground(root, { base = './' } = {}) {
   }
 
   hungTimer = setInterval(() => {
-    if (!frame || !isHung(lastSeen, Date.now(), heard)) return;
+    // A hidden tab has its timers throttled: no verdict on silence then
+    if (document.hidden || !frame || !isHung(lastSeen, Date.now(), heard)) return;
     // Removing the frame ends its stuck process, which frees the page
     frame.remove();
     frame = null;
-    hungAt = Date.now();
+    respawnAt = Date.now() + RESPAWN_WAIT_MS;
     stageNote.textContent = 'The program was stopped.';
     stageNote.hidden = false;
     log.note('Your program is not answering (a loop that never ends?) and was stopped. Press Run to start again.');
     renderLog();
   }, 500);
+
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) lastSeen = Date.now(); });
 
   function refresh() {
     gutter.textContent = lineNumbers(area.value);

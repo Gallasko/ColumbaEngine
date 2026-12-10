@@ -238,10 +238,12 @@ try {
     const noted = await waitLog(page, (l) => l.some((e) => e.kind === 'note' && e.text.startsWith('Your program is not answering')), 8000, true);
     const sawNote = noted.some((e) => e.kind === 'note');
     await setSource(page, sample('square'));
+    // Two quick presses during the wait: the second must not start the frame early
+    await page.click('.pgp-run');
     await page.click('.pgp-run');
     log = await waitLog(page, (l) => l.some((e) => e.kind === 'print'), 10000);
     check('an endless loop is noticed by the page', sawNote);
-    check('Run after an endless loop starts the program again', log.some((e) => e.kind === 'print' && e.text === squarePrints[0]),
+    check('Run after an endless loop starts the program again, pressed twice', log.some((e) => e.kind === 'print' && e.text === squarePrints[0]),
           `log ${JSON.stringify(log)}`);
   } else {
     console.log('SKIP an endless loop does not take the page: the page stopped answering, this browser runs the sandboxed frame on the page\'s thread');
