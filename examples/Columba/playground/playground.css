@@ -182,7 +182,66 @@
   font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-.pgp-sheet { padding: 4px 12px 12px; }
+/* The book button, and the cheat sheet sliding in over the editor from the left */
+.pgp-book {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 38px;
+  padding: 0;
+  color: var(--text-primary, #1a1a1a);
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border, #e9ecef);
+  border-radius: var(--radius, 12px);
+  cursor: pointer;
+}
+.pgp-book:hover, .pgp-book[aria-expanded="true"] { color: var(--accent, #6366f1); border-color: var(--accent, #6366f1); }
+.pgp-book:focus-visible, .pgp-drawer-close:focus-visible { outline: 2px solid var(--accent, #6366f1); outline-offset: 2px; }
+
+.pgp-editwrap { position: relative; overflow: hidden; border-radius: var(--radius, 12px); }
+
+.pgp-drawer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 460px);
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border, #e9ecef);
+  border-radius: var(--radius, 12px);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+  transform: translateX(-105%);
+  visibility: hidden;
+  transition: transform 0.25s ease, visibility 0s linear 0.25s;
+}
+.pgp-drawer.pgp-open { transform: none; visibility: visible; transition: transform 0.25s ease; }
+@media (prefers-reduced-motion: reduce) { .pgp-drawer, .pgp-drawer.pgp-open { transition: none; } }
+
+.pgp-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border, #e9ecef);
+}
+.pgp-drawer-title { margin: 0; font-size: 1rem; }
+.pgp-drawer-close {
+  padding: 4px 12px;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--text-primary, #1a1a1a);
+  background: transparent;
+  border: 1px solid var(--border, #e9ecef);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.pgp-drawer-close:hover { border-color: var(--accent, #6366f1); }
+
+.pgp-sheet { flex: 1; overflow: auto; padding: 4px 12px 12px; }
 .pgp-sheet-note { color: var(--text-muted, #adb5bd); font-style: italic; margin: 8px 0; }
 .pgp-sheet-group { margin: 14px 0 4px; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary, #6c757d); }
 .pgp-entry { padding: 8px 0 12px; border-top: 1px solid var(--border, #e9ecef); }

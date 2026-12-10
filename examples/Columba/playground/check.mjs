@@ -236,7 +236,7 @@ try {
 
   const loggedBefore = await readLog(page);
   await page.click('#pgp-tab-log');
-  await page.click('#pgp-tab-sheet');
+  await page.click('#pgp-tab-bytecode');
   await page.click('#pgp-tab-log');
   const loggedAfter = await readLog(page);
   check('the log keeps its lines across tab switches',
@@ -250,7 +250,7 @@ try {
   await wait(300);
   await page.$eval('.pgp-log', (n) => { n.scrollTop = 200; });
   const keptBefore = await page.$eval('.pgp-log', (n) => n.scrollTop);
-  await page.click('#pgp-tab-sheet');
+  await page.click('#pgp-tab-bytecode');
   await page.click('#pgp-tab-log');
   const keptAfter = await page.$eval('.pgp-log', (n) => n.scrollTop);
   check('the log keeps its scroll position across tab switches', keptBefore > 100 && Math.abs(keptBefore - keptAfter) < 2, `${keptBefore} then ${keptAfter}`);
@@ -262,7 +262,7 @@ try {
   await page.click('#pgp-tab-log');
 
   // The cheat sheet: every entry has a Copy button; a failed clipboard falls back to selecting the text
-  await page.click('#pgp-tab-sheet');
+  await page.click('.pgp-book');
   await page.waitForSelector('.pgp-entry', { timeout: 5000 }).catch(() => {});
   const entries = await page.$$eval('.pgp-entry', (nodes) => nodes.map((n) => ({
     copy: !!n.querySelector('.pgp-copy'), code: n.querySelector('.pgp-entry-code').textContent })));
@@ -290,11 +290,23 @@ try {
   await page.waitForFunction(() => document.querySelector('.pgp-copy-status').textContent === 'Copied', null, { timeout: 3000 }).catch(() => {});
   check('copy says Copied', (await page.textContent('.pgp-copy-status')) === 'Copied');
 
-  // Run from the Cheat sheet tab shows the Log tab
-  await page.click('#pgp-tab-sheet');
-  await page.click('.pgp-run');
-  check('Run from the Cheat sheet tab shows the Log tab', (await page.getAttribute('#pgp-tab-log', 'aria-selected')) === 'true');
-  await page.click('#pgp-tab-log');
+  // The book button opened the cheat sheet over the editor; Escape closes it and gives the focus back
+  const opened = await page.evaluate(() => ({
+    expanded: document.querySelector('.pgp-book').getAttribute('aria-expanded'),
+    open: document.querySelector('.pgp-drawer').classList.contains('pgp-open'),
+  }));
+  await page.focus('.pgp-drawer-close');
+  await page.keyboard.press('Escape');
+  await wait(400);
+  const closed = await page.evaluate(() => ({
+    expanded: document.querySelector('.pgp-book').getAttribute('aria-expanded'),
+    open: document.querySelector('.pgp-drawer').classList.contains('pgp-open'),
+    hidden: getComputedStyle(document.querySelector('.pgp-drawer')).visibility === 'hidden',
+    focus: document.activeElement && document.activeElement.classList.contains('pgp-book'),
+  }));
+  check('the book button opens the cheat sheet, Escape closes it',
+        opened.expanded === 'true' && opened.open && closed.expanded === 'false' && !closed.open && closed.hidden && closed.focus,
+        JSON.stringify([opened, closed]));
 
   // The start time: from the Run click to the first DOM sign of @pg:run, which is the "Starting..." note going
   // away from the log. The first Run is warm in the browser cache, so it counts like the others
@@ -358,9 +370,9 @@ try {
   // A cheat sheet that cannot be fetched says so
   hideSheet = true;
   ({ context, page } = await fresh());
-  await page.click('#pgp-tab-sheet');
-  await page.waitForFunction(() => document.querySelector('#pgp-panel-sheet').textContent.includes('could not be loaded'), null, { timeout: 5000 }).catch(() => {});
-  check('the cheat sheet could not be loaded', (await page.textContent('#pgp-panel-sheet')) === 'The cheat sheet could not be loaded.');
+  await page.click('.pgp-book');
+  await page.waitForFunction(() => document.querySelector('#pgp-sheet-body').textContent.includes('could not be loaded'), null, { timeout: 5000 }).catch(() => {});
+  check('the cheat sheet could not be loaded', (await page.textContent('#pgp-sheet-body')) === 'The cheat sheet could not be loaded.');
   hideSheet = false;
   await context.close();
 

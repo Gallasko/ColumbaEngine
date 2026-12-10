@@ -1,4 +1,5 @@
-// The playground page: an editor, the program's canvas frame, and tabs for the log, the bytecode and the cheat sheet.
+// The playground page: an editor with a cheat sheet that slides in over it, the program's canvas frame, and tabs
+// for the log and the bytecode.
 import { createLog } from './log.js';
 
 export const STORAGE_KEY = 'pg-playground-source';
@@ -79,6 +80,27 @@ function el(tag, className, text) {
   return node;
 }
 
+// An open book, drawn with the text colour
+function bookIcon() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '20');
+  svg.setAttribute('height', '20');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.8');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  for (const d of ['M2 5.5C5 4 8.5 4 12 6c3.5-2 7-2 10-.5V19c-3-1.5-6.5-1.5-10 .5C8.5 17.5 5 17.5 2 19z', 'M12 6v13.5']) {
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', d);
+    svg.appendChild(path);
+  }
+  return svg;
+}
+
 function readStorage() {
   try { return localStorage.getItem(STORAGE_KEY); } catch (e) { return null; }
 }
@@ -107,7 +129,15 @@ export function mountPlayground(root, { base = './' } = {}) {
   const run = el('button', 'pgp-run', 'Run');
   run.type = 'button';
   const hint = el('span', 'pgp-hint', 'Ctrl+Enter also runs. Tab indents; press Escape, then Tab, to leave the editor.');
-  bar.append(select, run, hint);
+  // The cheat sheet slides in over the editor from the left
+  const book = el('button', 'pgp-book');
+  book.type = 'button';
+  book.title = 'Cheat sheet';
+  book.setAttribute('aria-label', 'Cheat sheet');
+  book.setAttribute('aria-expanded', 'false');
+  book.setAttribute('aria-controls', 'pgp-sheet');
+  book.appendChild(bookIcon());
+  bar.append(book, select, run, hint);
   const warn = el('p', 'pgp-warn', 'If your script never ends, reload the page: your code is kept.');
   warn.hidden = canIsolateFrames(navigator);
 
@@ -122,8 +152,22 @@ export function mountPlayground(root, { base = './' } = {}) {
   area.wrap = 'off';
   editor.append(gutter, area);
 
+  const drawer = el('aside', 'pgp-drawer');
+  drawer.id = 'pgp-sheet';
+  drawer.setAttribute('aria-label', 'Cheat sheet');
+  const drawerHead = el('div', 'pgp-drawer-head');
+  const closeSheet = el('button', 'pgp-drawer-close', 'Close');
+  closeSheet.type = 'button';
+  drawerHead.append(el('h3', 'pgp-drawer-title', 'Cheat sheet'), closeSheet);
+  const sheetBox = el('div', 'pgp-sheet');
+  sheetBox.id = 'pgp-sheet-body';
+  drawer.append(drawerHead, sheetBox);
+
+  const editWrap = el('div', 'pgp-editwrap');
+  editWrap.append(editor, drawer);
+
   const left = el('div', 'pgp-left');
-  left.append(bar, warn, editor);
+  left.append(bar, warn, editWrap);
 
   const stage = el('div', 'pgp-stage');
   const stageNote = el('div', 'pgp-stage-note', 'Press Run to start your program.');
@@ -136,7 +180,6 @@ export function mountPlayground(root, { base = './' } = {}) {
   logPanel.appendChild(logBox);
   const bcText = el('pre', 'pgp-bc-text pgp-panel');
   bcText.tabIndex = 0;
-  const sheetBox = el('div', 'pgp-sheet pgp-panel');
 
   // The tab list: Log is shown at the start; arrow keys move between tabs
   const tabList = el('div', 'pgp-tabs');
@@ -145,7 +188,6 @@ export function mountPlayground(root, { base = './' } = {}) {
   const tabs = [
     { id: 'log', name: 'Log', panel: logPanel },
     { id: 'bytecode', name: 'Bytecode', panel: bcText },
-    { id: 'sheet', name: 'Cheat sheet', panel: sheetBox },
   ];
   for (const t of tabs) {
     t.button = el('button', 'pgp-tab');
@@ -193,8 +235,24 @@ export function mountPlayground(root, { base = './' } = {}) {
       logMark.hidden = true;
       if (logAtBottom) logBox.scrollTop = logBox.scrollHeight;
     }
-    if (id === 'sheet' && !sheetLoaded) loadSheet();
   }
+
+  function showSheet(open) {
+    drawer.classList.toggle('pgp-open', open);
+    book.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {
+      if (!sheetLoaded) loadSheet();
+      closeSheet.focus();
+    } else if (drawer.contains(document.activeElement)) {
+      book.focus();
+    }
+  }
+
+  book.addEventListener('click', () => showSheet(!drawer.classList.contains('pgp-open')));
+  closeSheet.addEventListener('click', () => showSheet(false));
+  drawer.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); showSheet(false); }
+  });
 
   tabs.forEach((t, i) => {
     t.button.addEventListener('click', () => showTab(t.id, false));
@@ -269,7 +327,7 @@ export function mountPlayground(root, { base = './' } = {}) {
   }
 
   const right = el('div', 'pgp-right');
-  right.append(stage, tabList, logPanel, bcText, sheetBox);
+  right.append(stage, tabList, logPanel, bcText);
 
   root.append(left, right);
 
@@ -390,7 +448,6 @@ export function mountPlayground(root, { base = './' } = {}) {
     clearTimeout(readyTimer);
     clearTimeout(runTimer);
     source = area.value;
-    if (shown === 'sheet') showTab('log', false);
     log = createLog();
     starting = true;
     renderLog();
