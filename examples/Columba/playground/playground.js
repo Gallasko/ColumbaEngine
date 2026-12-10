@@ -15,10 +15,13 @@ export function lineNumbers(text) {
   return out.join('\n');
 }
 
-export const RUN_FLAG = 'pg-playground-run';
-export const HUNG_AFTER_MS = 2000;
+export const HUNG_AFTER_MS = 4000;
+// Chrome ends a renderer process some time after its last frame is gone; a frame made before that would join
+// the stuck process, so the next frame waits this long after a hung one is removed
+export const RESPAWN_WAIT_MS = 3000;
 
-// A run that started and has been silent for a while: its frame's thread is busy
+// A frame that has spoken (ready, beats, lines) and then been silent for a while: its thread is busy. A loop can
+// start before the program's first line gets out, so this does not wait for @pg:run
 export function isHung(lastSeenMs, nowMs, started) {
   return !!started && nowMs - lastSeenMs > HUNG_AFTER_MS;
 }
@@ -101,7 +104,8 @@ export function mountPlayground(root, { base = './' } = {}) {
   let source = '';
   let starting = false;
   let lastSeen = 0;
-  let hung = false;
+  let hungAt = 0;
+  let heard = false;
   let hungTimer = null;
 
   function renderLog() {
@@ -125,6 +129,7 @@ export function mountPlayground(root, { base = './' } = {}) {
     const d = event.data;
     if (!d || typeof d !== 'object') return;
     lastSeen = Date.now();
+    heard = true;
     if (d.type === 'ready') {
       clearTimeout(readyTimer);
       frame.contentWindow.postMessage({ type: 'run', source }, '*');
@@ -142,13 +147,6 @@ export function mountPlayground(root, { base = './' } = {}) {
   const READY_WAIT_MS = 20000;
 
   function runProgram() {
-    if (hung) {
-      // The frame's thread is stuck: only a reload frees it. The text is kept, and the run starts again after
-      writeStorage(area.value);
-      try { sessionStorage.setItem(RUN_FLAG, '1'); } catch (e) { /* the visitor presses Run again */ }
-      location.reload();
-      return;
-    }
     clearTimeout(readyTimer);
     source = area.value;
     log = createLog();
@@ -157,14 +155,16 @@ export function mountPlayground(root, { base = './' } = {}) {
     if (frame) frame.remove();
     stageNote.hidden = true;
     lastSeen = Date.now();
-    hung = false;
-    frame = document.createElement('iframe');
-    frame.className = 'pgp-frame';
-    frame.title = 'Program canvas';
-    frame.setAttribute('sandbox', 'allow-scripts');
-    frame.src = base + 'runner.html';
-    stage.appendChild(frame);
-    const mine = frame;
+    heard = false;
+    const wait = Math.max(0, hungAt + RESPAWN_WAIT_MS - Date.now());
+    hungAt = 0;
+    const mine = frame = document.createElement('iframe');
+    mine.className = 'pgp-frame';
+    mine.title = 'Program canvas';
+    mine.setAttribute('sandbox', 'allow-scripts');
+    mine.src = base + 'runner.html';
+    if (wait > 0) setTimeout(() => { if (frame === mine) stage.appendChild(mine); }, wait);
+    else stage.appendChild(mine);
     readyTimer = setTimeout(() => {
       if (frame !== mine) return;
       starting = false;
@@ -174,9 +174,14 @@ export function mountPlayground(root, { base = './' } = {}) {
   }
 
   hungTimer = setInterval(() => {
-    if (hung || !frame || !isHung(lastSeen, Date.now(), log.started())) return;
-    hung = true;
-    log.note('Your program is not answering (a loop that never ends?). Press Run to start again: the page reloads and your code is kept.');
+    if (!frame || !isHung(lastSeen, Date.now(), heard)) return;
+    // Removing the frame ends its stuck process, which frees the page
+    frame.remove();
+    frame = null;
+    hungAt = Date.now();
+    stageNote.textContent = 'The program was stopped.';
+    stageNote.hidden = false;
+    log.note('Your program is not answering (a loop that never ends?) and was stopped. Press Run to start again.');
     renderLog();
   }, 500);
 
@@ -247,15 +252,4 @@ export function mountPlayground(root, { base = './' } = {}) {
   }
   renderLog();
   refresh();
-
-  let again = false;
-  try {
-    again = sessionStorage.getItem(RUN_FLAG) === '1';
-    sessionStorage.removeItem(RUN_FLAG);
-  } catch (e) { /* no storage: no automatic run */ }
-  if (again) {
-    // The text is read once it is in the editor
-    const begin = () => { if (area.value) runProgram(); else setTimeout(begin, 50); };
-    begin();
-  }
 }

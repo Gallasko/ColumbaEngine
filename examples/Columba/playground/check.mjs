@@ -234,14 +234,14 @@ try {
   ]);
 
   if (answered) {
-    // The runner's heartbeat stops: the page says so within 4 s, and Run then reloads the page and starts again
-    const noted = await waitLog(page, (l) => l.some((e) => e.kind === 'note' && e.text.startsWith('Your program is not answering')), 4000, true);
+    // The runner's heartbeat stops: the page says so within 8 s and removes the frame; Run then starts again
+    const noted = await waitLog(page, (l) => l.some((e) => e.kind === 'note' && e.text.startsWith('Your program is not answering')), 8000, true);
     const sawNote = noted.some((e) => e.kind === 'note');
     await setSource(page, sample('square'));
     await page.click('.pgp-run');
     log = await waitLog(page, (l) => l.some((e) => e.kind === 'print'), 10000);
     check('an endless loop is noticed by the page', sawNote);
-    check('Run after an endless loop reloads and runs again', log.some((e) => e.kind === 'print' && e.text === squarePrints[0]),
+    check('Run after an endless loop starts the program again', log.some((e) => e.kind === 'print' && e.text === squarePrints[0]),
           `log ${JSON.stringify(log)}`);
   } else {
     console.log('SKIP an endless loop does not take the page: the page stopped answering, this browser runs the sandboxed frame on the page\'s thread');

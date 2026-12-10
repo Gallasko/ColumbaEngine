@@ -26,8 +26,8 @@ test('storage key', () => {
   assert.equal(STORAGE_KEY, 'pg-playground-source');
 });
 
-test('isHung needs a started run and a silence past 2 s', () => {
+test('isHung needs a started run and a silence past 4 s', () => {
   assert.equal(isHung(0, 1000, true), false);
-  assert.equal(isHung(0, 2500, true), true);
-  assert.equal(isHung(0, 2500, false), false);
+  assert.equal(isHung(0, 4500, true), true);
+  assert.equal(isHung(0, 4500, false), false);
 });
