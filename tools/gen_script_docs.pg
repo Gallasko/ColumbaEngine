@@ -97,6 +97,7 @@ fun modulesReference(root)
     var modules = []
     var registrations = []
     var globals = []
+    var stray = []
     for (var path : sources)
     {
         var text = readFile(root + "/" + path)
@@ -115,6 +116,15 @@ fun modulesReference(root)
             }
         }
 
+        if (contains(text, "addNativeFunction"))
+        {
+            for (var problem : strayCalls(text, path))
+            {
+                warn(problem)
+                stray.push(problem)
+            }
+        }
+
         if (contains(text, "addNativeModule") or contains(text, "registerCustomVmModule"))
         {
             for (var registration : scanRegistrations(text, path))
@@ -130,14 +140,39 @@ fun modulesReference(root)
 
         if (contains(text, "registerNative") or contains(text, "defineNative"))
         {
-            for (var name : scanGlobals(text, path))
+            for (var global : scanGlobals(text, path))
             {
-                globals.push({name: name, path: path})
+                if (typeOf(CONTEXTS[path]) == "none")
+                {
+                    warn(path + ": defines the global " + global.name + ", but the context table does not know the file")
+                }
+
+                for (var problem : global.problems)
+                {
+                    warn(path + ": " + problem)
+                }
+
+                globals.push(global)
             }
         }
     }
 
-    return modulesPage(modules, registrations, globals)
+    // A registration of a class the scan did not find: the page lists it under Not read
+    var classes = {}
+    for (var module : modules)
+    {
+        classes[module.className] = true
+    }
+
+    for (var registration : registrations)
+    {
+        if (typeOf(classes[registration.className]) == "none")
+        {
+            warn(registration.path + ": registers " + registration.importName + " as " + registration.className + ", a class the scan did not find")
+        }
+    }
+
+    return modulesPage(modules, registrations, globals, stray)
 }
 
 fun main()

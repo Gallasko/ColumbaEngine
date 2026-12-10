@@ -17,20 +17,21 @@ Type notation
 * ``int|float``: either.
 * ``[T]``: a list of ``T``; ``{T}``: a table of ``T``.
 * ``T?``: a ``T`` or none.
+* ``T...``: any number of ``T``.
 * ``(A,B)->R``: a function taking ``A`` and ``B``.
 * ``<T>`` before a prototype: ``T`` is the type the call is given, the same in each place it is written.
 
 Globals
 -------
 
-Functions a script calls without an import. Signature not declared.
+Functions a script calls without an import; ``name(...)``: signature not declared.
 
 .. list-table::
    :header-rows: 1
 
    * - Function
      - Available in
-   * - ``print(...)``
+   * - ``print(any...) -> none``
      - every script an ECS runs
    * - ``debugTable(...)``
      - every script an ECS runs
@@ -339,7 +340,7 @@ os
 
 ``import "os"``
 
-Available in: command-line tools (PgCompilerBootstrap); Columba programs, desktop only; exported Columba programs.
+Available in: command-line tools (PgCompilerBootstrap); Columba programs, desktop only; exported Columba programs, desktop only.
 
 Defined by ``OsModule`` in ``src/Engine/Helpers/osmodule.h``.
 

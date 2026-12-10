@@ -30,7 +30,7 @@ class ComponentSchema
         this.doc = data["doc"]
 
         // Missing table keys index as boolean false, which would silently
-        // disable serialization for every spec without the key — default first.
+        // disable serialization for every spec without the key: default first.
         this.serialization = true
         if (contain(data, "serialization"))
         {

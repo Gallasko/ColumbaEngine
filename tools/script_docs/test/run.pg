@@ -208,22 +208,26 @@ fun testModules()
     var r2 = scanRegistrations("ecs->registerCustomVmModule(\"input\", InputModuleVM{input});", "x.cpp")
     checkEq("registration name", r2[0].importName, "input")
     checkEq("registration declaration skipped", len(scanRegistrations("void registerCustomVmModule(const std::string& name, ModuleType&& module);\n// ecs.registerCustomVmModule(\"particle\", ParticleModule{&ecs});", "x.h")), 0)
-    checkEq("globals", join(scanGlobals("vm.registerNative(\"print\", f);\nvm.defineNative(\"log\", g);", "x.cpp"), "|"), "print|log")
+    // A global's spec, in the parenthesised form entitysystem.cpp writes for print
+    var gs = scanGlobals("vm.registerNative(\"print\", [](VM*, int, Value*) -> Value {\n    return makeNoneValue();\n}, {NativeSpec(\"none\", {Param(\"any...\")}, Outside)});\nvm.defineNative(\"log\", g);", "x.cpp")
+    checkEq("globals", gs[0].name + "|" + gs[1].name, "print|log")
+    checkEq("global spec read", prototype("print", gs[0].specs[0]), "print(any...) -> none")
+    checkEq("global without spec", len(gs[1].specs), 0)
 
     var inputLike = scanModules(moduleText("InputLike", "    InputLike()\n    {\n        addNativeFunction(\"isKeyPressed\", f);\n        addNativeFunction(\"__hidden\", g);\n    }"), "i.h")
-    var page2 = modulesPage(inputLike, [registration("input", "InputLike", "src/Engine/ECS/entitysystem.cpp"), registration("input", "InputLike", "src/Engine/ECS/system.cpp")], [])
+    var page2 = modulesPage(inputLike, [registration("input", "InputLike", "src/Engine/ECS/entitysystem.cpp"), registration("input", "InputLike", "src/Engine/ECS/system.cpp")], [], [])
     check("twoRegistrations", contains(page2, "system scripts") and contains(page2, "every script an ECS runs"))
     checkEq("one section for two registrations", len(split(page2, "import \"input\"")), 2)
     check("no spec listed undeclared", contains(page2, "isKeyPressed(...)") and contains(page2, "Signature not declared"))
     check("internal names hidden", not contains(page2, "__hidden"))
 
-    var page3 = modulesPage(inputLike, [registration("input", "InputLike", "src/Other/place.cpp")], [])
+    var page3 = modulesPage(inputLike, [registration("input", "InputLike", "src/Other/place.cpp")], [], [])
     check("unknownContextFile", contains(page3, "src/Other/place.cpp"))
 
-    var page4 = modulesPage(inputLike, [], [])
+    var page4 = modulesPage(inputLike, [], [], [])
     check("unregistered module listed", contains(page4, "Not registered") and contains(page4, "InputLike"))
 
-    var pageAlgo = modulesPage(scanModules(algoText, algoPath), [registration("algorithm", "AlgorithmModule", "src/Engine/ECS/entitysystem.cpp")], [])
+    var pageAlgo = modulesPage(scanModules(algoText, algoPath), [registration("algorithm", "AlgorithmModule", "src/Engine/ECS/entitysystem.cpp")], [], [])
     check("overload skipped", not contains(pageAlgo, "sort([int|float])"))
     check("general sort listed", contains(pageAlgo, "<T> sort([T]"))
 
@@ -240,19 +244,40 @@ fun testModules()
 
     var withKeys = moduleText("K", "    K()\n    {\n        addNativeVariable(\"KEY_A\", static_cast<int>(SDL_SCANCODE_A));\n        addNativeVariable(\"PI\", 3.14);\n    }")
     var ks = scanModules(withKeys, "k.h")
-    var keyPage = modulesPage(ks, [registration("keys", "K", "src/Engine/ECS/entitysystem.cpp")], [])
+    var keyPage = modulesPage(ks, [registration("keys", "K", "src/Engine/ECS/entitysystem.cpp")], [], [])
     check("variable literal value shown", contains(keyPage, "``PI = 3.14``"))
     check("variable non-literal by name", contains(keyPage, "``KEY_A``") and not contains(keyPage, "static_cast"))
 
     var randomLike = scanModules(moduleText("RandomLike", "    RandomLike()\n    {\n        addNativeFunction(\"random\", f);\n    }"), "r.h")
     var both = [inputLike[0], randomLike[0]]
-    var condPage = modulesPage(both, [registration("input", "InputLike", "src/Engine/ECS/entitysystem_full.cpp"), registration("random", "RandomLike", "src/Engine/ECS/entitysystem_full.cpp")], [])
+    var condPage = modulesPage(both, [registration("input", "InputLike", "src/Engine/ECS/entitysystem_full.cpp"), registration("random", "RandomLike", "src/Engine/ECS/entitysystem_full.cpp")], [], [])
     var randomPart = substring(condPage, indexOf(condPage, "import \"random\""))
     check("condition on its module", contains(condPage, "when the app has an input handler"))
     check("condition not on another module", not contains(randomPart, "input handler"))
 
-    var pageGlobals =modulesPage([], [], [{name: "print", path: "src/Engine/ECS/entitysystem.cpp"}, {name: "log", path: "src/Engine/Helpers/scripthost.cpp"}])
-    check("globals listed", contains(pageGlobals, "print(...)") and contains(pageGlobals, "command-line tools"))
+    var printSpec = {result: "none", params: ["any..."]}
+    var pageGlobals = modulesPage([], [], [{name: "print", path: "src/Engine/ECS/entitysystem.cpp", specs: [printSpec]}, {name: "log", path: "src/Engine/Helpers/scripthost.cpp", specs: []}], [])
+    check("globals listed", contains(pageGlobals, "print(any...) -> none") and contains(pageGlobals, "log(...)") and contains(pageGlobals, "command-line tools"))
+    check("variadic notation", contains(pageGlobals, "``T...``"))
+
+    // os is registered in exported programs on desktop only (programexport.cpp: if (allowsOs))
+    var osLike = scanModules(moduleText("OsLike", "    OsLike()\n    {\n        addNativeFunction(\"call\", f);\n    }"), "o.h")
+    var osPage = modulesPage(osLike, [registration("os", "OsLike", "examples/Columba/programexport.cpp")], [], [])
+    check("os export desktop only", contains(osPage, "exported Columba programs, desktop only"))
+
+    // What the scan cannot read is on the page, never dropped
+    var ghostPage = modulesPage([], [registration("ghost", "GhostModule", "src/Engine/x.cpp")], [], [])
+    check("unread registration listed", contains(ghostPage, "ghost") and contains(ghostPage, "GhostModule"))
+
+    var outOfLine = moduleText("S", "    S();") + "S::S()\n{\n    addNativeFunction(\"f\", f);\n}\n"
+    checkEq("stray call after a module", len(strayCalls(outOfLine, "s.cpp")), 1)
+    checkEq("stray call without a module", len(strayCalls("Foo::Foo()\n{\n    addNativeFunction(\"g\", g);\n}\n", "f.cpp")), 1)
+    checkEq("no stray call inside a module", len(strayCalls(moduleText("T", "    T()\n    {\n        addNativeFunction(\"h\", h);\n    }"), "t.h")), 0)
+    var strayPage = modulesPage([], [], [], ["s.cpp line 4: g"])
+    check("stray calls on the page", contains(strayPage, "s.cpp line 4: g"))
+
+    var unbraced = scanModules(moduleText("U", "    U()\n    {\n        addNativeFunction(\"f\", f, specList);\n    }"), "u.h")
+    checkEq("unbraced spec list is a problem", len(unbraced[0].problems), 1)
 }
 
 if (wants("components"))
