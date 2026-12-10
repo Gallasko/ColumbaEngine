@@ -15,6 +15,7 @@ import "../../yaml_parser"
 import "../../component_lib"
 import "../rst"
 import "../components_page"
+import "../cpp_scan"
 
 var passed = 0
 var failed = 0
@@ -94,9 +95,47 @@ fun testComponents()
     check("page sorted", indexOf(page, "Apple") < indexOf(page, "Banana"))
 }
 
+// ---- scan
+
+// A lambda registration as in ecsnativemodule.h, with a brace and a comma in a comment, a string and a char
+var LAMBDA = "addNativeFunction(\"removeEntity\", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {\n    // a } and a , in a comment\n    if (argCount != 1) throw std::runtime_error(\"removeEntity expects one } argument\");\n    char c = '{';\n    return makeNoneValue();\n});"
+
+fun testScan()
+{
+    var src = "int a; // one } here\n/* and { there,\n */ int b = \"// not a comment\";\n"
+    checkEq("strip keeps length", strlen(stripComments(src)), strlen(src))
+    check("strip line comment", not contains(stripComments("a // b\nc"), "b"))
+    check("strip block comment", not contains(stripComments("a /* b */ c"), "b"))
+    check("strip keeps newlines", contains(stripComments("a /* b\n */ c"), "\n"))
+    check("strip keeps string", contains(stripComments("x(\"//not\")"), "//not"))
+
+    var lam = stripComments(LAMBDA)
+    checkEq("matching lambda", matching(lam, indexOf(lam, "(")), strlen(lam) - 2)
+    checkEq("matching brace", matching("{a{b}c}", 0), 6)
+    checkEq("matching unbalanced", matching("(a(b)", 0), -1)
+
+    checkEq("split top level", join(splitTopLevel("\"a\", f(x, y), {p, q}"), "|"), "\"a\"|f(x, y)|{p, q}")
+    checkEq("split string comma", len(splitTopLevel("\"a,b\", c")), 2)
+    checkEq("split lambda args", len(splitTopLevel(substring(lam, indexOf(lam, "(") + 1, strlen(lam) - 2))), 2)
+
+    checkEq("first string", firstString("Param(\"int|float\", Reads)"), "int|float")
+    checkEq("first string escaped", firstString("x(\"a\\\"b\")"), "a\"b")
+    checkEq("first string none", typeOf(firstString("Param(T)")), "none")
+
+    var cls = "    /**\n     * Random Number Generation Module\n     * Provides random number generation functions for scripts\n     */\n    class RandomModule : public NativeModule\n"
+    checkEq("doc comment", docCommentBefore(cls, indexOf(cls, "class")), "Random Number Generation Module\nProvides random number generation functions for scripts")
+    checkEq("no doc comment", docCommentBefore("int a;\nclass X", 7), "")
+    checkEq("line of", lineOf("a\nb\nc", 4), 3)
+}
+
 if (wants("components"))
 {
     testComponents()
+}
+
+if (wants("scan"))
+{
+    testScan()
 }
 
 print("passed " + toString(passed) + " failed " + toString(failed))

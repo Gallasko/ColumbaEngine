@@ -1,0 +1,319 @@
+// cpp_scan.pg - a text scan of C++ sources, enough to read how natives are registered: comments,
+// brackets that match, arguments split at their commas, string literals.
+//
+// Imports only natives (an import is found from the folder of the script run).
+
+import "string"
+import "algorithm"
+
+// Where the string or char literal starting at i (on its quote) ends: the index past its closing quote
+fun literalEnd(text, i)
+{
+    var quote = text[i]
+    var n = strlen(text)
+    var j = i + 1
+    while (j < n)
+    {
+        var c = text[j]
+        if (c == "\\")
+        {
+            j += 2
+            continue
+        }
+
+        if (c == quote)
+        {
+            return j + 1
+        }
+
+        // An unterminated literal ends at its line
+        if (c == "\n")
+        {
+            return j
+        }
+
+        j++
+    }
+
+    return n
+}
+
+// The segment with every character but a newline made a space
+fun blanked(segment)
+{
+    var out = []
+    for (var i = 0; i < strlen(segment); i++)
+    {
+        if (segment[i] == "\n")
+        {
+            out.push("\n")
+        }
+        else
+        {
+            out.push(" ")
+        }
+    }
+
+    return join(out, "")
+}
+
+// The text with its comments made spaces: offsets and line numbers hold, literals stay as they are
+fun stripComments(text)
+{
+    var out = []
+    var n = strlen(text)
+    var kept = 0
+    var i = 0
+    while (i < n)
+    {
+        var c = text[i]
+        if (c == "\"" or c == "'")
+        {
+            i = literalEnd(text, i)
+            continue
+        }
+
+        if (c == "/" and i + 1 < n and (text[i + 1] == "/" or text[i + 1] == "*"))
+        {
+            var end = n
+            if (text[i + 1] == "/")
+            {
+                var j = i + 2
+                while (j < n and text[j] != "\n")
+                {
+                    j++
+                }
+
+                end = j
+            }
+            else
+            {
+                var j = i + 2
+                while (j + 1 < n and not (text[j] == "*" and text[j + 1] == "/"))
+                {
+                    j++
+                }
+
+                end = j + 2
+                if (end > n)
+                {
+                    end = n
+                }
+            }
+
+            out.push(substring(text, kept, i))
+            out.push(blanked(substring(text, i, end)))
+            kept = end
+            i = end
+            continue
+        }
+
+        i++
+    }
+
+    out.push(substring(text, kept, n))
+    return join(out, "")
+}
+
+fun isOpening(c)
+{
+    return c == "(" or c == "{" or c == "["
+}
+
+fun isClosing(c)
+{
+    return c == ")" or c == "}" or c == "]"
+}
+
+// The index of the bracket closing the one at openIndex, -1 when it is not closed. Literals are skipped;
+// comments are not, so the text is stripped first
+fun matching(text, openIndex)
+{
+    var n = strlen(text)
+    var depth = 0
+    var i = openIndex
+    while (i < n)
+    {
+        var c = text[i]
+        if (c == "\"" or c == "'")
+        {
+            i = literalEnd(text, i)
+            continue
+        }
+
+        if (isOpening(c))
+        {
+            depth++
+        }
+        else if (isClosing(c))
+        {
+            depth--
+            if (depth == 0)
+            {
+                return i
+            }
+        }
+
+        i++
+    }
+
+    return -1
+}
+
+// The text split at its commas outside brackets and literals, each piece trimmed; [] for a blank text
+fun splitTopLevel(text)
+{
+    var pieces = []
+    if (trim(text) == "")
+    {
+        return pieces
+    }
+
+    var n = strlen(text)
+    var depth = 0
+    var start = 0
+    var i = 0
+    while (i < n)
+    {
+        var c = text[i]
+        if (c == "\"" or c == "'")
+        {
+            i = literalEnd(text, i)
+            continue
+        }
+
+        if (isOpening(c))
+        {
+            depth++
+        }
+        else if (isClosing(c))
+        {
+            depth--
+        }
+        else if (c == "," and depth == 0)
+        {
+            pieces.push(trim(substring(text, start, i)))
+            start = i + 1
+        }
+
+        i++
+    }
+
+    pieces.push(trim(substring(text, start, n)))
+    return pieces
+}
+
+// The content of the first string literal of the text, unescaped; none when it has none
+fun firstString(text)
+{
+    var n = strlen(text)
+    var i = 0
+    while (i < n and text[i] != "\"")
+    {
+        i++
+    }
+
+    if (i >= n)
+    {
+        return none
+    }
+
+    var out = []
+    var j = i + 1
+    while (j < n and text[j] != "\"")
+    {
+        if (text[j] == "\\" and j + 1 < n)
+        {
+            var e = text[j + 1]
+            if (e == "n")
+            {
+                out.push("\n")
+            }
+            else
+            {
+                out.push(e)
+            }
+
+            j += 2
+            continue
+        }
+
+        out.push(text[j])
+        j++
+    }
+
+    return join(out, "")
+}
+
+fun isBlank(c)
+{
+    return c == " " or c == "\t" or c == "\n" or c == "\r"
+}
+
+// The /** ... */ comment ending right before index (only blanks between), without its * margins; "" when
+// there is none. Reads the text as written, comments kept
+fun docCommentBefore(text, index)
+{
+    var j = index - 1
+    while (j >= 0 and isBlank(text[j]))
+    {
+        j--
+    }
+
+    if (j < 1 or text[j] != "/" or text[j - 1] != "*")
+    {
+        return ""
+    }
+
+    var end = j - 1
+    var k = end - 1
+    while (k >= 2 and not (text[k - 2] == "/" and text[k - 1] == "*" and text[k] == "*"))
+    {
+        k--
+    }
+
+    if (k < 2)
+    {
+        return ""
+    }
+
+    var lines = []
+    for (var line : splitLines(substring(text, k + 1, end)))
+    {
+        var t = trim(line)
+        if (startsWith(t, "*"))
+        {
+            t = trim(substring(t, 1))
+        }
+
+        lines.push(t)
+    }
+
+    // Blank lines at either end go
+    while (len(lines) > 0 and lines[0] == "")
+    {
+        lines.removeAt(0)
+    }
+
+    while (len(lines) > 0 and lines[len(lines) - 1] == "")
+    {
+        lines.pop()
+    }
+
+    return join(lines, "\n")
+}
+
+// The line, from 1, of the character at index
+fun lineOf(text, index)
+{
+    var line = 1
+    for (var i = 0; i < index and i < strlen(text); i++)
+    {
+        if (text[i] == "\n")
+        {
+            line++
+        }
+    }
+
+    return line
+}
