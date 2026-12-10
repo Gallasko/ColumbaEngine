@@ -1,0 +1,54 @@
+// A square that stays in the middle of the canvas, whatever
+// size the canvas is. Hold the left mouse button to drag it.
+import "ecs"
+import "window"
+import "input"
+import "math"
+
+// A system is code that runs on its own, again and again.
+var keeper = createSystem("Keeper")
+keeper.ownComponent("Keeper")
+
+keeper.onInit(fun()
+{
+    var square = createEntity()
+
+    // The square is 80 pixels wide, its place is set each frame.
+    square.attachComp("Position", "x", 0, "y", 0, "width", 80, "height", 80)
+    square.attachComp("Viewport")
+    square.attachComp("Simple2DObject", "shape", "Square", "colors", [230, 120, 60])
+    square.attachComp("Keeper")
+
+    print("the square follows the size of the canvas")
+})
+
+keeper.onDelta(fun()
+{
+    // size() is the canvas size now: the panel can change it
+    // at any time, so read it every frame.
+    var s = size()
+
+    // clockMs() is a clock in milliseconds: sin of it makes a
+    // slow sway, 30 pixels to each side.
+    var sway = 30 * sin(clockMs() / 500.0)
+
+    var x = s.width / 2 - 40 + sway
+    var y = s.height / 2 - 40
+
+    // While the left button is down, the square goes to the mouse.
+    if (isMouseDown(MOUSE_LEFT))
+    {
+        var mouse = mousePosition()
+        x = mouse.x - 40
+        y = mouse.y - 40
+    }
+
+    for (var thing : getEntities("Keeper"))
+    {
+        var pos = thing["PositionComponent"]
+        pos.x = x
+        pos.y = y
+    }
+})
+
+keeper.build()

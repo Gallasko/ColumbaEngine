@@ -1,5 +1,6 @@
 #include "stdafx.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -18,7 +19,11 @@
 #include "Renderer/renderer.h"
 #include "2D/position.h"
 #include "2D/simple2dobject.h"
+#include "Helpers/inputmodule_vm.h"
+#include "Input/input.h"
 #include "Systems/coresystems.h"
+#include "Systems/windowmodule.h"
+#include "Systems/windowrequests.h"
 
 #include "mocklogger.h"
 
@@ -118,15 +123,21 @@ namespace pg
 
         TEST(playground_test, each_sample_compiles_and_runs)
         {
-            for (const std::string name : {"square.pg", "calculation.pg"})
+            for (const std::string name : {"square.pg", "calculation.pg", "fits.pg"})
             {
                 MockLogger logger;
                 ErrorCatcher errors;
 
                 const auto script = sampleFolder() + name;
 
+                Input input;
+                WindowRequests requests;
+                requests.setCurrentSize(960, 540);
+
                 {
                     EntitySystem ecs;
+                    ecs.addCustomVmModuleRegistrar([&input](VM& vm) { vm.addNativeModule("input", InputModuleVM{&input}); });
+                    ecs.addCustomVmModuleRegistrar([&requests](VM& vm) { vm.addNativeModule("window", WindowModule{&requests}); });
                     bool compiled = false;
                     const auto listing = bytecodeListing(ecs, script, compiled);
 
@@ -141,6 +152,8 @@ namespace pg
                 const auto main = writeMain(std::string("sample_") + name, text.str());
 
                 EntitySystem ecs;
+                ecs.addCustomVmModuleRegistrar([&input](VM& vm) { vm.addNativeModule("input", InputModuleVM{&input}); });
+                ecs.addCustomVmModuleRegistrar([&requests](VM& vm) { vm.addNativeModule("window", WindowModule{&requests}); });
                 MasterRenderer renderer;
                 ecs.getComponentRegistry()->setSystemSaveFile((fs::path(main).parent_path() / "systems.sz").string());
                 ecs.createSystem<PositionComponentSystem>();
@@ -160,6 +173,140 @@ namespace pg
 
                 EXPECT_TRUE(errors.lines.empty()) << name << ": " << (errors.lines.empty() ? "" : errors.lines[0]);
             }
+        }
+
+        namespace
+        {
+            struct CheatEntry
+            {
+                std::string group;
+                std::string title;
+                std::string description;
+                std::string example;
+            };
+
+            // The entries of cheatsheet.pg: a "//// Group | Title" line opens one, its "// " lines are the
+            // description, the rest up to the next marker is the example
+            std::vector<CheatEntry> readCheatSheet()
+            {
+                std::ifstream in(std::string(PG_SOURCE_DIR) + "/examples/Columba/playground/cheatsheet.pg");
+                std::vector<CheatEntry> entries;
+                std::string line;
+                bool inDescription = false;
+
+                while (std::getline(in, line))
+                {
+                    if (line.rfind("//// ", 0) == 0)
+                    {
+                        const auto bar = line.find('|');
+                        CheatEntry entry;
+
+                        if (bar != std::string::npos)
+                        {
+                            auto trim = [](std::string text) {
+                                const auto first = text.find_first_not_of(' ');
+                                const auto last = text.find_last_not_of(' ');
+                                return first == std::string::npos ? std::string() : text.substr(first, last - first + 1);
+                            };
+
+                            entry.group = trim(line.substr(5, bar - 5));
+                            entry.title = trim(line.substr(bar + 1));
+                        }
+
+                        entries.push_back(entry);
+                        inDescription = true;
+                    }
+                    else if (not entries.empty())
+                    {
+                        auto& entry = entries.back();
+
+                        if (inDescription and line.rfind("// ", 0) == 0)
+                        {
+                            entry.description += line.substr(3) + "\n";
+                        }
+                        else
+                        {
+                            inDescription = false;
+                            entry.example += line + "\n";
+                        }
+                    }
+                }
+
+                for (auto& entry : entries)
+                {
+                    while (not entry.example.empty() and (entry.example.back() == '\n' or entry.example.back() == ' '))
+                        entry.example.pop_back();
+
+                    entry.example += "\n";
+                }
+
+                return entries;
+            }
+        }
+
+        TEST(playground_test, each_cheat_sheet_entry_runs)
+        {
+            const auto entries = readCheatSheet();
+
+            ASSERT_GE(entries.size(), 9u);
+
+            int index = 0;
+
+            for (const auto& entry : entries)
+            {
+                const auto label = entry.group + " | " + entry.title;
+
+                EXPECT_FALSE(entry.group.empty()) << label;
+                EXPECT_FALSE(entry.title.empty()) << label;
+                EXPECT_FALSE(entry.description.empty()) << label;
+                EXPECT_NE(entry.example.size(), 1u) << label;
+
+                MockLogger logger;
+                ErrorCatcher errors;
+
+                const auto main = writeMain("cheat_" + std::to_string(index++), entry.example);
+
+                Input input;
+                WindowRequests requests;
+                requests.setCurrentSize(960, 540);
+
+                EntitySystem ecs;
+                ecs.addCustomVmModuleRegistrar([&input](VM& vm) { vm.addNativeModule("input", InputModuleVM{&input}); });
+                ecs.addCustomVmModuleRegistrar([&requests](VM& vm) { vm.addNativeModule("window", WindowModule{&requests}); });
+                MasterRenderer renderer;
+                ecs.getComponentRegistry()->setSystemSaveFile((fs::path(main).parent_path() / "systems.sz").string());
+                ecs.createSystem<PositionComponentSystem>();
+                ecs.createSystem<Simple2DObjectSystem>(&renderer);
+
+                VM vm;
+                ecs.setupVm(vm);
+
+                EXPECT_EQ(vm.interpretFromFile(main), InterpretResult::OK) << label;
+
+                for (int i = 0; i < 4; ++i)
+                {
+                    ecs.sendEvent(TickEvent{16.0f});
+                    ecs.executeOnce();
+                    ecs.executeOnce();
+                }
+
+                EXPECT_TRUE(errors.lines.empty()) << label << ": " << (errors.lines.empty() ? "" : errors.lines[0]);
+            }
+        }
+
+        TEST(playground_test, the_cheat_sheet_has_the_six_groups_in_order)
+        {
+            std::vector<std::string> groups;
+
+            for (const auto& entry : readCheatSheet())
+            {
+                if (std::find(groups.begin(), groups.end(), entry.group) == groups.end())
+                    groups.push_back(entry.group);
+            }
+
+            const std::vector<std::string> expected = {"Screen", "Time", "Mouse and keys", "Drawing", "Systems", "Output"};
+
+            EXPECT_EQ(groups, expected);
         }
     }
 }

@@ -1,0 +1,182 @@
+// The real engine calls you need most, one small program each.
+// They run here and in the desktop columba runner, unchanged.
+// Format: a line "//// Group | Title" opens an entry, the "// "
+// lines after it describe it, the rest is the example.
+
+//// Screen | Canvas size
+// size() gives the canvas size in pixels, as a table with width
+// and height. Read it every frame: the canvas follows the window.
+import "ecs"
+import "window"
+import "string"
+
+var screen = createSystem("Screen")
+screen.onDelta(fun()
+{
+    var s = size()
+    print("canvas: " + toString(s.width) + " x " + toString(s.height))
+})
+screen.build()
+
+//// Time | Clock
+// clockMs() gives a clock in milliseconds. Only the difference
+// of two reads means something: that is how long it took.
+import "window"
+import "string"
+
+var start = clockMs()
+var total = 0
+for (var i = 0; i < 100000; i++)
+{
+    total = total + i
+}
+print("counting took " + toString(clockMs() - start) + " ms")
+
+//// Time | Frame time
+// In onDelta, deltaTime is the seconds since the last frame.
+// Add it up to count time, here the seconds since the start.
+import "ecs"
+import "string"
+
+var timer = createSystem("Timer")
+timer.onInit(fun()
+{
+    sysData.seconds = 0.0
+})
+timer.onDelta(fun()
+{
+    sysData.seconds = sysData.seconds + deltaTime
+})
+timer.onEvent("OnMouseClick", fun()
+{
+    print("seconds so far: " + toString(sysData.seconds))
+})
+timer.build()
+
+//// Mouse and keys | Mouse position
+// mousePosition() gives the mouse as a table with x and y, in
+// pixels from the top left of the canvas. Call it in onDelta.
+import "ecs"
+import "input"
+
+var follow = createSystem("Follow")
+follow.ownComponent("Follower")
+follow.onInit(fun()
+{
+    var square = createEntity()
+    square.attachComp("Position", "x", 0, "y", 0, "width", 40, "height", 40)
+    square.attachComp("Viewport")
+    square.attachComp("Simple2DObject", "shape", "Square", "colors", [70, 150, 230])
+    square.attachComp("Follower")
+})
+follow.onDelta(fun()
+{
+    var mouse = mousePosition()
+
+    for (var thing : getEntities("Follower"))
+    {
+        var pos = thing["PositionComponent"]
+        pos.x = mouse.x - 20
+        pos.y = mouse.y - 20
+    }
+})
+follow.build()
+
+//// Mouse and keys | Mouse button
+// isMouseDown(MOUSE_LEFT) is true while the left button is held.
+// Here a line is printed each time the button goes down or up.
+import "ecs"
+import "input"
+
+var button = createSystem("Button")
+button.onInit(fun()
+{
+    sysData.down = false
+})
+button.onDelta(fun()
+{
+    var down = isMouseDown(MOUSE_LEFT)
+
+    if (down != sysData.down)
+    {
+        if (down) { print("button down") } else { print("button up") }
+        sysData.down = down
+    }
+})
+button.build()
+
+//// Mouse and keys | Key held
+// isKeyPressed(KEY_SPACE) is true while the key is held. Hold
+// space and the square slides to the right.
+import "ecs"
+import "input"
+
+var runner = createSystem("Runner")
+runner.ownComponent("Runner")
+runner.onInit(fun()
+{
+    var square = createEntity()
+    square.attachComp("Position", "x", 0, "y", 100, "width", 40, "height", 40)
+    square.attachComp("Viewport")
+    square.attachComp("Simple2DObject", "shape", "Square", "colors", [230, 120, 60])
+    square.attachComp("Runner")
+})
+runner.onDelta(fun()
+{
+    if (isKeyPressed(KEY_SPACE))
+    {
+        for (var thing : getEntities("Runner"))
+        {
+            var pos = thing["PositionComponent"]
+            pos.x = pos.x + 200 * deltaTime
+        }
+    }
+})
+runner.build()
+
+//// Drawing | A square
+// An entity is a thing in your program, made of components.
+// Position says where and how big, Viewport says which view draws
+// it, Simple2DObject says what it looks like (colors is red,
+// green, blue).
+import "ecs"
+
+var maker = createSystem("Maker")
+maker.onInit(fun()
+{
+    var square = createEntity()
+    square.attachComp("Position", "x", 100, "y", 100, "width", 80, "height", 80)
+    square.attachComp("Viewport")
+    square.attachComp("Simple2DObject", "shape", "Square", "colors", [70, 150, 230])
+})
+maker.build()
+
+//// Systems | A system
+// A system is code the engine runs for you. onInit runs once at
+// the start, onDelta runs every frame. build() starts it.
+import "ecs"
+
+var counter = createSystem("Counter")
+counter.onInit(fun()
+{
+    sysData.frames = 0
+    print("started")
+})
+counter.onDelta(fun()
+{
+    sysData.frames = sysData.frames + 1
+
+    if (sysData.frames == 60)
+    {
+        print("60 frames ran")
+    }
+})
+counter.build()
+
+//// Output | Print
+// print(text) writes a line to the log. Join text and numbers
+// with +, after toString for a number.
+import "string"
+
+var apples = 3
+print("I have " + toString(apples) + " apples")
