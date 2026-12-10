@@ -216,6 +216,7 @@ namespace pg
                 if (result != InterpretResult::OK)
                 {
                     LOG_ERROR("StandardSystemImpl", "Event script handler error for: " << capturedScriptName);
+                    ecsRef->notifyHookError(capturedScriptName);
                     LOG_ERROR("StandardSystemImpl", "Interpret result: " << (result == InterpretResult::COMPILE_ERROR ? "COMPILE_ERROR" : "RUNTIME_ERROR"));
                     LOG_ERROR("StandardSystemImpl", "Check VM error messages above for details");
                 }
@@ -250,6 +251,7 @@ namespace pg
                     if (result != InterpretResult::OK)
                     {
                         LOG_ERROR("StandardSystemImpl", "Init script handler error for: " << scriptName);
+                        sys->getWorld()->notifyHookError(scriptName);
                         LOG_ERROR("StandardSystemImpl", "Interpret result: " << (result == InterpretResult::COMPILE_ERROR ? "COMPILE_ERROR" : "RUNTIME_ERROR"));
                         LOG_ERROR("StandardSystemImpl", "Check VM error messages above for details");
                     }
@@ -283,6 +285,7 @@ namespace pg
                     if (result != InterpretResult::OK)
                     {
                         LOG_ERROR("StandardSystemImpl", "Load script handler error for: " << scriptName);
+                        ecsRef->notifyHookError(scriptName);
                     }
                 };
             }
@@ -315,6 +318,7 @@ namespace pg
                     if (result != InterpretResult::OK)
                     {
                         LOG_ERROR("StandardSystemImpl", "Execute script handler error for: " << scriptName);
+                        ecsRef->notifyHookError(scriptName);
                         LOG_ERROR("StandardSystemImpl", "Interpret result: " << (result == InterpretResult::COMPILE_ERROR ? "COMPILE_ERROR" : "RUNTIME_ERROR"));
                         LOG_ERROR("StandardSystemImpl", "Check VM error messages above for details");
                     }
@@ -351,6 +355,7 @@ namespace pg
                     if (result != InterpretResult::OK)
                     {
                         LOG_ERROR("StandardSystemImpl", "Delta script handler error for: " << scriptName);
+                        ecsRef->notifyHookError(scriptName);
                         LOG_ERROR("StandardSystemImpl", "Interpret result: " << (result == InterpretResult::COMPILE_ERROR ? "COMPILE_ERROR" : "RUNTIME_ERROR"));
                         LOG_ERROR("StandardSystemImpl", "Check VM error messages above for details");
                     }
@@ -390,6 +395,7 @@ namespace pg
                 if (result != InterpretResult::OK)
                 {
                     LOG_ERROR("StandardSystemImpl", "Deferred event script handler error for: " << capturedScriptName);
+                    ecsRef->notifyHookError(capturedScriptName);
                     LOG_ERROR("StandardSystemImpl", "Interpret result: " << (result == InterpretResult::COMPILE_ERROR ? "COMPILE_ERROR" : "RUNTIME_ERROR"));
                     LOG_ERROR("StandardSystemImpl", "Check VM error messages above for details");
                 }

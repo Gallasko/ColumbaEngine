@@ -13,6 +13,8 @@
 #include "gtest/gtest.h"
 
 #include "Compiler/vm.h"
+#include "Compiler/script_errors.h"
+#include "Systems/coresystems.h"
 #include "ECS/entitysystem.h"
 #include "ECS/functionhook.h"
 #include "ECS/scriptregistry.h"
@@ -686,6 +688,108 @@ namespace pg
             EXPECT_EQ(ecs.scripts().loadFunction(ref, nullptr, error), nullptr);
             EXPECT_EQ(error, "the handler function at " + functionHookKey(ref) + " has no hook program: the export did not compile it, and "
                              + ref.file + " is not here to compile it from");
+        }
+
+        namespace
+        {
+            // Runs a main.pg of one system and steps the ECS `frames` frames, collecting the names the hook error handler is told
+            struct PlaygroundRun
+            {
+                std::vector<std::string> names;
+                std::vector<std::string> reported;
+
+                PlaygroundRun(const std::string& name, const std::string& text, int frames)
+                {
+                    namespace fs = std::filesystem;
+
+                    auto folder = fs::temp_directory_path() / ("pg_playground_hook_" + name);
+                    fs::remove_all(folder);
+                    fs::create_directories(folder);
+
+                    auto main = folder / "main.pg";
+                    std::ofstream(main) << text;
+
+                    setScriptErrorSink([this](const std::string& line) { reported.push_back(line); });
+
+                    EntitySystem ecs;
+                    ecs.getComponentRegistry()->setSystemSaveFile((folder / "systems.sz").string());
+                    ecs.setHookErrorHandler([this](const std::string& scriptName) { names.push_back(scriptName); });
+
+                    VM vm;
+                    ecs.setupVm(vm);
+
+                    EXPECT_EQ(vm.interpretFromFile(main.string()), InterpretResult::OK);
+
+                    for (int i = 0; i < frames; ++i)
+                    {
+                        ecs.sendEvent(TickEvent{16.0f});
+                        ecs.executeOnce();
+                        ecs.executeOnce();
+                    }
+
+                    setScriptErrorSink({});
+                }
+
+                ~PlaygroundRun() { setScriptErrorSink({}); }
+
+                bool reportedPart(const std::string& part) const
+                {
+                    for (const auto& line : reported)
+                        if (line.find(part) != std::string::npos)
+                            return true;
+
+                    return false;
+                }
+            };
+        }
+
+        TEST(playground_hook_test, a_failing_delta_handler_calls_the_handler)
+        {
+            MockLogger logger;
+
+            PlaygroundRun run("failing",
+                "import \"ecs\"\n"
+                "var s = createSystem(\"S\")\n"
+                "s.onDelta(fun() { var x = 1 + none })\n"
+                "s.build()\n", 1);
+
+            EXPECT_EQ(run.names.size(), 1u);
+        }
+
+        TEST(playground_hook_test, a_good_handler_never_calls_it)
+        {
+            MockLogger logger;
+
+            PlaygroundRun run("good",
+                "import \"ecs\"\n"
+                "var s = createSystem(\"S\")\n"
+                "s.onDelta(fun() { sysData.n = 1 })\n"
+                "s.build()\n", 2);
+
+            EXPECT_TRUE(run.names.empty());
+        }
+
+        TEST(playground_hook_test, handler_error_names_main_pg_line)
+        {
+            MockLogger logger;
+
+            PlaygroundRun run("line",
+                "import \"ecs\"\n"
+                "var s = createSystem(\"S\")\n"
+                "s.onDelta(fun() {\n"
+                "    var a = 1\n"
+                "    var b = 2\n"
+                "    var x = a + none\n"
+                "})\n"
+                "s.build()\n", 1);
+
+            ASSERT_EQ(run.names.size(), 1u);
+
+            std::string all;
+            for (const auto& line : run.reported)
+                all += line + "\n";
+
+            EXPECT_TRUE(run.reportedPart("[line 6]")) << all;
         }
     }
 }

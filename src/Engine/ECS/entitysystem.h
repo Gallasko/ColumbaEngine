@@ -943,6 +943,16 @@ namespace pg
         ScriptRegistry& scripts();
 
         /**
+         * @brief Set a handler told, once per failed hook run, the script name of the hook
+         *
+         * Called after the hook's errors were logged. Unset (the default): a failed hook is only logged.
+         */
+        void setHookErrorHandler(std::function<void(const std::string& scriptName)> handler) { hookErrorHandler = std::move(handler); }
+
+        /** @brief Tell the hook error handler (if any) that the hook `scriptName` failed */
+        void notifyHookError(const std::string& scriptName) const { if (hookErrorHandler) hookErrorHandler(scriptName); }
+
+        /**
          * @brief Register a custom VM module that will be added to all VMs created by this ECS
          *
          * This allows game-specific native modules to be available in all scripts (systems, events, etc.)
@@ -1117,6 +1127,7 @@ namespace pg
 
         /** Compiled script cache + hot reload (pointer to keep the header light) */
         std::unique_ptr<ScriptRegistry> scriptRegistry;
+        std::function<void(const std::string& scriptName)> hookErrorHandler;
 
         EventDispatcher eventDispatcher;
 
