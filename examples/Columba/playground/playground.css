@@ -122,15 +122,38 @@
 }
 .pgp-stage-note[hidden], .pgp-warn[hidden] { display: none; }
 
-.pgp-title { margin: 6px 0 0; font-size: 0.95rem; color: var(--text-secondary, #6c757d); }
+/* The panel under the canvas: a tab list, and one panel shown at a time, each with its own scroll */
+.pgp-tabs { display: flex; gap: 4px; margin-top: 6px; border-bottom: 1px solid var(--border, #e9ecef); }
+.pgp-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  font: inherit;
+  font-size: 0.95rem;
+  color: var(--text-secondary, #6c757d);
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  cursor: pointer;
+}
+.pgp-tab:hover { color: var(--text-primary, #1a1a1a); }
+.pgp-tab[aria-selected="true"] { color: var(--text-primary, #1a1a1a); font-weight: 600; border-bottom-color: var(--accent, #6366f1); }
+.pgp-tab:focus-visible { outline: 2px solid var(--accent, #6366f1); outline-offset: -2px; }
+.pgp-tab-mark { width: 8px; height: 8px; border-radius: 50%; background: #d6336c; }
+.pgp-tab-mark[hidden], .pgp-panel[hidden] { display: none; }
 
-.pgp-log {
-  height: 190px;
+.pgp-panel {
+  height: 260px;
   overflow: auto;
-  padding: 8px 12px;
   background: var(--bg-card, #ffffff);
   border: 1px solid var(--border, #e9ecef);
   border-radius: var(--radius, 12px);
+}
+
+.pgp-log {
+  padding: 8px 12px;
   font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 .pgp-line { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -150,21 +173,42 @@
   .pgp-page:not([data-theme="light"]) .pgp-stopped { color: #ff6b8b; }
 }
 
-.pgp-bc {
-  background: var(--bg-secondary, #f8f9fa);
-  border: 1px solid var(--border, #e9ecef);
-  border-radius: var(--radius, 12px);
-  color: var(--text-secondary, #6c757d);
-  font-size: 0.9rem;
-}
-.pgp-bc summary { padding: 8px 12px; cursor: pointer; }
 .pgp-bc-text {
   margin: 0;
-  padding: 0 12px 12px;
-  max-height: 240px;
-  overflow: auto;
+  padding: 8px 12px;
+  color: var(--text-secondary, #6c757d);
   font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
+
+.pgp-sheet { padding: 4px 12px 12px; }
+.pgp-sheet-note { color: var(--text-muted, #adb5bd); font-style: italic; margin: 8px 0; }
+.pgp-sheet-group { margin: 14px 0 4px; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary, #6c757d); }
+.pgp-entry { padding: 8px 0 12px; border-top: 1px solid var(--border, #e9ecef); }
+.pgp-entry-title { margin: 0 0 4px; font-size: 1rem; }
+.pgp-entry-text { margin: 0 0 8px; white-space: pre-line; font-size: 0.9rem; color: var(--text-secondary, #6c757d); }
+.pgp-entry-code {
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  max-height: 220px;
+  background: var(--bg-secondary, #f8f9fa);
+  border: 1px solid var(--border, #e9ecef);
+  border-radius: 8px;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.pgp-entry-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.pgp-copy {
+  padding: 4px 14px;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--text-primary, #1a1a1a);
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border, #e9ecef);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.pgp-copy:hover { border-color: var(--accent, #6366f1); }
+.pgp-copy-status { font-size: 0.85rem; color: var(--text-secondary, #6c757d); }
 
 @media (max-width: 800px) {
   .pgp { grid-template-columns: minmax(0, 1fr); }

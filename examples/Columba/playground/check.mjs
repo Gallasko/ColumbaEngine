@@ -25,9 +25,19 @@ if (!folder) {
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.pg': 'text/plain' };
 const START_LIMIT_MS = 3000;
 
+// Set to true to answer 404 for the cheat sheet
+let hideSheet = false;
+
 function serve() {
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
+
+    if (hideSheet && url.pathname === '/cheatsheet.pg') {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
+
     const file = path.join(folder, url.pathname === '/' ? 'local.html' : decodeURIComponent(url.pathname));
 
     if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -113,6 +123,28 @@ async function pixelsNear(context, page, rgb) {
   return count;
 }
 
+// The colour of the frame's middle pixel, read from a screenshot of the frame
+async function centrePixel(context, page) {
+  const png = (await page.locator('.pgp-frame').screenshot()).toString('base64');
+  const reader = await context.newPage();
+
+  const rgb = await reader.evaluate(async (data) => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + data;
+    await image.decode();
+
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const g = canvas.getContext('2d');
+    g.drawImage(image, 0, 0);
+    return Array.from(g.getImageData(Math.floor(image.width / 2), Math.floor(image.height / 2), 1, 1).data);
+  }, png);
+
+  await reader.close();
+  return rgb;
+}
+
 const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 
 const browser = await chromium.launch({
@@ -186,9 +218,66 @@ try {
         log.filter((e) => e.kind === 'error').length === 1 && log.some((e) => e.kind === 'stopped' && e.text === 'The program stopped.'),
         JSON.stringify(log));
 
-  // The bytecode panel is closed, and filled with the program's bytecode
-  const bc = await page.$eval('.pgp-bc', (d) => ({ open: d.open, text: d.textContent }));
-  check('the bytecode panel is closed and filled', !bc.open && /<script/.test(bc.text), JSON.stringify(bc).slice(0, 200));
+  const markShown = () => page.$eval('.pgp-tab-mark', (n) => !n.hidden);
+  check('the log tab starts selected, with no mark',
+        (await page.getAttribute('#pgp-tab-log', 'aria-selected')) === 'true' && !(await markShown()));
+
+  // The bytecode tab is filled with the program's bytecode (the handler program above compiled)
+  await page.click('#pgp-tab-bytecode');
+  const bc = await page.$eval('#pgp-panel-bytecode', (d) => ({ hidden: d.hidden, text: d.textContent }));
+  check('the bytecode tab is filled', !bc.hidden && bc.text.length > 0 && bc.text !== 'No bytecode yet.', JSON.stringify(bc).slice(0, 200));
+
+  // The log tab marks the new error while another tab is shown, and keeps its lines across tab switches
+  await setSource(page, 'import "string"\nvar x = ;\n');
+  await page.click('.pgp-run');
+  await waitLog(page, (l) => l.some((e) => e.kind === 'stopped'), 10000);
+  await wait(200);
+  check('the log tab marks new errors', (await markShown()) && (await page.getAttribute('.pgp-tab-mark', 'aria-label')) === 'new errors');
+
+  const loggedBefore = await readLog(page);
+  await page.click('#pgp-tab-log');
+  await page.click('#pgp-tab-sheet');
+  await page.click('#pgp-tab-log');
+  const loggedAfter = await readLog(page);
+  check('the log keeps its lines across tab switches',
+        loggedBefore.length > 0 && JSON.stringify(loggedBefore) === JSON.stringify(loggedAfter) && !(await markShown()),
+        JSON.stringify([loggedBefore, loggedAfter]));
+
+  // Arrow keys move between tabs
+  await page.focus('#pgp-tab-log');
+  await page.keyboard.press('ArrowRight');
+  check('arrow keys move between tabs', (await page.getAttribute('#pgp-tab-bytecode', 'aria-selected')) === 'true');
+  await page.click('#pgp-tab-log');
+
+  // The cheat sheet: every entry has a Copy button; a failed clipboard falls back to selecting the text
+  await page.click('#pgp-tab-sheet');
+  await page.waitForSelector('.pgp-entry', { timeout: 5000 }).catch(() => {});
+  const entries = await page.$$eval('.pgp-entry', (nodes) => nodes.map((n) => ({
+    copy: !!n.querySelector('.pgp-copy'), code: n.querySelector('.pgp-entry-code').textContent })));
+  const sheetEntries = [...fs.readFileSync(path.join(folder, 'cheatsheet.pg'), 'utf8').matchAll(/^\/\/\/\/ /gm)].length;
+  check('every cheat sheet entry has a Copy button', entries.length > 0 && entries.length === sheetEntries && entries.every((e) => e.copy),
+        `${entries.length} entries of ${sheetEntries}`);
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('denied')) } });
+  });
+  await page.click('.pgp-entry .pgp-copy');
+  await page.waitForFunction(() => document.querySelector('.pgp-copy-status').textContent !== '', null, { timeout: 3000 }).catch(() => {});
+  const fell = await page.evaluate(() => ({
+    note: document.querySelector('.pgp-copy-status').textContent,
+    selected: window.getSelection().toString(),
+    code: document.querySelector('.pgp-entry-code').textContent,
+  }));
+  check('copy falls back to selecting the text',
+        fell.note === 'Press Ctrl+C to copy' && fell.code.length > 0 && fell.selected.trim() === fell.code.trim(), JSON.stringify(fell).slice(0, 200));
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.resolve() } });
+  });
+  await page.click('.pgp-entry .pgp-copy');
+  await page.waitForFunction(() => document.querySelector('.pgp-copy-status').textContent === 'Copied', null, { timeout: 3000 }).catch(() => {});
+  check('copy says Copied', (await page.textContent('.pgp-copy-status')) === 'Copied');
+  await page.click('#pgp-tab-log');
 
   // The start time: from the Run click to the first DOM sign of @pg:run, which is the "Starting..." note going
   // away from the log. The first Run is warm in the browser cache, so it counts like the others
@@ -220,6 +309,42 @@ try {
   check(`start time: median ${Math.round(middle)} ms (runs ${times.map(Math.round).join(', ')}; Run click to the Starting note going away)`,
         middle >= 0 && middle <= START_LIMIT_MS, `limit ${START_LIMIT_MS} ms`);
 
+  await context.close();
+
+  // The fits sample keeps its square at the canvas centre, at a wide and a narrow window
+  const fitsText = sample('fits');
+
+  for (const [w, h] of [[1280, 800], [390, 844]]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h } });
+    const p = await ctx.newPage();
+    await p.goto(url);
+    await p.waitForFunction(() => document.querySelector('.pgp-text').value.length > 0);
+    await setSource(p, fitsText);
+    await p.click('.pgp-run');
+    await p.waitForSelector('.pgp-frame');
+    let centre = null;
+    const end = Date.now() + 8000;
+
+    while (Date.now() < end) {
+      await wait(500);
+      centre = await centrePixel(ctx, p);
+
+      if (centre && Math.abs(centre[0] - 230) < 30 && Math.abs(centre[1] - 120) < 30 && Math.abs(centre[2] - 60) < 30)
+        break;
+    }
+
+    check(`fits sample centres its square (${w}x${h})`,
+          !!centre && Math.abs(centre[0] - 230) < 30 && Math.abs(centre[1] - 120) < 30 && Math.abs(centre[2] - 60) < 30, JSON.stringify(centre));
+    await ctx.close();
+  }
+
+  // A cheat sheet that cannot be fetched says so
+  hideSheet = true;
+  ({ context, page } = await fresh());
+  await page.click('#pgp-tab-sheet');
+  await page.waitForFunction(() => document.querySelector('#pgp-panel-sheet').textContent.includes('could not be loaded'), null, { timeout: 5000 }).catch(() => {});
+  check('the cheat sheet could not be loaded', (await page.textContent('#pgp-panel-sheet')) === 'The cheat sheet could not be loaded.');
+  hideSheet = false;
   await context.close();
 
   // An endless loop runs last: a frame on the page's thread would take the page with it

@@ -1,12 +1,47 @@
-// The playground page: an editor, the program's canvas frame, the log and the tucked away bytecode.
+// The playground page: an editor, the program's canvas frame, and tabs for the log, the bytecode and the cheat sheet.
 import { createLog } from './log.js';
 
 export const STORAGE_KEY = 'pg-playground-source';
 
-const SAMPLES = [
+export const SAMPLES = [
   { id: 'square', name: 'Square', file: 'samples/square.pg' },
   { id: 'calculation', name: 'Calculation', file: 'samples/calculation.pg' },
+  { id: 'fits', name: 'Fits your screen', file: 'samples/fits.pg' },
 ];
+
+// The cheat sheet file: header lines, then entries opened by "//// Group | Title", each with its "// " description
+// lines and then the example, up to the next marker
+export function parseCheatSheet(text) {
+  const entries = [];
+  let current = null;
+  let inDescription = false;
+
+  for (const line of String(text).split('\n')) {
+    const marker = /^\/\/\/\/\s*(.*?)\s*\|\s*(.*?)\s*$/.exec(line);
+
+    if (marker) {
+      current = { group: marker[1], title: marker[2], description: [], example: [] };
+      entries.push(current);
+      inDescription = true;
+      continue;
+    }
+
+    if (!current) continue;
+
+    if (inDescription && /^\/\/(?: |$)/.test(line)) {
+      current.description.push(line.slice(3));
+      continue;
+    }
+
+    inDescription = false;
+    current.example.push(line.replace(/\r$/, ''));
+  }
+
+  return entries.map((e) => {
+    while (e.example.length && e.example[e.example.length - 1].trim() === '') e.example.pop();
+    return { group: e.group, title: e.title, description: e.description.join('\n'), example: e.example.join('\n') };
+  });
+}
 
 export function lineNumbers(text) {
   const count = text.split('\n').length;
@@ -94,15 +129,134 @@ export function mountPlayground(root, { base = './' } = {}) {
   const stageNote = el('div', 'pgp-stage-note', 'Press Run to start your program.');
   stage.appendChild(stageNote);
 
-  const logBox = el('div', 'pgp-log');
+  const logBox = el('div', 'pgp-log pgp-panel');
   logBox.setAttribute('role', 'log');
-  const bcBox = el('details', 'pgp-bc');
-  bcBox.appendChild(el('summary', '', 'Bytecode'));
-  const bcText = el('pre', 'pgp-bc-text');
-  bcBox.appendChild(bcText);
+  const bcText = el('pre', 'pgp-bc-text pgp-panel');
+  const sheetBox = el('div', 'pgp-sheet pgp-panel');
+
+  // The tab list: Log is shown at the start; arrow keys move between tabs
+  const tabList = el('div', 'pgp-tabs');
+  tabList.setAttribute('role', 'tablist');
+  tabList.setAttribute('aria-label', 'Program output');
+  const tabs = [
+    { id: 'log', name: 'Log', panel: logBox },
+    { id: 'bytecode', name: 'Bytecode', panel: bcText },
+    { id: 'sheet', name: 'Cheat sheet', panel: sheetBox },
+  ];
+  for (const t of tabs) {
+    t.button = el('button', 'pgp-tab');
+    t.button.type = 'button';
+    t.button.id = 'pgp-tab-' + t.id;
+    t.button.setAttribute('role', 'tab');
+    t.button.setAttribute('aria-controls', 'pgp-panel-' + t.id);
+    t.label = el('span', '', t.name);
+    t.button.appendChild(t.label);
+    t.panel.id = 'pgp-panel-' + t.id;
+    t.panel.setAttribute('aria-labelledby', t.button.id);
+    if (t.id !== 'log') t.panel.setAttribute('role', 'tabpanel');
+    tabList.appendChild(t.button);
+  }
+  // The log panel keeps role "log"; its tab still names it
+  const logMark = el('span', 'pgp-tab-mark');
+  logMark.setAttribute('role', 'img');
+  logMark.setAttribute('aria-label', 'new errors');
+  logMark.hidden = true;
+  tabs[0].button.appendChild(logMark);
+
+  let shown = 'log';
+  // A hidden log cannot be measured: this remembers whether it followed the end when it was last shown
+  let logAtBottom = true;
+  let sheetLoaded = false;
+
+  function showTab(id, focus) {
+    shown = id;
+    for (const t of tabs) {
+      const on = t.id === id;
+      t.button.setAttribute('aria-selected', on ? 'true' : 'false');
+      t.button.tabIndex = on ? 0 : -1;
+      t.panel.hidden = !on;
+      if (on && focus) t.button.focus();
+    }
+    if (id === 'log') {
+      logMark.hidden = true;
+      if (logAtBottom) logBox.scrollTop = logBox.scrollHeight;
+    }
+    if (id === 'sheet' && !sheetLoaded) loadSheet();
+  }
+
+  tabs.forEach((t, i) => {
+    t.button.addEventListener('click', () => showTab(t.id, false));
+    t.button.addEventListener('keydown', (e) => {
+      let to = -1;
+      if (e.key === 'ArrowRight') to = (i + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') to = (i + tabs.length - 1) % tabs.length;
+      else if (e.key === 'Home') to = 0;
+      else if (e.key === 'End') to = tabs.length - 1;
+      if (to < 0) return;
+      e.preventDefault();
+      showTab(tabs[to].id, true);
+    });
+  });
+
+  function loadSheet() {
+    sheetLoaded = true;
+    sheetBox.textContent = '';
+    sheetBox.appendChild(el('p', 'pgp-sheet-note', 'Loading...'));
+    fetch(base + 'cheatsheet.pg').then((r) => {
+      if (!r.ok) throw new Error('cheat sheet ' + r.status);
+      return r.text();
+    }).then((text) => {
+      sheetBox.textContent = '';
+      let group = null;
+      for (const entry of parseCheatSheet(text)) {
+        if (entry.group !== group) {
+          group = entry.group;
+          sheetBox.appendChild(el('h4', 'pgp-sheet-group', group));
+        }
+        sheetBox.appendChild(sheetEntry(entry));
+      }
+    }).catch(() => {
+      sheetBox.textContent = '';
+      sheetBox.appendChild(el('p', 'pgp-sheet-note', 'The cheat sheet could not be loaded.'));
+    });
+  }
+
+  function sheetEntry(entry) {
+    const box = el('div', 'pgp-entry');
+    box.appendChild(el('h5', 'pgp-entry-title', entry.title));
+    if (entry.description) box.appendChild(el('p', 'pgp-entry-text', entry.description));
+    const pre = el('pre', 'pgp-entry-code', entry.example);
+    const copy = el('button', 'pgp-copy', 'Copy');
+    copy.type = 'button';
+    const status = el('span', 'pgp-copy-status');
+    status.setAttribute('role', 'status');
+    let timer = null;
+    copy.addEventListener('click', () => {
+      clearTimeout(timer);
+      const fallback = () => {
+        const range = document.createRange();
+        range.selectNodeContents(pre);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        status.textContent = 'Press Ctrl+C to copy';
+      };
+      if (!navigator.clipboard || !navigator.clipboard.writeText) { fallback(); return; }
+      let result;
+      try { result = navigator.clipboard.writeText(entry.example); } catch (e) { fallback(); return; }
+      Promise.resolve(result).then(() => {
+        status.textContent = 'Copied';
+        timer = setTimeout(() => { status.textContent = ''; }, 2000);
+      }, fallback);
+    });
+    const row = el('div', 'pgp-entry-row');
+    row.append(copy, status);
+    box.append(pre, row);
+    return box;
+  }
 
   const right = el('div', 'pgp-right');
-  right.append(stage, el('h3', 'pgp-title', 'Log'), logBox, bcBox);
+  right.append(stage, tabList, logBox, bcText, sheetBox);
 
   root.append(left, right);
 
@@ -135,7 +289,8 @@ export function mountPlayground(root, { base = './' } = {}) {
   function drawLog() {
     renderPending = false;
     const entries = log.entries();
-    const atBottom = logBox.scrollTop + logBox.clientHeight >= logBox.scrollHeight - 4;
+    const visible = shown === 'log';
+    const atBottom = visible ? logBox.scrollTop + logBox.clientHeight >= logBox.scrollHeight - 4 : logAtBottom;
     let fresh = entries;
     let first = false;
 
@@ -167,6 +322,8 @@ export function mountPlayground(root, { base = './' } = {}) {
 
     lastEntry = entries.length ? entries[entries.length - 1] : null;
     if (first || atBottom) logBox.scrollTop = logBox.scrollHeight;
+    logAtBottom = first || atBottom;
+    if (shown !== 'log' && fresh.some((e) => e.kind === 'error' || e.kind === 'stopped')) logMark.hidden = false;
 
     const bc = log.bytecode() || 'No bytecode yet.';
     if (bc !== lastBc) { bcText.textContent = bc; lastBc = bc; }
@@ -370,6 +527,7 @@ export function mountPlayground(root, { base = './' } = {}) {
       renderLog();
     });
   }
+  showTab('log', false);
   renderLog();
   refresh();
 }

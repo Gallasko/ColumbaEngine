@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lineNumbers, isFrameMessage, canIsolateFrames, isHung, STORAGE_KEY } from './playground.js';
+import { parseCheatSheet, SAMPLES, lineNumbers, isFrameMessage, canIsolateFrames, isHung, STORAGE_KEY } from './playground.js';
 
 test('lineNumbers counts lines, at least one', () => {
   assert.equal(lineNumbers(''), '1');
@@ -32,4 +32,30 @@ test('isHung needs a started run and a silence past 4 s', () => {
   assert.equal(isHung(0, 1000, true), false);
   assert.equal(isHung(0, 4500, true), true);
   assert.equal(isHung(0, 4500, false), false);
+});
+
+test('parseCheatSheet reads groups, titles, descriptions and examples', () => {
+  const text = ['// header one', '// header two', '', '//// Screen | Canvas size', '// first line', '// second line',
+    'import "ecs"', '', 'print("a")', '', '', '//// Time | Clock', '// says the time', 'print("b")', ''].join('\n');
+  const entries = parseCheatSheet(text);
+  assert.equal(entries.length, 2);
+  assert.deepEqual(entries[0], { group: 'Screen', title: 'Canvas size', description: 'first line\nsecond line', example: 'import "ecs"\n\nprint("a")' });
+  assert.deepEqual(entries[1], { group: 'Time', title: 'Clock', description: 'says the time', example: 'print("b")' });
+});
+
+test('parseCheatSheet gives nothing without a marker', () => {
+  assert.deepEqual(parseCheatSheet(''), []);
+  assert.deepEqual(parseCheatSheet('// header\nprint("x")\n'), []);
+});
+
+test('an entry with no description line has an empty description', () => {
+  const entries = parseCheatSheet('//// Output | Print\nprint("hi")\n');
+  assert.equal(entries[0].description, '');
+  assert.equal(entries[0].example, 'print("hi")');
+});
+
+test('SAMPLES has three entries, the third fits', () => {
+  assert.equal(SAMPLES.length, 3);
+  assert.equal(SAMPLES[2].id, 'fits');
+  assert.equal(SAMPLES[2].file, 'samples/fits.pg');
 });
