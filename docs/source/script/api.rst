@@ -702,57 +702,9 @@ The import path is relative to the script directory or uses registered module pa
 Native Modules
 ~~~~~~~~~~~~~~
 
-Math Module
-^^^^^^^^^^^
-
-Import: ``import "math"``
-
-Provides mathematical functions (specific functions depend on implementation).
-
-File Module
-^^^^^^^^^^^
-
-Import: ``import "file"``
-
-Functions:
-
-* ``readFile(path)`` - Read file contents as string
-* Returns file content or error
-
-Example::
-
-    import "file"
-
-    var content = readFile("data.txt");
-    print(content);
-
-String Module
-^^^^^^^^^^^^^
-
-Import: ``import "string"``
-
-Functions:
-
-* ``strlen(str)`` - Get string length
-* ``splitLines(str)`` - Split string into lines
-* ``toInt(str)`` - Convert string to integer
-
-Example::
-
-    import "string"
-
-    var text = "Hello\nWorld";
-    var lines = splitLines(text);
-    for (var i : lines) {
-        print(lines[i]);
-    }
-
-Algorithm Module
-^^^^^^^^^^^^^^^^
-
-Import: ``import "algorithm"``
-
-Provides common algorithms and data structure operations (specific functions depend on implementation).
+The engine's native modules (``math``, ``string``, ``algorithm``, ``file``, ``ecs``, ``ui``...), each with
+the functions it gives and their prototypes, are listed in :doc:`modules_reference`, generated from the C++
+that registers them. What a script reads and writes on a component is in :doc:`components_reference`.
 
 Creating Custom Modules
 ~~~~~~~~~~~~~~~~~~~~~~~~

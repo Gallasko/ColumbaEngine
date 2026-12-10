@@ -277,13 +277,23 @@ fun docCommentBefore(text, index)
         return ""
     }
 
+    // The margin is the `*` and one space: indentation past it is kept (an indented example is code)
     var lines = []
     for (var line : splitLines(substring(text, k + 1, end)))
     {
-        var t = trim(line)
-        if (startsWith(t, "*"))
+        var t = trimEnd(line)
+        var s = trim(t)
+        if (startsWith(s, "*"))
         {
-            t = trim(substring(t, 1))
+            t = substring(s, 1)
+            if (startsWith(t, " "))
+            {
+                t = substring(t, 1)
+            }
+        }
+        else
+        {
+            t = s
         }
 
         lines.push(t)
@@ -316,4 +326,16 @@ fun lineOf(text, index)
     }
 
     return line
+}
+
+// The line without its trailing blanks
+fun trimEnd(line)
+{
+    var end = strlen(line)
+    while (end > 0 and isBlank(line[end - 1]))
+    {
+        end--
+    }
+
+    return substring(line, 0, end)
 }

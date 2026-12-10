@@ -1,0 +1,165 @@
+// gen_script_docs.pg - the script reference pages: what a script reads and writes on each component, and
+// what each native module gives it.
+//
+//   PgCompilerBootstrap tools/gen_script_docs.pg <repo root> <out dir>
+//
+// Writes <out dir>/components_reference.rst, from the .pgcomp files of src/Engine/Components, and
+// <out dir>/modules_reference.rst, from the C++ of src/Engine, src/application.cpp and examples/Columba
+// (the NativeModule classes, their registrations and the global natives). Every rule comes from the
+// source the engine uses: tools/component_lib.pg for components, the NativeSpecs for modules. What the
+// scan cannot read is logged as a warning and shown on the page; only a missing folder fails the run.
+
+import "string"
+import "algorithm"
+import "file"
+import "os" as os
+
+// Each import is found from this file's folder, so the libraries come here in the order they use each other
+import "yaml_parser"
+import "component_lib"
+import "script_docs/rst"
+import "script_docs/cpp_scan"
+import "script_docs/components_page"
+import "script_docs/modules_page"
+
+// Every file under root/rel (repo-relative paths, sorted) whose name ends with one of the extensions;
+// generated folders are skipped
+fun filesUnder(root, rel, extensions)
+{
+    var found = []
+    for (var name : os.listDir(root + "/" + rel))
+    {
+        var path = rel + "/" + name
+        if (os.isDir(root + "/" + path))
+        {
+            if (name != "generated" and not startsWith(name, "."))
+            {
+                for (var sub : filesUnder(root, path, extensions))
+                {
+                    found.push(sub)
+                }
+            }
+
+            continue
+        }
+
+        for (var extension : extensions)
+        {
+            if (endsWith(name, extension))
+            {
+                found.push(path)
+                break
+            }
+        }
+    }
+
+    return found
+}
+
+fun warn(text)
+{
+    print("warning: " + text)
+}
+
+fun componentsReference(root)
+{
+    var schemas = []
+    for (var path : filesUnder(root, "src/Engine/Components", [".pgcomp"]))
+    {
+        var parser = YamlParser()
+        var data = parser.parse(readFile(root + "/" + path))
+        for (var error : parser.errors)
+        {
+            warn(path + ": " + toString(error))
+        }
+
+        if (typeOf(data["name"]) != "string")
+        {
+            warn(path + ": no name, left out")
+            continue
+        }
+
+        schemas.push(ComponentSchema(data))
+    }
+
+    return componentsPage(schemas)
+}
+
+fun modulesReference(root)
+{
+    var sources = filesUnder(root, "src/Engine", [".h", ".cpp"])
+    sources.push("src/application.cpp")
+    for (var path : filesUnder(root, "examples/Columba", [".h", ".cpp"]))
+    {
+        sources.push(path)
+    }
+
+    var modules = []
+    var registrations = []
+    var globals = []
+    for (var path : sources)
+    {
+        var text = readFile(root + "/" + path)
+
+        // Each scan strips the comments of the whole file: only the files that may hold what it reads
+        if (contains(text, "NativeModule"))
+        {
+            for (var module : scanModules(text, path))
+            {
+                for (var problem : module.problems)
+                {
+                    warn(path + ": " + module.className + ": " + problem)
+                }
+
+                modules.push(module)
+            }
+        }
+
+        if (contains(text, "addNativeModule") or contains(text, "registerCustomVmModule"))
+        {
+            for (var registration : scanRegistrations(text, path))
+            {
+                if (typeOf(CONTEXTS[path]) == "none")
+                {
+                    warn(path + ": registers " + registration.importName + ", but the context table does not know the file")
+                }
+
+                registrations.push(registration)
+            }
+        }
+
+        if (contains(text, "registerNative") or contains(text, "defineNative"))
+        {
+            for (var name : scanGlobals(text, path))
+            {
+                globals.push({name: name, path: path})
+            }
+        }
+    }
+
+    return modulesPage(modules, registrations, globals)
+}
+
+fun main()
+{
+    if (getArgCount() < 4)
+    {
+        print("Usage: PgCompilerBootstrap tools/gen_script_docs.pg <repo root> <out dir>")
+        os.exit(1)
+    }
+
+    var root = getArg(2)
+    var out = getArg(3)
+    if (not os.isDir(root + "/src/Engine/Components") or not os.isDir(out))
+    {
+        print("error: " + root + " is not the repo root, or " + out + " is not a folder")
+        os.exit(1)
+    }
+
+    writeFile(out + "/components_reference.rst", componentsReference(root))
+    print("written: " + out + "/components_reference.rst")
+    writeFile(out + "/modules_reference.rst", modulesReference(root))
+    print("written: " + out + "/modules_reference.rst")
+}
+
+main()

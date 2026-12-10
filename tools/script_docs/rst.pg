@@ -67,3 +67,152 @@ fun listTable(headers, rows)
     out.push("\n")
     return join(out, "")
 }
+
+// The number of spaces a line starts with
+fun indentOf(line)
+{
+    var n = 0
+    while (n < strlen(line) and line[n] == " ")
+    {
+        n++
+    }
+
+    return n
+}
+
+// Lines as a code block
+fun codeBlock(lines)
+{
+    var least = 1000
+    for (var line : lines)
+    {
+        if (trim(line) != "" and indentOf(line) < least)
+        {
+            least = indentOf(line)
+        }
+    }
+
+    var out = [".. code-block:: text\n\n"]
+    for (var line : lines)
+    {
+        if (trim(line) == "")
+        {
+            out.push("\n")
+        }
+        else
+        {
+            out.push("   " + substring(line, least) + "\n")
+        }
+    }
+
+    out.push("\n")
+    return join(out, "")
+}
+
+// A doc comment (as docCommentBefore gives it) as rst: @brief dropped, @code ... @endcode and indented lines
+// (four spaces, or two after a blank line) as code blocks, `code` as a literal, a blank line around a list
+fun docText(doc)
+{
+    var lines = split(doc, "\n")
+    var out = []
+    var previous = "blank"    // blank, text, item (a list item or its continuation)
+    var i = 0
+    while (i < len(lines))
+    {
+        var line = lines[i]
+        var s = trim(line)
+
+        if (startsWith(s, "@code"))
+        {
+            var code = []
+            i++
+            while (i < len(lines) and not startsWith(trim(lines[i]), "@endcode"))
+            {
+                code.push(lines[i])
+                i++
+            }
+
+            if (previous != "blank")
+            {
+                out.push("\n")
+            }
+
+            out.push(codeBlock(code))
+            previous = "blank"
+            i++
+            continue
+        }
+
+        // Code: indented by four, or by two after a blank line (a list item's continuation is not code)
+        var codeIndent = 4
+        if (previous == "blank")
+        {
+            codeIndent = 2
+        }
+
+        if (indentOf(line) >= codeIndent and s != "" and previous != "item")
+        {
+            var code = []
+            while (i < len(lines) and (indentOf(lines[i]) >= codeIndent or trim(lines[i]) == ""))
+            {
+                code.push(lines[i])
+                i++
+            }
+
+            // Blank lines after the block belong to the text
+            while (len(code) > 0 and trim(code[len(code) - 1]) == "")
+            {
+                code.pop()
+            }
+
+            if (previous != "blank")
+            {
+                out.push("\n")
+            }
+
+            out.push(codeBlock(code))
+            previous = "blank"
+            continue
+        }
+
+        if (s == "")
+        {
+            if (previous != "blank")
+            {
+                out.push("\n")
+            }
+
+            previous = "blank"
+            i++
+            continue
+        }
+
+        if (startsWith(s, "@brief "))
+        {
+            line = substring(s, 7)
+        }
+
+        var kind = "text"
+        if (startsWith(line, "- ") or (previous == "item" and startsWith(line, " ")))
+        {
+            kind = "item"
+        }
+
+        // rst wants a blank line between a paragraph and a list
+        if (previous != "blank" and kind != previous)
+        {
+            out.push("\n")
+        }
+
+        out.push(replace(line, "`", "``") + "\n")
+        previous = kind
+        i++
+    }
+
+    if (previous != "blank")
+    {
+        out.push("\n")
+    }
+
+    return join(out, "")
+}

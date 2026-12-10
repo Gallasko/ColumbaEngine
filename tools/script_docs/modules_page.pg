@@ -11,18 +11,25 @@ import "algorithm"
 // Where each registering file makes a module available, as a sentence: the one hand-kept list, of files,
 // not of functions. A registering file missing here prints as its path, with a warning
 var CONTEXTS = {
-    "src/Engine/ECS/entitysystem.cpp": "every script of the engine",
-    "src/Engine/ECS/entitysystem_full.cpp": "scripts of the full engine (input: when the app has an input handler)",
+    "src/Engine/ECS/entitysystem.cpp": "every script an ECS runs",
+    "src/Engine/ECS/entitysystem_full.cpp": "scripts of the full engine, not the minimal build",
     "src/Engine/ECS/system.cpp": "system scripts",
     "src/Engine/ECS/functionhook.cpp": "system scripts",
     "src/Engine/ECS/scriptregistry.cpp": "system scripts",
     "src/Engine/Helpers/scripthost.cpp": "command-line tools (PgCompilerBootstrap)",
-    "src/Engine/Init/scriptmodules.cpp": "games with a window (window, theme: only when there is one)",
-    "src/Engine/Init/rendersystems.cpp": "games with a renderer",
+    "src/Engine/Init/scriptmodules.cpp": "scripts of a game window and of exported Columba programs",
+    "src/Engine/Init/rendersystems.cpp": "the window's boot script",
     "src/Engine/window.cpp": "the window's boot script",
-    "src/application.cpp": "the engine's application",
+    "src/application.cpp": "the editor's boot script",
     "examples/Columba/application.cpp": "Columba programs, desktop only",
     "examples/Columba/programexport.cpp": "exported Columba programs"
+}
+
+// A condition a file puts on one module it registers, by "<import name> <path>"
+var CONDITIONS = {
+    "input src/Engine/ECS/entitysystem_full.cpp": "when the app has an input handler",
+    "window src/Engine/Init/scriptmodules.cpp": "when the app has a window",
+    "theme src/Engine/Init/scriptmodules.cpp": "when the app has a theme system"
 }
 
 // The index of needle in text at or after start, -1 when it is not there
@@ -405,6 +412,12 @@ fun moduleSection(importName, module, registrations)
     for (var registration : registrations)
     {
         var sentence = contextOf(registration.path)
+        var condition = CONDITIONS[importName + " " + registration.path]
+        if (typeOf(condition) == "string")
+        {
+            sentence = sentence + ", " + condition
+        }
+
         if (typeOf(seen[sentence]) == "none")
         {
             seen[sentence] = true
@@ -417,7 +430,7 @@ fun moduleSection(importName, module, registrations)
 
     if (module.doc != "")
     {
-        out.push(module.doc + "\n\n")
+        out.push(docText(module.doc))
     }
 
     var declared = []
@@ -455,9 +468,18 @@ fun moduleSection(importName, module, registrations)
     if (len(module.variables) > 0)
     {
         var variables = []
+        // A value written as a number or a string is shown; one computed in C++ (static_cast<int>(SDL_...)) is not
         for (var variable : module.variables)
         {
-            variables.push(literal(variable.name + " = " + variable.value))
+            var value = trim(variable.value)
+            if (value != "" and contains("0123456789-\"", value[0]))
+            {
+                variables.push(literal(variable.name + " = " + value))
+            }
+            else
+            {
+                variables.push(literal(variable.name))
+            }
         }
 
         out.push("Variables: " + join(variables, ", ") + ".\n\n")

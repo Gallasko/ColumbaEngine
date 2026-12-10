@@ -86,7 +86,7 @@ fun anyFieldDoc(rows)
 // The section of one component
 fun componentSection(schema)
 {
-    var out = [anchor(lowerize(schema.name)), heading(schema.name, "~")]
+    var out = [anchor(toLowerCase(schema.name)), heading(schema.name, "~")]
 
     if (typeOf(schema.doc) == "string")
     {
@@ -101,7 +101,7 @@ fun componentSection(schema)
     }
 
     out.push("From a script: " + literal("e[\"" + schema.name + "\"]") + " on an entity table; attached with " +
-        literal("attachComp(\"" + attachName(schema) + "\", \"field\", value, ...)") + ".\n\n")
+        literal("e.attachComp(\"" + attachName(schema) + "\", \"field\", value, ...)") + ".\n\n")
 
     var rows = fieldRows(schema)
     var withDoc = anyFieldDoc(rows)

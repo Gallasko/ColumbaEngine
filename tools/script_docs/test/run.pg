@@ -86,7 +86,7 @@ fun testComponents()
     checkEq("rows: vector4", fieldRows(s4)[1][1], "table {x, y, z, w}")
     checkEq("rows: custom type", fieldRows(s5)[0][1], "not read")
     checkEq("rows: custom_event", fieldRows(s6)[0][3], "sends SizeChanged")
-    check("section: attach name", contains(componentSection(s1), "attachComp(\"Position\""))
+    check("section: attach name", contains(componentSection(s1), "e.attachComp(\"Position\""))
     check("section: entity key", contains(componentSection(s1), "e[\"PositionComponent\"]"))
     checkEq("rows: field doc", fieldRows(s7)[0][4], "Left edge, in pixels.")
     check("section: component doc", contains(componentSection(s7), "Where an edge is."))
@@ -212,7 +212,7 @@ fun testModules()
 
     var inputLike = scanModules(moduleText("InputLike", "    InputLike()\n    {\n        addNativeFunction(\"isKeyPressed\", f);\n        addNativeFunction(\"__hidden\", g);\n    }"), "i.h")
     var page2 = modulesPage(inputLike, [registration("input", "InputLike", "src/Engine/ECS/entitysystem.cpp"), registration("input", "InputLike", "src/Engine/ECS/system.cpp")], [])
-    check("twoRegistrations", contains(page2, "system scripts") and contains(page2, "every script of the engine"))
+    check("twoRegistrations", contains(page2, "system scripts") and contains(page2, "every script an ECS runs"))
     checkEq("one section for two registrations", len(split(page2, "import \"input\"")), 2)
     check("no spec listed undeclared", contains(page2, "isKeyPressed(...)") and contains(page2, "Signature not declared"))
     check("internal names hidden", not contains(page2, "__hidden"))
@@ -227,7 +227,31 @@ fun testModules()
     check("overload skipped", not contains(pageAlgo, "sort([int|float])"))
     check("general sort listed", contains(pageAlgo, "<T> sort([T]"))
 
-    var pageGlobals = modulesPage([], [], [{name: "print", path: "src/Engine/ECS/entitysystem.cpp"}, {name: "log", path: "src/Engine/Helpers/scripthost.cpp"}])
+    var indented = "/**\n * Use it so:\n *\n *     import \"os\" as os\n *     os.exit(1)\n */\nclass X"
+    checkEq("doc keeps indentation", docCommentBefore(indented, indexOf(indented, "class")), "Use it so:\n\n    import \"os\" as os\n    os.exit(1)")
+
+    checkEq("docText brief", docText("@brief ECS Module"), "ECS Module\n\n")
+    check("docText code", contains(docText("Example:\n@code\nimport sys\nvar x = 1\n@endcode"), ".. code-block:: text\n\n   import sys\n   var x = 1\n"))
+    check("docText indented code", contains(docText("Use it so:\n\n    import \"os\" as os\n      nested"), ".. code-block:: text\n\n   import \"os\" as os\n     nested\n"))
+    check("docText two-space code after blank", contains(docText("Os Module\n\n  import \"os\" as os\n  var r = 1\n\nAfter."), ".. code-block:: text\n\n   import \"os\" as os\n   var r = 1\n\nAfter."))
+    check("docText literal", contains(docText("call `os.call` now"), "call ``os.call`` now"))
+    check("docText list after text", contains(docText("Functions:\n- a(x): one\n- b(y): two"), "Functions:\n\n- a(x): one\n- b(y): two"))
+    check("docText text after list", contains(docText("- a(x): one\n  more of a\nExample usage:"), "- a(x): one\n  more of a\n\nExample usage:"))
+
+    var withKeys = moduleText("K", "    K()\n    {\n        addNativeVariable(\"KEY_A\", static_cast<int>(SDL_SCANCODE_A));\n        addNativeVariable(\"PI\", 3.14);\n    }")
+    var ks = scanModules(withKeys, "k.h")
+    var keyPage = modulesPage(ks, [registration("keys", "K", "src/Engine/ECS/entitysystem.cpp")], [])
+    check("variable literal value shown", contains(keyPage, "``PI = 3.14``"))
+    check("variable non-literal by name", contains(keyPage, "``KEY_A``") and not contains(keyPage, "static_cast"))
+
+    var randomLike = scanModules(moduleText("RandomLike", "    RandomLike()\n    {\n        addNativeFunction(\"random\", f);\n    }"), "r.h")
+    var both = [inputLike[0], randomLike[0]]
+    var condPage = modulesPage(both, [registration("input", "InputLike", "src/Engine/ECS/entitysystem_full.cpp"), registration("random", "RandomLike", "src/Engine/ECS/entitysystem_full.cpp")], [])
+    var randomPart = substring(condPage, indexOf(condPage, "import \"random\""))
+    check("condition on its module", contains(condPage, "when the app has an input handler"))
+    check("condition not on another module", not contains(randomPart, "input handler"))
+
+    var pageGlobals =modulesPage([], [], [{name: "print", path: "src/Engine/ECS/entitysystem.cpp"}, {name: "log", path: "src/Engine/Helpers/scripthost.cpp"}])
     check("globals listed", contains(pageGlobals, "print(...)") and contains(pageGlobals, "command-line tools"))
 }
 
