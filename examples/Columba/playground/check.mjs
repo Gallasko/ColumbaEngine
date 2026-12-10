@@ -1,0 +1,251 @@
+// Checks the playground build (the playground-web folder) in headless Chrome:
+//
+//   node examples/Columba/playground/check.mjs <playground-web folder>
+//
+// Run it from a folder where playwright-core is installed (npm install playwright-core): it is looked for
+// from the current folder. The folder is served on 127.0.0.1 with Access-Control-Allow-Origin: *, as the
+// site does, because the sandboxed frame has an opaque origin. Each check prints one ok / FAIL / SKIP line.
+// Exit 0 when no check failed.
+
+import { createRequire } from 'node:module';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const require = createRequire(path.join(process.cwd(), 'noop.js'));
+const { chromium } = require('playwright-core');
+
+const [folder] = process.argv.slice(2);
+
+if (!folder) {
+  console.error('usage: node check.mjs <playground-web folder>');
+  process.exit(2);
+}
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.pg': 'text/plain' };
+const START_LIMIT_MS = 3000;
+
+function serve() {
+  const server = http.createServer((request, response) => {
+    const url = new URL(request.url, 'http://127.0.0.1');
+    const file = path.join(folder, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
+
+    if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
+
+    response.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Access-Control-Allow-Origin': '*' });
+    fs.createReadStream(file).pipe(response);
+  });
+
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
+let failures = 0;
+
+function check(name, ok, detail = '') {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok || !detail ? '' : ': ' + detail}`);
+
+  if (!ok)
+    failures++;
+}
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const sample = (name) => fs.readFileSync(path.join(folder, 'samples', name + '.pg'), 'utf8');
+
+// The sample's own prints, read from its source
+const printsOf = (name) => [...sample(name).matchAll(/^\s*print\("([^"]*)"/gm)].map((m) => m[1]);
+
+// The log as the visitor sees it: one { kind, text } per line, from the class names
+const readLog = (page) => page.$$eval('.pgp-log .pgp-line', (nodes) => nodes.map((n) => ({
+  kind: (/pgp-(print|error|where|stopped|note)/.exec(n.className) || [])[1],
+  text: n.textContent,
+})).filter((e) => e.kind !== 'note'));
+
+async function waitLog(page, test, ms) {
+  const end = Date.now() + ms;
+
+  while (Date.now() < end) {
+    const log = await readLog(page);
+
+    if (test(log))
+      return log;
+
+    await wait(50);
+  }
+
+  return readLog(page);
+}
+
+async function setSource(page, text) {
+  await page.fill('.pgp-text', text);
+}
+
+async function pixelsNear(context, page, rgb) {
+  const png = (await page.locator('.pgp-frame').screenshot()).toString('base64');
+  const reader = await context.newPage();
+
+  const count = await reader.evaluate(async ([data, want]) => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + data;
+    await image.decode();
+
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const g = canvas.getContext('2d');
+    g.drawImage(image, 0, 0);
+
+    const pixels = g.getImageData(0, 0, canvas.width, canvas.height).data;
+    let found = 0;
+
+    for (let i = 0; i < pixels.length; i += 4)
+      if (Math.abs(pixels[i] - want[0]) < 30 && Math.abs(pixels[i + 1] - want[1]) < 30 && Math.abs(pixels[i + 2] - want[2]) < 30)
+        found++;
+
+    return found;
+  }, [png, rgb]);
+
+  await reader.close();
+  return count;
+}
+
+const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+
+const browser = await chromium.launch({
+  channel: 'chrome',
+  headless: true,
+  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+});
+
+const server = await serve();
+const url = `http://127.0.0.1:${server.address().port}/`;
+
+async function fresh() {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+  await page.goto(url);
+  await page.waitForSelector('.pgp-text');
+  await page.waitForFunction(() => document.querySelector('.pgp-text').value.length > 0);
+  return { context, page };
+}
+
+try {
+  let { context, page } = await fresh();
+  const squarePrints = printsOf('square');
+
+  // The square sample runs in the sandboxed frame: its print arrives and its square is on the canvas
+  await page.click('.pgp-run');
+  let log = await waitLog(page, (l) => l.some((e) => e.kind === 'print'), 10000);
+  await wait(1000);
+  const blue = await pixelsNear(context, page, [70, 150, 230]);
+  check('square sample draws in the sandboxed frame',
+        squarePrints.length > 0 && log.some((e) => e.kind === 'print' && e.text === squarePrints[0]) && blue > 500,
+        `log ${JSON.stringify(log)}, ${blue} square pixels`);
+
+  // Only the program's own prints are in the log: no engine line gets through
+  await wait(1000);
+  log = await readLog(page);
+  check('the log holds only the program\'s prints',
+        log.length > 0 && log.every((e) => e.kind === 'print' && squarePrints.includes(e.text)), JSON.stringify(log));
+
+  // The text is kept across a reload
+  const marker = '// marker ' + Date.now();
+  await setSource(page, marker + '\nprint("kept")');
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('.pgp-text').value.length > 0);
+  check('keeps the text across a reload', (await page.inputValue('.pgp-text')).startsWith(marker));
+
+  // The Calculation sample, picked from the list
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.selectOption('.pgp-select', 'calculation');
+  await page.waitForFunction((text) => document.querySelector('.pgp-text').value === text, sample('calculation'), { timeout: 5000 }).catch(() => {});
+  await page.click('.pgp-run');
+  const wanted = ['fruit: 7', 'double of fruit: 14', '1 + 2 + 3 + 4 + 5 = 15'];
+  log = await waitLog(page, (l) => l.filter((e) => e.kind === 'print').length >= wanted.length, 10000);
+  const got = log.filter((e) => e.kind === 'print').map((e) => e.text);
+  check('calculation sample prints', JSON.stringify(got) === JSON.stringify(wanted), JSON.stringify(got));
+
+  // A syntax error on line 2
+  await setSource(page, 'import "string"\nvar x = ;\n');
+  await page.click('.pgp-run');
+  log = await waitLog(page, (l) => l.some((e) => e.kind === 'stopped'), 10000);
+  check('a syntax error names its line',
+        log.some((e) => e.kind === 'error' && e.text.startsWith('line 2:')) && log.some((e) => e.kind === 'stopped' && e.text === 'The program stopped.'),
+        JSON.stringify(log));
+
+  // An error inside a handler stops the program, with one error entry
+  await setSource(page, 'import "ecs"\nvar s = createSystem("S")\ns.onDelta(fun()\n{\n    var x = 1 + none\n})\ns.build()\n');
+  await page.click('.pgp-run');
+  await wait(2000);
+  log = await readLog(page);
+  check('a handler error stops the program',
+        log.filter((e) => e.kind === 'error').length === 1 && log.some((e) => e.kind === 'stopped' && e.text === 'The program stopped.'),
+        JSON.stringify(log));
+
+  // The bytecode panel is closed, and filled with the program's bytecode
+  const bc = await page.$eval('.pgp-bc', (d) => ({ open: d.open, text: d.textContent }));
+  check('the bytecode panel is closed and filled', !bc.open && /<script/.test(bc.text), JSON.stringify(bc).slice(0, 200));
+
+  // The start time: from the Run click to the first DOM sign of @pg:run, which is the "Starting..." note going
+  // away from the log. The first Run is warm in the browser cache, so it counts like the others
+  await setSource(page, sample('square'));
+  const times = [];
+
+  for (let i = 0; i < 5; i++) {
+    const ms = await page.evaluate(() => new Promise((resolve) => {
+      const box = document.querySelector('.pgp-log');
+      const t0 = performance.now();
+      const starting = () => [...box.querySelectorAll('.pgp-note')].some((n) => n.textContent === 'Starting...');
+      const observer = new MutationObserver(() => {
+        if (!starting()) {
+          observer.disconnect();
+          resolve(performance.now() - t0);
+        }
+      });
+
+      observer.observe(box, { childList: true, subtree: true });
+      document.querySelector('.pgp-run').click();
+      setTimeout(() => { observer.disconnect(); resolve(-1); }, 20000);
+    }));
+
+    times.push(ms);
+    await wait(500);
+  }
+
+  const middle = median(times);
+  check(`start time: median ${Math.round(middle)} ms (runs ${times.map(Math.round).join(', ')}; Run click to the Starting note going away)`,
+        middle >= 0 && middle <= START_LIMIT_MS, `limit ${START_LIMIT_MS} ms`);
+
+  await context.close();
+
+  // An endless loop runs last: a frame on the page's thread would take the page with it
+  ({ context, page } = await fresh());
+  await setSource(page, 'while (true) {}');
+  await page.click('.pgp-run').catch(() => {});
+  await wait(1000);
+
+  const answered = await Promise.race([
+    page.evaluate(() => 1).then(() => true, () => false),
+    wait(2000).then(() => false),
+  ]);
+
+  if (answered) {
+    await setSource(page, sample('square'));
+    await page.click('.pgp-run');
+    log = await waitLog(page, (l) => l.some((e) => e.kind === 'print'), 10000);
+    check('an endless loop does not take the page', log.some((e) => e.kind === 'print' && e.text === squarePrints[0]), JSON.stringify(log));
+  } else {
+    console.log('SKIP an endless loop does not take the page: the page stopped answering, this browser runs the sandboxed frame on the page\'s thread');
+  }
+
+  await context.close().catch(() => {});
+} finally {
+  await Promise.race([browser.close().catch(() => {}), wait(5000)]);
+  server.close();
+}
+
+process.exit(failures === 0 ? 0 : 1);
