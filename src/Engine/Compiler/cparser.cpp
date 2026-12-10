@@ -2165,7 +2165,7 @@ namespace pg
 
         panicMode = true;
 
-        LOG_ERROR("CParser", "Syntax Error: " << message << " at line " << token.line << ", column " << token.column << ", in file: " << vm->currentFileName << ".");
+        LOG_SCRIPT_ERROR("CParser", "Syntax Error: " << message << " at line " << token.line << ", column " << token.column << ", in file: " << vm->currentFileName << ".");
 
         hadError = true;
     }

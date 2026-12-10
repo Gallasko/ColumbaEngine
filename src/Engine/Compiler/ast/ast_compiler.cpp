@@ -68,7 +68,7 @@ namespace pg
 
         if (parser.hasError())
         {
-            LOG_ERROR(DOM, "AST parsing failed, aborting compilation");
+            LOG_SCRIPT_ERROR(DOM, "AST parsing failed, aborting compilation");
             hadError = true;
             return 0x0;
         }
@@ -82,7 +82,7 @@ namespace pg
 
             if (not transform(statements, transformError))
             {
-                LOG_ERROR(DOM, transformError);
+                LOG_SCRIPT_ERROR(DOM, transformError);
                 hadError = true;
                 return 0x0;
             }
@@ -96,7 +96,7 @@ namespace pg
 
         for (const auto& refused : vm->astPassManager->takeErrors())
         {
-            LOG_ERROR(DOM, refused);
+            LOG_SCRIPT_ERROR(DOM, refused);
             hadError = true;
         }
 
@@ -145,7 +145,7 @@ namespace pg
         }
         catch (const std::exception& e)
         {
-            LOG_ERROR(DOM, "Exception during bytecode emission: " << e.what());
+            LOG_SCRIPT_ERROR(DOM, "Exception during bytecode emission: " << e.what());
             hadError = true;
         }
 

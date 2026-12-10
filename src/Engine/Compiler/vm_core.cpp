@@ -164,7 +164,7 @@ namespace pg
         }
         catch (const std::exception& e)
         {
-            LOG_ERROR("VM", e.what());
+            LOG_SCRIPT_ERROR("VM", e.what());
             return InterpretResult::COMPILE_ERROR;
         }
 
@@ -185,7 +185,7 @@ namespace pg
         }
         catch (const std::exception& e)
         {
-            LOG_ERROR("VM", e.what());
+            LOG_SCRIPT_ERROR("VM", e.what());
             return InterpretResult::COMPILE_ERROR;
         }
 
@@ -424,7 +424,7 @@ namespace pg
         }
         catch(const std::exception& e)
         {
-            LOG_ERROR("VM", e.what());
+            LOG_SCRIPT_ERROR("VM", e.what());
 
             std::cout << "          ";
             for (size_t i = 0; i < stack.size(); ++i)
@@ -512,7 +512,7 @@ namespace pg
         }
         catch(const std::exception& e)
         {
-            LOG_ERROR("VM", "Execution error: " << e.what());
+            LOG_SCRIPT_ERROR("VM", "Execution error: " << e.what());
             result = InterpretResult::RUNTIME_ERROR;
         }
 
@@ -757,7 +757,7 @@ namespace pg
         }
         catch (const std::exception& e)
         {
-            LOG_ERROR("VM", "Execution error: " << e.what());
+            LOG_SCRIPT_ERROR("VM", "Execution error: " << e.what());
             // Keep the persistent VM usable for the next run.
             resetStack();
             result = InterpretResult::RUNTIME_ERROR;
@@ -934,7 +934,7 @@ namespace pg
                     const std::string where = whereStopped(ran);
 
                     if (not where.empty())
-                        LOG_ERROR("VM", where.substr(1));
+                        LOG_SCRIPT_ERROR("VM", where.substr(1));
                 }
 
                 resetStack();

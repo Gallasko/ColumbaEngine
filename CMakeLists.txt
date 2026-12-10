@@ -267,6 +267,7 @@ message("Current c++ release flags used: '${CMAKE_CXX_FLAGS}'")
 set(MINIMAL_ENGINESOURCE
     # Core compiler/VM files
     src/Engine/Compiler/compiler_debug.cpp
+    src/Engine/Compiler/script_errors.cpp
     src/Engine/Compiler/vm_core.cpp
     src/Engine/Compiler/vm_helpers.cpp
     src/Engine/Compiler/native_spec.cpp
@@ -388,6 +389,7 @@ set(ENGINESOURCE
     src/Engine/2D/texture.cpp
     src/Engine/Audio/audiosystem.cpp
     src/Engine/Compiler/compiler_debug.cpp
+    src/Engine/Compiler/script_errors.cpp
     src/Engine/Compiler/vm_core.cpp
     src/Engine/Compiler/vm_helpers.cpp
     src/Engine/Compiler/native_spec.cpp
@@ -2348,6 +2350,7 @@ ${COLUMBA_DESKTOP_ENGINE_FILES_SZ}
             test/componentproxy.cc
             test/enginepaths.cc
             test/scriptmodules.cc
+            test/scripterrors.cc
             test/scriptattach.cc
             test/runneroptions.cc
             test/webprogram.cc

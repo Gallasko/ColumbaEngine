@@ -3,6 +3,7 @@
 #include "parser.h"
 
 #include "logger.h"
+#include "Compiler/script_errors.h"
 
 namespace pg
 {
@@ -47,7 +48,7 @@ namespace pg
                 //Synchronize
                 synchronize();
 
-                LOG_ERROR(DOM, e.what());
+                LOG_SCRIPT_ERROR(DOM, e.what());
                 errorEncountered = true;
             }
         }
@@ -290,7 +291,7 @@ namespace pg
                 }
             }
 
-            LOG_ERROR(DOM, "Syntax Error: Invalid lvalue for assignment at line " + std::to_string(op.line) + ", column " + std::to_string(op.column));
+            LOG_SCRIPT_ERROR(DOM, "Syntax Error: Invalid lvalue for assignment at line " + std::to_string(op.line) + ", column " + std::to_string(op.column));
             errorEncountered = true;
         }
 
@@ -658,7 +659,7 @@ namespace pg
         {
             synchronize();
 
-            LOG_ERROR(DOM, e.what());
+            LOG_SCRIPT_ERROR(DOM, e.what());
             errorEncountered = true;
 
             return nullptr;

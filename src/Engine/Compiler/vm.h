@@ -7,6 +7,7 @@
 #include "decoded_chunk.h"
 
 #include "logger.h"
+#include "script_errors.h"
 
 #include "bytecode_pass.h"
 
@@ -444,7 +445,7 @@ namespace pg
 
         [[gnu::cold, gnu::noinline]] void runtimeError(const std::string& message)
         {
-            LOG_ERROR("VM", message);
+            LOG_SCRIPT_ERROR("VM", message);
 
             // Where it stopped is told by the dispatch loop as the handler gives up, which knows the
             // instruction: a frame's ip is not kept as the decoded chunks run. The stack goes after,
