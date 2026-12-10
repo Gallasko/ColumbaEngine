@@ -934,43 +934,50 @@ namespace pg
 
         // Print function - outputs to stdout
         vm.registerNative("print", [](VM *vm, int argCount, Value* args) -> Value {
+            std::ostringstream line;
             for (int i = 0; i < argCount; i++)
             {
-                if (i > 0) std::cout << " ";  // Space between arguments
+                if (i > 0) line << " ";  // Space between arguments
 
                 Value value = args[i];
                 if (IS_STRING(value))
-                    std::cout << vm->asString(value);
+                    line << vm->asString(value);
                 else if (IS_INT(value))
-                    std::cout << AS_INT(value);
+                    line << AS_INT(value);
                 else if (IS_DOUBLE(value))
-                    std::cout << AS_DOUBLE(value);
+                    line << AS_DOUBLE(value);
                 else if (IS_BOOL(value))
-                    std::cout << (AS_BOOL(value) ? "true" : "false");
+                    line << (AS_BOOL(value) ? "true" : "false");
                 else if (IS_FUNC(value))
-                    std::cout << "<function>";
+                    line << "<function>";
                 else if (IS_CLASS(value))
-                    std::cout << "<class " << vm->asClass(value)->name << ">";
+                    line << "<class " << vm->asClass(value)->name << ">";
                 else if (IS_INSTANCE(value))
-                    std::cout << "<instance>";
+                    line << "<instance>";
                 else if (IS_VECTOR(value))
-                    std::cout << "<vector>";
+                    line << "<vector>";
                 else if (IS_NAT_FUNC(value))
-                    std::cout << "<native function>";
+                    line << "<native function>";
                 else if (IS_CLOSURE(value))
-                    std::cout << "<closure>";
+                    line << "<closure>";
                 else if (IS_BOUND_METHOD(value))
-                    std::cout << "<bound method>";
+                    line << "<bound method>";
                 else if (IS_UPVALUE(value))
-                    std::cout << "<upvalue>";
+                    line << "<upvalue>";
                 else if (IS_CUSTOM_PTR(value))
-                    std::cout << "<custom pointer>";
+                    line << "<custom pointer>";
                 else if (IS_NONE(value))
-                    std::cout << "none";
+                    line << "none";
                 else
-                    std::cout << "<value>";
+                    line << "<value>";
             }
-            std::cout << std::endl;
+
+            // A host that asked for the script's prints gets the line; otherwise it is stdout, as ever
+            if (hasScriptPrintSink())
+                reportScriptPrint(line.str());
+            else
+                std::cout << line.str() << std::endl;
+
             return makeNoneValue();
         }, {NativeSpec("none", {Param("any...")}, Outside)});  // stdout is outside its arguments: never dropped nor moved
 

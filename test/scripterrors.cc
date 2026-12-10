@@ -1,6 +1,8 @@
 #include "stdafx.h"
 
+#include <iostream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -8,6 +10,7 @@
 
 #include "Compiler/vm.h"
 #include "Compiler/script_errors.h"
+#include "ECS/entitysystem.h"
 
 namespace
 {
@@ -80,5 +83,40 @@ namespace
 
         EXPECT_EQ(run("var x = 1 + 2"), InterpretResult::OK);
         EXPECT_TRUE(sink.lines.empty());
+    }
+
+    // The print native comes with the ECS's VM setup
+    InterpretResult runWithNatives(const std::string& source)
+    {
+        EntitySystem ecs;
+        auto vm = std::make_unique<VM>();
+        ecs.setupVm(*vm);
+        return vm->interpretFromText(source);
+    }
+
+    TEST(script_print_sink_test, print_goes_to_the_sink_when_set)
+    {
+        std::vector<std::string> lines;
+        setScriptPrintSink([&lines](const std::string& line) { lines.push_back(line); });
+
+        EXPECT_EQ(runWithNatives("print(1, \"a\", true)"), InterpretResult::OK);
+        setScriptPrintSink({});
+
+        ASSERT_EQ(lines.size(), 1u);
+        EXPECT_EQ(lines[0], "1 a true");
+    }
+
+    TEST(script_print_sink_test, print_with_no_sink_writes_stdout)
+    {
+        setScriptPrintSink({});
+        EXPECT_FALSE(hasScriptPrintSink());
+
+        std::ostringstream buffer;
+        auto* old = std::cout.rdbuf(buffer.rdbuf());
+        auto result = runWithNatives("print(1, \"a\", true)");
+        std::cout.rdbuf(old);
+
+        EXPECT_EQ(result, InterpretResult::OK);
+        EXPECT_EQ(buffer.str(), "1 a true\n");
     }
 }
