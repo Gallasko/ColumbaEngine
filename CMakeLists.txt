@@ -790,6 +790,18 @@ ${PG_EXPORT_FLAG_LINES}                \"-I$<JOIN:$<TARGET_PROPERTY:ColumbaEngin
         VERBATIM
     )
 
+    # The script reference pages (docs/source/script/components_reference.rst and
+    # modules_reference.rst), from the .pgcomp files and the C++ that registers the native modules:
+    #   cmake --build <build-dir> --target GenerateScriptDocs
+    add_custom_target(GenerateScriptDocs
+        COMMAND $<TARGET_FILE:PgCompilerBootstrap> gen_script_docs.pg ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/docs/source/script
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tools
+        DEPENDS PgCompilerBootstrap
+        SOURCES tools/gen_script_docs.pg
+        COMMENT "Regenerating the script reference pages"
+        VERBATIM
+    )
+
     # ===============================================
     # COMPONENT REGENERATION TARGET
     # ===============================================
