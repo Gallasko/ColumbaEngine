@@ -1762,9 +1762,9 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
             # What the page serves: the playground folder as it is now (later files join it), without its checks,
             # and the three files the frame loads
             add_custom_target(ColumbaPlaygroundWeb
+                COMMAND ${CMAKE_COMMAND} -E remove_directory playground-web
                 COMMAND ${CMAKE_COMMAND} -E make_directory playground-web
                 COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/examples/Columba/playground playground-web
-                COMMAND ${CMAKE_COMMAND} -E remove playground-web/check.mjs
                 COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_BINARY_DIR}/playground-web -P ${CMAKE_SOURCE_DIR}/examples/Columba/playground_prune.cmake
                 COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE_DIR:ColumbaPlayground>/columba.js $<TARGET_FILE_DIR:ColumbaPlayground>/columba.wasm $<TARGET_FILE_DIR:ColumbaPlayground>/columba.data playground-web
                 WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
