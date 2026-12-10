@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PgScript playground</title>
+  <link rel="stylesheet" href="playground.css">
+</head>
+<body class="pgp-page">
+  <div id="playground"></div>
+  <script type="module">
+    import { mountPlayground } from './playground.js';
+    mountPlayground(document.getElementById('playground'), { base: './' });
+  </script>
+</body>
+</html>

@@ -1,0 +1,166 @@
+/* The playground page. The site's tokens are used when present, the fallbacks suit the bare index.html. */
+.pgp-page {
+  margin: 0;
+  padding: 16px;
+  background: var(--bg-primary, #ffffff);
+  color: var(--text-primary, #1a1a1a);
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  .pgp-page:not([data-theme="light"]) {
+    --bg-primary: #0a0a0a;
+    --bg-secondary: #1a1a1a;
+    --bg-card: #141414;
+    --text-primary: #fafafa;
+    --text-secondary: #a8a8a8;
+    --text-muted: #6c6c6c;
+    --border: #2a2a2a;
+    --accent: #818cf8;
+    --accent-hover: #a5b4fc;
+  }
+}
+
+.pgp {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  box-sizing: border-box;
+  max-width: 1280px;
+  margin: 0 auto;
+  color: var(--text-primary, #1a1a1a);
+}
+
+.pgp * { box-sizing: border-box; }
+
+.pgp-left, .pgp-right { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+.pgp-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+.pgp-select {
+  padding: 8px 10px;
+  font: inherit;
+  color: var(--text-primary, #1a1a1a);
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border, #e9ecef);
+  border-radius: var(--radius, 12px);
+}
+
+.pgp-run {
+  padding: 8px 22px;
+  font: inherit;
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent, #6366f1);
+  border: 0;
+  border-radius: var(--radius, 12px);
+  cursor: pointer;
+}
+.pgp-run:hover { background: var(--accent-hover, #4f46e5); }
+
+.pgp-hint, .pgp-warn { color: var(--text-secondary, #6c757d); font-size: 0.85rem; margin: 0; }
+
+.pgp-editor {
+  display: flex;
+  height: 560px;
+  overflow: hidden;
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border, #e9ecef);
+  border-radius: var(--radius, 12px);
+  font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.pgp-gutter {
+  margin: 0;
+  padding: 12px 10px;
+  min-width: 3em;
+  overflow: hidden;
+  text-align: right;
+  color: var(--text-muted, #adb5bd);
+  background: var(--bg-secondary, #f8f9fa);
+  border-right: 1px solid var(--border, #e9ecef);
+  font: inherit;
+  user-select: none;
+}
+
+.pgp-text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  resize: none;
+  border: 0;
+  outline: none;
+  overflow: auto;
+  white-space: pre;
+  tab-size: 4;
+  color: var(--text-primary, #1a1a1a);
+  background: transparent;
+  font: inherit;
+}
+.pgp-editor:focus-within { border-color: var(--accent, #6366f1); }
+
+/* The canvas is 960x540: the frame keeps that shape */
+.pgp-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #000;
+  border: 1px solid var(--border, #e9ecef);
+  border-radius: var(--radius, 12px);
+}
+.pgp-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.pgp-stage-note {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #8a8a8a;
+  font-size: 0.95rem;
+}
+.pgp-stage-note[hidden], .pgp-warn[hidden] { display: none; }
+
+.pgp-title { margin: 6px 0 0; font-size: 0.95rem; color: var(--text-secondary, #6c757d); }
+
+.pgp-log {
+  height: 190px;
+  overflow: auto;
+  padding: 8px 12px;
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border, #e9ecef);
+  border-radius: var(--radius, 12px);
+  font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.pgp-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pgp-print { color: var(--text-primary, #1a1a1a); }
+.pgp-error { color: #d6336c; font-weight: 600; }
+.pgp-where { color: #d6336c; opacity: 0.8; padding-left: 2em; }
+.pgp-stopped { color: #d6336c; font-weight: 700; margin-top: 4px; }
+.pgp-note { color: var(--text-muted, #adb5bd); font-style: italic; }
+
+@media (prefers-color-scheme: dark) {
+  .pgp-error, .pgp-where, .pgp-stopped { color: #ff6b8b; }
+}
+
+.pgp-bc {
+  background: var(--bg-secondary, #f8f9fa);
+  border: 1px solid var(--border, #e9ecef);
+  border-radius: var(--radius, 12px);
+  color: var(--text-secondary, #6c757d);
+  font-size: 0.9rem;
+}
+.pgp-bc summary { padding: 8px 12px; cursor: pointer; }
+.pgp-bc-text {
+  margin: 0;
+  padding: 0 12px 12px;
+  max-height: 240px;
+  overflow: auto;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@media (max-width: 800px) {
+  .pgp { grid-template-columns: minmax(0, 1fr); }
+  .pgp-editor { height: 320px; }
+}
