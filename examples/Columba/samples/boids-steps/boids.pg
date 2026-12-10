@@ -46,11 +46,35 @@ fun cellKey(cx: int, cy: int): int
 }
 
 // Every boid's new position and velocity, into outX, outY, outVx, outVy: the neighbours of boid i are found
-// in the nine cells around (cxs[i], cys[i]) of grid, which lists the boids of each cell
+// in the cells around (cxs[i], cys[i]) of grid, which lists the boids of each cell.
+//
+// Each pair of boids is checked once, not once from each side: boid i looks at the boids after it in its
+// own cell and at four of the eight cells around it (the column on its right and the cell below). The
+// other four see it from their side. A pair within RADIUS adds to the sums of both boids
 native fun flockStep(xs: [float], ys: [float], vxs: [float], vys: [float], cxs: [int], cys: [int], grid: {[int]}, n: int, dt: float, width: float, height: float, outX: [float], outY: [float], outVx: [float], outVy: [float])
 {
     var radius2 = RADIUS * RADIUS
     var separation2 = SEPARATION_RADIUS * SEPARATION_RADIUS
+
+    // Each boid's sums over its neighbours, filled pair by pair
+    var counts = []
+    var sumsVx = []
+    var sumsVy = []
+    var sumsX = []
+    var sumsY = []
+    var awaysX = []
+    var awaysY = []
+
+    for (var i = 0; i < n; i++)
+    {
+        counts.push(0)
+        sumsVx.push(0.0)
+        sumsVy.push(0.0)
+        sumsX.push(0.0)
+        sumsY.push(0.0)
+        awaysX.push(0.0)
+        awaysY.push(0.0)
+    }
 
     for (var i = 0; i < n; i++)
     {
@@ -62,6 +86,7 @@ native fun flockStep(xs: [float], ys: [float], vxs: [float], vys: [float], cxs: 
         var cx = cxs[i]
         var cy = cys[i]
 
+        // Boid i's own sums stay in locals and are added once after its cells; j's go to the lists
         var count = 0
         var meanVx = 0.0
         var meanVy = 0.0
@@ -70,20 +95,31 @@ native fun flockStep(xs: [float], ys: [float], vxs: [float], vys: [float], cxs: 
         var awayX = 0.0
         var awayY = 0.0
 
-        // The nine cells around the boid's own. The boid finds itself there
-        // too: it is counted like a neighbour and taken out after the loop,
-        // cheaper than asking "is it me" of each boid looked at
-        for (var dx = -1; dx <= 1; dx++)
+        // The own cell (k = 0), then the cells at (1, -1), (1, 0), (1, 1) and (0, 1)
+        for (var k = 0; k < 5; k++)
         {
-            var column = cellKey(cx + dx, cy)
+            var dx = 1
+            var dy = k - 2
 
-            for (var dy = -1; dy <= 1; dy++)
+            if (k == 0)
             {
-                var cell = grid[column + dy]
+                dx = 0
+                dy = 0
+            }
+            else if (k == 4)
+            {
+                dx = 0
+                dy = 1
+            }
 
-                if (cell != none)
+            var cell = grid[cellKey(cx + dx, cy + dy)]
+
+            if (cell != none)
+            {
+                for (var j : cell)
                 {
-                    for (var j : cell)
+                    // In its own cell, i looks only at the boids after it: j saw the ones before
+                    if (k > 0 or j > i)
                     {
                         var ox = xs[j] - x
                         var oy = ys[j] - y
@@ -97,11 +133,20 @@ native fun flockStep(xs: [float], ys: [float], vxs: [float], vys: [float], cxs: 
                             centreX = centreX + xs[j]
                             centreY = centreY + ys[j]
 
-                            // Two boids at one place push nothing: there is no direction to push along
+                            counts[j] = counts[j] + 1
+                            sumsVx[j] = sumsVx[j] + vx
+                            sumsVy[j] = sumsVy[j] + vy
+                            sumsX[j] = sumsX[j] + x
+                            sumsY[j] = sumsY[j] + y
+
+                            // Two boids at one place push nothing: there is no direction to push along.
+                            // Seen from j, i is at (-ox, -oy), so j is pushed the other way
                             if (d2 < separation2 and d2 > 0.0001)
                             {
                                 awayX = awayX - ox / d2
                                 awayY = awayY - oy / d2
+                                awaysX[j] = awaysX[j] + ox / d2
+                                awaysY[j] = awaysY[j] + oy / d2
                             }
                         }
                     }
@@ -109,19 +154,30 @@ native fun flockStep(xs: [float], ys: [float], vxs: [float], vys: [float], cxs: 
             }
         }
 
-        // The boid itself, counted above
-        count = count - 1
-        meanVx = meanVx - vx
-        meanVy = meanVy - vy
-        centreX = centreX - x
-        centreY = centreY - y
+        counts[i] = counts[i] + count
+        sumsVx[i] = sumsVx[i] + meanVx
+        sumsVy[i] = sumsVy[i] + meanVy
+        sumsX[i] = sumsX[i] + centreX
+        sumsY[i] = sumsY[i] + centreY
+        awaysX[i] = awaysX[i] + awayX
+        awaysY[i] = awaysY[i] + awayY
+    }
+
+    for (var i = 0; i < n; i++)
+    {
+        var x = xs[i]
+        var y = ys[i]
+        var vx = vxs[i]
+        var vy = vys[i]
+
+        var count = counts[i]
 
         if (count > 0)
         {
             var c = toFloat(count)
 
-            var ax = ALIGNMENT * (meanVx / c - vx) + COHESION * (centreX / c - x) + SEPARATION * awayX
-            var ay = ALIGNMENT * (meanVy / c - vy) + COHESION * (centreY / c - y) + SEPARATION * awayY
+            var ax = ALIGNMENT * (sumsVx[i] / c - vx) + COHESION * (sumsX[i] / c - x) + SEPARATION * awaysX[i]
+            var ay = ALIGNMENT * (sumsVy[i] / c - vy) + COHESION * (sumsY[i] / c - y) + SEPARATION * awaysY[i]
 
             vx = vx + ax * dt
             vy = vy + ay * dt
