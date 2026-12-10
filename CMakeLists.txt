@@ -1732,6 +1732,48 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
 }
 ")
 
+        # The script playground's runner: the export's link and engine pack, a fixed program, no ECS threads (its
+        # frame is sandboxed, with no cross-origin isolation). It does not link ColumbaWebRunnerLibrary: that holds
+        # webmain.cpp, which defines main
+        if(NOT WEB_THREADS)
+            add_executable(ColumbaPlayground
+                examples/Columba/application.cpp
+                examples/Columba/playground.cpp
+                examples/Columba/runneroptions.cpp
+                examples/Columba/webprogram.cpp
+                examples/Columba/playgroundmain.cpp
+            )
+            target_include_directories(ColumbaPlayground PRIVATE examples/Columba)
+            target_link_libraries(ColumbaPlayground PRIVATE ColumbaEngine)
+
+            # columba.js, columba.wasm and columba.data, the names the runner frame loads
+            set_target_properties(ColumbaPlayground PROPERTIES OUTPUT_NAME columba)
+
+            # As one string: link options would fold the "-s" of each "-s NAME=1" pair
+            string(REPLACE ";" " " COLUMBA_PLAYGROUND_LINK_FLAGS "${COLUMBA_WEB_LINK_FLAGS}")
+            set_target_properties(ColumbaPlayground PROPERTIES LINK_FLAGS "${COLUMBA_PLAYGROUND_LINK_FLAGS}")
+
+            target_link_options(ColumbaPlayground PRIVATE
+                "--preload-file=${CMAKE_SOURCE_DIR}/examples/Columba/engine/res@/engine/res"
+                "--preload-file=${CMAKE_SOURCE_DIR}/res/None.png@/engine/res/None.png"
+                "--preload-file=${CMAKE_SOURCE_DIR}/res/font/Inter/static/Inter_24pt-Regular.ttf@/engine/res/font/Inter_24pt-Regular.ttf"
+                "--preload-file=${CMAKE_SOURCE_DIR}/shader@/engine/shader")
+
+            # What the page serves: the playground folder as it is now (later files join it), without its checks,
+            # and the three files the frame loads
+            add_custom_target(ColumbaPlaygroundWeb
+                COMMAND ${CMAKE_COMMAND} -E make_directory playground-web
+                COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/examples/Columba/playground playground-web
+                COMMAND ${CMAKE_COMMAND} -E remove playground-web/check.mjs
+                COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_BINARY_DIR}/playground-web -P ${CMAKE_SOURCE_DIR}/examples/Columba/playground_prune.cmake
+                COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE_DIR:ColumbaPlayground>/columba.js $<TARGET_FILE_DIR:ColumbaPlayground>/columba.wasm $<TARGET_FILE_DIR:ColumbaPlayground>/columba.data playground-web
+                WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+                COMMENT "Packing playground-web"
+                VERBATIM
+            )
+            add_dependencies(ColumbaPlaygroundWeb ColumbaPlayground)
+        endif()
+
     else()
         if (BUILD_EDITOR)
             # The editor's logic with no window: project, undo history and its commands, asset import

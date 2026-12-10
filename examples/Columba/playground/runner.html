@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Columba playground runner</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+
+    /* The canvas is the whole frame: SDL follows this box, the program is resized to it, never scaled.
+       Black behind it: the engine leaves an alpha under 1 on blended pixels */
+    #canvas { display: block; width: 100vw; height: 100vh; outline: none; background: #000; }
+
+    @supports (height: 100dvh) { #canvas { height: 100dvh; } }
+
+    /* A finger on the canvas is the program's: no scroll, no pinch, no selection */
+    #canvas { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" tabindex="0"></canvas>
+
+  <script>
+    // This frame is sandboxed (an opaque origin): no storage of its own, the page that frames it speaks to
+    // it by messages. It runs one program, the first 'run' message from its parent
+    var canvas = document.getElementById('canvas');
+    var source = null;
+    var started = false;
+
+    function post(message) {
+      window.parent.postMessage(message, '*');
+    }
+
+    var Module = {
+      canvas: canvas,
+
+      // The program's source goes where the runner reads main.pg
+      preRun: [function () {
+        FS.mkdir('/program');
+        FS.writeFile('/program/main.pg', source);
+      }],
+
+      print: function (text) { post({ type: 'line', stream: 'out', text: String(text) }); },
+      printErr: function (text) { post({ type: 'line', stream: 'err', text: String(text) }); },
+      onAbort: function (what) { post({ type: 'abort', text: String(what) }); },
+
+      onRuntimeInitialized: function () { canvas.focus(); }
+    };
+
+    canvas.addEventListener('contextmenu', function (event) { event.preventDefault(); });
+    canvas.addEventListener('pointerdown', function () { canvas.focus(); });
+
+    window.addEventListener('message', function (event) {
+      var data = event.data;
+
+      if (started || event.source !== window.parent || !data || data.type !== 'run' || typeof data.source !== 'string')
+        return;
+
+      started = true;
+      source = data.source;
+
+      var glue = document.createElement('script');
+
+      glue.src = 'columba.js';
+      glue.onerror = function () { post({ type: 'abort', text: 'columba.js could not be loaded' }); };
+
+      document.body.appendChild(glue);
+    });
+
+    post({ type: 'ready' });
+  </script>
+</body>
+</html>
