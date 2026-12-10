@@ -1,0 +1,68 @@
+# boids-steps
+
+One flock, three ways of stepping it, switched while it flies. It's the demo of the boids series on columbaengine.org.
+
+| Step | File | How a boid finds its neighbours |
+|---|---|---|
+| 1 naive | `naive.pg`, `naiveStep` | it checks every boid of the flock |
+| 2 grid | `grid.pg`, `gridStep` | it checks the nine grid cells around its own |
+| 3 native | `native.pg`, `nativeStep` | as the grid, with the neighbour loop as `native fun flockStep` |
+
+`boids.pg` holds what the three share: the constants, `spawn`, the colour of a heading, `cellKey`. It also holds `flockStep`, because a native fun is typed from the file it's written in, and it reads those constants. The three steps give the same flock: after one seeded step their checksums are equal.
+
+The sample was first written with the grid (`samples/boids`). The naive step was written for the series.
+
+```
+columba examples/Columba/samples/boids-steps/main.pg
+```
+
+- `1`, `2`, `3` or the buttons choose the step;
+- `A` or `+500` adds 500 boids;
+- a click below the buttons adds 50 where it lands.
+
+The top line shows the step, the count and the flock's step time. That time comes from `clockMs()` read before and after the step, averaged over the steps of the last half second. It's the step alone: not the ECS pass, not the frame. The line under it is the window's `timings()`.
+
+On the desktop, `args` choose the start: `main.pg 2000 naive` starts 2,000 boids on step 1.
+
+## Bench
+
+```
+columba --quit-after 60 main.pg <count> <naive|grid|native> --bench
+```
+
+- The flock is seeded, and each step is a fixed 1/60 s.
+- After step 1 it prints a checksum of the positions; after step 350, the mean step time of steps 51..350.
+- A step over 1 s stops the bench there.
+- `--quit-after` closes the window afterwards (`main.pg` imports no `os`, which a web export refuses).
+
+`columba` runs a native fun as bytecode, so step 3 is measured from a desktop export, where `flockStep` is C++ (its console says `native fun 'flockStep': C++`):
+
+```
+columba --export /tmp/boids-steps-desktop examples/Columba/samples/boids-steps/main.pg
+COLUMBA_QUIT_AFTER=60 /tmp/boids-steps-desktop/boids-steps <count> native --bench
+```
+
+The C++ row is `boids-cpp <count> --bench` (`examples/BoidsCpp`): the same flock written by hand in C++.
+
+## Measured
+
+Measured on 2026-12-10 on an Intel i7-1185G7 (8 threads), Linux, the `/release` build, window 1280x720. Each number is the flock's step alone, in ms: the mean of steps 51..350 of one seeded run.
+
+| Step | 100 boids | 500 | 2,000 | 8,000 |
+|---|---|---|---|---|
+| 1 naive (`columba`) | 0.57 | 7.57 | 105.8 | over 1 s |
+| 2 grid (`columba`) | 0.46 | 2.24 | 10.67 | 86.4 |
+| 3 native fun (desktop export) | 0.37 | 1.51 | 8.11 | 32.5 |
+| C++ by hand (`boids-cpp`) | 0.05 | 0.29 | 1.41 | 12.6 |
+
+- In step 3 only `flockStep`, the neighbour loop, is C++. `nativeStep` still reads every boid's components into lists and writes the results back in bytecode, and at 2,000 boids that part is most of the step.
+- `boids-cpp` times the Flock system's task in the ECS, which is a little more than the step alone.
+- One run each: expect a few percent between runs.
+
+On the web the step time is read live from the overlay (Chrome, a real GPU), not seeded:
+
+| Step | 500 boids | 2,000 |
+|---|---|---|
+| 1 naive | | |
+| 2 grid | | |
+| 3 native fun (wasm) | | |
