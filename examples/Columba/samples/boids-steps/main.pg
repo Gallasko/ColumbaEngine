@@ -10,6 +10,16 @@
 //     after the step, the mean of the steps of the last half second. The line under it is the
 //     window's timings()
 //
+// On the desktop, args choose the start: `columba main.pg 2000 naive` starts 2,000 boids on step 1.
+// With --bench the run measures one step for the README's table:
+//
+//   columba --quit-after 60 main.pg 2000 grid --bench
+//
+// The flock is seeded, each step is a fixed 1/60 s, and the keys, buttons and clicks do nothing. After
+// step 1 it prints a checksum of the positions (the three steps print the same one); after step 350
+// the mean step time of steps 51..350. A step over 1 s stops the bench there. Nothing ends the run:
+// --quit-after (or COLUMBA_QUIT_AFTER for an export) closes the window.
+//
 // One system, "Flock", owns the Boid component (a boid's velocity and the heading its colour was
 // last set for) and runs the chosen step every frame.
 
@@ -19,6 +29,7 @@ import "window"
 import "input"
 import "string"
 import "algorithm"
+import "random"
 import "boids"
 import "naive"
 import "grid"
@@ -26,6 +37,12 @@ import "native"
 
 const START = 500
 const MORE = 500
+
+// The bench: steps averaged, the fixed step, and the step time that stops it
+const BENCH_FROM = 51
+const BENCH_TO = 350
+const BENCH_DT = 1.0 / 60.0
+const BENCH_LIMIT = 1000.0
 
 // Clicks above this line are on the overlay or the buttons: they add no boids
 const BAND = 90
@@ -50,6 +67,57 @@ fun runStep(step, dt)
     else { gridStep(dt) }
 }
 
+// The sum of every boid's x and y: the same after one step, whichever step moved the flock
+fun checksum()
+{
+    var sum = 0.0
+
+    for (var boid : getEntities("Boid"))
+    {
+        var pos = boid["PositionComponent"]
+        sum = sum + pos.x + pos.y
+    }
+
+    return sum
+}
+
+// One step of the bench, run by onDelta in place of the live step
+fun benchStep()
+{
+    if (sysData.benchSteps >= BENCH_TO) { return }
+
+    var t0 = clockMs()
+    runStep(sysData.step, BENCH_DT)
+    var ms = clockMs() - t0
+
+    sysData.benchSteps = sysData.benchSteps + 1
+    var count = toString(len(getEntities("Boid")))
+
+    if (sysData.benchSteps == 1)
+    {
+        print("checksum " + sysData.step + " " + count + ": " + formatNumber(checksum(), 3))
+    }
+
+    if (ms > BENCH_LIMIT)
+    {
+        print("bench " + sysData.step + " " + count + " boids: over 1 s a step")
+        sysData.benchSteps = BENCH_TO
+        return
+    }
+
+    if (sysData.benchSteps >= BENCH_FROM)
+    {
+        sysData.benchMs = sysData.benchMs + ms
+    }
+
+    if (sysData.benchSteps == BENCH_TO)
+    {
+        var bounds = size()
+        var mean = sysData.benchMs / toFloat(BENCH_TO - BENCH_FROM + 1)
+        print("bench " + sysData.step + " " + count + " boids, window " + toString(bounds.width) + "x" + toString(bounds.height) + ": " + formatNumber(mean, 2) + " ms a flock step (mean of steps " + toString(BENCH_FROM) + ".." + toString(BENCH_TO) + ")")
+    }
+}
+
 // MORE boids around the window's centre
 fun spawnMore()
 {
@@ -65,14 +133,17 @@ flock.noSave()
 
 flock.onInit(fun()
 {
-    var bounds = size()
-    spawn(START, toFloat(bounds.width) / 2.0, toFloat(bounds.height) / 2.0, 300.0)
-
     var title = createText("default", "", 10, 8, 0.7, 240, 240, 250, 255)
     title.attachComp("Title")
 
     var stats = createText("default", "", 10, BAND + 4, 0.35, 200, 200, 215, 255)
     stats.attachComp("Stats")
+
+    // The flock is spawned by the "BoidsStart" event main.pg sends with its args
+    sysData.started = false
+    sysData.bench = false
+    sysData.benchSteps = 0
+    sysData.benchMs = 0.0
 
     sysData.step = "grid"
     sysData.seconds = 0.0
@@ -85,8 +156,29 @@ flock.onInit(fun()
     sysData.downA = false
 })
 
+flock.onEvent("BoidsStart", fun()
+{
+    sysData.step = event.values.step
+    sysData.bench = event.values.bench == 1
+
+    if (sysData.bench) { randomSeed(1) }
+
+    var bounds = size()
+    spawn(event.values.count, toFloat(bounds.width) / 2.0, toFloat(bounds.height) / 2.0, 300.0)
+
+    sysData.started = true
+})
+
 flock.onDelta(fun()
 {
+    if (not sysData.started) { return }
+
+    if (sysData.bench)
+    {
+        benchStep()
+        return
+    }
+
     // Keys, once a press
     var down1 = isKeyPressed(KEY_1)
     var down2 = isKeyPressed(KEY_2)
@@ -148,6 +240,8 @@ flock.onDelta(fun()
 
 flock.onEvent("OnButton", fun()
 {
+    if (sysData.bench) { return }
+
     var name = event.values.name
 
     if (name == "more")
@@ -164,12 +258,26 @@ flock.onEvent("OnButton", fun()
 
 flock.onEvent("OnMouseClick", fun()
 {
-    if (event.values.y < BAND) { return }
+    if (sysData.bench or event.values.y < BAND) { return }
 
     spawn(50, event.values.x, event.values.y, 20.0)
 })
 
 flock.build()
+
+// The start from args: a count, a step's name, --bench; on the web args is empty
+var startCount = START
+var startStep = "grid"
+var bench = 0
+
+for (var arg : args)
+{
+    if (arg == "--bench") { bench = 1 }
+    else if (arg == "naive" or arg == "grid" or arg == "native") { startStep = arg }
+    else { startCount = toInt(arg) }
+}
+
+sendEvent("BoidsStart", "count", startCount, "step", startStep, "bench", bench)
 
 // The buttons, under the top line: a press chooses the step, and adds no boids
 buildTree({kind: "Panel", x: 10, y: 44, width: 476, height: 42, r: 30, g: 34, b: 52, a: 220,
