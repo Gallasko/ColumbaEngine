@@ -131,9 +131,11 @@ export function mountPlayground(root, { base = './' } = {}) {
 
   const logBox = el('div', 'pgp-log');
   logBox.setAttribute('role', 'log');
+  logBox.tabIndex = 0;
   const logPanel = el('div', 'pgp-panel');
   logPanel.appendChild(logBox);
   const bcText = el('pre', 'pgp-bc-text pgp-panel');
+  bcText.tabIndex = 0;
   const sheetBox = el('div', 'pgp-sheet pgp-panel');
 
   // The tab list: Log is shown at the start; arrow keys move between tabs
@@ -226,6 +228,7 @@ export function mountPlayground(root, { base = './' } = {}) {
         sheetBox.appendChild(sheetEntry(entry));
       }
     }).catch(() => {
+      sheetLoaded = false;
       sheetBox.textContent = '';
       sheetBox.appendChild(el('p', 'pgp-sheet-note', 'The cheat sheet could not be loaded.'));
     });
@@ -249,7 +252,7 @@ export function mountPlayground(root, { base = './' } = {}) {
         const selection = window.getSelection();
         selection.removeAllRanges();
         selection.addRange(range);
-        status.textContent = 'Press Ctrl+C to copy';
+        status.textContent = 'Press Ctrl+C (Cmd+C on a Mac) to copy';
       };
       if (!navigator.clipboard || !navigator.clipboard.writeText) { fallback(); return; }
       let result;
@@ -333,7 +336,9 @@ export function mountPlayground(root, { base = './' } = {}) {
     lastEntry = entries.length ? entries[entries.length - 1] : null;
     if (first || atBottom) logBox.scrollTop = logBox.scrollHeight;
     logAtBottom = first || atBottom;
-    if (shown !== 'log' && fresh.some((e) => e.kind === 'error' || e.kind === 'stopped')) logMark.hidden = false;
+    const freshBad = fresh.some((e) => e.kind === 'error' || e.kind === 'stopped');
+    if (first) logMark.hidden = !(shown !== 'log' && freshBad);
+    else if (shown !== 'log' && freshBad) logMark.hidden = false;
 
     const bc = log.bytecode() || 'No bytecode yet.';
     if (bc !== lastBc) { bcText.textContent = bc; lastBc = bc; }
@@ -385,6 +390,7 @@ export function mountPlayground(root, { base = './' } = {}) {
     clearTimeout(readyTimer);
     clearTimeout(runTimer);
     source = area.value;
+    if (shown === 'sheet') showTab('log', false);
     log = createLog();
     starting = true;
     renderLog();

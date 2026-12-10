@@ -21,6 +21,7 @@
 #include "2D/simple2dobject.h"
 #include "Helpers/inputmodule_vm.h"
 #include "Input/input.h"
+#include "Input/inputcomponent.h"
 #include "Systems/coresystems.h"
 #include "Systems/windowmodule.h"
 #include "Systems/windowrequests.h"
@@ -164,8 +165,21 @@ namespace pg
 
                 EXPECT_EQ(vm.interpretFromFile(main), InterpretResult::OK) << name;
 
-                for (int i = 0; i < 4; ++i)
+                // Frames 0-1 idle, then the button, the space key and the mouse are down and the mouse moves,
+                // and a click is sent: the pressed branches of the entries run too
+                for (int i = 0; i < 6; ++i)
                 {
+                    if (i == 2)
+                    {
+                        input.grabMouse(1);
+                        input.grabKey(SDL_SCANCODE_SPACE);
+                        input.registerMouseMove(Point2D{300.f, 200.f}, Point2D{5.f, 5.f});
+                        ecs.sendEvent(OnMouseClick{Point2D{300.f, 200.f}, 1});
+                    }
+
+                    if (i == 4)
+                        input.registerMouseMove(Point2D{320.f, 210.f}, Point2D{20.f, 10.f});
+
                     ecs.sendEvent(TickEvent{16.0f});
                     ecs.executeOnce();
                     ecs.executeOnce();
@@ -196,12 +210,13 @@ namespace pg
 
                 while (std::getline(in, line))
                 {
-                    if (line.rfind("//// ", 0) == 0)
+                    const auto bar = line.find('|');
+
+                    // Same rules as parseCheatSheet in playground.js: a "//// " line without a bar is no marker
+                    if (line.rfind("//// ", 0) == 0 and bar != std::string::npos)
                     {
-                        const auto bar = line.find('|');
                         CheatEntry entry;
 
-                        if (bar != std::string::npos)
                         {
                             auto trim = [](std::string text) {
                                 const auto first = text.find_first_not_of(' ');
@@ -220,9 +235,9 @@ namespace pg
                     {
                         auto& entry = entries.back();
 
-                        if (inDescription and line.rfind("// ", 0) == 0)
+                        if (inDescription and (line == "//" or line.rfind("// ", 0) == 0))
                         {
-                            entry.description += line.substr(3) + "\n";
+                            entry.description += (line.size() > 3 ? line.substr(3) : std::string()) + "\n";
                         }
                         else
                         {
@@ -283,8 +298,21 @@ namespace pg
 
                 EXPECT_EQ(vm.interpretFromFile(main), InterpretResult::OK) << label;
 
-                for (int i = 0; i < 4; ++i)
+                // Frames 0-1 idle, then the button, the space key and the mouse are down and the mouse moves,
+                // and a click is sent: the pressed branches of the entries run too
+                for (int i = 0; i < 6; ++i)
                 {
+                    if (i == 2)
+                    {
+                        input.grabMouse(1);
+                        input.grabKey(SDL_SCANCODE_SPACE);
+                        input.registerMouseMove(Point2D{300.f, 200.f}, Point2D{5.f, 5.f});
+                        ecs.sendEvent(OnMouseClick{Point2D{300.f, 200.f}, 1});
+                    }
+
+                    if (i == 4)
+                        input.registerMouseMove(Point2D{320.f, 210.f}, Point2D{20.f, 10.f});
+
                     ecs.sendEvent(TickEvent{16.0f});
                     ecs.executeOnce();
                     ecs.executeOnce();

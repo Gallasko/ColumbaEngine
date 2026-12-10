@@ -281,7 +281,7 @@ try {
     code: document.querySelector('.pgp-entry-code').textContent,
   }));
   check('copy falls back to selecting the text',
-        fell.note === 'Press Ctrl+C to copy' && fell.code.length > 0 && fell.selected.trim() === fell.code.trim(), JSON.stringify(fell).slice(0, 200));
+        fell.note === 'Press Ctrl+C (Cmd+C on a Mac) to copy' && fell.code.length > 0 && fell.selected.trim() === fell.code.trim(), JSON.stringify(fell).slice(0, 200));
 
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.resolve() } });
@@ -289,6 +289,11 @@ try {
   await page.click('.pgp-entry .pgp-copy');
   await page.waitForFunction(() => document.querySelector('.pgp-copy-status').textContent === 'Copied', null, { timeout: 3000 }).catch(() => {});
   check('copy says Copied', (await page.textContent('.pgp-copy-status')) === 'Copied');
+
+  // Run from the Cheat sheet tab shows the Log tab
+  await page.click('#pgp-tab-sheet');
+  await page.click('.pgp-run');
+  check('Run from the Cheat sheet tab shows the Log tab', (await page.getAttribute('#pgp-tab-log', 'aria-selected')) === 'true');
   await page.click('#pgp-tab-log');
 
   // The start time: from the Run click to the first DOM sign of @pg:run, which is the "Starting..." note going

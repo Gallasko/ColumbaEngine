@@ -1,5 +1,6 @@
 // A square that stays in the middle of the canvas, whatever
-// size the canvas is. Hold the left mouse button to drag it.
+// size the canvas is. Hold the left mouse button and the square
+// follows the mouse; let go and it goes back to the middle.
 import "ecs"
 import "window"
 import "input"
@@ -51,4 +52,5 @@ keeper.onDelta(fun()
     }
 })
 
+keeper.noSave()
 keeper.build()

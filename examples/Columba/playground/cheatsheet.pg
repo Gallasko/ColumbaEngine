@@ -28,6 +28,7 @@ screen.onDelta(fun()
         sysData.height = s.height
     }
 })
+screen.noSave()
 screen.build()
 
 //// Time | Clock
@@ -64,6 +65,7 @@ timer.onEvent("OnMouseClick", fun()
 {
     print("seconds so far: " + toString(sysData.seconds))
 })
+timer.noSave()
 timer.build()
 
 //// Mouse and keys | Mouse position
@@ -93,6 +95,7 @@ follow.onDelta(fun()
         pos.y = mouse.y - 20
     }
 })
+follow.noSave()
 follow.build()
 
 //// Mouse and keys | Mouse button
@@ -116,13 +119,16 @@ button.onDelta(fun()
         sysData.down = down
     }
 })
+button.noSave()
 button.build()
 
 //// Mouse and keys | Key held
-// isKeyPressed(KEY_SPACE) is true while the key is held. Hold
-// space and the square slides to the right.
+// isKeyPressed(KEY_SPACE) is true while the key is held. Click
+// the canvas first, then hold space. The square slides to the
+// right and comes back at the left edge.
 import "ecs"
 import "input"
+import "window"
 
 var runner = createSystem("Runner")
 runner.ownComponent("Runner")
@@ -142,9 +148,15 @@ runner.onDelta(fun()
         {
             var pos = thing["PositionComponent"]
             pos.x = pos.x + 200 * deltaTime
+
+            if (pos.x > size().width)
+            {
+                pos.x = 0
+            }
         }
     }
 })
+runner.noSave()
 runner.build()
 
 //// Drawing | A square
@@ -162,11 +174,13 @@ maker.onInit(fun()
     square.attachComp("Viewport")
     square.attachComp("Simple2DObject", "shape", "Square", "colors", [70, 150, 230])
 })
+maker.noSave()
 maker.build()
 
 //// Systems | A system
 // A system is code the engine runs for you. onInit runs once at
 // the start, onDelta runs every frame. build() starts it.
+// .noSave() makes it start afresh each run.
 import "ecs"
 
 var counter = createSystem("Counter")
@@ -184,6 +198,7 @@ counter.onDelta(fun()
         print("60 frames ran")
     }
 })
+counter.noSave()
 counter.build()
 
 //// Output | Print
