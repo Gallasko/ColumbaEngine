@@ -180,7 +180,12 @@ namespace pg
                     writePlaygroundLine(std::cout, "bc", bytecodeListing(ecs, script, compiled));
                 }
 
-                setScriptErrorSink([](const std::string& text) { writePlaygroundLine(std::cerr, "error", text); });
+                // Errors after the stop are dropped: a handler that fails again before the close lands says nothing new
+                // (the stop is written after the first error, so that one always gets through)
+                setScriptErrorSink([stopped = playgroundStopped](const std::string& text) {
+                    if (not *stopped)
+                        writePlaygroundLine(std::cerr, "error", text);
+                });
 
                 // The script's own prints, marked: the engine's stdout lines stay unmarked
                 // (an empty print is an empty line, which writePlaygroundLine would skip)

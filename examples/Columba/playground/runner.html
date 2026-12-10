@@ -67,6 +67,9 @@
       document.body.appendChild(glue);
     });
 
+    // A busy wasm loop blocks this frame's thread, so the page sees these beats stop
+    setInterval(function () { post({ type: 'alive' }); }, 500);
+
     post({ type: 'ready' });
   </script>
 </body>

@@ -60,16 +60,16 @@ const sample = (name) => fs.readFileSync(path.join(folder, 'samples', name + '.p
 const printsOf = (name) => [...sample(name).matchAll(/^\s*print\("([^"]*)"/gm)].map((m) => m[1]);
 
 // The log as the visitor sees it: one { kind, text } per line, from the class names
-const readLog = (page) => page.$$eval('.pgp-log .pgp-line', (nodes) => nodes.map((n) => ({
+const readLog = (page, withNotes = false) => page.$$eval('.pgp-log .pgp-line', (nodes, notes) => nodes.map((n) => ({
   kind: (/pgp-(print|error|where|stopped|note)/.exec(n.className) || [])[1],
   text: n.textContent,
-})).filter((e) => e.kind !== 'note'));
+})).filter((e) => notes || e.kind !== 'note'), withNotes);
 
-async function waitLog(page, test, ms) {
+async function waitLog(page, test, ms, withNotes = false) {
   const end = Date.now() + ms;
 
   while (Date.now() < end) {
-    const log = await readLog(page);
+    const log = await readLog(page, withNotes);
 
     if (test(log))
       return log;
@@ -77,7 +77,7 @@ async function waitLog(page, test, ms) {
     await wait(50);
   }
 
-  return readLog(page);
+  return readLog(page, withNotes);
 }
 
 async function setSource(page, text) {
@@ -234,10 +234,15 @@ try {
   ]);
 
   if (answered) {
+    // The runner's heartbeat stops: the page says so within 4 s, and Run then reloads the page and starts again
+    const noted = await waitLog(page, (l) => l.some((e) => e.kind === 'note' && e.text.startsWith('Your program is not answering')), 4000, true);
+    const sawNote = noted.some((e) => e.kind === 'note');
     await setSource(page, sample('square'));
     await page.click('.pgp-run');
     log = await waitLog(page, (l) => l.some((e) => e.kind === 'print'), 10000);
-    check('an endless loop does not take the page', log.some((e) => e.kind === 'print' && e.text === squarePrints[0]), JSON.stringify(log));
+    check('an endless loop is noticed by the page', sawNote);
+    check('Run after an endless loop reloads and runs again', log.some((e) => e.kind === 'print' && e.text === squarePrints[0]),
+          `log ${JSON.stringify(log)}`);
   } else {
     console.log('SKIP an endless loop does not take the page: the page stopped answering, this browser runs the sandboxed frame on the page\'s thread');
   }

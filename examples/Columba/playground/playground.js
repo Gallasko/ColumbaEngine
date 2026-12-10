@@ -15,6 +15,14 @@ export function lineNumbers(text) {
   return out.join('\n');
 }
 
+export const RUN_FLAG = 'pg-playground-run';
+export const HUNG_AFTER_MS = 2000;
+
+// A run that started and has been silent for a while: its frame's thread is busy
+export function isHung(lastSeenMs, nowMs, started) {
+  return !!started && nowMs - lastSeenMs > HUNG_AFTER_MS;
+}
+
 export function isFrameMessage(event, frame) {
   return !!event.source && event.source === frame.contentWindow;
 }
@@ -92,6 +100,9 @@ export function mountPlayground(root, { base = './' } = {}) {
   let frame = null;
   let source = '';
   let starting = false;
+  let lastSeen = 0;
+  let hung = false;
+  let hungTimer = null;
 
   function renderLog() {
     const entries = log.entries();
@@ -113,6 +124,7 @@ export function mountPlayground(root, { base = './' } = {}) {
     if (!frame || !isFrameMessage(event, frame)) return;
     const d = event.data;
     if (!d || typeof d !== 'object') return;
+    lastSeen = Date.now();
     if (d.type === 'ready') {
       clearTimeout(readyTimer);
       frame.contentWindow.postMessage({ type: 'run', source }, '*');
@@ -130,6 +142,13 @@ export function mountPlayground(root, { base = './' } = {}) {
   const READY_WAIT_MS = 20000;
 
   function runProgram() {
+    if (hung) {
+      // The frame's thread is stuck: only a reload frees it. The text is kept, and the run starts again after
+      writeStorage(area.value);
+      try { sessionStorage.setItem(RUN_FLAG, '1'); } catch (e) { /* the visitor presses Run again */ }
+      location.reload();
+      return;
+    }
     clearTimeout(readyTimer);
     source = area.value;
     log = createLog();
@@ -137,6 +156,8 @@ export function mountPlayground(root, { base = './' } = {}) {
     renderLog();
     if (frame) frame.remove();
     stageNote.hidden = true;
+    lastSeen = Date.now();
+    hung = false;
     frame = document.createElement('iframe');
     frame.className = 'pgp-frame';
     frame.title = 'Program canvas';
@@ -151,6 +172,13 @@ export function mountPlayground(root, { base = './' } = {}) {
       renderLog();
     }, READY_WAIT_MS);
   }
+
+  hungTimer = setInterval(() => {
+    if (hung || !frame || !isHung(lastSeen, Date.now(), log.started())) return;
+    hung = true;
+    log.note('Your program is not answering (a loop that never ends?). Press Run to start again: the page reloads and your code is kept.');
+    renderLog();
+  }, 500);
 
   function refresh() {
     gutter.textContent = lineNumbers(area.value);
@@ -219,4 +247,15 @@ export function mountPlayground(root, { base = './' } = {}) {
   }
   renderLog();
   refresh();
+
+  let again = false;
+  try {
+    again = sessionStorage.getItem(RUN_FLAG) === '1';
+    sessionStorage.removeItem(RUN_FLAG);
+  } catch (e) { /* no storage: no automatic run */ }
+  if (again) {
+    // The text is read once it is in the editor
+    const begin = () => { if (area.value) runProgram(); else setTimeout(begin, 50); };
+    begin();
+  }
 }

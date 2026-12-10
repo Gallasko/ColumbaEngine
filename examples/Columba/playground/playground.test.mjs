@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lineNumbers, isFrameMessage, canIsolateFrames, STORAGE_KEY } from './playground.js';
+import { lineNumbers, isFrameMessage, canIsolateFrames, isHung, STORAGE_KEY } from './playground.js';
 
 test('lineNumbers counts lines, at least one', () => {
   assert.equal(lineNumbers(''), '1');
@@ -24,4 +24,10 @@ test('canIsolateFrames reads the Chromium brand', () => {
 
 test('storage key', () => {
   assert.equal(STORAGE_KEY, 'pg-playground-source');
+});
+
+test('isHung needs a started run and a silence past 2 s', () => {
+  assert.equal(isHung(0, 1000, true), false);
+  assert.equal(isHung(0, 2500, true), true);
+  assert.equal(isHung(0, 2500, false), false);
 });
