@@ -6,9 +6,9 @@
 //
 //   - keys 1, 2, 3 or the buttons choose the step; A or the "+500" button adds 500 boids
 //   - a click below the buttons adds a flock of 50 where it lands
-//   - the top line shows the step, the count and the flock's step time: clockMs() read before and
-//     after the step, the mean of the steps of the last half second. The line under it is the
-//     window's timings()
+//   - the top line shows the count and the flock's step time: clockMs() read before and after the
+//     step, the mean of the steps of the last half second. The step's name is under it, then the
+//     buttons, then the window's timings(). Each line is scaled down to fit a narrow window
 //
 // On the desktop, args choose the start: `columba main.pg 2000 naive` starts 2,000 boids on step 1.
 // With --bench the run measures one step for the README's table:
@@ -45,18 +45,32 @@ const BENCH_DT = 1.0 / 60.0
 const BENCH_LIMIT = 1000.0
 
 // Clicks above this line are on the overlay or the buttons: they add no boids
-const BAND = 90
+const BAND = 116
+
+// About the width of a character of the default font at scale 1, in pixels: a line's scale is
+// lowered until it fits the window, a phone's or an article's column too
+const CHAR_WIDTH = 24.0
 
 setTitle("Boids, step by step")
 setClearColor(12, 14, 24)
 
-// The step in words, as the top line shows it
+// The step in words, as the second line shows it
 fun stepName(step)
 {
     if (step == "naive") { return "1  Everyone checks everyone" }
     if (step == "native") { return "3  Compiled native fun" }
 
     return "2  Only look nearby"
+}
+
+// The scale a line of text is drawn at: `most`, or less when the line would not fit the window
+fun fitScale(text, most, width)
+{
+    var fits = toFloat(width - 20) / (toFloat(len(text)) * CHAR_WIDTH)
+
+    if (fits < most) { return fits }
+
+    return most
 }
 
 // One step of the flock by the chosen way
@@ -128,6 +142,7 @@ fun spawnMore()
 var flock = createSystem("Flock")
 flock.ownComponent("Boid", "vx", 0.0, "vy", 0.0, "heading", 0.0)
 flock.ownComponent("Title")
+flock.ownComponent("StepName")
 flock.ownComponent("Stats")
 flock.noSave()
 
@@ -135,6 +150,9 @@ flock.onInit(fun()
 {
     var title = createText("default", "", 10, 8, 0.7, 240, 240, 250, 255)
     title.attachComp("Title")
+
+    var name = createText("default", "", 10, 44, 0.5, 200, 220, 255, 255)
+    name.attachComp("StepName")
 
     var stats = createText("default", "", 10, BAND + 4, 0.35, 200, 200, 215, 255)
     stats.attachComp("Stats")
@@ -145,8 +163,9 @@ flock.onInit(fun()
     sysData.benchSteps = 0
     sysData.benchMs = 0.0
 
+    // The first refresh comes at the first step, so the overlay is never blank
     sysData.step = "grid"
-    sysData.seconds = 0.0
+    sysData.seconds = 0.5
     sysData.stepMs = 0.0
     sysData.steps = 0
 
@@ -217,19 +236,32 @@ flock.onDelta(fun()
     {
         var mean = 0.0
         if (sysData.steps > 0) { mean = sysData.stepMs / toFloat(sysData.steps) }
-        var line = stepName(sysData.step) + "     " + toString(len(getEntities("Boid"))) + " boids     flock step " + formatNumber(mean, 1) + " ms"
+        var width = size().width
+
+        // The count and the step time first: the line a narrow window must not lose
+        var line = toString(len(getEntities("Boid"))) + " boids   flock step " + formatNumber(mean, 1) + " ms"
 
         for (var title : getEntities("Title"))
         {
             title["TTFText"].text = line
+            title["TTFText"].scale = fitScale(line, 0.7, width)
+        }
+
+        var named = stepName(sysData.step)
+
+        for (var name : getEntities("StepName"))
+        {
+            name["TTFText"].text = named
+            name["TTFText"].scale = fitScale(named, 0.5, width)
         }
 
         var t = timings()
-        var timing = "ECS pass " + formatNumber(t.passMs, 1) + " ms (longest " + formatNumber(t.passMaxMs, 1) + "), " + toString(toInt(t.passesPerSecond)) + " a second   window " + toString(toInt(t.picturesPerSecond)) + " new pictures of " + toString(toInt(t.framesPerSecond)) + " fps"
+        var timing = "ECS pass " + formatNumber(t.passMs, 1) + " ms, longest " + formatNumber(t.passMaxMs, 1) + "   " + toString(toInt(t.picturesPerSecond)) + " new pictures of " + toString(toInt(t.framesPerSecond)) + " fps"
 
         for (var stats : getEntities("Stats"))
         {
             stats["TTFText"].text = timing
+            stats["TTFText"].scale = fitScale(timing, 0.35, width)
         }
 
         sysData.seconds = 0.0
@@ -279,10 +311,11 @@ for (var arg : args)
 
 sendEvent("BoidsStart", "count", startCount, "step", startStep, "bench", bench)
 
-// The buttons, under the top line: a press chooses the step, and adds no boids
-buildTree({kind: "Panel", x: 10, y: 44, width: 476, height: 42, r: 30, g: 34, b: 52, a: 220,
+// The buttons, under the two top lines: a press chooses the step, and adds no boids. Short labels,
+// so the panel (356 px) fits a phone held upright; the line above names the step in full
+buildTree({kind: "Panel", x: 10, y: 72, width: 356, height: 42, r: 30, g: 34, b: 52, a: 220,
     flow: "horizontal", padding: 6, spacing: 8,
-    children: [{kind: "Button", name: "naive", text: "1 Everyone", scale: 0.4, width: 110, height: 30},
-               {kind: "Button", name: "grid", text: "2 Nearby", scale: 0.4, width: 110, height: 30},
-               {kind: "Button", name: "native", text: "3 Native", scale: 0.4, width: 110, height: 30},
-               {kind: "Button", name: "more", text: "+500", scale: 0.4, width: 110, height: 30}]})
+    children: [{kind: "Button", name: "naive", text: "1 All", scale: 0.4, width: 80, height: 30},
+               {kind: "Button", name: "grid", text: "2 Near", scale: 0.4, width: 80, height: 30},
+               {kind: "Button", name: "native", text: "3 Native", scale: 0.4, width: 80, height: 30},
+               {kind: "Button", name: "more", text: "+500", scale: 0.4, width: 80, height: 30}]})

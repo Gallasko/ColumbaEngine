@@ -20,7 +20,7 @@ columba examples/Columba/samples/boids-steps/main.pg
 - `A` or `+500` adds 500 boids;
 - a click below the buttons adds 50 where it lands.
 
-The top line shows the step, the count and the flock's step time. That time comes from `clockMs()` read before and after the step, averaged over the steps of the last half second. It's the step alone: not the ECS pass, not the frame. The line under it is the window's `timings()`.
+The top line shows the count and the flock's step time. That time comes from `clockMs()` read before and after the step, averaged over the steps of the last half second. It's the step alone: not the ECS pass, not the frame. Under it are the step's name, the buttons and the window's `timings()`. Each line is scaled down to fit a narrow window, and the buttons fit a 360 px phone held upright.
 
 On the desktop, `args` choose the start: `main.pg 2000 naive` starts 2,000 boids on step 1.
 
