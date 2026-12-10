@@ -6,15 +6,27 @@
 //// Screen | Canvas size
 // size() gives the canvas size in pixels, as a table with width
 // and height. Read it every frame: the canvas follows the window.
+// This prints at the start, then again each time the size changes.
 import "ecs"
 import "window"
 import "string"
 
 var screen = createSystem("Screen")
+screen.onInit(fun()
+{
+    sysData.width = 0
+    sysData.height = 0
+})
 screen.onDelta(fun()
 {
     var s = size()
-    print("canvas: " + toString(s.width) + " x " + toString(s.height))
+
+    if (s.width != sysData.width or s.height != sysData.height)
+    {
+        print("canvas: " + toString(s.width) + " x " + toString(s.height))
+        sysData.width = s.width
+        sysData.height = s.height
+    }
 })
 screen.build()
 
@@ -35,6 +47,7 @@ print("counting took " + toString(clockMs() - start) + " ms")
 //// Time | Frame time
 // In onDelta, deltaTime is the seconds since the last frame.
 // Add it up to count time, here the seconds since the start.
+// Click the canvas to print it.
 import "ecs"
 import "string"
 
