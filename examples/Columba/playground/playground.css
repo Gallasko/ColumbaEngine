@@ -153,6 +153,8 @@
 }
 
 .pgp-log {
+  height: 100%;
+  overflow: auto;
   padding: 8px 12px;
   font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
@@ -185,7 +187,7 @@
 .pgp-sheet-group { margin: 14px 0 4px; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary, #6c757d); }
 .pgp-entry { padding: 8px 0 12px; border-top: 1px solid var(--border, #e9ecef); }
 .pgp-entry-title { margin: 0 0 4px; font-size: 1rem; }
-.pgp-entry-text { margin: 0 0 8px; white-space: pre-line; font-size: 0.9rem; color: var(--text-secondary, #6c757d); }
+.pgp-entry-text { margin: 0 0 8px; font-size: 0.9rem; color: var(--text-secondary, #6c757d); }
 .pgp-entry-code {
   margin: 0;
   padding: 8px 10px;

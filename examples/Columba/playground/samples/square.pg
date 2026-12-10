@@ -1,8 +1,6 @@
 // This program draws one square and moves it.
 import "ecs"
-
-// The width of the playground canvas, in pixels
-const WIDTH = 960
+import "window"
 
 // A system is code that runs on its own, again and again.
 var mover = createSystem("Mover")
@@ -42,10 +40,11 @@ mover.onDelta(fun()
         var pos = thing["PositionComponent"]
 
         // Move to the right at 100 pixels a second, and start
-        // over at the left edge.
+        // over at the left edge. size() is the canvas size now,
+        // so the square turns back at the edge you can see.
         pos.x = pos.x + 100 * deltaTime
 
-        if (pos.x > WIDTH)
+        if (pos.x > size().width)
         {
             pos.x = 0
         }

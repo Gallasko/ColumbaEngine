@@ -129,8 +129,10 @@ export function mountPlayground(root, { base = './' } = {}) {
   const stageNote = el('div', 'pgp-stage-note', 'Press Run to start your program.');
   stage.appendChild(stageNote);
 
-  const logBox = el('div', 'pgp-log pgp-panel');
+  const logBox = el('div', 'pgp-log');
   logBox.setAttribute('role', 'log');
+  const logPanel = el('div', 'pgp-panel');
+  logPanel.appendChild(logBox);
   const bcText = el('pre', 'pgp-bc-text pgp-panel');
   const sheetBox = el('div', 'pgp-sheet pgp-panel');
 
@@ -139,7 +141,7 @@ export function mountPlayground(root, { base = './' } = {}) {
   tabList.setAttribute('role', 'tablist');
   tabList.setAttribute('aria-label', 'Program output');
   const tabs = [
-    { id: 'log', name: 'Log', panel: logBox },
+    { id: 'log', name: 'Log', panel: logPanel },
     { id: 'bytecode', name: 'Bytecode', panel: bcText },
     { id: 'sheet', name: 'Cheat sheet', panel: sheetBox },
   ];
@@ -153,10 +155,9 @@ export function mountPlayground(root, { base = './' } = {}) {
     t.button.appendChild(t.label);
     t.panel.id = 'pgp-panel-' + t.id;
     t.panel.setAttribute('aria-labelledby', t.button.id);
-    if (t.id !== 'log') t.panel.setAttribute('role', 'tabpanel');
+    t.panel.setAttribute('role', 'tabpanel');
     tabList.appendChild(t.button);
   }
-  // The log panel keeps role "log"; its tab still names it
   const logMark = el('span', 'pgp-tab-mark');
   logMark.setAttribute('role', 'img');
   logMark.setAttribute('aria-label', 'new errors');
@@ -168,7 +169,14 @@ export function mountPlayground(root, { base = './' } = {}) {
   let logAtBottom = true;
   let sheetLoaded = false;
 
+  // The log scrolls in its own box, the other panels scroll themselves
+  const scrollerOf = (t) => (t.id === 'log' ? logBox : t.panel);
+  const scrolls = {};
+
   function showTab(id, focus) {
+    // A hidden panel loses its scroll position: it is kept here and put back
+    for (const t of tabs) if (t.id === shown && !t.panel.hidden) scrolls[t.id] = scrollerOf(t).scrollTop;
+    if (shown === 'log' && !logPanel.hidden) logAtBottom = logBox.scrollTop + logBox.clientHeight >= logBox.scrollHeight - 4;
     shown = id;
     for (const t of tabs) {
       const on = t.id === id;
@@ -177,6 +185,8 @@ export function mountPlayground(root, { base = './' } = {}) {
       t.panel.hidden = !on;
       if (on && focus) t.button.focus();
     }
+    const now = tabs.find((t) => t.id === id);
+    scrollerOf(now).scrollTop = scrolls[id] || 0;
     if (id === 'log') {
       logMark.hidden = true;
       if (logAtBottom) logBox.scrollTop = logBox.scrollHeight;
@@ -224,7 +234,7 @@ export function mountPlayground(root, { base = './' } = {}) {
   function sheetEntry(entry) {
     const box = el('div', 'pgp-entry');
     box.appendChild(el('h5', 'pgp-entry-title', entry.title));
-    if (entry.description) box.appendChild(el('p', 'pgp-entry-text', entry.description));
+    if (entry.description) box.appendChild(el('p', 'pgp-entry-text', entry.description.split('\n').join(' ')));
     const pre = el('pre', 'pgp-entry-code', entry.example);
     const copy = el('button', 'pgp-copy', 'Copy');
     copy.type = 'button';
@@ -256,7 +266,7 @@ export function mountPlayground(root, { base = './' } = {}) {
   }
 
   const right = el('div', 'pgp-right');
-  right.append(stage, tabList, logBox, bcText, sheetBox);
+  right.append(stage, tabList, logPanel, bcText, sheetBox);
 
   root.append(left, right);
 

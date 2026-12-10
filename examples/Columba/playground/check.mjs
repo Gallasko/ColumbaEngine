@@ -243,6 +243,18 @@ try {
         loggedBefore.length > 0 && JSON.stringify(loggedBefore) === JSON.stringify(loggedAfter) && !(await markShown()),
         JSON.stringify([loggedBefore, loggedAfter]));
 
+  // Each panel keeps its scroll position across tab switches
+  await setSource(page, 'import "string"\nfor (var i = 0; i < 200; i++)\n{\n    print("line " + toString(i))\n}\n');
+  await page.click('.pgp-run');
+  await waitLog(page, (l) => l.filter((e) => e.kind === 'print').length >= 200, 10000);
+  await wait(300);
+  await page.$eval('.pgp-log', (n) => { n.scrollTop = 200; });
+  const keptBefore = await page.$eval('.pgp-log', (n) => n.scrollTop);
+  await page.click('#pgp-tab-sheet');
+  await page.click('#pgp-tab-log');
+  const keptAfter = await page.$eval('.pgp-log', (n) => n.scrollTop);
+  check('the log keeps its scroll position across tab switches', keptBefore > 100 && Math.abs(keptBefore - keptAfter) < 2, `${keptBefore} then ${keptAfter}`);
+
   // Arrow keys move between tabs
   await page.focus('#pgp-tab-log');
   await page.keyboard.press('ArrowRight');
