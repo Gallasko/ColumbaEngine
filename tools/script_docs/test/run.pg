@@ -384,6 +384,7 @@ fun testCli()
     check("cli note", contains(page, "An export takes no arguments.\n\n"))
     check("cli program arguments", contains(page, "Program arguments\n") and contains(page, "The words after the script"))
     checkEq("cli unread", typeOf(cliPage("", header)), "none")
+    checkEq("options in prose as literals", optionsAsLiterals("with --export or --export-web: keep it (not with -O3)."), "with ``--export`` or ``--export-web``: keep it (not with ``-O3``).")
 }
 
 if (wants("components"))

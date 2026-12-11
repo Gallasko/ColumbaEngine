@@ -29,17 +29,17 @@ Options
    * - ``--export-web OUT``
      - write the program as a web page into the folder OUT, natives compiled to wasm
    * - ``--no-threads``
-     - with --export-web: a page without threads (any host, any frame)
+     - with ``--export-web``: a page without threads (any host, any frame)
    * - ``--temp DIR``
-     - with --export or --export-web: keep the intermediate files in DIR
+     - with ``--export`` or ``--export-web``: keep the intermediate files in DIR
    * - ``--verbose``
-     - with --export or --export-web: each step, its time and its command
+     - with ``--export`` or ``--export-web``: each step, its time and its command
    * - ``--quit-after S``
      - close the window after S seconds (not with an export)
 
 A folder runs its main.pg with the project.sz beside it (either may be missing); a .pg file runs with the project.sz beside it.
 
---export and --export-web cannot be used together, and an export takes no program arguments.
+``--export`` and ``--export-web`` cannot be used together, and an export takes no program arguments.
 
 Program arguments
 -----------------

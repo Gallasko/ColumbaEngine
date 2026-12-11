@@ -90,6 +90,32 @@ fun readUsage(text)
     return {usage: usage, options: options, notes: notes}
 }
 
+// The text with each word that is an option (--export, -O3) as a literal, its trailing punctuation kept
+// outside: rst would make a bare "--" a dash
+fun optionsAsLiterals(text)
+{
+    var words = []
+    for (var word : split(text, " "))
+    {
+        if (strlen(word) > 1 and word[0] == "-")
+        {
+            var end = strlen(word)
+            while (end > 1 and contains(":,.;)", word[end - 1]))
+            {
+                end--
+            }
+
+            words.push(literal(substring(word, 0, end)) + substring(word, end))
+        }
+        else
+        {
+            words.push(word)
+        }
+    }
+
+    return join(words, " ")
+}
+
 // The doc comment of the first declaration starting with `declaration`, "" when it has none
 fun declarationDoc(header, declaration)
 {
@@ -123,13 +149,13 @@ fun cliPage(source, header)
     var rows = []
     for (var option : usage.options)
     {
-        rows.push([literal(option[0]), inlineText(option[1])])
+        rows.push([literal(option[0]), optionsAsLiterals(inlineText(option[1]))])
     }
 
     out.push(listTable(["Option", "Meaning"], rows))
     for (var note : usage.notes)
     {
-        out.push(inlineText(note) + "\n\n")
+        out.push(optionsAsLiterals(inlineText(note)) + "\n\n")
     }
 
     var given = []
