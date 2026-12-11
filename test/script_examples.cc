@@ -246,7 +246,7 @@ namespace pg
                 SCOPED_TRACE(example.where);
 
 #ifdef _WIN32
-                // os.call has no Windows form
+                // An example running POSIX commands (printf, sort, a /bin/sh line)
                 if (example.flagged("unix"))
                     continue;
 #endif

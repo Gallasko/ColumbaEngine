@@ -51,9 +51,9 @@ namespace pg
         static inline const NativeSpec exitSpec{"none", {Param("int").named("code")}, Outside};
 
         // call(command) / call(command, {input, cwd})
-        // Runs a command and waits for it: a string through /bin/sh, or a list (the program, then its
-        // arguments) run directly; gives {code, out, err}. Not on Windows yet
-        // Errors: a command that is neither a string nor a list of strings, or an empty list; options that are not a table, or with a key other than input and cwd, or a value that is not a string; any call on Windows. A command that fails or cannot start is not an error: it gives its code
+        // Runs a command and waits for it: a string through /bin/sh (cmd.exe on Windows), or a list (the program,
+        // then its arguments) run directly; gives {code, out, err}
+        // Errors: a command that is neither a string nor a list of strings, or an empty list; options that are not a table, or with a key other than input and cwd, or a value that is not a string. A command that fails or cannot start is not an error: it gives its code
         static Value nativeCall(VM* vm, int argCount, Value* args);
 
         // env(name): the variable's value, none when it is not set

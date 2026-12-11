@@ -6,7 +6,7 @@
 //   - run: it runs without error, what it prints is not checked (a window, a clock, a random draw);
 //   - error: it stops with a runtime error, the lines before it are checked as without a flag;
 //   - local: no "Run in the playground" link (it needs files or commands the page cannot have);
-//   - unix: the test skips it on Windows (os.call has no Windows form);
+//   - unix: the test skips it on Windows (it runs POSIX commands: printf, sort, a /bin/sh line);
 //   - needs-files: it reads files of a program (a font, a scene) it does not make: the test skips it.
 // The code follows; a closing block `// Output:` then `// line` per printed line gives the output. The
 // test test/script_examples.cc runs every entry; the page shows the code, the output and the link.
