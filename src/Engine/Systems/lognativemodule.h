@@ -21,6 +21,7 @@ namespace pg
     public:
         LogNativeModule(std::shared_ptr<Logger::LogSink> sink)
         {
+            // Prints its arguments, joined with nothing between, on the terminal after "[Script]: "
             addNativeFunction("log", [](VM* vm, int argCount, Value* args) -> Value {
                 std::string output;
 
@@ -34,6 +35,8 @@ namespace pg
                 return makeBoolValue(true);
             });
 
+            // Hides the engine logs of a scope, under a filter name; errors still show unless the third
+            // argument is false. Gives false when there is no log sink
             addNativeFunction("addFilterScope", [sink](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 2 or argCount > 3)
                 {
@@ -69,6 +72,8 @@ namespace pg
                 return makeBoolValue(true);
             });
 
+            // Hides the engine logs of a level ("log", "info", "mile", "test" or "error"), under a filter name;
+            // gives false for an unknown level
             addNativeFunction("addFilterLevel", [sink](VM* vm, int argCount, Value* args) -> Value {
                 const static std::unordered_map<std::string, Logger::InfoLevel> stringToLevel = {
                     {"log",   Logger::InfoLevel::log},
@@ -111,6 +116,7 @@ namespace pg
                 return makeBoolValue(true);
             });
 
+            // Turns the terminal's verbose log details on or off; gives false when the logs do not go to a terminal
             addNativeFunction("setVerboseLogs", [sink](VM*, int argCount, Value* args) -> Value {
                 if (argCount != 1 or not IS_BOOL(args[0]))
                 {

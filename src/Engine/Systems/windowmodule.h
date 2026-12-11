@@ -23,7 +23,7 @@ namespace pg
         {
             WindowRequests* requests = requestsRef;
 
-            /** setTitle(text) */
+            /** setTitle(text): sets the window's title */
             addNativeFunction("setTitle", [requests](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1 or not IS_STRING(args[0]))
                     throw std::runtime_error("setTitle expects 1 argument: the title, a string");
@@ -33,7 +33,7 @@ namespace pg
                 return makeNoneValue();
             });
 
-            /** setSize(width, height) */
+            /** setSize(width, height): resizes the window, in pixels, at its next frame */
             addNativeFunction("setSize", [requests](VM*, int argCount, Value* args) -> Value {
                 if (argCount != 2 or not IS_INT(args[0]) or not IS_INT(args[1]) or AS_INT(args[0]) <= 0 or AS_INT(args[1]) <= 0)
                     throw std::runtime_error("setSize expects 2 arguments: a width and a height, positive integers");
@@ -43,7 +43,7 @@ namespace pg
                 return makeNoneValue();
             });
 
-            /** setClearColor(r, g, b), each 0..255 */
+            /** setClearColor(r, g, b): the colour behind everything drawn, each channel 0..255 */
             addNativeFunction("setClearColor", [requests](VM*, int argCount, Value* args) -> Value {
                 if (argCount != 3)
                     throw std::runtime_error("setClearColor expects 3 arguments: r, g, b (0..255)");

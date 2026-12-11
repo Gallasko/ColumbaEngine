@@ -5,9 +5,9 @@ name: Regenerate Generated Sources
 #     via tools/component_generator.pg, snapshotted by SnapshotComponents)
 #   - src/Engine/Compiler/generated/    (from tools/vm_ops_def.pg via
 #     tools/gen_vm_ops.pg, regenerated in place by the stage-0 bootstrap)
-#   - docs/source/script/components_reference.rst, modules_reference.rst (from
-#     the .pgcomp files and the C++ that registers the native modules, via
-#     tools/gen_script_docs.pg)
+#   - docs/source/script/components_reference.rst, modules_reference.rst and
+#     modules/ (from the .pgcomp files and the C++ that registers the native
+#     modules, via tools/gen_script_docs.pg)
 # Any drift is committed back with [skip ci].
 
 on:
@@ -93,18 +93,19 @@ jobs:
       - name: Check for drift
         id: check_changes
         run: |
-          git add -N src/Engine/Components/generated src/Engine/Compiler/generated docs/source/script/components_reference.rst docs/source/script/modules_reference.rst
+          git add -N src/Engine/Components/generated src/Engine/Compiler/generated docs/source/script/components_reference.rst docs/source/script/modules_reference.rst docs/source/script/modules
           git diff --exit-code --stat \
             src/Engine/Components/generated \
             src/Engine/Compiler/generated \
             docs/source/script/components_reference.rst \
-            docs/source/script/modules_reference.rst || echo "changed=true" >> $GITHUB_OUTPUT
+            docs/source/script/modules_reference.rst \
+            docs/source/script/modules || echo "changed=true" >> $GITHUB_OUTPUT
 
       - name: Commit and push if changed
         if: steps.check_changes.outputs.changed == 'true'
         run: |
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
-          git add src/Engine/Components/generated src/Engine/Compiler/generated docs/source/script/components_reference.rst docs/source/script/modules_reference.rst
+          git add src/Engine/Components/generated src/Engine/Compiler/generated docs/source/script/components_reference.rst docs/source/script/modules_reference.rst docs/source/script/modules
           git commit -m "chore: Regenerate component and VM op seeds, script reference pages [skip ci]" || exit 0
           git push

@@ -111,16 +111,6 @@ namespace pg
         }
 
     private:
-        /**
-         * Check if a table contains a specific key
-         * Usage: contain(table, "keyName")
-         * Returns: true if the key exists as a field in the table, false otherwise
-         *
-         * This is useful for checking if a key exists before accessing it:
-         *   if (not contain(sysData, "i")) {
-         *       sysData["i"] = 0
-         *   }
-         */
         // The value a table keeps under a key, nullptr when it has none. An integer key is its own,
         // apart from the fields (t[5] is not t["5"]); `known` is false for a key of another type
         static Value* keyedValue(VM* vm, ObjInstance* instance, const Value& key, bool& known)
@@ -141,6 +131,16 @@ namespace pg
             return nullptr;
         }
 
+        /**
+         * Check if a table contains a specific key, or a string a piece of text
+         * Usage: contain(table, "keyName") / contain(text, "piece")
+         * Returns: true if the key exists as a field in the table, false otherwise
+         *
+         * This is useful for checking if a key exists before accessing it:
+         *   if (not contain(sysData, "i")) {
+         *       sysData["i"] = 0
+         *   }
+         */
         static Value nativeContain(VM* vm, int argCount, Value* args)
         {
             if (argCount != 2)
@@ -531,6 +531,11 @@ namespace pg
             return vm->retainValue(args[0]);
         }
 
+        /**
+         * Convert a value to an integer
+         * Usage: toInt("42") / toInt(3.7)
+         * Returns: the value as an int, a float cut toward zero; a string that is not a number throws
+         */
         static Value nativeToInt(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -951,6 +956,11 @@ namespace pg
             return vm->retainValue(args[0]);
         }
 
+        /**
+         * Insert a value into a list at an index, the entries from there moved one up
+         * Usage: insert(list, index, value)
+         * Returns: the list; an index past its length throws
+         */
         static Value nativeInsert(VM* vm, int argCount, Value* args)
         {
             if (argCount != 3)

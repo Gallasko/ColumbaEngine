@@ -1,4 +1,4 @@
-// modules_page.pg - the modules reference page: what each native module gives a script, read from the
+// modules_page.pg - the modules reference pages: what each native module gives a script, read from the
 // C++ that registers it. A function's prototypes come from its NativeSpecs (native_spec.h); a function
 // without one is listed as not declared.
 //
@@ -241,7 +241,7 @@ fun specsOfArgument(argument, named, functionName)
     return [specs, problems]
 }
 
-// Each NativeModule class of the text: {className, path, line, doc, functions: [{name, specs, line}],
+// Each NativeModule class of the text: {className, path, line, doc, functions: [{name, specs, line, doc}],
 // variables: [{name, value}], problems: [string]}
 fun scanModules(text, path)
 {
@@ -304,7 +304,13 @@ fun scanModules(text, path)
                 }
             }
 
-            module.functions.push({name: name, specs: specs, line: lineOf(stripped, at)})
+            var doc = ""
+            if (len(args) >= 2)
+            {
+                doc = implDoc(text, stripped, args[1], at)
+            }
+
+            module.functions.push({name: name, specs: specs, line: lineOf(stripped, at), doc: doc})
         }
 
         for (var at : callsOf(stripped, "addNativeVariable"))
@@ -326,6 +332,334 @@ fun scanModules(text, path)
     }
 
     return modules
+}
+
+// The index of the start of the line holding index
+fun lineStart(text, index)
+{
+    var i = index
+    while (i > 0 and text[i - 1] != "\n")
+    {
+        i--
+    }
+
+    return i
+}
+
+// The // lines right above the line starting at begin (no blank line between), without their slashes; ""
+// when there are none
+fun lineCommentsBefore(text, begin)
+{
+    var reversed = []
+    var end = begin - 1
+    while (end > 0)
+    {
+        var above = lineStart(text, end)
+        var s = trim(substring(text, above, end))
+        if (not startsWith(s, "//"))
+        {
+            break
+        }
+
+        var t = substring(s, 2)
+        if (startsWith(t, " "))
+        {
+            t = substring(t, 1)
+        }
+
+        reversed.push(trimEnd(t))
+        end = above - 1
+    }
+
+    var lines = []
+    for (var i = len(reversed) - 1; i >= 0; i--)
+    {
+        lines.push(reversed[i])
+    }
+
+    return join(lines, "\n")
+}
+
+// The comment on the line holding index: a /** */ block before it, else the // lines right above it
+fun commentBefore(text, index)
+{
+    var begin = lineStart(text, index)
+    var doc = docCommentBefore(text, begin)
+    if (doc == "")
+    {
+        doc = lineCommentsBefore(text, begin)
+    }
+
+    // A note to the engine's authors is not part of the description
+    var kept = []
+    for (var line : split(doc, "\n"))
+    {
+        if (not startsWith(toLowerCase(trim(line)), "todo"))
+        {
+            kept.push(line)
+        }
+    }
+
+    return join(kept, "\n")
+}
+
+// Whether the name at index is declared or defined there: a type before it on its line (static Value
+// nativeX(, Value Module::nativeX(), not a call (return nativeX(, x = nativeX()
+fun isDeclarationAt(text, index)
+{
+    var before = trimEnd(substring(text, lineStart(text, index), index))
+    if (before == "" or endsWith(before, "return"))
+    {
+        return false
+    }
+
+    var last = before[strlen(before) - 1]
+    return isIdentChar(last) or last == "*" or last == "&" or last == ":"
+}
+
+// The comment on the first declaration or definition of the function of that name, "" when none has one
+fun namedDoc(text, stripped, name)
+{
+    for (var at : callsOf(stripped, name))
+    {
+        if (not isDeclarationAt(stripped, at))
+        {
+            continue
+        }
+
+        var doc = commentBefore(text, at)
+        if (doc != "")
+        {
+            return doc
+        }
+    }
+
+    return ""
+}
+
+// A function's description: the comment on its implementation where it is declared or defined. A lambda
+// that only forwards (`return nativeX(...)`) has nativeX's; another lambda the comment above its
+// registration. The comment above a registration of a named function is not read: it is a group's header
+// ("// Array functions")
+fun implDoc(text, stripped, implArgument, registrationAt)
+{
+    var impl = trim(implArgument)
+    if (startsWith(impl, "["))
+    {
+        var open = indexOf(impl, "{")
+        if (open >= 0)
+        {
+            var body = trim(substring(impl, open + 1))
+            if (startsWith(body, "return "))
+            {
+                var called = leadingIdentifier(trim(substring(body, 7)))
+                var after = trim(substring(trim(substring(body, 7)), strlen(called)))
+                if (called != "" and startsWith(after, "("))
+                {
+                    var forwarded = namedDoc(text, stripped, called)
+                    if (forwarded != "")
+                    {
+                        return forwarded
+                    }
+                }
+            }
+        }
+
+        return commentBefore(text, registrationAt)
+    }
+
+    // &Class::name, Class::name, name: the name after the last ::
+    while (contains(impl, "::"))
+    {
+        impl = substring(impl, indexOf(impl, "::") + 2)
+    }
+
+    var name = leadingIdentifier(trim(replace(impl, "&", "")))
+    if (name == "")
+    {
+        return ""
+    }
+
+    return namedDoc(text, stripped, name)
+}
+
+// The labels a doc line may start with that are shown as their own paragraph, the value of Usage as code
+var FIELDS = ["Usage", "Returns", "Return", "Example", "Note", "Args", "Arguments", "Params", "Parameters", "Throws"]
+
+// The label of a field line ("Usage: f(x)" gives Usage), "" when the line is not one
+fun fieldLabel(line)
+{
+    if (indentOf(line) > 0)
+    {
+        return ""
+    }
+
+    if (startsWith(line, "@param ") or startsWith(line, "@returns ") or startsWith(line, "@return "))
+    {
+        return substring(line, 0, indexOf(line, " "))
+    }
+
+    for (var field : FIELDS)
+    {
+        if (line == field + ":" or startsWith(line, field + ": "))
+        {
+            return field
+        }
+    }
+
+    return ""
+}
+
+// A description cut in two: [its summary, the rest]. The summary is the first paragraph, up to a blank
+// line, a field line, a list or code; a call it starts with goes to the rest as a Usage line
+fun summaryOf(name, doc)
+{
+    if (typeOf(doc) != "string" or doc == "")
+    {
+        return ["", ""]
+    }
+
+    var lines = split(doc, "\n")
+    var paragraph = []
+    var i = 0
+
+    // A first line that starts with the call is its usage: alone (buildTree(table)) or another shape
+    // after it (call(a) / call(a, b)) it is only that; text after the call (env(name): its value,
+    // size() gives {width, height}) starts the summary
+    var usage = ""
+    var first = trim(lines[0])
+    if (startsWith(first, name + "("))
+    {
+        var close = matching(first, strlen(name))
+        if (close > 0)
+        {
+            var after = trim(substring(first, close + 1))
+            if (after == "" or startsWith(after, "/"))
+            {
+                usage = "Usage: " + first + "\n"
+                i = 1
+            }
+            else
+            {
+                usage = "Usage: " + substring(first, 0, close + 1) + "\n"
+                if (startsWith(after, ":") or startsWith(after, ","))
+                {
+                    after = trim(substring(after, 1))
+                }
+
+                lines[0] = after
+            }
+        }
+    }
+
+    while (i < len(lines))
+    {
+        var line = lines[i]
+        var s = trim(line)
+        if (s == "" or fieldLabel(line) != "" or indentOf(line) >= 2 or startsWith(s, "@code") or startsWith(s, "- "))
+        {
+            break
+        }
+
+        if (startsWith(s, "@brief "))
+        {
+            s = trim(substring(s, 7))
+        }
+
+        paragraph.push(s)
+        i++
+    }
+
+    while (i < len(lines) and trim(lines[i]) == "")
+    {
+        i++
+    }
+
+    var restLines = []
+    for (var j = i; j < len(lines); j++)
+    {
+        restLines.push(lines[j])
+    }
+
+    // A summary that introduces an example ("as a file does:") ends before it
+    var summary = join(paragraph, " ")
+    if (endsWith(summary, ":"))
+    {
+        summary = substring(summary, 0, strlen(summary) - 1)
+    }
+
+    if (summary != "")
+    {
+        summary = toUpperCase(summary[0]) + substring(summary, 1)
+    }
+
+    var rest = usage + join(restLines, "\n")
+    if (endsWith(rest, "\n"))
+    {
+        rest = substring(rest, 0, strlen(rest) - 1)
+    }
+
+    return [summary, rest]
+}
+
+// A function's description past its summary as rst: field lines (Usage: ...) each a paragraph of their own,
+// the rest as docText makes it
+fun functionDocText(doc)
+{
+    var out = []
+    var run = []
+    for (var line : split(doc, "\n"))
+    {
+        var field = fieldLabel(line)
+        if (field == "")
+        {
+            run.push(line)
+            continue
+        }
+
+        if (len(run) > 0)
+        {
+            out.push(docText(join(run, "\n")))
+            run = []
+        }
+
+        var value = trim(substring(line, strlen(field) + 1))
+        if (field == "@param")
+        {
+            // @param name - what it is
+            var space = indexOf(value + " ", " ")
+            var what = trim(substring(value, space))
+            if (startsWith(what, "- "))
+            {
+                what = substring(what, 2)
+            }
+
+            out.push("**Param** " + literal(substring(value, 0, space)) + ": " + inlineText(what) + "\n\n")
+        }
+        else if (field == "@returns" or field == "@return")
+        {
+            out.push("**Returns:** " + inlineText(value) + "\n\n")
+        }
+        else if (value == "")
+        {
+            out.push("**" + field + ":**\n\n")
+        }
+        else if (field == "Usage")
+        {
+            out.push("**" + field + ":** " + literal(value) + "\n\n")
+        }
+        else
+        {
+            out.push("**" + field + ":** " + inlineText(value) + "\n\n")
+        }
+    }
+
+    if (len(run) > 0)
+    {
+        out.push(docText(join(run, "\n")))
+    }
+
+    return join(out, "")
 }
 
 // Every module registration of the text, `addNativeModule("name", Class{...})` or
@@ -353,7 +687,7 @@ fun scanRegistrations(text, path)
 }
 
 // The globals the text defines, `registerNative("name", fn, {specs})` or `defineNative("name", fn)`:
-// [{name, path, specs, problems}]
+// [{name, path, specs, problems, doc}]
 fun scanGlobals(text, path)
 {
     var stripped = stripComments(text)
@@ -375,7 +709,12 @@ fun scanGlobals(text, path)
         if (typeOf(call) != "none" and len(call[0]) >= 1 and startsWith(call[0][0], "\""))
         {
             var name = firstString(call[0][0])
-            var global = {name: name, path: path, specs: [], problems: []}
+            var global = {name: name, path: path, specs: [], problems: [], doc: ""}
+            if (len(call[0]) >= 2)
+            {
+                global.doc = implDoc(text, stripped, call[0][1], at)
+            }
+
             if (len(call[0]) >= 3)
             {
                 var read = specsOfArgument(call[0][2], named, name)
@@ -427,11 +766,34 @@ fun isInternal(name)
     return startsWith(name, "__")
 }
 
-// The section of one module, its import name and the registrations that give it
-fun moduleSection(importName, module, registrations)
+// A module's doc without its first line when that is only a title ("Algorithm Module", "@brief ECS Module"):
+// the section's heading says it
+fun withoutTitle(doc)
 {
-    var out = [anchor("module-" + importName), heading(importName, "~"), literal("import \"" + importName + "\"") + "\n\n"]
+    var lines = split(doc, "\n")
+    var first = trim(lines[0])
+    if (startsWith(first, "@brief "))
+    {
+        first = trim(substring(first, 7))
+    }
 
+    if (not endsWith(first, " Module"))
+    {
+        return doc
+    }
+
+    var rest = []
+    for (var i = 1; i < len(lines); i++)
+    {
+        rest.push(lines[i])
+    }
+
+    return trim(join(rest, "\n"))
+}
+
+// Where a module is available, one sentence a registering file and condition
+fun availabilityOf(importName, registrations)
+{
     var contexts = []
     var seen = {}
     for (var registration : registrations)
@@ -450,16 +812,25 @@ fun moduleSection(importName, module, registrations)
         }
     }
 
-    out.push("Available in: " + join(contexts, "; ") + ".\n\n")
+    return join(contexts, "; ")
+}
+
+// The body of one module's page: its import line, where it is available, its description, a table of its
+// functions, then each function's entry
+fun moduleSection(importName, module, registrations)
+{
+    var out = [literal("import \"" + importName + "\"") + "\n\n"]
+    out.push("Available in: " + availabilityOf(importName, registrations) + ".\n\n")
     out.push("Defined by " + literal(module.className) + " in " + literal(module.path) + ".\n\n")
 
     if (module.doc != "")
     {
-        out.push(docText(module.doc))
+        out.push(docText(withoutTitle(module.doc)))
     }
 
-    var declared = []
-    var undeclared = []
+    // One entry a name: a name registered twice gives its specs together
+    var entries = []
+    var entryOf = {}
     for (var f : module.functions)
     {
         if (isInternal(f.name))
@@ -467,27 +838,35 @@ fun moduleSection(importName, module, registrations)
             continue
         }
 
-        if (len(f.specs) == 0)
+        if (typeOf(entryOf[f.name]) == "none")
         {
-            undeclared.push(literal(prototype(f.name, none)))
+            var entry = {name: f.name, specs: [], doc: f.doc}
+            entryOf[f.name] = entry
+            entries.push(entry)
         }
-        else
+
+        var known = entryOf[f.name]
+        for (var spec : f.specs)
         {
-            for (var spec : f.specs)
-            {
-                declared.push("   " + prototype(f.name, spec) + "\n")
-            }
+            known.specs.push(spec)
+        }
+
+        if (known.doc == "")
+        {
+            known.doc = f.doc
         }
     }
 
-    if (len(declared) > 0)
+    if (len(entries) > 0)
     {
-        out.push(".. code-block:: text\n\n" + join(declared, "") + "\n")
-    }
+        var rows = []
+        for (var entry : entries)
+        {
+            var cut = summaryOf(entry.name, entry.doc)
+            rows.push([":ref:`" + entry.name + " <" + functionAnchor(importName, entry.name) + ">`", inlineText(cut[0])])
+        }
 
-    if (len(undeclared) > 0)
-    {
-        out.push("Signature not declared: " + join(undeclared, ", ") + ".\n\n")
+        out.push(listTable(["Function", "Description"], rows))
     }
 
     if (len(module.variables) > 0)
@@ -515,20 +894,85 @@ fun moduleSection(importName, module, registrations)
         out.push("Not read: " + problem + ".\n\n")
     }
 
+    for (var entry : entries)
+    {
+        out.push(functionEntry(importName, entry))
+    }
+
     return join(out, "")
 }
 
-// The whole page. modules: what scanModules found in every file; registrations: what scanRegistrations
-// found; globals: what scanGlobals found; stray: what strayCalls found
-fun modulesPage(modules, registrations, globals, stray)
+// The label of a function's entry
+fun functionAnchor(importName, name)
 {
-    var out = [heading("Modules Reference", "="),
-        ".. note::\n   This page is generated by " + literal("tools/gen_script_docs.pg") + " from the C++ that " +
-        "registers each module. Do not edit it by hand.\n\n",
-        "The native modules a script imports, and the functions each gives. A prototype comes from the " +
-        "function's declared specs; a function may take several shapes, one line each. A function whose " +
-        "specs are not declared yet is listed by name.\n\n",
-        ".. contents:: Modules\n   :local:\n   :depth: 1\n\n",
+    return "fn-" + importName + "-" + toLowerCase(name)
+}
+
+// One line of description text as rst: a backslash kept, `code` as a literal
+fun inlineText(text)
+{
+    return replace(replace(text, "\\", "\\\\"), "`", "``")
+}
+
+// A function's entry: its name, its summary, its prototypes, then the rest of its description
+fun functionEntry(importName, entry)
+{
+    var out = [anchor(functionAnchor(importName, entry.name)), heading(literal(entry.name), "-")]
+    var cut = summaryOf(entry.name, entry.doc)
+    if (cut[0] != "")
+    {
+        out.push(inlineText(cut[0]) + "\n\n")
+    }
+
+    var shapes = []
+    for (var spec : entry.specs)
+    {
+        shapes.push(prototype(entry.name, spec))
+    }
+
+    if (len(shapes) == 0)
+    {
+        shapes.push(prototype(entry.name, none))
+    }
+
+    // Without a spec, a Usage line in the description shows the call better than name(...)
+    if (len(entry.specs) > 0 or not startsWith(cut[1], "Usage: "))
+    {
+        out.push(codeBlock(shapes))
+    }
+
+    if (len(entry.specs) == 0)
+    {
+        out.push("*Signature not declared yet.*\n\n")
+    }
+
+    if (cut[1] != "")
+    {
+        out.push(functionDocText(cut[1]))
+    }
+
+    return join(out, "")
+}
+
+// The note at the top of each generated page
+fun generatedNote()
+{
+    return ".. note::\n   This page is generated by " + literal("tools/gen_script_docs.pg") + " from the C++ that " +
+        "registers each module. Do not edit it by hand.\n\n"
+}
+
+// The pages: the index (modules_reference.rst: type notation, globals, a table of the modules) and one page
+// a module (modules/<import name>.rst), as a list of {path, text}, the index first. modules: what scanModules
+// found in every file; registrations: what scanRegistrations found; globals: what scanGlobals found; stray:
+// what strayCalls found
+fun modulesPages(modules, registrations, globals, stray)
+{
+    var out = [heading("Modules Reference", "="), generatedNote(),
+        "The native modules a script imports, one page each: a table of the module's functions, one line " +
+        "each, then each function with its description and its prototypes, from the specs the engine declares " +
+        "for it (a function may take several shapes, one line each). A function whose specs are not declared " +
+        "yet shows " + literal("name(...)") + ".\n\n",
+        anchor("type-notation"),
         heading("Type notation", "-"),
         "* " + literal("int") + ", " + literal("float") + ", " + literal("bool") + ", " + literal("string") +
         ", " + literal("none") + ": the values of those types; " + literal("any") + ": any value.\n" +
@@ -541,30 +985,6 @@ fun modulesPage(modules, registrations, globals, stray)
         "* " + literal("<T>") + " before a prototype: " + literal("T") +
         " is the type the call is given, the same in each place it is written.\n\n"]
 
-    if (len(globals) > 0)
-    {
-        out.push(heading("Globals", "-"))
-        out.push("Functions a script calls without an import; " + literal("name(...)") + ": signature not declared.\n\n")
-        var rows = []
-        for (var global : globals)
-        {
-            var shapes = []
-            for (var spec : global.specs)
-            {
-                shapes.push(literal(prototype(global.name, spec)))
-            }
-
-            if (len(shapes) == 0)
-            {
-                shapes.push(literal(prototype(global.name, none)))
-            }
-
-            rows.push([join(shapes, ", "), contextOf(global.path)])
-        }
-
-        out.push(listTable(["Function", "Available in"], rows))
-    }
-
     // The registrations of each module class, by import name
     var byClass = {}
     for (var module : modules)
@@ -572,7 +992,7 @@ fun modulesPage(modules, registrations, globals, stray)
         byClass[module.className] = module
     }
 
-    var importNames = []
+    var keys = []
     var registrationsOf = {}
     var registered = {}
     var notRead = []
@@ -589,24 +1009,90 @@ fun modulesPage(modules, registrations, globals, stray)
         if (typeOf(registrationsOf[key]) == "none")
         {
             registrationsOf[key] = []
-            importNames.push(key)
+            keys.push(key)
         }
 
         registrationsOf[key].push(registration)
         registered[registration.className] = true
     }
 
-    sort(importNames)
+    sort(keys)
 
-    if (len(importNames) > 0)
+    // One page an import name: two classes registered under one name share it
+    var importNames = []
+    var keysOf = {}
+    for (var key : keys)
     {
-        out.push(heading("Modules", "-"))
+        var importName = split(key, " ")[0]
+        if (typeOf(keysOf[importName]) == "none")
+        {
+            keysOf[importName] = []
+            importNames.push(importName)
+        }
+
+        keysOf[importName].push(key)
     }
 
-    for (var key : importNames)
+    var pages = []
+    var rows = []
+    for (var importName : importNames)
     {
-        var parts = split(key, " ")
-        out.push(moduleSection(parts[0], byClass[parts[1]], registrationsOf[key]))
+        var page = [anchor("module-" + importName), heading(importName + " module", "="), generatedNote(),
+            "Prototypes use the :ref:`type notation <type-notation>` of the :doc:`modules index <../modules_reference>`.\n\n"]
+        var descriptions = []
+        var contexts = []
+        for (var key : keysOf[importName])
+        {
+            var module = byClass[split(key, " ")[1]]
+            page.push(moduleSection(importName, module, registrationsOf[key]))
+            if (module.doc != "")
+            {
+                descriptions.push(summaryOf(importName, withoutTitle(module.doc))[0])
+            }
+
+            contexts.push(availabilityOf(importName, registrationsOf[key]))
+        }
+
+        pages.push({path: "modules/" + importName + ".rst", text: join(page, "")})
+        rows.push([":doc:`" + importName + " <modules/" + importName + ">`", inlineText(join(descriptions, " ")), join(contexts, "; ")])
+    }
+
+    if (len(rows) > 0)
+    {
+        out.push(heading("Modules", "-"))
+        out.push(listTable(["Module", "Description", "Available in"], rows))
+        out.push(".. toctree::\n   :hidden:\n\n")
+        for (var importName : importNames)
+        {
+            out.push("   modules/" + importName + "\n")
+        }
+
+        out.push("\n")
+    }
+
+    if (len(globals) > 0)
+    {
+        out.push(heading("Globals", "-"))
+        out.push("Functions a script calls without an import; " + literal("name(...)") + ": signature not declared.\n\n")
+        var globalRows = []
+        for (var global : globals)
+        {
+            var shapes = []
+            for (var spec : global.specs)
+            {
+                shapes.push(literal(prototype(global.name, spec)))
+            }
+
+            if (len(shapes) == 0)
+            {
+                shapes.push(literal(prototype(global.name, none)))
+            }
+
+            var cut = summaryOf(global.name, global.doc)
+            globalRows.push([join(shapes, ", "), inlineText(cut[0]), contextOf(global.path)])
+        }
+
+        out.push(listTable(["Function", "Description", "Available in"], globalRows))
     }
 
     var unregistered = []
@@ -632,7 +1118,7 @@ fun modulesPage(modules, registrations, globals, stray)
     if (len(notRead) > 0)
     {
         out.push(heading("Not read", "-"))
-        out.push("What the scan found but could not read; the page may miss these.\n\n")
+        out.push("What the scan found but could not read; the pages may miss these.\n\n")
         for (var line : notRead)
         {
             out.push("* " + line + "\n")
@@ -641,7 +1127,13 @@ fun modulesPage(modules, registrations, globals, stray)
         out.push("\n")
     }
 
-    return join(out, "")
+    var all = [{path: "modules_reference.rst", text: join(out, "")}]
+    for (var page : pages)
+    {
+        all.push(page)
+    }
+
+    return all
 }
 
 // The addNativeFunction calls of the text outside every NativeModule class body (an out-of-line constructor

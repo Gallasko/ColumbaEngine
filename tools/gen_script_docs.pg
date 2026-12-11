@@ -4,8 +4,9 @@
 //   PgCompilerBootstrap tools/gen_script_docs.pg <repo root> <out dir>
 //
 // Writes <out dir>/components_reference.rst, from the .pgcomp files of src/Engine/Components, and
-// <out dir>/modules_reference.rst, from the C++ of src/Engine, src/application.cpp and examples/Columba
-// (the NativeModule classes, their registrations and the global natives). Every rule comes from the
+// <out dir>/modules_reference.rst with a page a module in <out dir>/modules/, from the C++ of src/Engine,
+// src/application.cpp and examples/Columba (the NativeModule classes, their registrations and the global
+// natives). Every rule comes from the
 // source the engine uses: tools/component_lib.pg for components, the NativeSpecs for modules. What the
 // scan cannot read is logged as a warning and shown on the page; only a missing folder fails the run.
 
@@ -172,7 +173,7 @@ fun modulesReference(root)
         }
     }
 
-    return modulesPage(modules, registrations, globals, stray)
+    return modulesPages(modules, registrations, globals, stray)
 }
 
 fun main()
@@ -193,8 +194,27 @@ fun main()
 
     writeFile(out + "/components_reference.rst", componentsReference(root))
     print("written: " + out + "/components_reference.rst")
-    writeFile(out + "/modules_reference.rst", modulesReference(root))
-    print("written: " + out + "/modules_reference.rst")
+    if (not os.isDir(out + "/modules"))
+    {
+        os.makeDir(out + "/modules")
+    }
+
+    var written = {}
+    for (var page : modulesReference(root))
+    {
+        writeFile(out + "/" + page.path, page.text)
+        written[page.path] = true
+        print("written: " + out + "/" + page.path)
+    }
+
+    // A page of a module that is gone stays until removed by hand: the docs would still list it
+    for (var name : os.listDir(out + "/modules"))
+    {
+        if (endsWith(name, ".rst") and typeOf(written["modules/" + name]) == "none")
+        {
+            warn(out + "/modules/" + name + ": no module of that name now, delete the page")
+        }
+    }
 }
 
 main()

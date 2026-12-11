@@ -26,7 +26,8 @@ namespace pg
         {
             EntitySystem* ecs = ecsRef;
 
-            /** load(name) */
+            // load(name)
+            // Loads the scene scenes/<name>.sz in place of the current one; a missing file throws
             addNativeFunction("load", [ecs](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1 or not IS_STRING(args[0]))
                     throw std::runtime_error("scene.load expects 1 argument: the scene's name, a string");

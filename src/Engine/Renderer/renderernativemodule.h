@@ -20,6 +20,8 @@ namespace pg
     public:
         RendererNativeModule(MasterRenderer *masterRenderer)
         {
+            // Registers a shader under a name from its vertex and fragment files; only before the program runs
+            // (in main.pg), not from a system
             addNativeFunction("loadShader", [masterRenderer](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 3)
                 {
@@ -47,6 +49,7 @@ namespace pg
             });
 
             // Todo add an argument to specify the type of texture loaded, e.g.: RGBA, RGB, ...
+            // Registers a texture under a name from an image file; loaded by the next render pass
             addNativeFunction("loadTexture", [masterRenderer](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 2)
                 {
@@ -64,6 +67,7 @@ namespace pg
                 return makeBoolValue(true);
             });
 
+            // Registers an atlas under a name from an image and the atlas file naming its frames
             addNativeFunction("loadAtlasTexture", [masterRenderer](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 3)
                 {

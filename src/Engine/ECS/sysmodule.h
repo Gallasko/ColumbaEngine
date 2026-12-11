@@ -48,6 +48,7 @@ namespace pg
             // Capture systemImpl by value to avoid dangling pointer
             auto systemImplCopy = systemImpl;
 
+            // The entity tables of every entity holding a component this system owns (ownComponent), as a list
             addNativeFunction("getEntities", [systemImplCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1)
                 {

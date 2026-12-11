@@ -31,6 +31,7 @@ namespace pg
                 return makeBoolValue(known);
             });
 
+            // The id of the current theme
             addNativeFunction("getCurrentTheme", [theme](VM* vm, int argCount, Value*) -> Value {
                 if (argCount != 0)
                 {
@@ -40,6 +41,7 @@ namespace pg
                 return vm->createString(theme->currentTheme());
             });
 
+            // Whether a theme id is known
             addNativeFunction("hasTheme", [theme](VM* vm, int argCount, Value* args) -> Value {
                 return makeBoolValue(theme->theme().hasThemeId(getStringArg(vm, "hasTheme", argCount, args)));
             });
@@ -59,18 +61,22 @@ namespace pg
                 return vm->createString(std::string(text));
             });
 
+            // A spacing token of the current theme ("space-3" gives 12)
             addNativeFunction("getThemeSpacing", [theme](VM* vm, int argCount, Value* args) -> Value {
                 return makeDoubleValue(theme->spacing(getStringArg(vm, "getThemeSpacing", argCount, args)));
             });
 
+            // A border width token of the current theme ("border-rule" gives 2)
             addNativeFunction("getThemeBorder", [theme](VM* vm, int argCount, Value* args) -> Value {
                 return makeDoubleValue(theme->border(getStringArg(vm, "getThemeBorder", argCount, args)));
             });
 
+            // A corner radius token of the current theme ("radius-none" gives 0)
             addNativeFunction("getThemeRadius", [theme](VM* vm, int argCount, Value* args) -> Value {
                 return makeDoubleValue(theme->radius(getStringArg(vm, "getThemeRadius", argCount, args)));
             });
 
+            // An opacity token of the current theme ("opacity-hatch" gives 0.4)
             addNativeFunction("getThemeOpacity", [theme](VM* vm, int argCount, Value* args) -> Value {
                 return makeDoubleValue(theme->opacity(getStringArg(vm, "getThemeOpacity", argCount, args)));
             });

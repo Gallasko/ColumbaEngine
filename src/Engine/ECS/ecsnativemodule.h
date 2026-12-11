@@ -516,6 +516,7 @@ namespace pg
 
             // Capture ecsRef by value instead of capturing 'this' to avoid dangling pointer
             auto ecsRefCopy = ecsRef;
+            // Removes an entity, given by its id or its entity table; gives back what it was given
             addNativeFunction("removeEntity", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1)
                 {
@@ -554,6 +555,7 @@ namespace pg
                 throw std::runtime_error("removeEntity expects an integer id or an entity instance");
             });
 
+            // Creates an entity, named when a name is given; gives its entity table
             addNativeFunction("createEntity", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount > 1)
                 {
@@ -584,6 +586,7 @@ namespace pg
                 return serializeEntityToTable(vm, ecsRefCopy, entityRef.entity);
             });
 
+            // The entity table of an entity id (its components by name); an unknown id throws
             addNativeFunction("getEntity", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1)
                 {
@@ -606,6 +609,8 @@ namespace pg
                 return serializeEntityToTable(vm, ecsRefCopy, entity);
             });
 
+            // Sends an event by name, its values as key, value pairs after it (int, float, string or bool);
+            // queued while the ECS runs
             addNativeFunction("sendEvent", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 1)
                 {
@@ -699,6 +704,8 @@ namespace pg
                 return makeNoneValue();
             });
 
+            // Attaches a component by name to an entity (id or entity table), its fields as key, value pairs;
+            // gives true
             addNativeFunction("attachComp", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 2)
                 {
@@ -834,6 +841,7 @@ namespace pg
                 }
             });
 
+            // A builder for a system run by scripts: ownComponent, onInit, onExecute, onEvent... then build()
             addNativeFunction("createSystem", [](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 1)
                 {
@@ -884,6 +892,7 @@ namespace pg
                 return inst;
             });
 
+            // The entity tables of every entity holding a component, as a list
             addNativeFunction("getEntities", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1)
                 {

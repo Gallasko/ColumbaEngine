@@ -86,6 +86,7 @@ namespace pg
             return vm->createString(text);
         }
 
+        // The value as text: an int in full, none as "none"
         static Value nativeToString(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -110,6 +111,7 @@ namespace pg
             return vm->createString(strRepr);
         }
 
+        // The length of a string, in bytes
         static Value nativeStrlen(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -128,6 +130,7 @@ namespace pg
             return makeIntValue(str.size());
         }
 
+        // The pieces of a string between each delimiter, in order; an empty delimiter throws
         static Value nativeSplit(VM* vm, int argCount, Value* args)
         {
             if (argCount != 2)
@@ -175,6 +178,7 @@ namespace pg
             return vectorValue;
         }
 
+        // The lines of a string, at \n, \r\n or \r; a final line ending gives an empty last line
         static Value nativeSplitLines(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -234,6 +238,7 @@ namespace pg
             return vectorValue;
         }
 
+        // Whether a string starts with a prefix
         static Value nativeStartsWith(VM* vm, int argCount, Value* args)
         {
             if (argCount != 2)
@@ -256,6 +261,7 @@ namespace pg
             return makeBoolValue(result);
         }
 
+        // Whether a string ends with a suffix
         static Value nativeEndsWith(VM* vm, int argCount, Value* args)
         {
             if (argCount != 2)
@@ -278,6 +284,7 @@ namespace pg
             return makeBoolValue(result);
         }
 
+        // Whether a string holds a piece of text
         static Value nativeContains(VM* vm, int argCount, Value* args)
         {
             if (argCount != 2)
@@ -299,6 +306,7 @@ namespace pg
             return makeBoolValue(result);
         }
 
+        // The character at an index, as a one-character string; an index out of the string throws
         static Value nativeCharAt(VM* vm, int argCount, Value* args)
         {
             if (argCount != 2)
@@ -329,6 +337,8 @@ namespace pg
             return vm->createString(result);
         }
 
+        // The part of a string from start to end (end excluded), or from start to its end; an index out
+        // of the string throws, it is not clamped
         static Value nativeSubstring(VM* vm, int argCount, Value* args)
         {
             if (argCount < 2 || argCount > 3)
@@ -365,6 +375,7 @@ namespace pg
             return vm->createString(result);
         }
 
+        // A string with every occurrence of one piece replaced by another
         static Value nativeReplace(VM* vm, int argCount, Value* args)
         {
             if (argCount != 3)
@@ -398,6 +409,7 @@ namespace pg
             return vm->createString(result);
         }
 
+        // The entries of a list as text, a separator between each; numbers, bools and none written out
         static Value nativeJoin(VM* vm, int argCount, Value* args)
         {
             if (argCount != 2)
@@ -457,6 +469,7 @@ namespace pg
             return vm->createString(result);
         }
 
+        // A string with its first character made upper case
         static Value nativeCapitalize(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -482,6 +495,7 @@ namespace pg
             return vm->createString(result);
         }
 
+        // A string with its first character made lower case
         static Value nativeLowerize(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -507,6 +521,7 @@ namespace pg
             return vm->createString(result);
         }
 
+        // A string with every letter made lower case (ASCII)
         static Value nativeToLowerCase(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -528,6 +543,7 @@ namespace pg
             return vm->createString(result);
         }
 
+        // A string with every letter made upper case (ASCII)
         static Value nativeToUpperCase(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -549,6 +565,7 @@ namespace pg
             return vm->createString(result);
         }
 
+        // A string without the blanks at either end
         static Value nativeTrim(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -581,6 +598,7 @@ namespace pg
             return vm->createString(result);
         }
 
+        // The index of the first occurrence of a piece in a string, -1 when it has none
         static Value nativeIndexOf(VM* vm, int argCount, Value* args)
         {
             if (argCount != 2)

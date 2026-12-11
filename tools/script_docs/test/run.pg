@@ -18,6 +18,18 @@ import "../components_page"
 import "../cpp_scan"
 import "../modules_page"
 
+// Every page modulesPages gives, as one text: what most checks look in
+fun modulesPage(modules, registrations, globals, stray)
+{
+    var texts = []
+    for (var page : modulesPages(modules, registrations, globals, stray))
+    {
+        texts.push(page.text)
+    }
+
+    return join(texts, "")
+}
+
 var passed = 0
 var failed = 0
 var group = ""
@@ -278,6 +290,78 @@ fun testModules()
 
     var unbraced = scanModules(moduleText("U", "    U()\n    {\n        addNativeFunction(\"f\", f, specList);\n    }"), "u.h")
     checkEq("unbraced spec list is a problem", len(unbraced[0].problems), 1)
+
+    // ---- a function's description, from the comment on its C++
+    var described = moduleText("D", "    D()\n    {\n        // Array functions\n        addNativeFunction(\"sqrt\", nativeSqrt);\n        addNativeFunction(\"abs\", &D::nativeAbs);\n        addNativeFunction(\"bare\", nativeBare);\n        // Whether the key is down\n        addNativeFunction(\"isDown\", [](VM*, int, Value*) -> Value { return makeNoneValue(); });\n\n        addNativeFunction(\"loose\", [](VM*, int, Value*) -> Value { return makeNoneValue(); });\n    }\n\n    // Square root\n    // of a number\n    static Value nativeSqrt(VM*, int, Value*);\n\n    /**\n     * Absolute value\n     */\n    static Value nativeAbs(VM*, int, Value*);\n\n    static Value nativeBare(VM*, int, Value*);")
+    var ds = scanModules(described, "d.h")
+    var dm = ds[0]
+    checkEq("doc of a named impl, line comments", functionNamed(dm, "sqrt").doc, "Square root\nof a number")
+    checkEq("doc of a member pointer impl", functionNamed(dm, "abs").doc, "Absolute value")
+    checkEq("a group header is not a doc", functionNamed(dm, "bare").doc, "")
+    checkEq("doc of a lambda, above its registration", functionNamed(dm, "isDown").doc, "Whether the key is down")
+    checkEq("a lambda after a blank line has none", functionNamed(dm, "loose").doc, "")
+    var forwarding = scanModules(moduleText("F", "    F()\n    {\n        // Group header\n        addNativeFunction(\"isKey\", [p](VM* vm, int c, Value* a) -> Value {\n            return nativeIsKey(vm, c, a, p);\n        });\n    }\n\n    // Whether the key is held\n    static Value nativeIsKey(VM*, int, Value*, Input*);\n    // TODO a note\n    static Value nativeTodo(VM*, int, Value*);"), "f.h")
+    checkEq("a forwarding lambda has its callee's doc", functionNamed(forwarding[0], "isKey").doc, "Whether the key is held")
+    var todoAbove = "    // TODO a note\n    // Loads it\n    static Value nativeLoad(VM*, int, Value*);"
+    checkEq("a todo line dropped", namedDoc(todoAbove, stripComments(todoAbove), "nativeLoad"), "Loads it")
+    checkEq("a todo is no doc", namedDoc(moduleText("G", "    // TODO a note\n    static Value nativeTodo(VM*, int, Value*);"), moduleText("G", "                  \n    static Value nativeTodo(VM*, int, Value*);"), "nativeTodo"), "")
+
+    var s1 = summaryOf("env", "env(name): the variable's value, none when it is not set")
+    checkEq("summary after the prototype", s1[0], "The variable's value, none when it is not set")
+    checkEq("the call as usage", s1[1], "Usage: env(name)")
+    var s6 = summaryOf("size", "size() gives {width, height}")
+    checkEq("summary after the call", s6[0], "Gives {width, height}")
+    checkEq("its call as usage", s6[1], "Usage: size()")
+    var s2 = summaryOf("contain", "Check if a table contains a specific key\nUsage: contain(table, \"keyName\")\n\nThis is useful.")
+    checkEq("summary stops at Usage", s2[0], "Check if a table contains a specific key")
+    checkEq("rest from Usage", s2[1], "Usage: contain(table, \"keyName\")\n\nThis is useful.")
+    var s3 = summaryOf("call", "call(command) / call(command, {input, cwd})")
+    checkEq("a bare prototype is no summary", s3[0], "")
+    checkEq("a bare prototype is its usage", s3[1], "Usage: call(command) / call(command, {input, cwd})")
+    var s5 = summaryOf("buildTree", "buildTree(table)\nBuilds a widget tree from a table\n\n@param table - The root node")
+    checkEq("summary after a prototype line", s5[0], "Builds a widget tree from a table")
+    checkEq("prototype line as usage", s5[1], "Usage: buildTree(table)\n@param table - The root node")
+    check("param field", contains(functionDocText("@param table - The root node\n@returns The root's entity"), "**Param** ``table``: The root node\n\n**Returns:** The root's entity\n\n"))
+    check("docText two-space code after text", contains(docText("Do it so:\n  sort(words)\nAfter."), "Do it so:\n\n.. code-block:: text\n\n   sort(words)\n\nAfter."))
+    var s4 = summaryOf("sqrt", "Square root\nof a number\n\nMore.")
+    checkEq("summary joins its paragraph", s4[0], "Square root of a number")
+    checkEq("summary rest", s4[1], "More.")
+    checkEq("module title dropped", withoutTitle("Algorithm Module\nProvides utility functions"), "Provides utility functions")
+    checkEq("brief title dropped", withoutTitle("@brief ECS Module\n\nThe ECS"), "The ECS")
+    checkEq("doc without title kept", withoutTitle("Lets a script print"), "Lets a script print")
+    checkEq("summary before an example", summaryOf("f", "Builds it as a file does:\n  f({a: 1})")[0], "Builds it as a file does")
+    checkEq("backslash kept", inlineText("at \\n or `x`"), "at \\\\n or ``x``")
+    check("docText backslash kept", contains(docText("at \\r\\n"), "at \\\\r\\\\n"))
+    check("usage line its own paragraph", contains(functionDocText("Usage: contain(t, \"k\")\nReturns: true when it has it"), "**Usage:** ``contain(t, \"k\")``\n\n**Returns:** true when it has it\n\n"))
+
+    var apiPage = modulesPage(ds, [registration("math", "D", "src/Engine/ECS/entitysystem.cpp")], [], [])
+    check("summary table row", contains(apiPage, "   * - :ref:`sqrt <fn-math-sqrt>`\n     - Square root of a number\n"))
+    check("undocumented row empty", contains(apiPage, "   * - :ref:`bare <fn-math-bare>`\n     -\n"))
+    check("function anchor and heading", contains(apiPage, ".. _fn-math-sqrt:\n\n``sqrt``\n--------\n\nSquare root of a number\n\n"))
+    var sqrtPart = substring(apiPage, indexOf(apiPage, ".. _fn-math-sqrt:"))
+    check("prototype under the description", startsWith(substring(sqrtPart, indexOf(sqrtPart, "number\n\n") + 8), ".. code-block:: text\n\n   sqrt(...)\n"))
+    check("undeclared said under it", contains(sqrtPart, "Signature not declared"))
+
+    var apiPages = modulesPages(ds, [registration("math", "D", "src/Engine/ECS/entitysystem.cpp")], [], [])
+    checkEq("index then a page a module", apiPages[0].path + "|" + apiPages[1].path, "modules_reference.rst|modules/math.rst")
+    check("index links the module", contains(apiPages[0].text, "   * - :doc:`math <modules/math>`\n") and contains(apiPages[0].text, ":hidden:\n\n   modules/math\n"))
+    check("index has no function entry", not contains(apiPages[0].text, "fn-math-sqrt"))
+    check("module page title", startsWith(apiPages[1].text, ".. _module-math:\n\nmath module\n===========\n\n"))
+    check("module page links the notation", contains(apiPages[1].text, ":ref:`type notation <type-notation>`"))
+    var shared = modulesPages(both, [registration("input", "InputLike", "src/Engine/ECS/entitysystem.cpp"), registration("input", "RandomLike", "src/Engine/ECS/entitysystem.cpp")], [], [])
+    checkEq("two classes of one name share a page", len(shared), 2)
+
+    var twice = scanModules(moduleText("W", "    static inline const NativeSpec a{\"int\", {Param(\"int\")}};\n    static inline const NativeSpec b{\"string\", {Param(\"string\")}};\n    W()\n    {\n        addNativeFunction(\"f\", g, {a});\n        addNativeFunction(\"f\", h, {b});\n    }"), "w.h")
+    var twicePage = modulesPage(twice, [registration("w", "W", "src/Engine/ECS/entitysystem.cpp")], [], [])
+    var usagePage = modulesPage(scanModules(moduleText("V", "    V()\n    {\n        addNativeFunction(\"find\", nativeFind);\n    }\n\n    // find(root, name): the named node\n    static Value nativeFind(VM*, int, Value*);"), "v.h"), [registration("v", "V", "src/Engine/ECS/entitysystem.cpp")], [], [])
+    check("usage in place of name(...)", not contains(usagePage, "find(...)") and contains(usagePage, "**Usage:** ``find(root, name)``"))
+    checkEq("a name registered twice is one entry", len(split(twicePage, ".. _fn-w-f:")), 2)
+    check("its specs together", contains(twicePage, "   f(int) -> int\n   f(string) -> string\n"))
+
+    var docGlobals = scanGlobals("// Writes its arguments\nvm.registerNative(\"print\", [](VM*, int, Value*) -> Value {\n    return makeNoneValue();\n});", "src/Engine/ECS/entitysystem.cpp")
+    checkEq("global doc", docGlobals[0].doc, "Writes its arguments")
+    var docGlobalsPage = modulesPage([], [], docGlobals, [])
+    check("global description column", contains(docGlobalsPage, "     - Writes its arguments\n"))
 }
 
 if (wants("components"))

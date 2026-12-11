@@ -7,8 +7,9 @@ namespace pg
 {
     /**
      * Os Module
-     * Commands, the environment, time and folders, for the command-line tool only: never registered
-     * by EntitySystem::setupVm, so a game, a mod or the web build cannot run a command.
+     * Commands, the environment, time and folders, for the command-line tool and desktop Columba
+     * programs only: never registered by EntitySystem::setupVm, so a game, a mod or the web build
+     * cannot run a command.
      *
      *   import "os" as os
      *   var r = os.call(["git", "log", "--oneline", "-5"])   // a list runs directly, no shell
@@ -36,6 +37,8 @@ namespace pg
         }
 
         // call(command) / call(command, {input, cwd})
+        // Runs a command and waits for it: a string through /bin/sh, or a list (the program, then its
+        // arguments) run directly; gives {code, out, err}. Not on Windows yet
         static Value nativeCall(VM* vm, int argCount, Value* args);
 
         // env(name): the variable's value, none when it is not set

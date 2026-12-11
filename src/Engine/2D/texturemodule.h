@@ -14,8 +14,8 @@
 namespace pg
 {
     /**
-     * Algorithm Module
-     * Provides utility functions for common algorithms and data structure operations
+     * Texture Module
+     * Creates entities that show an image
      */
     class TextureModule : public NativeModule
     {
@@ -24,6 +24,8 @@ namespace pg
         {
             auto ecsRefCopy = ecsRef;
 
+            // createTexture(path) / createTexture(path, width) / createTexture(path, width, height)
+            // Creates an entity showing an image, its size the image's unless given; gives its entity table
             addNativeFunction("createTexture", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 1)
                 {

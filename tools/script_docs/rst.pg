@@ -109,8 +109,8 @@ fun codeBlock(lines)
     return join(out, "")
 }
 
-// A doc comment (as docCommentBefore gives it) as rst: @brief dropped, @code ... @endcode and indented lines
-// (four spaces, or two after a blank line) as code blocks, `code` as a literal, a blank line around a list
+// A doc comment (as docCommentBefore gives it) as rst: @brief dropped, @code ... @endcode and lines indented
+// by two spaces or more as code blocks, `code` as a literal, a backslash kept, a blank line around a list
 fun docText(doc)
 {
     var lines = split(doc, "\n")
@@ -143,12 +143,8 @@ fun docText(doc)
             continue
         }
 
-        // Code: indented by four, or by two after a blank line (a list item's continuation is not code)
-        var codeIndent = 4
-        if (previous == "blank")
-        {
-            codeIndent = 2
-        }
+        // Code: indented by two or more (a list item's continuation is not code)
+        var codeIndent = 2
 
         if (indentOf(line) >= codeIndent and s != "" and previous != "item")
         {
@@ -204,7 +200,7 @@ fun docText(doc)
             out.push("\n")
         }
 
-        out.push(replace(line, "`", "``") + "\n")
+        out.push(replace(replace(line, "\\", "\\\\"), "`", "``") + "\n")
         previous = kind
         i++
     }

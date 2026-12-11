@@ -31,6 +31,7 @@ namespace pg
         static inline const NativeSpec readFileSpec{"string", {Param("string")}, Outside};
 
     private:
+        // The text of a file (a final newline dropped); a missing file gives ""
         static Value nativeReadFile(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -50,6 +51,7 @@ namespace pg
             return vm->createString(file.data);
         }
 
+        // Writes text to a file, replacing what it held; gives true, throws when it cannot write
         static Value nativeWriteFile(VM* vm, int argCount, Value* args)
         {
             if (argCount != 2)
@@ -120,6 +122,7 @@ namespace pg
             return makeBoolValue(true);
         }
 
+        // Whether a file exists
         static Value nativeFileExists(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
