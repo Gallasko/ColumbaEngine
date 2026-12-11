@@ -14,20 +14,7 @@ Available in: command-line tools (PgCompilerBootstrap); Columba programs, deskto
 
 Defined by ``OsModule`` in ``src/Engine/Helpers/osmodule.h``.
 
-Commands, the environment, time and folders, for the command-line tool and desktop Columba
-programs only: never registered by EntitySystem::setupVm, so a game, a mod or the web build
-cannot run a command.
-
-.. code-block:: text
-
-   import "os" as os
-   var r = os.call(["git", "log", "--oneline", "-5"])   // a list runs directly, no shell
-   var s = os.call("git log --oneline | wc -l")         // a string runs through /bin/sh -c
-   var a = os.call(["cat"], {input: "text", cwd: "/tmp"})
-   // r.code, r.out, r.err
-
-A command that fails gives its code; one that cannot start gives 127 and the reason in err;
-one killed by a signal gives 128 + the signal. Only wrong arguments are script errors.
+Commands, the environment, time and folders, for the command-line tool and desktop Columba programs only: never registered by EntitySystem::setupVm, so a game, a mod or the web build cannot run a command.
 
 .. list-table::
    :header-rows: 1
@@ -50,6 +37,20 @@ one killed by a signal gives 128 + the signal. Only wrong arguments are script e
      - The folder and its missing parents
    * - :ref:`exit <fn-os-exit>`
      - Ends the program at once
+
+Overview
+--------
+
+.. code-block:: text
+
+   import "os" as os
+   var r = os.call(["git", "log", "--oneline", "-5"])   // a list runs directly, no shell
+   var s = os.call("git log --oneline | wc -l")         // a string runs through /bin/sh -c
+   var a = os.call(["cat"], {input: "text", cwd: "/tmp"})
+   // r.code, r.out, r.err
+
+A command that fails gives its code; one that cannot start gives 127 and the reason in err;
+one killed by a signal gives 128 + the signal. Only wrong arguments are script errors.
 
 .. _fn-os-call:
 

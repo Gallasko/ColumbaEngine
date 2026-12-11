@@ -20,7 +20,7 @@ namespace pg
      * - getEntity(entityId): Get entity data as a table
      * - getEntities(componentName): Get all entities with the specified component as a table of entity tables
      * - sendEvent(eventName, key1, value1, key2, value2, ...): Send an event
-     * - attachComponent(entityId or entityInstance, componentName, prop1, value1, prop2, value2, ...):
+     * - attachComp(entityId or entityInstance, componentName, prop1, value1, prop2, value2, ...):
      *   Attach a StandardComponent to an entity with properties
      * - createSystem(systemName): Create a new StandardSystem builder (script-based system creation)
      *
@@ -41,10 +41,10 @@ namespace pg
      * var player = ecs.getEntity(playerId)
      *
      * // Attach a Health component with initial values
-     * ecs.attachComponent(player, "Health", "current", 100, "max", 100)
+     * ecs.attachComp(player, "Health", "current", 100, "max", 100)
      *
      * // Attach a Position component
-     * ecs.attachComponent(playerId, "Position", "x", 10.0, "y", 20.0)
+     * ecs.attachComp(playerId, "Position", "x", 10.0, "y", 20.0)
      *
      * // Send an event
      * ecs.sendEvent("PlayerDamaged", "entityId", playerId, "damage", 25)
@@ -743,7 +743,7 @@ namespace pg
             addNativeFunction("attachComp", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 2)
                 {
-                    throw std::runtime_error("attachComponent expects at least 2 arguments (entityId, componentName)");
+                    throw std::runtime_error("attachComp expects at least 2 arguments (entityId, componentName)");
                 }
 
                 // Get entity ID (can be either int or entity table)
@@ -759,27 +759,27 @@ namespace pg
 
                     if (!instance->hasField("__entityId"))
                     {
-                        throw std::runtime_error("attachComponent: entity instance must have __entityId field");
+                        throw std::runtime_error("attachComp: entity instance must have __entityId field");
                     }
 
                     auto idValue = instance->getField("__entityId");
 
                     if (not IS_INT(idValue))
                     {
-                        throw std::runtime_error("attachComponent: __entityId must be an integer");
+                        throw std::runtime_error("attachComp: __entityId must be an integer");
                     }
 
                     entityId = AS_INT(idValue);
                 }
                 else
                 {
-                    throw std::runtime_error("attachComponent expects first argument to be entity ID (int) or entity instance");
+                    throw std::runtime_error("attachComp expects first argument to be entity ID (int) or entity instance");
                 }
 
                 // Get component name
                 if (not IS_STRING(args[1]))
                 {
-                    throw std::runtime_error("attachComponent expects second argument to be component name (string)");
+                    throw std::runtime_error("attachComp expects second argument to be component name (string)");
                 }
 
                 auto componentName = vm->asString(args[1]);
@@ -789,7 +789,7 @@ namespace pg
 
                 if (not entity)
                 {
-                    throw std::runtime_error("attachComponent: entity with ID " + std::to_string(entityId) + " not found");
+                    throw std::runtime_error("attachComp: entity with ID " + std::to_string(entityId) + " not found");
                 }
 
                 // A component with a registered handler is built with its real C++ type, as entity.attachComp does
@@ -806,12 +806,12 @@ namespace pg
                 {
                     if (i + 1 >= argCount)
                     {
-                        throw std::runtime_error("attachComponent expects key-value pairs for component properties");
+                        throw std::runtime_error("attachComp expects key-value pairs for component properties");
                     }
 
                     if (not IS_STRING(args[i]))
                     {
-                        throw std::runtime_error("attachComponent expects string keys for properties");
+                        throw std::runtime_error("attachComp expects string keys for properties");
                     }
 
                     auto key = vm->asString(args[i]);
@@ -837,7 +837,7 @@ namespace pg
                     }
                     else
                     {
-                        throw std::runtime_error("attachComponent: unsupported value type for property '" + key + "'");
+                        throw std::runtime_error("attachComp: unsupported value type for property '" + key + "'");
                     }
 
                     properties.push_back({key, elementValue});
@@ -871,7 +871,7 @@ namespace pg
                 }
                 catch (const std::exception& e)
                 {
-                    throw std::runtime_error("attachComponent: failed to attach component '" + componentName + "': " + e.what());
+                    throw std::runtime_error("attachComp: failed to attach component '" + componentName + "': " + e.what());
                 }
             }, {attachCompSpec});
 

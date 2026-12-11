@@ -6,6 +6,28 @@ Modules Reference
 
 The native modules a script imports, one page each: a table of the module's functions, one line each, then each function with its description and its prototypes, from the specs the engine declares for it (a function may take several shapes, one line each). A function whose specs are not declared yet shows ``name(...)``.
 
+.. toctree::
+   :hidden:
+
+   modules/algorithm
+   modules/ecs
+   modules/file
+   modules/input
+   modules/json
+   modules/log
+   modules/math
+   modules/os
+   modules/random
+   modules/renderer
+   modules/scene
+   modules/string
+   modules/sys
+   modules/sz
+   modules/texture
+   modules/theme
+   modules/ui
+   modules/window
+
 .. _type-notation:
 
 Type notation
@@ -82,28 +104,6 @@ Modules
    * - :doc:`window <modules/window>`
      - Sets the window's title, size and clear colour, and reads its size, its timings and a clock
      - scripts of a game window and of exported Columba programs, when the app has a window
-
-.. toctree::
-   :hidden:
-
-   modules/algorithm
-   modules/ecs
-   modules/file
-   modules/input
-   modules/json
-   modules/log
-   modules/math
-   modules/os
-   modules/random
-   modules/renderer
-   modules/scene
-   modules/string
-   modules/sys
-   modules/sz
-   modules/texture
-   modules/theme
-   modules/ui
-   modules/window
 
 Globals
 -------

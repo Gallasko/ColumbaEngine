@@ -16,6 +16,17 @@ Defined by ``SystemModule`` in ``src/Engine/ECS/sysmodule.h``.
 
 System Module for scripts running in StandardSystemImpl context
 
+.. list-table::
+   :header-rows: 1
+
+   * - Function
+     - Description
+   * - :ref:`getEntities <fn-sys-getentities>`
+     - The entity tables of every entity holding a component this system owns (ownComponent), as a list
+
+Overview
+--------
+
 This module is available in onDelta and onExecute scripts through ``import sys``.
 It provides access to entities that have components owned by the current system.
 
@@ -44,14 +55,6 @@ Example usage in a system script:
        var bulletComp = bullet["Bullet"]
        bulletComp.lifetime = bulletComp.lifetime - deltaTime
    }
-
-.. list-table::
-   :header-rows: 1
-
-   * - Function
-     - Description
-   * - :ref:`getEntities <fn-sys-getentities>`
-     - The entity tables of every entity holding a component this system owns (ownComponent), as a list
 
 .. _fn-sys-getentities:
 

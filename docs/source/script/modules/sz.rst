@@ -14,7 +14,22 @@ Available in: every script an ECS runs.
 
 Defined by ``SzModule`` in ``src/Engine/Helpers/szmodule.h``.
 
-The engine's .sz text (serialization.h) to PgScript values and back:
+The engine's .sz text (serialization.h) to PgScript values and back
+
+.. list-table::
+   :header-rows: 1
+
+   * - Function
+     - Description
+   * - :ref:`parse <fn-sz-parse>`
+     - The file table, none when the text is not .sz
+   * - :ref:`stringify <fn-sz-stringify>`
+     - The text parse reads back
+   * - :ref:`check <fn-sz-check>`
+     - Why the text is not .sz (as parse would find), none when it is
+
+Overview
+--------
 
 .. code-block:: text
 
@@ -30,18 +45,6 @@ bool a bool; string and any other type a string.
 
 stringify reads its text back before giving it: a value the format would not give back as it
 was (a string with a newline, say) is an error naming its path, never a file that reads different.
-
-.. list-table::
-   :header-rows: 1
-
-   * - Function
-     - Description
-   * - :ref:`parse <fn-sz-parse>`
-     - The file table, none when the text is not .sz
-   * - :ref:`stringify <fn-sz-stringify>`
-     - The text parse reads back
-   * - :ref:`check <fn-sz-check>`
-     - Why the text is not .sz (as parse would find), none when it is
 
 .. _fn-sz-parse:
 

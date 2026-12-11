@@ -16,9 +16,6 @@ Defined by ``SceneModule`` in ``src/Engine/Scene/scenemodule.h``.
 
 Loads a scene of the program's scenes/ folder: load("main") loads scenes/main.sz.
 
-Loading replaces the scene entities that stand (the scene system removes every SceneElement
-entity first), so loading the current scene again rebuilds it.
-
 .. list-table::
    :header-rows: 1
 
@@ -26,6 +23,12 @@ entity first), so loading the current scene again rebuilds it.
      - Description
    * - :ref:`load <fn-scene-load>`
      - Loads the scene scenes/<name>.sz in place of the current one; a missing file throws
+
+Overview
+--------
+
+Loading replaces the scene entities that stand (the scene system removes every SceneElement
+entity first), so loading the current scene again rebuilds it.
 
 .. _fn-scene-load:
 

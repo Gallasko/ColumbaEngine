@@ -16,6 +16,31 @@ Defined by ``EcsCompiledModule`` in ``src/Engine/ECS/ecsnativemodule.h``.
 
 ECS Module for compiled scripts (VM-based)
 
+.. list-table::
+   :header-rows: 1
+
+   * - Function
+     - Description
+   * - :ref:`removeEntity <fn-ecs-removeentity>`
+     - Removes an entity, given by its id or its entity table; gives back what it was given
+   * - :ref:`createEntity <fn-ecs-createentity>`
+     - Creates an entity, named when a name is given; gives its entity table
+   * - :ref:`getEntity <fn-ecs-getentity>`
+     - The entity table of an entity id (its components by name); an unknown id throws
+   * - :ref:`sendEvent <fn-ecs-sendevent>`
+     - Sends an event by name, its values as key, value pairs after it (int, float, string or bool); queued while the ECS runs
+   * - :ref:`onCollision <fn-ecs-oncollision>`
+     - The handler (a script path or a function) runs on each contact between an entity holding compA (ent1) and one holding compB (ent2)
+   * - :ref:`attachComp <fn-ecs-attachcomp>`
+     - Attaches a component by name to an entity (id or entity table), its fields as key, value pairs; gives true
+   * - :ref:`createSystem <fn-ecs-createsystem>`
+     - A builder for a system run by scripts: ownComponent, onInit, onExecute, onEvent... then build()
+   * - :ref:`getEntities <fn-ecs-getentities>`
+     - The entity tables of every entity holding a component, as a list
+
+Overview
+--------
+
 Provides native functions for working with the ECS from scripts:
 
 - createEntity(name?): Create a new entity with an optional name, returns entity table
@@ -23,7 +48,7 @@ Provides native functions for working with the ECS from scripts:
 - getEntity(entityId): Get entity data as a table
 - getEntities(componentName): Get all entities with the specified component as a table of entity tables
 - sendEvent(eventName, key1, value1, key2, value2, ...): Send an event
-- attachComponent(entityId or entityInstance, componentName, prop1, value1, prop2, value2, ...):
+- attachComp(entityId or entityInstance, componentName, prop1, value1, prop2, value2, ...):
   Attach a StandardComponent to an entity with properties
 - createSystem(systemName): Create a new StandardSystem builder (script-based system creation)
 
@@ -47,10 +72,10 @@ Example usage:
    var player = ecs.getEntity(playerId)
 
    // Attach a Health component with initial values
-   ecs.attachComponent(player, "Health", "current", 100, "max", 100)
+   ecs.attachComp(player, "Health", "current", 100, "max", 100)
 
    // Attach a Position component
-   ecs.attachComponent(playerId, "Position", "x", 10.0, "y", 20.0)
+   ecs.attachComp(playerId, "Position", "x", 10.0, "y", 20.0)
 
    // Send an event
    ecs.sendEvent("PlayerDamaged", "entityId", playerId, "damage", 25)
@@ -133,28 +158,6 @@ Example usage:
        .onEvent("ScoreUpdate", "res/update_score.pg")
        .onEvent("ScoreReset", "res/reset_score.pg")
        .build()
-
-.. list-table::
-   :header-rows: 1
-
-   * - Function
-     - Description
-   * - :ref:`removeEntity <fn-ecs-removeentity>`
-     - Removes an entity, given by its id or its entity table; gives back what it was given
-   * - :ref:`createEntity <fn-ecs-createentity>`
-     - Creates an entity, named when a name is given; gives its entity table
-   * - :ref:`getEntity <fn-ecs-getentity>`
-     - The entity table of an entity id (its components by name); an unknown id throws
-   * - :ref:`sendEvent <fn-ecs-sendevent>`
-     - Sends an event by name, its values as key, value pairs after it (int, float, string or bool); queued while the ECS runs
-   * - :ref:`onCollision <fn-ecs-oncollision>`
-     - The handler (a script path or a function) runs on each contact between an entity holding compA (ent1) and one holding compB (ent2)
-   * - :ref:`attachComp <fn-ecs-attachcomp>`
-     - Attaches a component by name to an entity (id or entity table), its fields as key, value pairs; gives true
-   * - :ref:`createSystem <fn-ecs-createsystem>`
-     - A builder for a system run by scripts: ownComponent, onInit, onExecute, onEvent... then build()
-   * - :ref:`getEntities <fn-ecs-getentities>`
-     - The entity tables of every entity holding a component, as a list
 
 .. _fn-ecs-removeentity:
 

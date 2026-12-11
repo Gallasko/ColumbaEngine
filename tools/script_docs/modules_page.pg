@@ -823,9 +823,17 @@ fun moduleSection(importName, module, registrations)
     out.push("Available in: " + availabilityOf(importName, registrations) + ".\n\n")
     out.push("Defined by " + literal(module.className) + " in " + literal(module.path) + ".\n\n")
 
+    // The module's first paragraph here, the rest of its text after the table: a long example would push
+    // the functions out of sight
+    var about = ["", ""]
     if (module.doc != "")
     {
-        out.push(docText(withoutTitle(module.doc)))
+        about = summaryOf(importName, withoutTitle(module.doc))
+    }
+
+    if (about[0] != "")
+    {
+        out.push(inlineText(about[0]) + "\n\n")
     }
 
     // One entry a name: a name registered twice gives its specs together
@@ -892,6 +900,12 @@ fun moduleSection(importName, module, registrations)
     for (var problem : module.problems)
     {
         out.push("Not read: " + problem + ".\n\n")
+    }
+
+    if (about[1] != "")
+    {
+        out.push(heading("Overview", "-"))
+        out.push(docText(about[1]))
     }
 
     for (var entry : entries)
@@ -1033,6 +1047,20 @@ fun modulesPages(modules, registrations, globals, stray)
         keysOf[importName].push(key)
     }
 
+    // The module pages hang from this page itself, not from a section of it: the side navigation shows two
+    // levels, and a section would put them at the third. Hidden: the Modules table lists them
+    if (len(importNames) > 0)
+    {
+        var tree = [".. toctree::\n   :hidden:\n\n"]
+        for (var importName : importNames)
+        {
+            tree.push("   modules/" + importName + "\n")
+        }
+
+        tree.push("\n")
+        out.insert(3, join(tree, ""))
+    }
+
     var pages = []
     var rows = []
     for (var importName : importNames)
@@ -1061,13 +1089,6 @@ fun modulesPages(modules, registrations, globals, stray)
     {
         out.push(heading("Modules", "-"))
         out.push(listTable(["Module", "Description", "Available in"], rows))
-        out.push(".. toctree::\n   :hidden:\n\n")
-        for (var importName : importNames)
-        {
-            out.push("   modules/" + importName + "\n")
-        }
-
-        out.push("\n")
     }
 
     if (len(globals) > 0)

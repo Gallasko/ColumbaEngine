@@ -16,9 +16,6 @@ Defined by ``WindowModule`` in ``src/Engine/Systems/windowmodule.h``.
 
 Sets the window's title, size and clear colour, and reads its size, its timings and a clock
 
-A change is a request the window applies at its next frame, on the main thread: a hook may ask from
-any thread. size() is what the window last told, so it reads the new size once the frame applied it.
-
 .. list-table::
    :header-rows: 1
 
@@ -36,6 +33,12 @@ any thread. size() is what the window last told, so it reads the new size once t
      - Gives how the last second went: the window's frames, the new pictures, the ECS passes
    * - :ref:`clockMs <fn-window-clockms>`
      - Gives a steady clock in milliseconds, for timing: only the difference of two reads means something
+
+Overview
+--------
+
+A change is a request the window applies at its next frame, on the main thread: a hook may ask from
+any thread. size() is what the window last told, so it reads the new size once the frame applied it.
 
 .. _fn-window-settitle:
 

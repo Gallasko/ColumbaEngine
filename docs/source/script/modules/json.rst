@@ -14,16 +14,7 @@ Available in: every script an ECS runs.
 
 Defined by ``JsonModule`` in ``src/Engine/Helpers/jsonmodule.h``.
 
-JSON text to PgScript values and back, keys kept in their order:
-
-.. code-block:: text
-
-   import "json" as json
-   var record = json.parse(readFile("record.json"))
-   writeFile("record.json", json.stringify(record, 2))
-
-Objects are tables, arrays lists, null is none. A number written without '.' or an
-exponent is an int when it fits one, every other number a double.
+JSON text to PgScript values and back, keys kept in their order
 
 .. list-table::
    :header-rows: 1
@@ -36,6 +27,18 @@ exponent is an int when it fits one, every other number a double.
      - A value as JSON text, compact, or with ``indent`` spaces a level
    * - :ref:`check <fn-json-check>`
      - Why the text is not JSON (as parse would say), none when it is
+
+Overview
+--------
+
+.. code-block:: text
+
+   import "json" as json
+   var record = json.parse(readFile("record.json"))
+   writeFile("record.json", json.stringify(record, 2))
+
+Objects are tables, arrays lists, null is none. A number written without '.' or an
+exponent is an int when it fits one, every other number a double.
 
 .. _fn-json-parse:
 

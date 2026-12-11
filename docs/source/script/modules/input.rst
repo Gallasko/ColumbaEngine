@@ -14,8 +14,7 @@ Available in: scripts of the full engine, not the minimal build, when the app ha
 
 Defined by ``InputModuleVM`` in ``src/Engine/Helpers/inputmodule_vm.h``.
 
-Input Module for VM Compiler
-Provides functions to check keyboard input state
+Input Module for VM Compiler Provides functions to check keyboard input state
 
 .. list-table::
    :header-rows: 1
