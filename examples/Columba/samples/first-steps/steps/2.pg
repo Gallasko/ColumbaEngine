@@ -1,0 +1,20 @@
+// Step 2 of "Your first script": a square on screen.
+//
+//   columba steps/2.pg
+//
+// An entity is a thing in the program, made of components:
+//   Position         where it is and how big, in pixels from the top-left corner
+//   Viewport         which view draws it
+//   Simple2DObject   what it looks like: a shape and a colour [red, green, blue]
+
+import "ecs"
+import "window"
+
+setTitle("First steps")
+
+print("Hello from columba!")
+
+var player = createEntity()
+player.attachComp("Position", "x", 600, "y", 320, "width", 80, "height", 80)
+player.attachComp("Viewport")
+player.attachComp("Simple2DObject", "shape", "Square", "colors", [70, 150, 230])

@@ -1,0 +1,58 @@
+// Step 3 of "Your first script": the square moves with the arrow keys.
+//
+//   columba steps/3.pg
+//
+// A system is code the engine runs for you. Its onDelta runs every frame,
+// with deltaTime, the seconds since the last frame. The system owns the
+// "Player" component, and the square is given one, so the system can find it.
+
+import "ecs"
+import "input"
+import "window"
+
+// Pixels a second
+const SPEED = 300.0
+
+// A square that goes past an edge of the window is put back on it
+fun keepInside(pos)
+{
+    var screen = size()
+
+    if (pos.x < 0) { pos.x = 0 }
+    if (pos.y < 0) { pos.y = 0 }
+    if (pos.x > screen.width - pos.width) { pos.x = screen.width - pos.width }
+    if (pos.y > screen.height - pos.height) { pos.y = screen.height - pos.height }
+}
+
+setTitle("First steps")
+
+var game = createSystem("Game")
+game.ownComponent("Player")
+game.noSave()
+
+game.onDelta(fun()
+{
+    var dx = 0.0
+    var dy = 0.0
+
+    if (isKeyPressed(KEY_LEFT)) { dx = -1.0 }
+    if (isKeyPressed(KEY_RIGHT)) { dx = 1.0 }
+    if (isKeyPressed(KEY_UP)) { dy = -1.0 }
+    if (isKeyPressed(KEY_DOWN)) { dy = 1.0 }
+
+    for (var player : getEntities("Player"))
+    {
+        var pos = player["PositionComponent"]
+        pos.x = pos.x + dx * SPEED * deltaTime
+        pos.y = pos.y + dy * SPEED * deltaTime
+        keepInside(pos)
+    }
+})
+
+game.build()
+
+var player = createEntity()
+player.attachComp("Position", "x", 600, "y", 320, "width", 80, "height", 80)
+player.attachComp("Viewport")
+player.attachComp("Simple2DObject", "shape", "Square", "colors", [70, 150, 230])
+player.attachComp("Player")

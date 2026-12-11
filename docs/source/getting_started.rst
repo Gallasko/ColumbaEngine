@@ -3,6 +3,8 @@ Getting Started
 
 Welcome to **ColumbaEngine**! This guide gets you from a clean machine to a running example, then points you at the template for starting your own game.
 
+.. tip:: **Just want to script?** You can make a game in PgScript alone, with the ``columba`` runner and no C++. Build the engine with Option 2 below, then follow :doc:`first_script`.
+
 There are two ways to set up the engine:
 
 1. **The install script (recommended)** — installs the engine system-wide (or to a prefix) and generates a ready-to-build starter app.
@@ -92,7 +94,7 @@ Where to go next
 ----------------
 
 - Follow the :doc:`tutorials` to build your first game step by step.
-- Read the `PgScript quick start <https://github.com/Gallasko/ColumbaEngine/blob/main/docs/compiler/QUICK_START.md>`_ to script game logic with hot reload.
+- Follow :doc:`first_script` to write a game in PgScript with ``columba``, then read the :doc:`script/api` for the language itself.
 - Browse the ``examples/`` directory — each subfolder is a self-contained demo or game.
 
 Building the Documentation (Optional)

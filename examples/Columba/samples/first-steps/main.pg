@@ -1,0 +1,118 @@
+// The first-steps sample: the program the "Your first script" tutorial
+// builds (docs/source/first_script.rst). This file is its last step; the
+// steps before it are in steps/1.pg, steps/2.pg and steps/3.pg.
+//
+//   columba .            (from this folder)
+//
+// Step 4: something reacts. Move the blue square with the arrow keys onto the
+// yellow coin: the coin jumps to a new place and the score goes up.
+//
+// A handler function sees this file's functions, consts and imports, but not
+// its variables: the score lives in sysData, the entities are found by their
+// components.
+
+import "ecs"
+import "input"
+import "window"
+import "ui"
+import "random"
+import "string"
+
+// Pixels a second
+const SPEED = 300.0
+const COIN_SIZE = 40
+
+// A square that goes past an edge of the window is put back on it
+fun keepInside(pos)
+{
+    var screen = size()
+
+    if (pos.x < 0) { pos.x = 0 }
+    if (pos.y < 0) { pos.y = 0 }
+    if (pos.x > screen.width - pos.width) { pos.x = screen.width - pos.width }
+    if (pos.y > screen.height - pos.height) { pos.y = screen.height - pos.height }
+}
+
+// Whether two Position components overlap
+fun touches(a, b)
+{
+    return a.x < b.x + b.width and b.x < a.x + a.width and a.y < b.y + b.height and b.y < a.y + a.height
+}
+
+// The coin jumps to a random place inside the window
+fun moveCoin(pos)
+{
+    var screen = size()
+    pos.x = randomInt(0, screen.width - COIN_SIZE)
+    pos.y = randomInt(0, screen.height - COIN_SIZE)
+}
+
+// The label shows the score: it is found by its component
+fun showScore()
+{
+    for (var label : getEntities("ScoreLabel"))
+    {
+        label["TTFText"].text = "Coins: " + toString(sysData.score)
+    }
+}
+
+setTitle("First steps")
+
+// Without a seed of its own, every run picks the same "random" places
+randomSeed(clockMs())
+
+var game = createSystem("Game")
+game.ownComponent("Player")
+game.ownComponent("Coin")
+game.ownComponent("ScoreLabel")
+game.noSave()
+
+game.onInit(fun() { sysData.score = 0 })
+
+game.onDelta(fun()
+{
+    var dx = 0.0
+    var dy = 0.0
+
+    if (isKeyPressed(KEY_LEFT)) { dx = -1.0 }
+    if (isKeyPressed(KEY_RIGHT)) { dx = 1.0 }
+    if (isKeyPressed(KEY_UP)) { dy = -1.0 }
+    if (isKeyPressed(KEY_DOWN)) { dy = 1.0 }
+
+    for (var player : getEntities("Player"))
+    {
+        var pos = player["PositionComponent"]
+        pos.x = pos.x + dx * SPEED * deltaTime
+        pos.y = pos.y + dy * SPEED * deltaTime
+        keepInside(pos)
+
+        for (var coin : getEntities("Coin"))
+        {
+            var coinPos = coin["PositionComponent"]
+
+            if (touches(pos, coinPos))
+            {
+                sysData.score = sysData.score + 1
+                showScore()
+                moveCoin(coinPos)
+            }
+        }
+    }
+})
+
+game.build()
+
+var player = createEntity()
+player.attachComp("Position", "x", 600, "y", 320, "width", 80, "height", 80)
+player.attachComp("Viewport")
+player.attachComp("Simple2DObject", "shape", "Square", "colors", [70, 150, 230])
+player.attachComp("Player")
+
+var coin = createEntity()
+coin.attachComp("Position", "x", 300, "y", 200, "width", COIN_SIZE, "height", COIN_SIZE)
+coin.attachComp("Viewport")
+coin.attachComp("Simple2DObject", "shape", "Square", "colors", [250, 210, 60])
+coin.attachComp("Coin")
+
+var label = createText("default", "Coins: 0", 20, 20, 0.6, 255, 255, 255, 255)
+label.attachComp("ScoreLabel")

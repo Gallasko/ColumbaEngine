@@ -1,0 +1,7 @@
+// Step 1 of "Your first script": a line on the terminal.
+//
+//   columba steps/1.pg
+//
+// The window opens and stays empty. The line shows in the terminal.
+
+print("Hello from columba!")

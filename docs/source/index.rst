@@ -8,13 +8,17 @@ ColumbaEngine documentation
 
 ColumbaEngine is a free and open-source C++17 game engine with a pure ECS architecture, a production-ready 2D pipeline, a hot-reloadable scripting language (PgScript), and first-class WebAssembly support.
 
-New here? Start with :doc:`getting_started`, then build your first game with :doc:`tutorials`.
+New here? Pick the way in that fits you:
+
+- **Write scripts with columba.** Make a game in PgScript alone, no C++ and no CMake: start with :doc:`first_script`.
+- **Build a game in C++.** Set up the engine with :doc:`getting_started`, then build Breakout with :doc:`tutorials`.
 
 .. toctree::
     :maxdepth: 1
     :caption: Contents:
 
     getting_started
+    first_script
     tutorials
     modules/index
     api/api
