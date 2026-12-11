@@ -1065,7 +1065,7 @@ fun modulesPages(modules, registrations, globals, stray)
     var rows = []
     for (var importName : importNames)
     {
-        var page = [anchor("module-" + importName), heading(importName + " module", "="), generatedNote(),
+        var page = [anchor("module-" + importName), heading(importName, "="), generatedNote(),
             "Prototypes use the :ref:`type notation <type-notation>` of the :doc:`modules index <../modules_reference>`.\n\n"]
         var descriptions = []
         var contexts = []

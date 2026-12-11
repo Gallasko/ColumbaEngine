@@ -3,7 +3,7 @@
 // Usage (from the repo root):
 //     release/PgCompilerBootstrap tools/script_docs/test/run.pg [group]
 //
-// Groups: components, scan, modules, cli. Each check prints FAIL with what it got; the last line counts them,
+// Groups: components, scan, modules, cli, project. Each check prints FAIL with what it got; the last line counts them,
 // and the exit code is 1 when one failed.
 
 import "string"
@@ -18,6 +18,7 @@ import "../components_page"
 import "../cpp_scan"
 import "../modules_page"
 import "../cli_page"
+import "../project_page"
 
 // Every page modulesPages gives, as one text: what most checks look in
 fun modulesPage(modules, registrations, globals, stray)
@@ -347,7 +348,7 @@ fun testModules()
     checkEq("index then a page a module", apiPages[0].path + "|" + apiPages[1].path, "modules_reference.rst|modules/math.rst")
     check("index links the module", contains(apiPages[0].text, "   * - :doc:`math <modules/math>`\n") and contains(apiPages[0].text, ":hidden:\n\n   modules/math\n"))
     check("index has no function entry", not contains(apiPages[0].text, "fn-math-sqrt"))
-    check("module page title", startsWith(apiPages[1].text, ".. _module-math:\n\nmath module\n===========\n\n"))
+    check("module page title", startsWith(apiPages[1].text, ".. _module-math:\n\nmath\n====\n\n"))
     check("module page links the notation", contains(apiPages[1].text, ":ref:`type notation <type-notation>`"))
     var shared = modulesPages(both, [registration("input", "InputLike", "src/Engine/ECS/entitysystem.cpp"), registration("input", "RandomLike", "src/Engine/ECS/entitysystem.cpp")], [], [])
     checkEq("two classes of one name share a page", len(shared), 2)
@@ -392,9 +393,41 @@ if (wants("components"))
     testComponents()
 }
 
+fun testProject()
+{
+    var header = "    /** @brief One asset */\n    struct ProjectAsset\n    {\n        /** @brief Its name */\n        std::string name;\n        int size = 48;\n    };\n\n    /**\n     * @brief The file\n     */\n    struct ProjectFile\n    {\n        int width = 1280;\n        std::array<int, 3> clear{0, 4, 0};\n        std::vector<ProjectAsset> assets;\n        inline static std::string getType() { return \"ProjectFile\"; }\n    };\n"
+    var source = "    template <>\n    void serialize(Archive& archive, const ProjectAsset& value)\n    {\n        archive.startSerialization(\"ProjectAsset\");\n        serialize(archive, \"name\", value.name);\n        if (value.size > 0)\n            serialize(archive, \"size\", value.size);\n    }\n\n    template <>\n    void serialize(Archive& archive, const ProjectFile& value)\n    {\n        serialize(archive, \"width\", value.width);\n        serialize(archive, \"clearG\", value.clear[1]);\n        serialize(archive, \"assets\", value.assets);\n    }\n\n    bool checkProjectFile(const ProjectFile& project, std::vector<std::string>& errors)\n    {\n        if (project.width <= 0)\n            errors.push_back(\"width: must be positive\");\n        for (size_t i = 0; i < project.assets.size(); ++i)\n        {\n            const std::string at = \"assets[\" + std::to_string(i) + \"]\";\n            errors.push_back(at + \".name: \\\"\" + asset.name + \"\\\" is used twice\");\n        }\n        errors.push_back(\"nothing: at all\");\n        return true;\n    }\n"
+    var members = structMembers(header, "ProjectFile")
+    checkEq("member type", members["clear"].type, "std::array<int, 3>")
+    checkEq("member init", members["clear"].init, "{0, 4, 0}")
+    checkEq("member function skipped", typeOf(members["getType"]), "none")
+    var assetMembers = structMembers(header, "ProjectAsset")
+    var assetName = assetMembers["name"]
+    checkEq("member doc", assetName.doc, "Its name")
+    checkEq("struct doc", structDoc(header, "ProjectFile"), "The file")
+    var keys = serializedKeys(source, "ProjectFile")
+    checkEq("keys in order", keys[0][0] + "|" + keys[1][0] + "|" + keys[1][1], "width|clearG|clear[1]")
+    checkEq("conditional key read", len(serializedKeys(source, "ProjectAsset")), 2)
+    var checks = projectChecks(source)
+    checkEq("check plain", checks[0], "width: must be positive")
+    checkEq("check through a local", checks[1], "assets[i].name: \"<name>\" is used twice")
+    var page = projectPage(header, source, "sample.sz")
+    check("indexed default", contains(page, "   * - ``clearG``\n     - int\n     - ``4``\n"))
+    check("list of a class", contains(page, "list of :ref:`ProjectAsset <project-projectasset>`"))
+    check("check beside its key", contains(page, "     - Its name\n     - \"<name>\" is used twice\n"))
+    check("unplaced check listed", contains(page, "Other checks") and contains(page, "* nothing: at all"))
+    check("sample included", contains(page, ".. literalinclude:: sample.sz\n"))
+    checkEq("no project", typeOf(projectPage("", source, "")), "none")
+}
+
 if (wants("cli"))
 {
     testCli()
+}
+
+if (wants("project"))
+{
+    testProject()
 }
 
 if (wants("modules"))

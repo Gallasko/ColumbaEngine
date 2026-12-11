@@ -6,9 +6,9 @@ name: Regenerate Generated Sources
 #   - src/Engine/Compiler/generated/    (from tools/vm_ops_def.pg via
 #     tools/gen_vm_ops.pg, regenerated in place by the stage-0 bootstrap)
 #   - docs/source/script/components_reference.rst, modules_reference.rst,
-#     modules/ and columba_cli.rst (from the .pgcomp files, the C++ that
-#     registers the native modules and columba's usage text, via
-#     tools/gen_script_docs.pg)
+#     modules/, columba_cli.rst and project_file.rst (from the .pgcomp files,
+#     the C++ that registers the native modules, columba's usage text and
+#     projectfile.h/.cpp, via tools/gen_script_docs.pg)
 # Any drift is committed back with [skip ci].
 
 on:
@@ -33,6 +33,8 @@ on:
       - 'src/application.cpp'
       - 'examples/Columba/*.cpp'
       - 'examples/Columba/runneroptions.h'
+      - 'src/Engine/Project/projectfile.*'
+      - 'examples/Columba/samples/project/project.sz'
       - '.github/workflows/regen_generated.yml'
   workflow_dispatch:  # Allow manual trigger
 
@@ -95,20 +97,21 @@ jobs:
       - name: Check for drift
         id: check_changes
         run: |
-          git add -N src/Engine/Components/generated src/Engine/Compiler/generated docs/source/script/components_reference.rst docs/source/script/modules_reference.rst docs/source/script/modules docs/source/script/columba_cli.rst
+          git add -N src/Engine/Components/generated src/Engine/Compiler/generated docs/source/script/components_reference.rst docs/source/script/modules_reference.rst docs/source/script/modules docs/source/script/columba_cli.rst docs/source/script/project_file.rst
           git diff --exit-code --stat \
             src/Engine/Components/generated \
             src/Engine/Compiler/generated \
             docs/source/script/components_reference.rst \
             docs/source/script/modules_reference.rst \
             docs/source/script/modules \
-            docs/source/script/columba_cli.rst || echo "changed=true" >> $GITHUB_OUTPUT
+            docs/source/script/columba_cli.rst \
+            docs/source/script/project_file.rst || echo "changed=true" >> $GITHUB_OUTPUT
 
       - name: Commit and push if changed
         if: steps.check_changes.outputs.changed == 'true'
         run: |
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
-          git add src/Engine/Components/generated src/Engine/Compiler/generated docs/source/script/components_reference.rst docs/source/script/modules_reference.rst docs/source/script/modules docs/source/script/columba_cli.rst
+          git add src/Engine/Components/generated src/Engine/Compiler/generated docs/source/script/components_reference.rst docs/source/script/modules_reference.rst docs/source/script/modules docs/source/script/columba_cli.rst docs/source/script/project_file.rst
           git commit -m "chore: Regenerate component and VM op seeds, script reference pages [skip ci]" || exit 0
           git push

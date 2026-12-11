@@ -1,0 +1,549 @@
+// project_page.pg - the project.sz reference page, from src/Engine/Project/projectfile.h and .cpp: each
+// object's keys in the order serialize writes them, each key's type, default and doc from its member in the
+// struct, and the checks checkProjectFile makes, each beside the key it names.
+//
+// Imports only natives: the script that runs it imports rst, cpp_scan, modules_page and cli_page first
+// (findFrom, callsOf, callArguments, isIdentChar, inlineText, optionsAsLiterals; an import is found from the
+// folder of the script run).
+
+import "string"
+import "algorithm"
+
+// The objects of the file, the first the file's own
+var PROJECT_CLASSES = ["ProjectFile", "ProjectAsset", "ProjectComponent"]
+
+fun isProjectClass(name)
+{
+    for (var className : PROJECT_CLASSES)
+    {
+        if (className == name)
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+// A member's C++ type as the page names it; a type missing here is shown as written
+var PROJECT_TYPES = {
+    "std::string": "string",
+    "int": "int",
+    "bool": "bool",
+    "float": "float",
+    "double": "float",
+    "ElementMap": "table of int, float, string or bool values"
+}
+
+// The text cut at each `separator` outside brackets and literals, and after each `}` closing to the top
+// level (a member function's body ends a piece): [[piece, index of its start]]
+fun piecesOf(text, separator)
+{
+    var pieces = []
+    var depth = 0
+    var start = 0
+    var n = strlen(text)
+    var i = 0
+    while (i < n)
+    {
+        var c = text[i]
+        if (c == "\"" or c == "'")
+        {
+            i = literalEnd(text, i)
+            continue
+        }
+
+        if (isOpening(c))
+        {
+            depth++
+        }
+        else if (isClosing(c))
+        {
+            depth--
+            if (depth == 0 and c == "}" and separator == ";")
+            {
+                pieces.push([substring(text, start, i + 1), start])
+                start = i + 1
+            }
+        }
+        else if (depth == 0 and c == separator)
+        {
+            pieces.push([substring(text, start, i), start])
+            start = i + 1
+        }
+
+        i++
+    }
+
+    pieces.push([substring(text, start, n), start])
+    return pieces
+}
+
+// The inside of the braces after the first `opening` in the text, with its offset: [body, offset], none
+fun bodyAfter(text, opening)
+{
+    var at = indexOf(text, opening)
+    if (at < 0)
+    {
+        return none
+    }
+
+    var open = findFrom(text, "{", at)
+    if (open < 0)
+    {
+        return none
+    }
+
+    var close = matching(text, open)
+    if (close < 0)
+    {
+        return none
+    }
+
+    return [substring(text, open + 1, close), open + 1]
+}
+
+// The members of `struct className`, by name: {type, init, doc}. header: the text as written
+fun structMembers(header, className)
+{
+    var stripped = stripComments(header)
+    var members = {}
+    var body = bodyAfter(stripped, "struct " + className + "\n")
+    if (typeOf(body) == "none")
+    {
+        return members
+    }
+
+    for (var piece : piecesOf(body[0], ";"))
+    {
+        var code = trim(piece[0])
+        if (code == "" or contains(code, "(") or startsWith(code, "inline") or startsWith(code, "static") or startsWith(code, "using"))
+        {
+            continue
+        }
+
+        // Where the initializer starts: `= value` or `{value}`
+        var cut = strlen(code)
+        var equals = indexOf(code, "=")
+        var brace = indexOf(code, "{")
+        if (equals >= 0)
+        {
+            cut = equals
+        }
+
+        if (brace >= 0 and brace < cut)
+        {
+            cut = brace
+        }
+
+        var declaration = trim(substring(code, 0, cut))
+        var init = trim(substring(code, cut))
+        if (startsWith(init, "="))
+        {
+            init = trim(substring(init, 1))
+        }
+
+        var nameStart = strlen(declaration)
+        while (nameStart > 0 and isIdentChar(declaration[nameStart - 1]))
+        {
+            nameStart--
+        }
+
+        var name = substring(declaration, nameStart)
+        // The declaration's first character: the blanks skipped are the stripped text's, where a comment is blanks
+        var at = body[1] + piece[1]
+        while (at < strlen(stripped) and isBlank(stripped[at]))
+        {
+            at++
+        }
+
+        var doc = trim(docCommentBefore(header, at))
+        if (startsWith(doc, "@brief "))
+        {
+            doc = trim(substring(doc, 7))
+        }
+
+        members[name] = {type: trim(substring(declaration, 0, nameStart)), init: init, doc: doc}
+    }
+
+    return members
+}
+
+// The doc comment of `struct className`, "" when it has none
+fun structDoc(header, className)
+{
+    var at = indexOf(header, "struct " + className + "\n")
+    if (at < 0)
+    {
+        return ""
+    }
+
+    var doc = trim(docCommentBefore(header, at))
+    if (startsWith(doc, "@brief "))
+    {
+        doc = trim(substring(doc, 7))
+    }
+
+    return doc
+}
+
+// The keys serialize writes for the class, in order: [[key, member expression]] ("value.clear[0]" gives
+// "clear[0]")
+fun serializedKeys(source, className)
+{
+    var stripped = stripComments(source)
+    var keys = []
+    var body = bodyAfter(stripped, "void serialize(Archive& archive, const " + className + "& value)")
+    if (typeOf(body) == "none")
+    {
+        return keys
+    }
+
+    for (var at : callsOf(body[0], "serialize"))
+    {
+        var call = callArguments(body[0], at)
+        if (typeOf(call) == "none" or len(call[0]) != 3)
+        {
+            continue
+        }
+
+        var key = firstString(call[0][1])
+        var member = call[0][2]
+        if (typeOf(key) == "none" or not startsWith(member, "value."))
+        {
+            continue
+        }
+
+        keys.push([key, substring(member, 6)])
+    }
+
+    return keys
+}
+
+// The pieces of an expression between its `+`s outside brackets and literals, each trimmed
+fun plusPieces(expression)
+{
+    var out = []
+    for (var piece : piecesOf(expression, "+"))
+    {
+        out.push(trim(piece[0]))
+    }
+
+    return out
+}
+
+// The text a std::string expression makes, as the page shows it: literals as written, std::to_string(i)
+// as i, a local string by its definition, anything else as <its last name> ("asset.name" gives <name>).
+// definitions: the local strings of the function, {name: expression}
+fun renderedText(expression, definitions)
+{
+    var out = []
+    for (var piece : plusPieces(expression))
+    {
+        if (startsWith(piece, "\""))
+        {
+            out.push(firstString(piece))
+        }
+        else if (startsWith(piece, "std::to_string(") and endsWith(piece, ")"))
+        {
+            out.push(trim(substring(piece, 15, strlen(piece) - 1)))
+        }
+        else if (typeOf(definitions[piece]) == "string")
+        {
+            out.push(renderedText(definitions[piece], definitions))
+        }
+        else
+        {
+            var end = strlen(piece)
+            var begin = end
+            while (begin > 0 and isIdentChar(piece[begin - 1]))
+            {
+                begin--
+            }
+
+            out.push("<" + substring(piece, begin, end) + ">")
+        }
+    }
+
+    return join(out, "")
+}
+
+// The problems checkProjectFile reports, as the page shows them ("assets[i].name: missing")
+fun projectChecks(source)
+{
+    var stripped = stripComments(source)
+    var checks = []
+    var body = bodyAfter(stripped, "bool checkProjectFile(")
+    if (typeOf(body) == "none")
+    {
+        return checks
+    }
+
+    var text = body[0]
+    for (var at : callsOf(text, "push_back"))
+    {
+        if (at < 7 or substring(text, at - 7, at) != "errors.")
+        {
+            continue
+        }
+
+        // The local strings defined before the call: a later definition of a name wins
+        var definitions = {}
+        var needle = "const std::string "
+        var d = findFrom(text, needle, 0)
+        while (d >= 0 and d < at)
+        {
+            var rest = substring(text, d + strlen(needle))
+            var equals = indexOf(rest, "=")
+            var end = indexOf(rest, ";")
+            if (equals > 0 and end > equals)
+            {
+                definitions[trim(substring(rest, 0, equals))] = trim(substring(rest, equals + 1, end))
+            }
+
+            d = findFrom(text, needle, d + 1)
+        }
+
+        var call = callArguments(text, at)
+        if (typeOf(call) != "none" and len(call[0]) == 1)
+        {
+            checks.push(renderedText(call[0][0], definitions))
+        }
+    }
+
+    return checks
+}
+
+// The member a key's expression names: "clear[0]" gives ["clear", "0"], "width" gives ["width", none]
+fun memberOf(expression)
+{
+    var open = indexOf(expression, "[")
+    if (open < 0)
+    {
+        return [expression, none]
+    }
+
+    return [substring(expression, 0, open), substring(expression, open + 1, strlen(expression) - 1)]
+}
+
+// The element class of a std::vector<...> type, none for another type
+fun elementOf(type)
+{
+    if (startsWith(type, "std::vector<") and endsWith(type, ">"))
+    {
+        return trim(substring(type, 12, strlen(type) - 1))
+    }
+
+    return none
+}
+
+fun projectAnchor(className)
+{
+    return "project-" + toLowerCase(className)
+}
+
+// A member's type as the page shows it; an indexed member (clear[0]) is one of its entries
+fun shownType(type, indexed)
+{
+    if (indexed and startsWith(type, "std::array<"))
+    {
+        type = trim(substring(type, 11, indexOf(type, ",")))
+    }
+
+    var element = elementOf(type)
+    if (typeOf(element) == "string")
+    {
+        if (isProjectClass(element))
+        {
+            return "list of :ref:`" + element + " <" + projectAnchor(element) + ">`"
+        }
+
+        return "list of " + shownType(element, false)
+    }
+
+    if (typeOf(PROJECT_TYPES[type]) == "string")
+    {
+        return PROJECT_TYPES[type]
+    }
+
+    return literal(type)
+}
+
+// A member's default as the page shows it; an indexed member takes its entry of a {a, b, c} initializer
+fun shownDefault(member, index)
+{
+    var init = member.init
+    if (startsWith(init, "{") and endsWith(init, "}"))
+    {
+        var entries = splitTopLevel(substring(init, 1, strlen(init) - 1))
+        if (typeOf(index) == "string" and len(entries) > toInt(index))
+        {
+            return literal(entries[toInt(index)])
+        }
+
+        init = ""
+    }
+
+    if (init != "")
+    {
+        return literal(init)
+    }
+
+    if (member.type == "std::string" or typeOf(elementOf(member.type)) == "string")
+    {
+        return "empty"
+    }
+
+    return ""
+}
+
+// The class a check's key starts in, and the key it names there: "assets[i].kind" gives
+// ["ProjectAsset", "kind"]; none when a part is not a key of its class
+fun checkedKey(path, keysOf, membersOf)
+{
+    var className = PROJECT_CLASSES[0]
+    var parts = split(path, ".")
+    for (var i = 0; i < len(parts); i++)
+    {
+        var name = memberOf(parts[i])[0]
+        var member = membersOf[className][name]
+        if (typeOf(member) == "none")
+        {
+            return none
+        }
+
+        if (i == len(parts) - 1)
+        {
+            return [className, name]
+        }
+
+        var element = elementOf(member.type)
+        if (typeOf(element) != "string" or not isProjectClass(element))
+        {
+            return none
+        }
+
+        className = element
+    }
+
+    return none
+}
+
+// The page, or none when projectfile.h has no ProjectFile. header: projectfile.h, source: projectfile.cpp,
+// sample: the path of a project.sz from the page's folder, shown whole
+fun projectPage(header, source, sample)
+{
+    var membersOf = {}
+    var keysOf = {}
+    for (var className : PROJECT_CLASSES)
+    {
+        membersOf[className] = structMembers(header, className)
+        keysOf[className] = serializedKeys(source, className)
+    }
+
+    if (len(keysOf[PROJECT_CLASSES[0]]) == 0 or indexOf(header, "struct " + PROJECT_CLASSES[0] + "\n") < 0)
+    {
+        return none
+    }
+
+    // Each check beside the key it names; one naming no key is listed after the tables
+    var checksOf = {}
+    var loose = []
+    for (var check : projectChecks(source))
+    {
+        var colon = indexOf(check, ": ")
+        var key = none
+        if (colon > 0)
+        {
+            key = checkedKey(substring(check, 0, colon), keysOf, membersOf)
+        }
+
+        if (typeOf(key) == "none")
+        {
+            loose.push(check)
+            continue
+        }
+
+        var slot = key[0] + "." + key[1]
+        if (typeOf(checksOf[slot]) == "none")
+        {
+            checksOf[slot] = []
+        }
+
+        checksOf[slot].push(substring(check, colon + 2))
+    }
+
+    var out = [heading("project.sz", "="),
+        ".. note::\n   This page is generated by " + literal("tools/gen_script_docs.pg") + " from " +
+        literal("src/Engine/Project/projectfile.h") + " and " + literal("projectfile.cpp") +
+        ": the keys the editor writes, the defaults and the checks the runner makes. Do not edit it by hand.\n\n"]
+
+    var fileDoc = structDoc(header, PROJECT_CLASSES[0])
+    if (fileDoc != "")
+    {
+        out.push(docText(fileDoc))
+    }
+
+    out.push("The file is in the engine's " + literal(".sz") + " format: its version on the first line, then one " +
+        "object named " + literal("project") + ". A key left out takes its default. Each key's value is written " +
+        literal("__PGSA <type> {<value>}") + "; a list is a " + literal("Vector {...}") + " of objects.\n\n")
+
+    if (sample != "")
+    {
+        out.push(heading("Example", "-"))
+        out.push(".. literalinclude:: " + sample + "\n   :language: text\n\n")
+    }
+
+    for (var className : PROJECT_CLASSES)
+    {
+        var keys = keysOf[className]
+        if (len(keys) == 0)
+        {
+            continue
+        }
+
+        out.push(anchor(projectAnchor(className)))
+        out.push(heading(className, "-"))
+        var doc = structDoc(header, className)
+        if (doc != "" and className != PROJECT_CLASSES[0])
+        {
+            out.push(docText(doc))
+        }
+
+        var rows = []
+        for (var key : keys)
+        {
+            var named = memberOf(key[1])
+            var member = membersOf[className][named[0]]
+            var checks = checksOf[className + "." + key[0]]
+            if (typeOf(checks) == "none")
+            {
+                checks = []
+            }
+
+            if (typeOf(member) == "none")
+            {
+                rows.push([literal(key[0]), "", "", "", inlineText(join(checks, "; "))])
+                continue
+            }
+
+            rows.push([literal(key[0]), shownType(member.type, typeOf(named[1]) == "string"), shownDefault(member, named[1]),
+                optionsAsLiterals(inlineText(member.doc)), inlineText(join(checks, "; "))])
+        }
+
+        out.push(listTable(["Key", "Type", "Default", "Meaning", "Checked"], rows))
+    }
+
+    if (len(loose) > 0)
+    {
+        out.push(heading("Other checks", "-"))
+        for (var check : loose)
+        {
+            out.push("* " + inlineText(check) + "\n")
+        }
+
+        out.push("\n")
+    }
+
+    return join(out, "")
+}

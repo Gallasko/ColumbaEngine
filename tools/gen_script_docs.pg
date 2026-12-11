@@ -6,7 +6,8 @@
 // Writes <out dir>/components_reference.rst, from the .pgcomp files of src/Engine/Components, and
 // <out dir>/modules_reference.rst with a page a module in <out dir>/modules/, from the C++ of src/Engine,
 // src/application.cpp and examples/Columba (the NativeModule classes, their registrations and the global
-// natives), and <out dir>/columba_cli.rst, from examples/Columba/runneroptions.cpp and .h (the usage text). Every rule comes from the
+// natives), <out dir>/columba_cli.rst, from examples/Columba/runneroptions.cpp and .h (the usage text), and
+// <out dir>/project_file.rst, from src/Engine/Project/projectfile.h and .cpp (project.sz's keys and checks). Every rule comes from the
 // source the engine uses: tools/component_lib.pg for components, the NativeSpecs for modules. What the
 // scan cannot read is logged as a warning and shown on the page; only a missing folder fails the run.
 
@@ -23,6 +24,7 @@ import "script_docs/cpp_scan"
 import "script_docs/components_page"
 import "script_docs/modules_page"
 import "script_docs/cli_page"
+import "script_docs/project_page"
 
 // Every file under root/rel (repo-relative paths, sorted) whose name ends with one of the extensions;
 // generated folders are skipped
@@ -217,6 +219,18 @@ fun main()
     {
         writeFile(out + "/columba_cli.rst", cli)
         print("written: " + out + "/columba_cli.rst")
+    }
+
+    var project = projectPage(readFile(root + "/src/Engine/Project/projectfile.h"), readFile(root + "/src/Engine/Project/projectfile.cpp"),
+        "../../../examples/Columba/samples/project/project.sz")
+    if (typeOf(project) == "none")
+    {
+        warn("src/Engine/Project/projectfile.h: no ProjectFile read, project_file.rst not written")
+    }
+    else
+    {
+        writeFile(out + "/project_file.rst", project)
+        print("written: " + out + "/project_file.rst")
     }
 
     // A page of a module that is gone stays until removed by hand: the docs would still list it

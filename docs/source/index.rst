@@ -26,6 +26,7 @@ New here? Start with :doc:`getting_started`, then build your first game with :do
     script/overview
     script/api
     script/columba_cli
+    script/project_file
     script/components_reference
     script/modules_reference
     script/vm_internals
