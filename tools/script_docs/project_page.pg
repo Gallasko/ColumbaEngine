@@ -103,12 +103,41 @@ fun bodyAfter(text, opening)
     return [substring(text, open + 1, close), open + 1]
 }
 
+// The inside of `struct className {...}` in the stripped text, with its offset: [body, offset], none when
+// the text defines no such struct (a declaration `struct X;` is passed over)
+fun structBody(stripped, className)
+{
+    var needle = "struct " + className
+    var at = findFrom(stripped, needle, 0)
+    while (at >= 0)
+    {
+        var after = at + strlen(needle)
+        if (after < strlen(stripped) and not isIdentChar(stripped[after]) and (at == 0 or not isIdentChar(stripped[at - 1])))
+        {
+            var open = findFrom(stripped, "{", after)
+            var semicolon = findFrom(stripped, ";", after)
+            if (open >= 0 and (semicolon < 0 or open < semicolon))
+            {
+                var close = matching(stripped, open)
+                if (close >= 0)
+                {
+                    return [substring(stripped, open + 1, close), open + 1]
+                }
+            }
+        }
+
+        at = findFrom(stripped, needle, at + 1)
+    }
+
+    return none
+}
+
 // The members of `struct className`, by name: {type, init, doc}. header: the text as written
 fun structMembers(header, className)
 {
     var stripped = stripComments(header)
     var members = {}
-    var body = bodyAfter(stripped, "struct " + className + "\n")
+    var body = structBody(stripped, className)
     if (typeOf(body) == "none")
     {
         return members
@@ -116,8 +145,19 @@ fun structMembers(header, className)
 
     for (var piece : piecesOf(body[0], ";"))
     {
-        var code = trim(piece[0])
-        if (code == "" or contains(code, "(") or startsWith(code, "inline") or startsWith(code, "static") or startsWith(code, "using"))
+        // What follows a macro or a function's parentheses: a member after a macro line with no `;`
+        // (DEFAULT_COMPONENT_MEMBERS(T)) is kept, a function leaves nothing
+        var shift = 0
+        for (var p = 0; p < strlen(piece[0]); p++)
+        {
+            if (piece[0][p] == ")")
+            {
+                shift = p + 1
+            }
+        }
+
+        var code = trim(substring(piece[0], shift))
+        if (code == "" or startsWith(code, "{") or startsWith(code, ":") or startsWith(code, "inline") or startsWith(code, "static") or startsWith(code, "using"))
         {
             continue
         }
@@ -150,8 +190,13 @@ fun structMembers(header, className)
         }
 
         var name = substring(declaration, nameStart)
+        if (name == "")
+        {
+            continue
+        }
+
         // The declaration's first character: the blanks skipped are the stripped text's, where a comment is blanks
-        var at = body[1] + piece[1]
+        var at = body[1] + piece[1] + shift
         while (at < strlen(stripped) and isBlank(stripped[at]))
         {
             at++

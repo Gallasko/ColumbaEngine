@@ -27,7 +27,8 @@ System Module for scripts running in StandardSystemImpl context
 Overview
 --------
 
-This module is available in onDelta and onExecute scripts through ``import sys``.
+This module is available in the hooks of a system made by ecs.createSystem (onLoad, onExecute, onDelta,
+onEvent and onProcessEvent; not onInit) through ``import sys``.
 It provides access to entities that have components owned by the current system.
 
 Functions:

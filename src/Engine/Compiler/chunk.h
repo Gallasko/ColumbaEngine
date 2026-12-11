@@ -18,67 +18,67 @@ namespace pg
 {
     enum class OpCode : uint8_t
     {
-        OP_Return = 0,
-        OP_Constant,
-        OP_LongConstant,
-        OP_Constant_String,  // Load string from constantStrings array
-        OP_Negate,
-        OP_Add,
-        OP_Subtract,
-        OP_Multiply,
-        OP_Divide,
-        OP_Modulo,
-        OP_True,
-        OP_False,
-        OP_Not,
-        OP_And,
-        OP_Or,
-        OP_Equal,
-        OP_NotEqual,
-        OP_Greater,
-        OP_GreaterEqual,
-        OP_Less,
-        OP_LessEqual,
-        OP_Pop,
-        OP_Define_Global,
-        OP_Get_Global,
-        OP_Set_Global,
-        OP_Get_Local,
-        OP_Set_Local,
-        OP_Jump_If_False,
-        OP_Long_Jump_If_False,
-        OP_Jump,
-        OP_Long_Jump,
-        OP_Loop,
-        OP_Long_Loop,
-        OP_Debug_Print,
+        OP_Return = 0,         // Pop the result, drop the frame (callee, args, locals) closing its upvalues, push the result for the caller
+        OP_Constant,           // Push constants[<1-byte index>]
+        OP_LongConstant,       // Push constants[<3-byte index, high byte first>] (a chunk's constants past the 256th)
+        OP_Constant_String,  // Unused: nothing emits it and the VM registers no handler for it (kept so the numbering after it stays)
+        OP_Negate,             // Pop a value, push its negation (unary minus)
+        OP_Add,                // Pop b then a, push a + b (numbers, or two strings joined)
+        OP_Subtract,           // Pop b then a, push a - b
+        OP_Multiply,           // Pop b then a, push a * b
+        OP_Divide,             // Pop b then a, push a / b (two ints: integer division)
+        OP_Modulo,             // Pop b then a, push a % b
+        OP_True,               // Push true
+        OP_False,              // Push false
+        OP_Not,                // Pop a bool or none, push its logical negation (`not`); any other type is a runtime error
+        OP_And,                // Not emitted any more (`and` is a Long_Jump_If_False short-circuit); VM: pop b then a, push a and b, both evaluated
+        OP_Or,                 // Not emitted any more (`or` is a Long_Jump_If_False + Long_Jump short-circuit); VM: pop b then a, push a or b
+        OP_Equal,              // Pop b then a, push a == b
+        OP_NotEqual,           // Pop b then a, push a != b
+        OP_Greater,            // Pop b then a, push a > b
+        OP_GreaterEqual,       // Pop b then a, push a >= b
+        OP_Less,               // Pop b then a, push a < b
+        OP_LessEqual,          // Pop b then a, push a <= b
+        OP_Pop,                // Pop the top value and release it
+        OP_Define_Global,      // Pop the global's name (a string constant), then the value under it, and define the global as that value
+        OP_Get_Global,         // Replace the global's name on top of the stack with that global's value (runtime error when undefined)
+        OP_Set_Global,         // Pop the global's name, assign the value now on top to that existing global; the value stays on the stack
+        OP_Get_Local,          // Push local <1-byte slot> of the current frame
+        OP_Set_Local,          // Store the top of the stack in local <1-byte slot>; the value stays on the stack
+        OP_Jump_If_False,      // If the top of the stack is falsy, jump forward <2-byte offset> from the next instruction; it stays on the stack
+        OP_Long_Jump_If_False, // If the top of the stack is falsy, jump forward <4-byte offset>; it stays on the stack (`and`/`or` short-circuit)
+        OP_Jump,               // Jump forward <2-byte offset, high byte first> from the next instruction
+        OP_Long_Jump,          // Jump forward <4-byte offset, high byte first> from the next instruction
+        OP_Loop,               // Jump backward <2-byte offset, high byte first> from the next instruction (a loop's back edge)
+        OP_Long_Loop,          // Jump backward <4-byte offset, high byte first> from the next instruction (a loop's back edge)
+        OP_Debug_Print,        // Pop a value and append its text and a newline to the VM's testOutput buffer, not stdout (`__dprint(x)`)
 
-        OP_Post_Incr_Global,
-        OP_Incr_Global,
-        OP_Post_Incr_Local,
-        OP_Incr_Local,
-        OP_Post_Decr_Global,
-        OP_Decr_Global,
-        OP_Post_Decr_Local,
-        OP_Decr_Local,
+        OP_Post_Incr_Global,   // Pop a global's name and add 1 to that global, pushing nothing (`x++`: the old value was pushed before it)
+        OP_Incr_Global,        // Pop a global's name, add 1 to that global and push the new value (`++x`)
+        OP_Post_Incr_Local,    // Pop a local's slot (an int value) and add 1 to that local, pushing nothing (`i++`: old value pushed before it)
+        OP_Incr_Local,         // Pop a local's slot (an int value), add 1 to that local and push the new value (`++i`)
+        OP_Post_Decr_Global,   // Pop a global's name and subtract 1 from that global, pushing nothing (`x--`: the old value was pushed before it)
+        OP_Decr_Global,        // Pop a global's name, subtract 1 from that global and push the new value (`--x`)
+        OP_Post_Decr_Local,    // Pop a local's slot (an int value) and subtract 1 from that local, pushing nothing (`i--`: old value pushed first)
+        OP_Decr_Local,         // Pop a local's slot (an int value), subtract 1 from that local and push the new value (`--i`)
 
-        OP_Call,
-        OP_Invoke,
-        OP_Closure,
+        OP_Call,               // Call the value under <1-byte arg count> arguments (closure, native, class, bound method); the result replaces them
+        OP_Invoke,             // Call method <constantStrings index> with <arg count> args on the receiver under them; the result replaces them all
+        OP_Closure,            // Push a closure of function constants[<1-byte index>], followed by an <isLocal> <index> byte pair per upvalue
 
-        OP_Get_Upvalue,
-        OP_Set_Upvalue,
+        OP_Get_Upvalue,        // Push upvalue <1-byte index> of the running closure
+        OP_Set_Upvalue,        // Store the top of the stack in upvalue <1-byte index> of the running closure; the value stays on the stack
 
-        OP_Close_Upvalue,
+        OP_Close_Upvalue,      // Close the upvalues capturing the top stack slot (a captured local leaving scope), then pop it
 
-        OP_Class,
+        OP_Class,              // Push a new class named constants[<1-byte index>]
 
-        OP_Set_Property,
-        OP_Get_Property,
+        OP_Set_Property,       // Pop the value then the instance, set field <constantStrings index> (or call __set), push the value back
+        OP_Get_Property,       // Pop an instance, push its field <constantStrings index> (else __get's result, a bound method, or none)
 
-        OP_Method,
+        OP_Method,             // Pop a closure and make it method constants[<1-byte index>] of the class under it, which stays on the stack
 
-        OP_Short_Int,
+        OP_Short_Int,          // Push the int <1-byte operand> (0..255): SimplifyConstantToShort's form of a small OP_Constant
 
         // Optimized opcodes can be added here
 
@@ -88,7 +88,7 @@ namespace pg
         OP_Get_Constant_Global,       // Get global variable with constant operand
         OP_Set_Constant_Global,       // Set global variable with constant operand
 
-        OP_Define_Global_Non_Popping,
+        OP_Define_Global_Non_Popping, // Pop the global's name, define it as the value under it, which stays (Define_Global + Get_Global fused)
 
         OP_AddLL,      // ADD optimized for two local variables
         OP_SubtractLL, // SUBTRACT optimized for two local variables
@@ -120,12 +120,12 @@ namespace pg
 
         // Iterator operations
         OP_Get_Iterator,  // Get iterator for a table (pushes iterator state)
-        OP_Iterator_Next, // Advance iterator and push key (or nil if done), updates iterator state
+        OP_Iterator_Next, // Advance iterator and push key (or false if done), updates iterator state
         OP_Table_Size,    // Get the size of a table (number of fields)
-        OP_Table_At,      // Get key at specific index (expects table and index on stack)
+        OP_Table_At,      // Pop index then table, push the table's key at that position (a list: its element at that index)
 
         // Module operations
-        OP_Import,        // Import a module (expects module name string on stack)
+        OP_Import,        // Not emitted any more (an import compiles to the module's own function); refused at run time: recompile the script
 
         // Register-based opcodes (direct slot access, no push/pop)
         OP_Load_Constant_R,  // Load constant to register: <dest_slot> <const_index>

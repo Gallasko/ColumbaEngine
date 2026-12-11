@@ -70,6 +70,8 @@ namespace pg
             return;
 
         // Overwrites (and releases) any sysData proxy from a previous run.
+        // For scripts: sysData, the system's own data as a table, read and written in place and saved with the
+        // game unless the system was built with noSave(); every hook of a system made by ecs.createSystem
         vm.defineGlobal("sysData", ComponentProxy::createProxy(&vm, systemDataMetadata(), &sys->_internalSystemPtr->getSystemData()));
     }
 
@@ -210,6 +212,8 @@ namespace pg
 
                 auto result = runHook(sys, *state, this, code, capturedScriptName,
                     [&event](VM& vm) {
+                        // For scripts: event, the event handled: its name in event.name, its values in event.values
+                        // (a copy: writing it changes nothing); the onEvent hooks
                         vm.defineGlobal("event", serializeToTable(&vm, event));
                     });
 
@@ -349,6 +353,7 @@ namespace pg
 
                     auto result = runHook(sys, *state, this, code, scriptName,
                         [deltaTime](VM& vm) {
+                            // For scripts: deltaTime, the seconds since the last run, a float; the onDelta hooks
                             vm.defineGlobal("deltaTime", vm.elementToValue(deltaTime));
                         });
 
@@ -389,6 +394,8 @@ namespace pg
 
                 auto result = runHook(sys, *state, this, code, capturedScriptName,
                     [&event](VM& vm) {
+                        // For scripts: event, the event handled: its name in event.name, its values in event.values
+                        // (a copy: writing it changes nothing); the onProcessEvent hooks
                         vm.defineGlobal("event", serializeToTable(&vm, event));
                     });
 

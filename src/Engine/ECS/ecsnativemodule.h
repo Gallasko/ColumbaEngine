@@ -262,7 +262,7 @@ namespace pg
                 return vm->retainValue(args[0]);
             }, {ownComponentSpec});
 
-            // onInit(scriptPath) - sets the initialization script path
+            // onInit(scriptPath) - runs once, when the system is built; it has sysData but not the sys module
             vm->addNativeMethod(klass, "onInit", [](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 2)
                 {
@@ -282,7 +282,7 @@ namespace pg
                 return vm->retainValue(args[0]);
             }, {setHookSpec});
 
-            // onLoad(scriptPath) - runs after the init when saved data of the system was loaded
+            // onLoad(scriptPath) - runs after onInit, when the system's saved sysData was loaded
             vm->addNativeMethod(klass, "onLoad", [](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 2)
                 {
@@ -307,7 +307,7 @@ namespace pg
                 return vm->retainValue(args[0]);
             }, {noSaveSpec});
 
-            // onExecute(scriptPath) - sets the execute script (runs every frame)
+            // onExecute(scriptPath) - runs every frame
             vm->addNativeMethod(klass, "onExecute", [](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 2)
                 {
@@ -327,7 +327,7 @@ namespace pg
                 return vm->retainValue(args[0]);
             }, {setHookSpec});
 
-            // onDelta(scriptPath) - sets the delta script (runs every frame with deltaTime)
+            // onDelta(scriptPath) - runs every frame in which time passed, with deltaTime
             vm->addNativeMethod(klass, "onDelta", [](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 2)
                 {
@@ -347,7 +347,7 @@ namespace pg
                 return vm->retainValue(args[0]);
             }, {setHookSpec});
 
-            // onEvent(eventName, scriptPath) - sets a script for a specific event
+            // onEvent(eventName, scriptPath) - runs for each event of that name, when it is processed, with event
             vm->addNativeMethod(klass, "onEvent", [](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 3)
                 {
@@ -382,7 +382,8 @@ namespace pg
                 return vm->retainValue(args[0]);
             }, {onEventSpec});
 
-            // onProcessEvent(eventName, scriptPath) - sets a script for a specific event
+            // onProcessEvent(eventName, scriptPath) - runs for each event of that name at the system's next execute,
+            // once the frame's entity changes are made, with event
             vm->addNativeMethod(klass, "onProcessEvent", [](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 3)
                 {

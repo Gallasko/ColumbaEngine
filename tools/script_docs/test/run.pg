@@ -3,7 +3,7 @@
 // Usage (from the repo root):
 //     release/PgCompilerBootstrap tools/script_docs/test/run.pg [group]
 //
-// Groups: components, scan, modules, cli, project. Each check prints FAIL with what it got; the last line counts them,
+// Groups: components, scan, modules, cli, project, opcodes, context. Each check prints FAIL with what it got; the last line counts them,
 // and the exit code is 1 when one failed.
 
 import "string"
@@ -19,6 +19,8 @@ import "../cpp_scan"
 import "../modules_page"
 import "../cli_page"
 import "../project_page"
+import "../opcodes_page"
+import "../context_page"
 
 // Every page modulesPages gives, as one text: what most checks look in
 fun modulesPage(modules, registrations, globals, stray)
@@ -425,9 +427,79 @@ if (wants("cli"))
     testCli()
 }
 
+fun testOpcodes()
+{
+    var header = "    enum class OpCode : uint8_t\n    {\n        OP_Return = 0,\n        OP_Constant,  // Push a constant\n        // A group note\n        OP_Jump,\n        OP_Loop,\n        OP_Wide,      // Two slots\n        OP_Custom = 255, // Extensions\n    };\n\n    inline int getInstructionSize(OpCode opcode)\n    {\n        switch (opcode)\n        {\n            case OpCode::OP_Constant:\n                return 2; // opcode + 1 byte operand\n            case OpCode::OP_Jump:\n            case OpCode::OP_Loop:\n                return 3; // opcode + 2 byte operand\n            case OpCode::OP_Wide:\n                return 3; // opcode + slot + slot\n            default:\n                return 1; // opcode only\n        }\n    }\n"
+    var source = "    int disassembleInstruction(VM* vm, const Chunk& chunk, int offset)\n    {\n        switch (instruction)\n        {\n            case OpCode::OP_Return:\n                return simpleInstruction(\"OP_Return\", offset);\n            case OpCode::OP_Constant:\n                return constantInstruction(vm, \"OP_Constant\", chunk, offset);\n            case OpCode::OP_Jump:\n                return jumpInstruction(\"OP_Jump\", chunk, offset);\n            case OpCode::OP_Loop:\n                return byteInstruction(\"OP_Loop\", chunk, offset);\n            case OpCode::OP_Wide:\n            {\n                return offset + 3;\n            }\n        }\n    }\n"
+    var ops = enumOpcodes(header)
+    checkEq("opcodes read", len(ops), 6)
+    checkEq("implicit number", ops[3].number, 3)
+    checkEq("explicit number", ops[5].number, 255)
+    checkEq("trailing doc", ops[1].doc, "Push a constant")
+    var sizes = instructionSizes(header)
+    checkEq("size of a case", sizes["OP_Jump"].size, 3)
+    checkEq("size note", sizes["OP_Wide"].note, "opcode + slot + slot")
+    checkEq("default size", sizes["default"].size, 1)
+    var operands = opcodeOperands(header, source)
+    checkEq("reader label kept", operands.shown["OP_Constant"], "constant index (1 byte)")
+    checkEq("jump label", operands.shown["OP_Jump"], "forward jump (2 bytes)")
+    checkEq("block case from the size note", operands.shown["OP_Wide"], "slot + slot")
+    checkEq("default opcode", operands.shown["OP_Custom"], "none")
+    checkEq("mismatch found", len(operands.mismatches), 1)
+    check("mismatch names the opcode", startsWith(operands.mismatches[0], "OP_Loop: the disassembler reads 1"))
+    checkEq("mismatch shows the size", operands.shown["OP_Loop"], "2 byte operand")
+    var page = opcodesPage(header, source)
+    check("opcode row", contains(page, "   * - 1\n     - ``OP_Constant``\n     - constant index (1 byte)\n     - Push a constant\n"))
+    checkEq("no enum", typeOf(opcodesPage("", source)), "none")
+    check("column widths", contains(page, ".. list-table::\n   :header-rows: 1\n   :widths: 8 26 20 46\n\n"))
+}
+
 if (wants("project"))
 {
     testProject()
+}
+
+fun testContext()
+{
+    var system = "void f()\n{\n    // How it is set\n    // For scripts: dt, the seconds since the last run,\n    // a float; the onDelta hooks\n    vm.defineGlobal(\"dt\", x);\n    // For scripts: a and b, the two in contact; a collision handler\n    vm.defineGlobal(\"a\", y);\n    vm.defineGlobal(\"b\", z);\n\n    vm.defineGlobal(\"bare\", w);\n    vm.defineGlobal(\"__inner\", v);\n}\n"
+    var globals = scriptGlobals([{path: "s.cpp", text: system}])
+    checkEq("globals read, internal left out", len(globals), 4)
+    checkEq("for scripts lines joined", globals[0].doc, "dt, the seconds since the last run, a float; the onDelta hooks")
+    checkEq("a run shares its comment", globals[2].doc, "a and b, the two in contact; a collision handler")
+    checkEq("no comment", globals[3].doc, "")
+
+    var module = "            // onDelta(scriptPath) - runs every frame in which time passed\n            vm->addNativeMethod(klass, \"onDelta\", f);\n            // build() - registers it\n            vm->addNativeMethod(klass, \"build\", g);\n"
+    var hooks = systemHooks(module)
+    checkEq("hooks: on methods only", len(hooks), 1)
+    checkEq("hook when", hooks[0][1], "Every frame in which time passed")
+
+    var header = "    struct Point2D\n    {\n        float x;\n        float y;\n        Point2D() : x(0.0f), y(0.0f) {}\n    };\n\n    struct OnClick : public Component\n    {\n        OnClick(const Point2D& pos) : pos(pos) { }\n        DEFAULT_COMPONENT_MEMBERS(OnClick)\n        Point2D pos;\n        bool cancelled = false;\n    };\n"
+    var source = "    STANDARD_EVENT_CONVERSION_IMPL(OnClick)\n    {\n        StandardEvent event(\"OnClick\");\n\n        event.values[\"x\"] = ElementType{pos.x};\n        if (left)\n            event.values[\"button\"] = ElementType{\"left\"};\n        else\n            event.values[\"button\"] = ElementType{\"right\"};\n        event.values[\"key\"] = ElementType{scancodeToString(key)};\n        event.values[\"code\"] = ElementType{static_cast<int>(key)};\n        event.values[\"cancelled\"] = ElementType{cancelled};\n\n        return event;\n    }\n"
+    var events = scriptEvents([{path: "e.cpp", text: source}], [{path: "e.h", text: header}])
+    checkEq("event read", len(events), 1)
+    var values = events[0].values
+    checkEq("values once each", len(values), 5)
+    checkEq("member path type", values[0].type, "float")
+    check("conditional value", values[1].sometimes and values[1].type == "string")
+    checkEq("ToString call", values[2].type, "string")
+    checkEq("cast type", values[3].type, "int")
+    check("member type", values[4].type == "bool" and not values[4].sometimes)
+
+    var page = contextPage([{path: "s.cpp", text: system}, {path: "e.cpp", text: source}, {path: "e.h", text: header}], module)
+    check("global row", contains(page, "   * - ``dt``\n     - The seconds since the last run, a float\n     - The onDelta hooks\n"))
+    check("names of a run in one row", contains(page, "   * - ``a``, ``b``\n     - The two in contact\n"))
+    check("undescribed global said", contains(page, "Not described") and contains(page, "``bare``"))
+    check("event row", contains(page, "   * - ``OnClick``\n     - ``x`` float, ``button`` string (not always set), ``key`` string, ``code`` int, ``cancelled`` bool\n"))
+}
+
+if (wants("opcodes"))
+{
+    testOpcodes()
+}
+
+if (wants("context"))
+{
+    testContext()
 }
 
 if (wants("modules"))

@@ -1,0 +1,384 @@
+// opcodes_page.pg - the opcodes reference page, from src/Engine/Compiler/chunk.h (the OpCode enum: each
+// opcode's number and its trailing comment; getInstructionSize: the bytes the decoder steps over) and
+// compiler_debug.cpp (the disassembler: what those bytes are, a constant index, a jump...).
+//
+// Imports only natives: the script that runs it imports rst, cpp_scan and modules_page first (findFrom,
+// isIdentChar, leadingIdentifier, inlineText; an import is found from the folder of the script run).
+
+import "string"
+import "algorithm"
+
+// The operands each of the disassembler's readers takes, as the page says them
+var OPERAND_READERS = {
+    "simpleInstruction": "none",
+    "constantInstruction": "constant index (1 byte)",
+    "longConstantInstruction": "constant index (3 bytes)",
+    "byteInstruction": "1 byte",
+    "twoBytesInstruction": "2 bytes",
+    "nameInstruction": "name index (1 byte)",
+    "invokeInstruction": "name index, argument count (1 byte each)",
+    "jumpInstruction": "forward jump (2 bytes)",
+    "longJumpInstruction": "forward jump (4 bytes)"
+}
+
+// The operand bytes each reader takes: a reader whose count differs from the opcode's size is not its own
+var READER_BYTES = {
+    "simpleInstruction": 0,
+    "constantInstruction": 1,
+    "longConstantInstruction": 3,
+    "byteInstruction": 1,
+    "twoBytesInstruction": 2,
+    "nameInstruction": 1,
+    "invokeInstruction": 2,
+    "jumpInstruction": 2,
+    "longJumpInstruction": 4
+}
+
+// What getInstructionSize gives each opcode, by name: {size, note}, the note its return's trailing comment
+// ("opcode + 1 byte operand"). "default" is what an opcode no case names gets
+fun instructionSizes(header)
+{
+    var sizes = {}
+    var stripped = stripComments(header)
+    var at = indexOf(stripped, "int getInstructionSize(OpCode")
+    if (at < 0)
+    {
+        return sizes
+    }
+
+    var open = findFrom(stripped, "{", at)
+    var close = matching(stripped, open)
+    if (open < 0 or close < 0)
+    {
+        return sizes
+    }
+
+    var pending = []
+    var i = open
+    while (i >= 0 and i < close)
+    {
+        var nextCase = findFrom(stripped, "case OpCode::", i)
+        var nextDefault = findFrom(stripped, "default:", i)
+        var nextReturn = findFrom(stripped, "return ", i)
+        var next = close
+        for (var candidate : [nextCase, nextDefault, nextReturn])
+        {
+            if (candidate >= 0 and candidate < next)
+            {
+                next = candidate
+            }
+        }
+
+        if (next >= close)
+        {
+            break
+        }
+
+        if (next == nextCase)
+        {
+            var start = next + 13
+            var end = start
+            while (isIdentChar(stripped[end]))
+            {
+                end++
+            }
+
+            pending.push(substring(stripped, start, end))
+            i = end
+        }
+        else if (next == nextDefault)
+        {
+            pending.push("default")
+            i = next + 8
+        }
+        else
+        {
+            var semicolon = findFrom(stripped, ";", next)
+            var size = toInt(trim(substring(stripped, next + 7, semicolon)))
+            var lineEnd = findFrom(header, "\n", semicolon)
+            var note = trim(substring(header, semicolon + 1, lineEnd))
+            if (startsWith(note, "//"))
+            {
+                note = trim(substring(note, 2))
+            }
+            else
+            {
+                note = ""
+            }
+
+            for (var name : pending)
+            {
+                sizes[name] = {size: size, note: note}
+            }
+
+            pending = []
+            i = semicolon + 1
+        }
+    }
+
+    return sizes
+}
+
+// The opcodes of `enum class OpCode`, in order: [{name, number, doc}]. A number follows the one before
+// unless written (`OP_Custom = 255`); the doc is the line's trailing comment
+fun enumOpcodes(header)
+{
+    var opcodes = []
+    var at = indexOf(header, "enum class OpCode")
+    if (at < 0)
+    {
+        return opcodes
+    }
+
+    var stripped = stripComments(header)
+    var open = findFrom(stripped, "{", at)
+    var close = matching(stripped, open)
+    if (open < 0 or close < 0)
+    {
+        return opcodes
+    }
+
+    var number = 0
+    for (var line : splitLines(substring(header, open + 1, close)))
+    {
+        var code = line
+        var doc = ""
+        var comment = indexOf(line, "//")
+        if (comment >= 0)
+        {
+            code = substring(line, 0, comment)
+            doc = trim(substring(line, comment + 2))
+        }
+
+        code = trim(code)
+        if (not startsWith(code, "OP_"))
+        {
+            continue
+        }
+
+        if (endsWith(code, ","))
+        {
+            code = trim(substring(code, 0, strlen(code) - 1))
+        }
+
+        var name = code
+        var equals = indexOf(code, "=")
+        if (equals >= 0)
+        {
+            name = trim(substring(code, 0, equals))
+            number = toInt(trim(substring(code, equals + 1)))
+        }
+
+        opcodes.push({name: name, number: number, doc: doc})
+        number++
+    }
+
+    return opcodes
+}
+
+// The operands of each opcode the disassembler reads, by name. A case whose body is its own block says
+// the bytes it steps over when it returns one fixed step. readers: filled with each name's reader function
+fun disassembledOperands(source, readers)
+{
+    var operands = {}
+    var stripped = stripComments(source)
+    var at = indexOf(stripped, "int disassembleInstruction(")
+    if (at < 0)
+    {
+        return operands
+    }
+
+    var open = findFrom(stripped, "{", at)
+    var close = matching(stripped, open)
+    if (open < 0 or close < 0)
+    {
+        return operands
+    }
+
+    var body = substring(stripped, open + 1, close)
+    var needle = "case OpCode::"
+    var c = findFrom(body, needle, 0)
+    while (c >= 0)
+    {
+        var nameStart = c + strlen(needle)
+        var nameEnd = nameStart
+        while (nameEnd < strlen(body) and isIdentChar(body[nameEnd]))
+        {
+            nameEnd++
+        }
+
+        var name = substring(body, nameStart, nameEnd)
+        var colon = findFrom(body, ":", nameEnd)
+        var after = trim(substring(body, colon + 1))
+        var r = findFrom(body, "return ", colon)
+        if (startsWith(after, "{"))
+        {
+            // Its own block: the step it returns, when there is one step only
+            var blockStart = findFrom(body, "{", colon)
+            var block = substring(body, blockStart, matching(body, blockStart) + 1)
+            var steps = []
+            var s = findFrom(block, "return offset + ", 0)
+            while (s >= 0)
+            {
+                var digits = []
+                var k = s + 16
+                while (k < strlen(block) and contains("0123456789", block[k]))
+                {
+                    digits.push(block[k])
+                    k++
+                }
+
+                steps.push(join(digits, ""))
+                s = findFrom(block, "return offset + ", s + 1)
+            }
+
+            if (len(steps) == 1 and steps[0] != "")
+            {
+                var bytes = toInt(steps[0]) - 1
+                if (bytes == 0)
+                {
+                    operands[name] = "none"
+                }
+                else if (bytes == 1)
+                {
+                    operands[name] = "1 byte"
+                }
+                else
+                {
+                    operands[name] = toString(bytes) + " bytes"
+                }
+            }
+            else
+            {
+                operands[name] = "variable"
+            }
+        }
+        else if (r >= 0)
+        {
+            var reader = leadingIdentifier(substring(body, r + 7))
+            readers[name] = reader
+            var known = OPERAND_READERS[reader]
+            if (typeOf(known) == "string")
+            {
+                var call = substring(body, r, findFrom(body, ";", r))
+                // A jump read with sign -1 goes back
+                if (contains(call, ", -1)"))
+                {
+                    known = replace(known, "forward", "backward")
+                }
+
+                operands[name] = known
+            }
+            else
+            {
+                operands[name] = literal(reader)
+            }
+        }
+
+        c = findFrom(body, needle, nameEnd)
+    }
+
+    return operands
+}
+
+// The operands of each opcode as the page says them, by name, and where the disassembler reads a different
+// number of bytes than getInstructionSize steps over: {shown: {name: text}, mismatches: [line]}. The size is
+// the decoder's, the truth; the disassembler's reader names what the bytes are when its count agrees
+fun opcodeOperands(header, source)
+{
+    var opcodes = enumOpcodes(header)
+    var sizes = instructionSizes(header)
+    var readers = {}
+    var labels = disassembledOperands(source, readers)
+    var shown = {}
+    var mismatches = []
+    for (var op : opcodes)
+    {
+        var size = sizes[op.name]
+        if (typeOf(size) == "none")
+        {
+            size = sizes["default"]
+        }
+
+        var label = labels[op.name]
+        if (typeOf(size) == "none")
+        {
+            if (typeOf(label) == "string")
+            {
+                shown[op.name] = label
+            }
+            else
+            {
+                shown[op.name] = "not known"
+            }
+
+            continue
+        }
+
+        var bytes = size.size - 1
+        var reader = readers[op.name]
+        var readerBytes = none
+        if (typeOf(reader) == "string")
+        {
+            readerBytes = READER_BYTES[reader]
+        }
+
+        if (typeOf(readerBytes) == "int" and readerBytes != bytes)
+        {
+            mismatches.push(op.name + ": the disassembler reads " + toString(readerBytes) + " operand bytes, getInstructionSize steps over " + toString(bytes))
+        }
+
+        if (typeOf(readerBytes) == "int" and readerBytes == bytes)
+        {
+            shown[op.name] = label
+        }
+        else if (bytes == 0)
+        {
+            shown[op.name] = "none"
+        }
+        else if (startsWith(size.note, "opcode + "))
+        {
+            shown[op.name] = substring(size.note, 9)
+        }
+        else if (bytes == 1)
+        {
+            shown[op.name] = "1 byte"
+        }
+        else
+        {
+            shown[op.name] = toString(bytes) + " bytes"
+        }
+    }
+
+    return {shown: shown, mismatches: mismatches}
+}
+
+// The page, or none when chunk.h has no OpCode enum
+fun opcodesPage(header, source)
+{
+    var opcodes = enumOpcodes(header)
+    if (len(opcodes) == 0)
+    {
+        return none
+    }
+
+    var operands = opcodeOperands(header, source).shown
+    var out = [heading("Opcodes Reference", "="),
+        ".. note::\n   This page is generated by " + literal("tools/gen_script_docs.pg") + " from " +
+        literal("src/Engine/Compiler/chunk.h") + " (the " + literal("OpCode") + " enum and its comments) and " +
+        literal("compiler_debug.cpp") + " (the operands the disassembler reads). Do not edit it by hand.\n\n",
+        "The instructions of a compiled chunk, the bytecode a " + literal(".pgc") + " file holds: each is its " +
+        "opcode's byte, then its operands. The numbers are part of the " + literal(".pgc") + " format: a new opcode " +
+        "is added after the others, so that compiled files keep their meaning. How the VM runs a chunk is in " +
+        ":doc:`vm_internals`.\n\n"]
+
+    var rows = []
+    for (var op : opcodes)
+    {
+        var operand = operands[op.name]
+        rows.push([toString(op.number), literal(op.name), operand, inlineText(op.doc)])
+    }
+
+    out.push(listTableWide(["Number", "Opcode", "Operands", "Meaning"], rows, [8, 26, 20, 46]))
+    return join(out, "")
+}

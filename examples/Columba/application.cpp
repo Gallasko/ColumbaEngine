@@ -135,7 +135,11 @@ namespace pg
             for (const auto& word : this->options.programArgs)
                 programVm->asVector(programArgs)->fields.push_back(programVm->createString(word));
 
+            // For scripts: args, the words after the script on columba's command line, a list of strings; a
+            // Columba program's main.pg and the scripts its project.sz names
             programVm->defineGlobal("args", programArgs);
+            // For scripts: launchFolder, the folder columba was started from, where a relative path in args
+            // starts; a Columba program's main.pg and the scripts its project.sz names
             programVm->defineGlobal("launchFolder", programVm->createString(this->options.launchFolder));
 
             // The project: window, assets and data components before the program, its scene after it

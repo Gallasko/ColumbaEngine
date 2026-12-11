@@ -7,7 +7,9 @@
 // <out dir>/modules_reference.rst with a page a module in <out dir>/modules/, from the C++ of src/Engine,
 // src/application.cpp and examples/Columba (the NativeModule classes, their registrations and the global
 // natives), <out dir>/columba_cli.rst, from examples/Columba/runneroptions.cpp and .h (the usage text), and
-// <out dir>/project_file.rst, from src/Engine/Project/projectfile.h and .cpp (project.sz's keys and checks). Every rule comes from the
+// <out dir>/project_file.rst, from src/Engine/Project/projectfile.h and .cpp (project.sz's keys and checks),
+// <out dir>/opcodes_reference.rst, from src/Engine/Compiler/chunk.h and compiler_debug.cpp, and
+// <out dir>/script_context.rst, from the C++ that gives scripts their globals, hooks and events. Every rule comes from the
 // source the engine uses: tools/component_lib.pg for components, the NativeSpecs for modules. What the
 // scan cannot read is logged as a warning and shown on the page; only a missing folder fails the run.
 
@@ -25,6 +27,8 @@ import "script_docs/components_page"
 import "script_docs/modules_page"
 import "script_docs/cli_page"
 import "script_docs/project_page"
+import "script_docs/opcodes_page"
+import "script_docs/context_page"
 
 // Every file under root/rel (repo-relative paths, sorted) whose name ends with one of the extensions;
 // generated folders are skipped
@@ -232,6 +236,51 @@ fun main()
         writeFile(out + "/project_file.rst", project)
         print("written: " + out + "/project_file.rst")
     }
+
+    var chunkHeader = readFile(root + "/src/Engine/Compiler/chunk.h")
+    var debugSource = readFile(root + "/src/Engine/Compiler/compiler_debug.cpp")
+    for (var mismatch : opcodeOperands(chunkHeader, debugSource).mismatches)
+    {
+        warn("src/Engine/Compiler/compiler_debug.cpp: " + mismatch)
+    }
+
+    var opcodes = opcodesPage(chunkHeader, debugSource)
+    if (typeOf(opcodes) == "none")
+    {
+        warn("src/Engine/Compiler/chunk.h: no OpCode enum read, opcodes_reference.rst not written")
+    }
+    else
+    {
+        writeFile(out + "/opcodes_reference.rst", opcodes)
+        print("written: " + out + "/opcodes_reference.rst")
+    }
+
+    // The engine's C++ but the compiler's (which defines no script global), and the Columba runner's
+    var contextSources = []
+    var contextPaths = filesUnder(root, "src/Engine", [".h", ".cpp"])
+    for (var path : filesUnder(root, "examples/Columba", [".h", ".cpp"]))
+    {
+        contextPaths.push(path)
+    }
+
+    for (var path : contextPaths)
+    {
+        if (not startsWith(path, "src/Engine/Compiler/"))
+        {
+            contextSources.push({path: path, text: readFile(root + "/" + path)})
+        }
+    }
+
+    for (var global : scriptGlobals(contextSources))
+    {
+        if (global.doc == "")
+        {
+            warn(global.path + ": the global " + global.name + " has no // For scripts: comment")
+        }
+    }
+
+    writeFile(out + "/script_context.rst", contextPage(contextSources, readFile(root + "/src/Engine/ECS/ecsnativemodule.h")))
+    print("written: " + out + "/script_context.rst")
 
     // A page of a module that is gone stays until removed by hand: the docs would still list it
     for (var name : os.listDir(out + "/modules"))

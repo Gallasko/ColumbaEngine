@@ -1,0 +1,474 @@
+// context_page.pg - the script context page: what the engine gives a script when it runs. Read from the C++:
+//   - the globals: each defineGlobal("name", ...) and the `// For scripts: name, what it is; who gets it`
+//     comment above it (one comment for a run of defineGlobal lines with none between);
+//   - the system hooks: the builder methods of ecs.createSystem (ecsnativemodule.h), each with its
+//     `// onX(args) - when it runs` comment;
+//   - the events a hook is given: each STANDARD_EVENT_CONVERSION_IMPL(T) block, the name it gives the event
+//     and the values it sets, each value's type from its cast or from T's member.
+//
+// Imports only natives: the script that runs it imports rst, cpp_scan, modules_page and project_page first
+// (findFrom, isIdentChar, leadingIdentifier, inlineText, structMembers; an import is found from the folder of
+// the script run).
+
+import "string"
+import "algorithm"
+
+// A C++ type as a script sees the value: a type missing here is shown blank
+var SCRIPT_VALUE_TYPES = {
+    "float": "float", "double": "float",
+    "bool": "bool",
+    "std::string": "string", "const char*": "string",
+    "int": "int", "long": "int", "short": "int", "unsigned": "int", "size_t": "int",
+    "int8_t": "int", "int16_t": "int", "int32_t": "int", "int64_t": "int",
+    "uint8_t": "int", "uint16_t": "int", "uint32_t": "int", "uint64_t": "int",
+    "Sint8": "int", "Sint16": "int", "Sint32": "int", "Sint64": "int",
+    "Uint8": "int", "Uint16": "int", "Uint32": "int", "Uint64": "int"
+}
+
+// The text of the `//` lines right above line `index` (no blank line between), each without its slashes
+fun commentLinesAbove(lines, index)
+{
+    var above = []
+    var i = index - 1
+    while (i >= 0 and startsWith(trim(lines[i]), "//"))
+    {
+        above.push(trim(substring(trim(lines[i]), 2)))
+        i--
+    }
+
+    var ordered = []
+    for (var j = len(above) - 1; j >= 0; j--)
+    {
+        ordered.push(above[j])
+    }
+
+    return ordered
+}
+
+// What the `For scripts:` comment above line `index` says, from that line to the end of the comment; "" when
+// there is none
+fun forScriptsAbove(lines, index)
+{
+    var out = []
+    var started = false
+    for (var line : commentLinesAbove(lines, index))
+    {
+        if (startsWith(line, "For scripts:"))
+        {
+            started = true
+            out.push(trim(substring(line, 12)))
+        }
+        else if (started)
+        {
+            out.push(line)
+        }
+    }
+
+    return join(out, " ")
+}
+
+// The globals the sources define for scripts: [{name, doc, path}]. sources: [{path, text}]. A name starting
+// with `__` is the engine's own, left out
+fun scriptGlobals(sources)
+{
+    var globals = []
+    for (var source : sources)
+    {
+        if (not contains(source.text, "defineGlobal(\""))
+        {
+            continue
+        }
+
+        var lines = splitLines(source.text)
+        var previousDoc = ""
+        var previousLine = -2
+        for (var i = 0; i < len(lines); i++)
+        {
+            var line = trim(lines[i])
+            var at = indexOf(line, "defineGlobal(\"")
+            if (at < 0 or startsWith(line, "//"))
+            {
+                continue
+            }
+
+            var name = firstString(substring(line, at))
+            var doc = forScriptsAbove(lines, i)
+            // One comment for a run of defineGlobal lines
+            if (doc == "" and previousLine == i - 1)
+            {
+                doc = previousDoc
+            }
+
+            previousDoc = doc
+            previousLine = i
+            if (startsWith(name, "__"))
+            {
+                continue
+            }
+
+            globals.push({name: name, doc: doc, path: source.path})
+        }
+    }
+
+    return globals
+}
+
+// The hooks of ecs.createSystem's builder, in order: [[name, when it runs]], from ecsnativemodule.h
+fun systemHooks(text)
+{
+    var hooks = []
+    var lines = splitLines(text)
+    var needle = "addNativeMethod(klass, \"on"
+    for (var i = 0; i < len(lines); i++)
+    {
+        var at = indexOf(lines[i], needle)
+        if (at < 0)
+        {
+            continue
+        }
+
+        var name = firstString(substring(lines[i], at))
+        var comment = join(commentLinesAbove(lines, i), " ")
+        var dash = indexOf(comment, " - ")
+        if (dash >= 0)
+        {
+            comment = trim(substring(comment, dash + 3))
+        }
+
+        // "runs every frame" is said in the Runs column as "Every frame"
+        if (startsWith(comment, "runs "))
+        {
+            comment = substring(comment, 5)
+        }
+
+        hooks.push([name, capitalize(comment)])
+    }
+
+    return hooks
+}
+
+// The members of `struct name` in the first header that defines it, {} when none does
+fun membersOfStruct(headers, name)
+{
+    for (var header : headers)
+    {
+        if (contains(header.text, "struct " + name))
+        {
+            var members = structMembers(header.text, name)
+            if (len(members) > 0)
+            {
+                return members
+            }
+        }
+    }
+
+    return {}
+}
+
+// The script type of `expression`, a value set on an event of struct `eventStruct`: a cast says it, a
+// string literal or a ...ToString(...) call is a string, a member path (pos.x) is the member's type; "" when
+// not known
+fun valueType(headers, eventStruct, expression)
+{
+    var cpp = ""
+    if (startsWith(expression, "static_cast<"))
+    {
+        cpp = trim(substring(expression, 12, indexOf(expression, ">")))
+    }
+    else if (startsWith(expression, "\""))
+    {
+        return "string"
+    }
+    else if (contains(expression, "("))
+    {
+        if (endsWith(leadingIdentifier(expression), "ToString"))
+        {
+            return "string"
+        }
+
+        return ""
+    }
+    else
+    {
+        var structName = eventStruct
+        var parts = split(expression, ".")
+        for (var part : parts)
+        {
+            var members = membersOfStruct(headers, structName)
+            var member = members[trim(part)]
+            if (typeOf(member) == "none")
+            {
+                return ""
+            }
+
+            cpp = member.type
+            structName = cpp
+        }
+    }
+
+    var known = SCRIPT_VALUE_TYPES[cpp]
+    if (typeOf(known) == "string")
+    {
+        return known
+    }
+
+    return ""
+}
+
+// The engine events a script hook is given: [{name, values: [{key, type, sometimes}]}]. sources: the .cpp
+// files, headers: the .h files, each {path, text}
+fun scriptEvents(sources, headers)
+{
+    var events = []
+    for (var source : sources)
+    {
+        if (not contains(source.text, "STANDARD_EVENT_CONVERSION_IMPL("))
+        {
+            continue
+        }
+
+        var lines = splitLines(source.text)
+        var i = 0
+        while (i < len(lines))
+        {
+            var line = trim(lines[i])
+            if (not startsWith(line, "STANDARD_EVENT_CONVERSION_IMPL("))
+            {
+                i++
+                continue
+            }
+
+            var structName = trim(substring(line, 31, indexOf(line, ")")))
+            var event = {name: structName, values: []}
+            var depth = 0
+            var opened = false
+            var previous = ""
+            i++
+            while (i < len(lines))
+            {
+                var code = trim(lines[i])
+                for (var c = 0; c < strlen(code); c++)
+                {
+                    if (code[c] == "{")
+                    {
+                        depth++
+                        opened = true
+                    }
+                    else if (code[c] == "}")
+                    {
+                        depth--
+                    }
+                }
+
+                var named = indexOf(code, "StandardEvent event(\"")
+                if (named >= 0)
+                {
+                    event.name = firstString(substring(code, named))
+                }
+
+                var setAt = indexOf(code, "event.values[\"")
+                if (setAt >= 0)
+                {
+                    var key = firstString(substring(code, setAt))
+                    var open = indexOf(code, "ElementType{")
+                    var expression = ""
+                    if (open >= 0)
+                    {
+                        expression = trim(substring(code, open + 12, strlen(code) - 2))
+                    }
+
+                    var sometimes = startsWith(previous, "if") or startsWith(previous, "else")
+                    var known = false
+                    for (var value : event.values)
+                    {
+                        if (value.key == key)
+                        {
+                            known = true
+                            value.sometimes = value.sometimes or sometimes
+                        }
+                    }
+
+                    if (not known)
+                    {
+                        event.values.push({key: key, type: valueType(headers, structName, expression), sometimes: sometimes})
+                    }
+                }
+
+                if (code != "")
+                {
+                    previous = code
+                }
+
+                i++
+                if (opened and depth == 0)
+                {
+                    break
+                }
+            }
+
+            events.push(event)
+        }
+    }
+
+    return events
+}
+
+// The page. sources: every .cpp and .h scanned ({path, text}); hooksText: ecsnativemodule.h
+fun contextPage(sources, hooksText)
+{
+    var headers = []
+    var cpps = []
+    for (var source : sources)
+    {
+        if (endsWith(source.path, ".h"))
+        {
+            headers.push(source)
+        }
+        else
+        {
+            cpps.push(source)
+        }
+    }
+
+    var out = [heading("Script Context", "="),
+        ".. note::\n   This page is generated by " + literal("tools/gen_script_docs.pg") + " from the C++: the " +
+        literal("// For scripts:") + " comment on each global the engine defines, the hooks of " +
+        literal("ecs.createSystem") + "'s builder, and the engine events converted for scripts. Do not edit it by hand.\n\n",
+        "What the engine gives a script when it runs: the hooks that run it, the globals it can read, and the " +
+        "events a hook is given. The functions a script imports are in :doc:`modules_reference`.\n\n"]
+
+    var hooks = systemHooks(hooksText)
+    if (len(hooks) > 0)
+    {
+        out.push(heading("System hooks", "-"))
+        out.push("A system made by :ref:`ecs.createSystem <fn-ecs-createsystem>` runs a script, or a function, at " +
+            "each hook it is given; a function is called with no arguments and reads the same globals.\n\n")
+        var rows = []
+        for (var hook : hooks)
+        {
+            rows.push([literal(hook[0]), inlineText(hook[1])])
+        }
+
+        out.push(listTable(["Hook", "Runs"], rows))
+    }
+
+    // One row a description: the names of a run that share it, the scripts of each place it is given
+    var rows = []
+    var rowOf = {}
+    for (var global : scriptGlobals(sources))
+    {
+        var description = global.doc
+        var who = ""
+        var semicolon = -1
+        for (var c = 0; c < strlen(description); c++)
+        {
+            if (description[c] == ";")
+            {
+                semicolon = c
+            }
+        }
+
+        if (semicolon >= 0)
+        {
+            who = trim(substring(description, semicolon + 1))
+            description = trim(substring(description, 0, semicolon))
+        }
+
+        // The comment names its globals first: "deltaTime, the seconds..." gives "the seconds..."
+        var comma = indexOf(description, ", ")
+        if (comma >= 0 and contains(substring(description, 0, comma), global.name))
+        {
+            description = trim(substring(description, comma + 2))
+        }
+
+        if (description == "")
+        {
+            description = "Not described: no " + literal("// For scripts:") + " comment in " + literal(global.path)
+        }
+        else
+        {
+            description = inlineText(capitalize(description))
+        }
+
+        var key = description
+        if (typeOf(rowOf[key]) == "none")
+        {
+            rowOf[key] = {names: [], who: []}
+            rows.push(key)
+        }
+
+        var row = rowOf[key]
+        var hasName = false
+        for (var name : row.names)
+        {
+            hasName = hasName or name == global.name
+        }
+
+        if (not hasName)
+        {
+            row.names.push(global.name)
+        }
+
+        var hasWho = false
+        for (var given : row.who)
+        {
+            hasWho = hasWho or given == inlineText(who)
+        }
+
+        if (who != "" and not hasWho)
+        {
+            row.who.push(inlineText(who))
+        }
+    }
+
+    if (len(rows) > 0)
+    {
+        out.push(heading("Globals", "-"))
+        var table = []
+        for (var key : rows)
+        {
+            var row = rowOf[key]
+            var names = []
+            for (var name : row.names)
+            {
+                names.push(literal(name))
+            }
+
+            table.push([join(names, ", "), key, capitalize(join(row.who, "; "))])
+        }
+
+        out.push(listTable(["Global", "What it is", "Given to"], table))
+    }
+
+    var events = scriptEvents(cpps, headers)
+    out.push(heading("Events", "-"))
+    out.push("A hook given an event reads it from " + literal("event") + ": its name in " + literal("event.name") +
+        ", its values by key in " + literal("event.values") + " (" + literal("event.values.x") + "). A script " +
+        "sends one with :ref:`ecs.sendEvent <fn-ecs-sendevent>`, its handlers seeing the pairs it was given. " +
+        "The engine sends these:\n\n")
+    var eventRows = []
+    for (var event : events)
+    {
+        var values = []
+        for (var value : event.values)
+        {
+            var text = literal(value.key)
+            if (value.type != "")
+            {
+                text = text + " " + value.type
+            }
+
+            if (value.sometimes)
+            {
+                text = text + " (not always set)"
+            }
+
+            values.push(text)
+        }
+
+        eventRows.push([literal(event.name), join(values, ", ")])
+    }
+
+    out.push(listTable(["Event", "Values"], eventRows))
+    return join(out, "")
+}

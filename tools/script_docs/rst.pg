@@ -36,7 +36,25 @@ fun anchor(name)
 // A list-table, its first row the headers; `rows` a list of lists of strings, as long as `headers`
 fun listTable(headers, rows)
 {
-    var out = [".. list-table::\n   :header-rows: 1\n\n"]
+    return listTableWide(headers, rows, [])
+}
+
+// The same with each column's share of the width (`widths`, ints, one a column); [] lets the browser choose
+fun listTableWide(headers, rows, widths)
+{
+    var out = [".. list-table::\n   :header-rows: 1\n"]
+    if (len(widths) > 0)
+    {
+        var shares = []
+        for (var width : widths)
+        {
+            shares.push(toString(width))
+        }
+
+        out.push("   :widths: " + join(shares, " ") + "\n")
+    }
+
+    out.push("\n")
     var all = [headers]
     for (var row : rows)
     {

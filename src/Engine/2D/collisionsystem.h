@@ -434,6 +434,8 @@ namespace pg
                 Value entity2Table = serializeEntityToTable(&testVm, ecsRef, ent2);
 
                 // Pass entity table as a global to the script (like a system module)
+                // For scripts: ent1 and ent2, the entity tables of the two entities in contact, ent1 the one
+                // holding compA; a handler given to ecs.onCollision(compA, compB, handler)
                 testVm.defineGlobal("ent1", entity1Table);
                 testVm.defineGlobal("ent2", entity2Table);
 

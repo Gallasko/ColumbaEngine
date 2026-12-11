@@ -287,6 +287,8 @@ std::optional<NodeSpec> loadNodeSpec(EntitySystem* ecs, const std::string& yamlP
 
     ecs->setupVm(vm);
 
+    // For scripts: uiFile, the path of the UI file being loaded; the UI loader script (by default
+    // res/scripts/ui_loader.pg), which defines `doc` from it
     vm.defineGlobal("uiFile", vm.createString(yamlPath));
 
     const InterpretResult result = vm.interpretFromFile(options.loaderScript);
