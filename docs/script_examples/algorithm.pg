@@ -37,10 +37,13 @@ var hero = {name: "Ayla", title: none}
 print(pick(hero, "name", "nobody"))
 print(pick(hero, "title", "the Brave"))
 print(pick(["easy", "hard"], 5, "normal"))
+// A negative index counts from the end
+print(pick(["easy", "hard"], -1, "normal"))
 // Output:
 // Ayla
 // the Brave
 // normal
+// hard
 
 //// findBy
 import "algorithm"
@@ -107,16 +110,24 @@ import "algorithm"
 print(toInt("42") + 1)
 print(toInt(3.7))
 print(toInt(-3.7))
+print(toInt(" 7 ") + toInt(true))
 // Output:
 // 43
 // 3
 // -3
+// 8
 
 //// toInt | error
 import "algorithm"
 
 // A string that does not start with a number cannot be read
 toInt("ten")
+
+//// toInt | error
+import "algorithm"
+
+// Nor one with more than a whole number in it: "12abc", "2.5"
+toInt("12abc")
 
 //// toFloat
 import "algorithm"
@@ -136,6 +147,8 @@ print(typeOf("Ayla"))
 print(typeOf([1, 2]))
 print(typeOf({hp: 10}))
 print(typeOf(none))
+print(typeOf(fun(x) { return x * 2 }))
+print(typeOf(print))
 // Output:
 // int
 // double
@@ -143,6 +156,8 @@ print(typeOf(none))
 // array
 // table
 // none
+// closure
+// native_function
 
 //// len
 import "algorithm"

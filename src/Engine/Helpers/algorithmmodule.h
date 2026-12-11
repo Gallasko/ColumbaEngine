@@ -229,7 +229,8 @@ namespace pg
          * Returns: table[key], or fallback when the table has no such field or it holds none
          *
          * What a script wrote as `var found = table[key]; if (typeOf(found) == "none") return fallback`:
-         * the commonest read of the rules. A list takes an integer index (out of range: the fallback).
+         * the commonest read of the rules. A list takes an integer index; a negative one counts from the
+         * end (-1 the last entry), and one out of range either way gives the fallback.
          * A table's __get metamethod is not asked
          *
          * Errors: the first argument is not a table or a list, a table's key is not a string or an integer, or a list's index is not an integer
@@ -557,9 +558,13 @@ namespace pg
 
         /**
          * Convert a value to an integer
-         * Usage: toInt("42") / toInt(3.7)
-         * Returns: the value as an int, a float cut toward zero; a string that is not a number throws
-         * Errors: a string that does not start with a number, a string or a float past the int range, or a value that is not a number, a string or a bool (none, a list, a table)
+         * Usage: toInt("42") / toInt(3.7) / toInt(true)
+         * Returns: the value as an int, a float cut toward zero, a bool as 1 or 0; a string that is not a whole number throws
+         *
+         * Spaces around a string's number are allowed, anything else after it is not: "12abc" and "2.5" throw
+         * (toInt(toFloat("2.5")) cuts the float instead).
+         *
+         * Errors: a string that is not a whole number, a string or a float past the int range, or a value that is not a number, a string or a bool (none, a list, a table)
          * See also: toFloat, floor, toString
          */
         static Value nativeToInt(VM* vm, int argCount, Value* args)
@@ -575,9 +580,10 @@ namespace pg
                 auto str = vm->asString(args[0]);
 
                 int64_t res = 0;
+                size_t consumed = 0;
                 try
                 {
-                    res = std::stoll(str);
+                    res = std::stoll(str, &consumed);
                 }
                 catch (const std::out_of_range&)
                 {
@@ -587,6 +593,14 @@ namespace pg
                 {
                     throw std::runtime_error("toInt could not convert the string " + str + " to an integer");
                 }
+
+                // stoll skips the spaces before the number and stops at the first character that is
+                // not a digit: spaces after it are allowed, anything else is refused, like toFloat
+                while (consumed < str.size() and std::isspace(static_cast<unsigned char>(str[consumed])))
+                    ++consumed;
+
+                if (consumed != str.size())
+                    throw std::runtime_error("toInt could not convert the string " + str + " to an integer");
 
                 if (not fitsIntValue(res))
                     throw std::runtime_error("toInt: " + str + " is past the int range, use toFloat for larger values");
@@ -610,11 +624,10 @@ namespace pg
                 return makeIntValue(static_cast<int64_t>(whole));
             }
 
-            // Fallback to ElementType conversion
-            auto value = vm->valueToElement(args[0]);
-            auto intValue = value.get<int>();
+            if (IS_BOOL(args[0]))
+                return makeIntValue(AS_BOOL(args[0]) ? 1 : 0);
 
-            return makeIntValue(intValue);
+            throw std::runtime_error("toInt expects a number, a string or a bool");
         }
 
         /**
@@ -671,7 +684,10 @@ namespace pg
         /**
          * Get the type of a value as a string
          * Usage: typeOf(value)
-         * Returns: string describing the type ("int", "double", "string", "bool", "none", "array", "table", "function", "class", etc.)
+         * Returns: "int", "double" (a float), "bool", "string", "array" (a list), "table" (a table or a class's instance), "class", "closure" (a script function or a lambda), "native_function" (a native such as print), "bound_method" (a method read off an instance, `a.m`) or "none"
+         *
+         * The VM's inner values, which a script does not hold, give "function" (a function not yet made a
+         * closure), "upvalue" and "unknown".
          */
         static Value nativeTypeOf(VM* vm, int argCount, Value* args)
         {
@@ -816,11 +832,6 @@ namespace pg
             return value;
         }
 
-        /**
-         * Insert an element at a specific index in an array
-         * Usage: insert(array, index, value)
-         * Returns: the array (for chaining)
-         */
         // Values ascending, in place: numbers before strings, a number by its value, a string by its text
         static void sortAscending(VM* vm, std::vector<Value>& values)
         {

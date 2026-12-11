@@ -134,6 +134,32 @@ namespace pg
 
             // Anything else after the number is still refused
             expectOverflow("var x = toFloat(\"24 x\")");
+            expectOverflow("var x = toInt(\"24 x\")");
+        }
+
+        TEST(int_range_test, to_int_refuses_a_string_with_more_than_a_whole_number)
+        {
+            // stoll alone stops at the first character that is not a digit and gave 12 and 2 here
+            expectOverflow("var x = toInt(\"12abc\")");
+            expectOverflow("var x = toInt(\"2.5\")");
+            expectOverflow("var x = toInt(\"12px\")");
+            expectOverflow("var x = toInt(\"\")");
+            expectOverflow("var x = toInt(\"   \")");
+
+            expectOutput("__dprint(toInt(\"-24\"))\n__dprint(toInt(\"+24\"))\n__dprint(toInt(\"007\"))\n",
+                         "-24\n24\n7\n");
+        }
+
+        TEST(int_range_test, to_int_reads_a_bool_as_one_or_zero)
+        {
+            // Like toFloat: it gave 0 for both and logged an error
+            expectOutput("__dprint(toInt(true))\n__dprint(toInt(false))\n__dprint(toInt(true) + toInt(true))\n",
+                         "1\n0\n2\n");
+
+            // What is not a number, a string or a bool still stops the script
+            expectOverflow("var x = toInt(none)");
+            expectOverflow("var x = toInt([1])");
+            expectOverflow("var x = toInt({a: 1})");
         }
 
         TEST(int_range_test, arithmetic_refuses_a_result_past_the_range)

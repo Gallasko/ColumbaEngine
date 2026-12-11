@@ -33,9 +33,10 @@ namespace pg
         Measures = 8,
         // Given arguments of its spec's types, it does not raise: with Pure, the C++ a native fun is
         // compiled to may run it in any order with the other operands (NativeFacts::reorderable).
-        // toInt, toFloat and len are marked although their `any` lets through what makes them raise
-        // (a string that is no number, a float past the int range, a value with no length): their error
-        // keeps no order against another operand's. abs(int) is marked although its inlined form raises
+        // toInt, toFloat, toString and len are marked although their `any` lets through what makes them
+        // raise (a string that is no number, a float past the int range, a list, a table, a function or
+        // a class with no text, a value with no length): their error keeps no order against another
+        // operand's. abs(int) is marked although its inlined form raises
         // through checkedInt on INT64_MIN: the same rule
         NoRaise = 16
     };
