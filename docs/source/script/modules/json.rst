@@ -49,9 +49,47 @@ The value a JSON text holds: an object as a table, an array as a list; text that
 
 .. code-block:: text
 
-   parse(string) -> any
+   parse(text: string) -> any
+
+`source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/jsonmodule.h#L33>`__
 
 **Usage:** ``parse(text)``
+
+**Errors:** an argument that is not a string, text that is not JSON (the error gives its line and column), or nesting deeper than 512
+
+**See also:** :ref:`check <fn-json-check>`, :ref:`stringify <fn-json-stringify>`
+
+**Example**
+
+.. code-block:: text
+
+   import "json" as json
+
+   var save = json.parse("{\"name\": \"Aria\", \"level\": 3, \"items\": [\"sword\", \"potion\"]}")
+   print(save.name)
+   print(save.level + 1)
+   print(save.items[1])
+
+Output:
+
+.. code-block:: text
+
+   Aria
+   4
+   potion
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22json%22%20as%20json%0A%0Avar%20save%20%3D%20json.parse(%22%7B%5C%22name%5C%22%3A%20%5C%22Aria%5C%22%2C%20%5C%22level%5C%22%3A%203%2C%20%5C%22items%5C%22%3A%20%5B%5C%22sword%5C%22%2C%20%5C%22potion%5C%22%5D%7D%22)%0Aprint(save.name)%0Aprint(save.level%20%2B%201)%0Aprint(save.items%5B1%5D)%0A>`__
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "json" as json
+
+   // JSON keys and strings take double quotes: single quotes are not JSON
+   json.parse("{'name': 'Aria'}")
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22json%22%20as%20json%0A%0A%2F%2F%20JSON%20keys%20and%20strings%20take%20double%20quotes%3A%20single%20quotes%20are%20not%20JSON%0Ajson.parse(%22%7B'name'%3A%20'Aria'%7D%22)%0A>`__
 
 .. _fn-json-stringify:
 
@@ -62,10 +100,64 @@ A value as JSON text, compact, or with ``indent`` spaces a level
 
 .. code-block:: text
 
-   stringify(any) -> string
-   stringify(any, int) -> string
+   stringify(value: any) -> string
+   stringify(value: any, indent: int) -> string
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/jsonmodule.h#L34>`__
 
 **Usage:** ``stringify(value) / stringify(value, indent)``
+
+**Errors:** an indent that is not an int from 0 to 16; a function, a class or an instance of a class in the value; a list or table that contains itself or nesting deeper than 512; a float that is not finite; a table with both the key 5 and the key "5"
+
+**See also:** :ref:`parse <fn-json-parse>`
+
+**Example**
+
+.. code-block:: text
+
+   import "json" as json
+
+   var save = {name: "Aria", level: 3, items: ["sword", "potion"], boss: none}
+   print(json.stringify(save))
+
+Output:
+
+.. code-block:: text
+
+   {"name":"Aria","level":3,"items":["sword","potion"],"boss":null}
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22json%22%20as%20json%0A%0Avar%20save%20%3D%20%7Bname%3A%20%22Aria%22%2C%20level%3A%203%2C%20items%3A%20%5B%22sword%22%2C%20%22potion%22%5D%2C%20boss%3A%20none%7D%0Aprint(json.stringify(save))%0A>`__
+
+**Example**
+
+.. code-block:: text
+
+   import "json" as json
+
+   var scores = {Aria: 1250, Bram: 980}
+   print(json.stringify(scores, 2))
+
+Output:
+
+.. code-block:: text
+
+   {
+     "Aria": 1250,
+     "Bram": 980
+   }
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22json%22%20as%20json%0A%0Avar%20scores%20%3D%20%7BAria%3A%201250%2C%20Bram%3A%20980%7D%0Aprint(json.stringify(scores%2C%202))%0A>`__
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "json" as json
+
+   // A function has no JSON text
+   json.stringify({name: "Aria", onHit: fun (damage) { return damage }})
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22json%22%20as%20json%0A%0A%2F%2F%20A%20function%20has%20no%20JSON%20text%0Ajson.stringify(%7Bname%3A%20%22Aria%22%2C%20onHit%3A%20fun%20(damage)%20%7B%20return%20damage%20%7D%7D)%0A>`__
 
 .. _fn-json-check:
 
@@ -76,7 +168,31 @@ Why the text is not JSON (as parse would say), none when it is
 
 .. code-block:: text
 
-   check(string) -> string?
+   check(text: string) -> string?
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/jsonmodule.h#L35>`__
 
 **Usage:** ``check(text)``
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`parse <fn-json-parse>`
+
+**Example**
+
+.. code-block:: text
+
+   import "json" as json
+
+   print(json.check("{\"level\": 3}"))
+   print(json.check("{\"level\": 3,}"))
+
+Output:
+
+.. code-block:: text
+
+   none
+   line 1, column 13: syntax error while parsing object key - unexpected '}'; expected string literal
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22json%22%20as%20json%0A%0Aprint(json.check(%22%7B%5C%22level%5C%22%3A%203%7D%22))%0Aprint(json.check(%22%7B%5C%22level%5C%22%3A%203%2C%7D%22))%0A>`__
 

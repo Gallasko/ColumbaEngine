@@ -45,11 +45,11 @@ namespace pg
         // What each function takes and gives (native_spec.h), the same as the ecs module's of the same names
         // (a name is answered by the first module exporting it). The entity tables hold proxies of the ECS's
         // own components, so two tables of one entity share their fields: RunsScripts, not two new tables
-        static inline const NativeSpec getEntitiesSpec{"[{any}]", {Param("string")}, RunsScripts};
+        static inline const NativeSpec getEntitiesSpec{"[{any}]", {Param("string").named("component")}, RunsScripts};
         // Only the ids, read from the ECS: a new list of ints
-        static inline const NativeSpec ecsEntityIdsSpec{"[int]", {Param("string")}, Outside};
+        static inline const NativeSpec ecsEntityIdsSpec{"[int]", {Param("string").named("component")}, Outside};
         // An id no entity has gives a table holding only __entityId, never none
-        static inline const NativeSpec ecsEntityViewSpec{"{any}", {Param("int"), Param("string...")}, RunsScripts};
+        static inline const NativeSpec ecsEntityViewSpec{"{any}", {Param("int").named("id"), Param("string...").named("components")}, RunsScripts};
 
         SystemModule(StandardSystemImpl* systemImpl) : systemImpl(systemImpl)
         {
@@ -59,6 +59,8 @@ namespace pg
             auto systemImplCopy = systemImpl;
 
             // The entity tables of every entity holding a component this system owns (ownComponent), as a list
+            // Errors: the name is not a string, or this system does not own the component (one another system owns raises too)
+            // See also: ecs.getEntities
             addNativeFunction("getEntities", [systemImplCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1)
                 {

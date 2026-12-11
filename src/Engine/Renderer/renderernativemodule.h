@@ -22,6 +22,8 @@ namespace pg
         {
             // Registers a shader under a name from its vertex and fragment files; only before the program runs
             // (in main.pg), not from a system
+            // Errors: an argument that is not a string, or a call while the program runs (from a system's hook)
+            // See also: loadTexture
             addNativeFunction("loadShader", [masterRenderer](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 3)
                 {
@@ -50,6 +52,8 @@ namespace pg
 
             // Todo add an argument to specify the type of texture loaded, e.g.: RGBA, RGB, ...
             // Registers a texture under a name from an image file; loaded by the next render pass
+            // Errors: an argument that is not a string
+            // See also: loadAtlasTexture, loadGridAtlas, imageSize
             addNativeFunction("loadTexture", [masterRenderer](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 2)
                 {
@@ -68,6 +72,8 @@ namespace pg
             }, {loadTextureSpec});
 
             // Registers an atlas under a name from an image and the atlas file naming its frames
+            // Errors: an argument that is not a string
+            // See also: loadGridAtlas, loadTexture
             addNativeFunction("loadAtlasTexture", [masterRenderer](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 3)
                 {
@@ -85,6 +91,8 @@ namespace pg
             }, {loadAtlasTextureSpec});
 
             // imageSize(path): {width, height} of an image file
+            // Errors: a path that is not a string, or a file that cannot be read as an image
+            // See also: loadGridAtlas, loadTexture
             addNativeFunction("imageSize", [](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1 or not IS_STRING(args[0]))
                     throw std::runtime_error("imageSize expects 1 argument: the image's path");
@@ -104,6 +112,8 @@ namespace pg
 
             // loadGridAtlas(name, path, frameWidth, frameHeight): the image cut in frames "<name>.<i>", row by row;
             // gives {columns, rows, count}
+            // Errors: a name or path that is not a string, a frame size that is not an int, a file that cannot be read as an image, or a frame that is not positive or larger than the image
+            // See also: imageSize, loadAtlasTexture
             addNativeFunction("loadGridAtlas", [masterRenderer](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 4 or not IS_STRING(args[0]) or not IS_STRING(args[1]) or not IS_INT(args[2]) or not IS_INT(args[3]))
                     throw std::runtime_error("loadGridAtlas expects 4 arguments: a name, the image's path, a frame width and height (whole numbers)");
@@ -139,10 +149,10 @@ namespace pg
         // shaders and textures, outside their arguments, so a call is neither dropped nor moved; none keeps
         // or writes a script value. The loads give true or raise; imageSize and loadGridAtlas give a new
         // table of ints
-        static inline const NativeSpec loadShaderSpec{"bool", {Param("string"), Param("string"), Param("string")}, Outside};
-        static inline const NativeSpec loadTextureSpec{"bool", {Param("string"), Param("string")}, Outside};
-        static inline const NativeSpec loadAtlasTextureSpec{"bool", {Param("string"), Param("string"), Param("string")}, Outside};
-        static inline const NativeSpec imageSizeSpec{"{any}", {Param("string")}, Outside};
-        static inline const NativeSpec loadGridAtlasSpec{"{any}", {Param("string"), Param("string"), Param("int"), Param("int")}, Outside};
+        static inline const NativeSpec loadShaderSpec{"bool", {Param("string").named("name"), Param("string").named("vsPath"), Param("string").named("fsPath")}, Outside};
+        static inline const NativeSpec loadTextureSpec{"bool", {Param("string").named("name"), Param("string").named("path")}, Outside};
+        static inline const NativeSpec loadAtlasTextureSpec{"bool", {Param("string").named("name"), Param("string").named("texturePath"), Param("string").named("atlasPath")}, Outside};
+        static inline const NativeSpec imageSizeSpec{"{any}", {Param("string").named("path")}, Outside};
+        static inline const NativeSpec loadGridAtlasSpec{"{any}", {Param("string").named("name"), Param("string").named("path"), Param("int").named("frameWidth"), Param("int").named("frameHeight")}, Outside};
     };
 }

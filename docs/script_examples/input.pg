@@ -1,0 +1,136 @@
+// The examples of the input module's page: see tools/script_docs/examples.pg for the format.
+// A key or a button is read each frame, in a system's onDelta: those examples only run, as what they
+// print depends on the keys pressed.
+
+//// isKeyPressed | run
+import "ecs"
+import "input"
+
+// Moves the paddle while an arrow key is held
+var paddle = createSystem("Paddle")
+paddle.onInit(fun()
+{
+    sysData.x = 400.0
+})
+paddle.onDelta(fun()
+{
+    if (isKeyPressed(KEY_LEFT))
+    {
+        sysData.x = sysData.x - 300 * deltaTime
+    }
+
+    if (isKeyPressed(KEY_RIGHT))
+    {
+        sysData.x = sysData.x + 300 * deltaTime
+    }
+})
+paddle.noSave()
+paddle.build()
+
+//// isKeyPressed
+import "input"
+
+// No key is held when the program starts
+print(isKeyPressed(KEY_SPACE))
+// Output:
+// false
+
+//// isKeyPressed | error
+import "input"
+
+// A key is a KEY_ constant, a number from 0 to 512
+print(isKeyPressed(600))
+
+//// isKeyReleased | run
+import "ecs"
+import "input"
+
+// Jumps when space comes up, not while it is held
+var jumper = createSystem("Jumper")
+jumper.onDelta(fun()
+{
+    if (isKeyReleased(KEY_SPACE))
+    {
+        print("jump")
+    }
+})
+jumper.noSave()
+jumper.build()
+
+//// isKeyGrabbed | run
+import "ecs"
+import "input"
+import "string"
+
+// Charges a shot while space is held, fires it when space comes up
+var cannon = createSystem("Cannon")
+cannon.onInit(fun()
+{
+    sysData.power = 0.0
+})
+cannon.onDelta(fun()
+{
+    if (isKeyGrabbed(KEY_SPACE))
+    {
+        sysData.power = sysData.power + deltaTime
+    }
+
+    if (isKeyReleased(KEY_SPACE))
+    {
+        print("shot with power " + formatNumber(sysData.power, 2))
+        sysData.power = 0.0
+    }
+})
+cannon.noSave()
+cannon.build()
+
+//// mousePosition | run
+import "ecs"
+import "input"
+import "string"
+
+// Where each click lands, in pixels from the top left of the window
+var clicks = createSystem("Clicks")
+clicks.onEvent("OnMouseClick", fun()
+{
+    var mouse = mousePosition()
+    print("click at " + formatNumber(mouse.x, 0) + ", " + formatNumber(mouse.y, 0))
+})
+clicks.noSave()
+clicks.build()
+
+//// isMouseDown | run
+import "ecs"
+import "input"
+
+// A line each time the left button goes down or up
+var button = createSystem("Button")
+button.onInit(fun()
+{
+    sysData.down = false
+})
+button.onDelta(fun()
+{
+    var down = isMouseDown(MOUSE_LEFT)
+
+    if (down != sysData.down)
+    {
+        if (down) { print("button down") } else { print("button up") }
+        sysData.down = down
+    }
+})
+button.noSave()
+button.build()
+
+//// isMouseDown | error
+import "input"
+
+// A button is MOUSE_LEFT, MOUSE_MIDDLE, MOUSE_RIGHT or another number from 0 to 255
+print(isMouseDown(300))
+
+//// testInput
+import "input"
+
+print(testInput())
+// Output:
+// Input system is working!

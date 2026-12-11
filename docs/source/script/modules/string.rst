@@ -67,7 +67,35 @@ The value as text: an int in full, none as "none"
 
 .. code-block:: text
 
-   toString(any) -> string
+   toString(value: any) -> string
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/stringmodule.h#L43>`__
+
+**Errors:** a list, a table, a function or a class, which have no text here
+
+**See also:** :ref:`formatNumber <fn-string-formatnumber>`, :ref:`join <fn-string-join>`
+
+**Example**
+
+.. code-block:: text
+
+   import "string"
+
+   var score = 1250
+   var lives = 3
+   print("Score: " + toString(score) + ", lives: " + toString(lives))
+   print(toString(true))
+   print(toString(none))
+
+Output:
+
+.. code-block:: text
+
+   Score: 1250, lives: 3
+   true
+   none
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20score%20%3D%201250%0Avar%20lives%20%3D%203%0Aprint(%22Score%3A%20%22%20%2B%20toString(score)%20%2B%20%22%2C%20lives%3A%20%22%20%2B%20toString(lives))%0Aprint(toString(true))%0Aprint(toString(none))%0A>`__
 
 .. _fn-string-formatnumber:
 
@@ -78,7 +106,34 @@ A number with at most ``decimals`` digits after the point, its trailing zeros an
 
 .. code-block:: text
 
-   formatNumber(int|float, int) -> string
+   formatNumber(number: int|float, decimals: int) -> string
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/stringmodule.h#L44>`__
+
+**Errors:** a first argument that is not a number, or a count of decimals that is not an int
+
+**See also:** :ref:`toString <fn-string-tostring>`
+
+**Example**
+
+.. code-block:: text
+
+   import "string"
+
+   var accuracy = 2.0 / 3.0
+   print(formatNumber(accuracy * 100, 1) + "%")
+   print(formatNumber(2.50, 2))
+   print(formatNumber(117, 2))
+
+Output:
+
+.. code-block:: text
+
+   66.7%
+   2.5
+   117
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20accuracy%20%3D%202.0%20%2F%203.0%0Aprint(formatNumber(accuracy%20*%20100%2C%201)%20%2B%20%22%25%22)%0Aprint(formatNumber(2.50%2C%202))%0Aprint(formatNumber(117%2C%202))%0A>`__
 
 .. _fn-string-strlen:
 
@@ -89,7 +144,30 @@ The length of a string, in bytes
 
 .. code-block:: text
 
-   strlen(string) -> int
+   strlen(text: string) -> int
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/stringmodule.h#L45>`__
+
+**Errors:** an argument that is not a string
+
+**Example**
+
+.. code-block:: text
+
+   import "string"
+
+   var name = "Aria"
+   print(strlen(name))
+   print(strlen(""))
+
+Output:
+
+.. code-block:: text
+
+   4
+   0
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20name%20%3D%20%22Aria%22%0Aprint(strlen(name))%0Aprint(strlen(%22%22))%0A>`__
 
 .. _fn-string-split:
 
@@ -100,7 +178,44 @@ The pieces of a string between each delimiter, in order; an empty delimiter thro
 
 .. code-block:: text
 
-   split(string, string) -> [string]
+   split(text: string, delimiter: string) -> [string]
+
+`source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/stringmodule.h#L46>`__
+
+**Errors:** an argument that is not a string, or an empty delimiter
+
+**See also:** :ref:`join <fn-string-join>`, :ref:`splitLines <fn-string-splitlines>`
+
+**Example**
+
+.. code-block:: text
+
+   import "string"
+   import "algorithm"
+
+   var parts = split("red,green,blue", ",")
+   print(parts[1])
+   print(len(parts))
+
+Output:
+
+.. code-block:: text
+
+   green
+   3
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0Aimport%20%22algorithm%22%0A%0Avar%20parts%20%3D%20split(%22red%2Cgreen%2Cblue%22%2C%20%22%2C%22)%0Aprint(parts%5B1%5D)%0Aprint(len(parts))%0A>`__
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "string"
+
+   // An empty delimiter has nothing to cut at
+   split("abc", "")
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0A%2F%2F%20An%20empty%20delimiter%20has%20nothing%20to%20cut%20at%0Asplit(%22abc%22%2C%20%22%22)%0A>`__
 
 .. _fn-string-splitlines:
 
@@ -111,7 +226,38 @@ The lines of a string, at \\n, \\r\\n or \\r; a final line ending gives an empty
 
 .. code-block:: text
 
-   splitLines(string) -> [string]
+   splitLines(text: string) -> [string]
+
+`source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/stringmodule.h#L47>`__
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`split <fn-string-split>`
+
+**Example**
+
+.. code-block:: text
+
+   import "string"
+   import "algorithm"
+
+   var save = "level=3\nscore=1250\r\nname=Aria"
+   for (var line : splitLines(save))
+   {
+       print(line)
+   }
+   print(len(splitLines("one\ntwo\n")))
+
+Output:
+
+.. code-block:: text
+
+   level=3
+   score=1250
+   name=Aria
+   3
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0Aimport%20%22algorithm%22%0A%0Avar%20save%20%3D%20%22level%3D3%5Cnscore%3D1250%5Cr%5Cnname%3DAria%22%0Afor%20(var%20line%20%3A%20splitLines(save))%0A%7B%0A%20%20%20%20print(line)%0A%7D%0Aprint(len(splitLines(%22one%5Cntwo%5Cn%22)))%0A>`__
 
 .. _fn-string-startswith:
 
@@ -122,7 +268,32 @@ Whether a string starts with a prefix
 
 .. code-block:: text
 
-   startsWith(string, string) -> bool
+   startsWith(text: string, prefix: string) -> bool
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/stringmodule.h#L50>`__
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`endsWith <fn-string-endswith>`, :ref:`contains <fn-string-contains>`
+
+**Example**
+
+.. code-block:: text
+
+   import "string"
+
+   var command = "/give sword"
+   print(startsWith(command, "/"))
+   print(startsWith(command, "/kick"))
+
+Output:
+
+.. code-block:: text
+
+   true
+   false
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20command%20%3D%20%22%2Fgive%20sword%22%0Aprint(startsWith(command%2C%20%22%2F%22))%0Aprint(startsWith(command%2C%20%22%2Fkick%22))%0A>`__
 
 .. _fn-string-endswith:
 
@@ -133,7 +304,32 @@ Whether a string ends with a suffix
 
 .. code-block:: text
 
-   endsWith(string, string) -> bool
+   endsWith(text: string, suffix: string) -> bool
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/stringmodule.h#L51>`__
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`startsWith <fn-string-startswith>`, :ref:`contains <fn-string-contains>`
+
+**Example**
+
+.. code-block:: text
+
+   import "string"
+
+   var file = "level1.sz"
+   print(endsWith(file, ".sz"))
+   print(endsWith(file, ".json"))
+
+Output:
+
+.. code-block:: text
+
+   true
+   false
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20file%20%3D%20%22level1.sz%22%0Aprint(endsWith(file%2C%20%22.sz%22))%0Aprint(endsWith(file%2C%20%22.json%22))%0A>`__
 
 .. _fn-string-contains:
 
@@ -144,7 +340,32 @@ Whether a string holds a piece of text
 
 .. code-block:: text
 
-   contains(string, string) -> bool
+   contains(text: string, piece: string) -> bool
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/stringmodule.h#L52>`__
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`indexOf <fn-string-indexof>`, :ref:`startsWith <fn-string-startswith>`, :ref:`endsWith <fn-string-endswith>`
+
+**Example**
+
+.. code-block:: text
+
+   import "string"
+
+   var chat = "gg well played"
+   print(contains(chat, "well"))
+   print(contains(chat, "Well"))
+
+Output:
+
+.. code-block:: text
+
+   true
+   false
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20chat%20%3D%20%22gg%20well%20played%22%0Aprint(contains(chat%2C%20%22well%22))%0Aprint(contains(chat%2C%20%22Well%22))%0A>`__
 
 .. _fn-string-charat:
 
@@ -155,7 +376,43 @@ The character at an index, as a one-character string; an index out of the string
 
 .. code-block:: text
 
-   charAt(string, int) -> string
+   charAt(text: string, index: int) -> string
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/stringmodule.h#L53>`__
+
+**Errors:** a first argument that is not a string, an index that is not an int, or an index below 0 or past the last character
+
+**See also:** :ref:`substring <fn-string-substring>`, :ref:`strlen <fn-string-strlen>`
+
+**Example**
+
+.. code-block:: text
+
+   import "string"
+
+   var name = "Aria"
+   print(charAt(name, 0))
+   print(charAt(name, 3))
+
+Output:
+
+.. code-block:: text
+
+   A
+   a
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20name%20%3D%20%22Aria%22%0Aprint(charAt(name%2C%200))%0Aprint(charAt(name%2C%203))%0A>`__
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "string"
+
+   // The last character is at strlen(text) - 1
+   print(charAt("Aria", 4))
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0A%2F%2F%20The%20last%20character%20is%20at%20strlen(text)%20-%201%0Aprint(charAt(%22Aria%22%2C%204))%0A>`__
 
 .. _fn-string-substring:
 
@@ -166,8 +423,45 @@ The part of a string from start to end (end excluded), or from start to its end;
 
 .. code-block:: text
 
-   substring(string, int) -> string
-   substring(string, int, int) -> string
+   substring(text: string, start: int) -> string
+   substring(text: string, start: int, end: int) -> string
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/stringmodule.h#L54>`__
+
+**Errors:** a first argument that is not a string, a start or end that is not an int, a start below 0 or past the string's length, or an end below the start or past the length
+
+**See also:** :ref:`charAt <fn-string-charat>`, :ref:`indexOf <fn-string-indexof>`, :ref:`split <fn-string-split>`
+
+**Example**
+
+.. code-block:: text
+
+   import "string"
+
+   var entry = "score=1250"
+   var eq = indexOf(entry, "=")
+   print(substring(entry, 0, eq))
+   print(substring(entry, eq + 1))
+
+Output:
+
+.. code-block:: text
+
+   score
+   1250
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20entry%20%3D%20%22score%3D1250%22%0Avar%20eq%20%3D%20indexOf(entry%2C%20%22%3D%22)%0Aprint(substring(entry%2C%200%2C%20eq))%0Aprint(substring(entry%2C%20eq%20%2B%201))%0A>`__
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "string"
+
+   // An end past the string is not cut short: it stops
+   print(substring("Aria", 0, 10))
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0A%2F%2F%20An%20end%20past%20the%20string%20is%20not%20cut%20short%3A%20it%20stops%0Aprint(substring(%22Aria%22%2C%200%2C%2010))%0A>`__
 
 .. _fn-string-replace:
 
@@ -178,7 +472,30 @@ A string with every occurrence of one piece replaced by another
 
 .. code-block:: text
 
-   replace(string, string, string) -> string
+   replace(text: string, from: string, to: string) -> string
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/stringmodule.h#L55>`__
+
+**Errors:** an argument that is not a string (an empty piece to replace is not one: the string comes back as it was)
+
+**See also:** :ref:`indexOf <fn-string-indexof>`, :ref:`split <fn-string-split>`
+
+**Example**
+
+.. code-block:: text
+
+   import "string"
+
+   var line = "Hello, {name}! {name} has 3 lives."
+   print(replace(line, "{name}", "Aria"))
+
+Output:
+
+.. code-block:: text
+
+   Hello, Aria! Aria has 3 lives.
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20line%20%3D%20%22Hello%2C%20%7Bname%7D!%20%7Bname%7D%20has%203%20lives.%22%0Aprint(replace(line%2C%20%22%7Bname%7D%22%2C%20%22Aria%22))%0A>`__
 
 .. _fn-string-join:
 
@@ -189,7 +506,32 @@ The entries of a list as text, a separator between each; numbers, bools and none
 
 .. code-block:: text
 
-   join([any], string) -> string
+   join(list: [any], separator: string) -> string
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/stringmodule.h#L56>`__
+
+**Errors:** a first argument that is not a list, a separator that is not a string, or an entry that is a list, a table or a function
+
+**See also:** :ref:`split <fn-string-split>`, :ref:`toString <fn-string-tostring>`
+
+**Example**
+
+.. code-block:: text
+
+   import "string"
+
+   var inventory = ["sword", "shield", "potion"]
+   print(join(inventory, ", "))
+   print(join([3, 1, 4], "-"))
+
+Output:
+
+.. code-block:: text
+
+   sword, shield, potion
+   3-1-4
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20inventory%20%3D%20%5B%22sword%22%2C%20%22shield%22%2C%20%22potion%22%5D%0Aprint(join(inventory%2C%20%22%2C%20%22))%0Aprint(join(%5B3%2C%201%2C%204%5D%2C%20%22-%22))%0A>`__
 
 .. _fn-string-capitalize:
 
@@ -200,7 +542,29 @@ A string with its first character made upper case
 
 .. code-block:: text
 
-   capitalize(string) -> string
+   capitalize(text: string) -> string
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/stringmodule.h#L57>`__
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`lowerize <fn-string-lowerize>`, :ref:`toUpperCase <fn-string-touppercase>`
+
+**Example**
+
+.. code-block:: text
+
+   import "string"
+
+   print(capitalize("goblin king"))
+
+Output:
+
+.. code-block:: text
+
+   Goblin king
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Aprint(capitalize(%22goblin%20king%22))%0A>`__
 
 .. _fn-string-lowerize:
 
@@ -211,7 +575,29 @@ A string with its first character made lower case
 
 .. code-block:: text
 
-   lowerize(string) -> string
+   lowerize(text: string) -> string
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/stringmodule.h#L58>`__
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`capitalize <fn-string-capitalize>`, :ref:`toLowerCase <fn-string-tolowercase>`
+
+**Example**
+
+.. code-block:: text
+
+   import "string"
+
+   print(lowerize("PlayerScore"))
+
+Output:
+
+.. code-block:: text
+
+   playerScore
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Aprint(lowerize(%22PlayerScore%22))%0A>`__
 
 .. _fn-string-tolowercase:
 
@@ -222,7 +608,32 @@ A string with every letter made lower case (ASCII)
 
 .. code-block:: text
 
-   toLowerCase(string) -> string
+   toLowerCase(text: string) -> string
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/stringmodule.h#L59>`__
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`toUpperCase <fn-string-touppercase>`, :ref:`lowerize <fn-string-lowerize>`
+
+**Example**
+
+.. code-block:: text
+
+   import "string"
+
+   var answer = "YES"
+   print(toLowerCase(answer) == "yes")
+   print(toLowerCase("Game Over"))
+
+Output:
+
+.. code-block:: text
+
+   true
+   game over
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20answer%20%3D%20%22YES%22%0Aprint(toLowerCase(answer)%20%3D%3D%20%22yes%22)%0Aprint(toLowerCase(%22Game%20Over%22))%0A>`__
 
 .. _fn-string-touppercase:
 
@@ -233,7 +644,29 @@ A string with every letter made upper case (ASCII)
 
 .. code-block:: text
 
-   toUpperCase(string) -> string
+   toUpperCase(text: string) -> string
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/stringmodule.h#L60>`__
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`toLowerCase <fn-string-tolowercase>`, :ref:`capitalize <fn-string-capitalize>`
+
+**Example**
+
+.. code-block:: text
+
+   import "string"
+
+   print(toUpperCase("game over"))
+
+Output:
+
+.. code-block:: text
+
+   GAME OVER
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Aprint(toUpperCase(%22game%20over%22))%0A>`__
 
 .. _fn-string-trim:
 
@@ -244,7 +677,28 @@ A string without the blanks at either end
 
 .. code-block:: text
 
-   trim(string) -> string
+   trim(text: string) -> string
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/stringmodule.h#L61>`__
+
+**Errors:** an argument that is not a string
+
+**Example**
+
+.. code-block:: text
+
+   import "string"
+
+   var typed = "   Aria \n"
+   print("[" + trim(typed) + "]")
+
+Output:
+
+.. code-block:: text
+
+   [Aria]
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20typed%20%3D%20%22%20%20%20Aria%20%5Cn%22%0Aprint(%22%5B%22%20%2B%20trim(typed)%20%2B%20%22%5D%22)%0A>`__
 
 .. _fn-string-indexof:
 
@@ -255,5 +709,30 @@ The index of the first occurrence of a piece in a string, -1 when it has none
 
 .. code-block:: text
 
-   indexOf(string, string) -> int
+   indexOf(text: string, piece: string) -> int
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/stringmodule.h#L62>`__
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`contains <fn-string-contains>`, :ref:`substring <fn-string-substring>`
+
+**Example**
+
+.. code-block:: text
+
+   import "string"
+
+   var entry = "lives=3"
+   print(indexOf(entry, "="))
+   print(indexOf(entry, ":"))
+
+Output:
+
+.. code-block:: text
+
+   5
+   -1
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20entry%20%3D%20%22lives%3D3%22%0Aprint(indexOf(entry%2C%20%22%3D%22))%0Aprint(indexOf(entry%2C%20%22%3A%22))%0A>`__
 

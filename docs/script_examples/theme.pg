@@ -1,0 +1,168 @@
+// The examples of the theme module's page: see tools/script_docs/examples.pg for the format.
+// Each one writes its own small theme file first (a theme file is JSON), so it runs in an empty folder.
+
+//// loadTheme
+import "theme"
+import "file"
+import "json"
+
+// Two themes and one color token, written as a theme file
+var data = {
+    themes: ["light", "dark"],
+    color: {tokens: [{name: "ink", value: {light: "#202020", dark: "#f0f0f0"}}]}
+}
+writeFile("game.theme.json", stringify(data))
+
+print(loadTheme("game.theme.json"))
+print(getThemeColor("ink"))
+// Output:
+// true
+// #202020ff
+
+//// loadTheme
+import "theme"
+
+// A file that cannot be read gives false
+print(loadTheme("missing.theme.json"))
+// Output:
+// false
+
+//// setCurrentTheme
+import "theme"
+import "file"
+import "json"
+
+var data = {
+    themes: ["light", "dark"],
+    color: {tokens: [{name: "ink", value: {light: "#202020", dark: "#f0f0f0"}}]}
+}
+writeFile("game.theme.json", stringify(data))
+loadTheme("game.theme.json")
+
+print(setCurrentTheme("dark"))
+print(getThemeColor("ink"))
+
+// An unknown id gives false and keeps the current theme
+print(setCurrentTheme("sepia"))
+print(getCurrentTheme())
+// Output:
+// true
+// #f0f0f0ff
+// false
+// dark
+
+//// getCurrentTheme
+import "theme"
+import "file"
+import "json"
+
+writeFile("game.theme.json", stringify({themes: ["day", "night"]}))
+loadTheme("game.theme.json")
+
+// The current id was not in the file, so the load moved to the file's first theme
+print(getCurrentTheme())
+// Output:
+// day
+
+//// hasTheme
+import "theme"
+import "file"
+import "json"
+
+writeFile("game.theme.json", stringify({themes: ["day", "night"]}))
+loadTheme("game.theme.json")
+
+print(hasTheme("night"))
+print(hasTheme("dusk"))
+// Output:
+// true
+// false
+
+//// getThemeColor
+import "theme"
+import "file"
+import "json"
+
+// One theme: "button" names the "accent" token
+var data = {color: {tokens: [
+    {name: "accent", value: "#3080e0"},
+    {name: "button", value: "{accent}"}
+]}}
+writeFile("game.theme.json", stringify(data))
+loadTheme("game.theme.json")
+
+print(getThemeColor("button"))
+
+// An unknown token is magenta, the color that shows on screen
+print(getThemeColor("missing"))
+// Output:
+// #3080e0ff
+// #ff00ffff
+
+//// getThemeSpacing
+import "theme"
+import "file"
+import "json"
+
+// A spacing is a number of pixels, or a string ending in px
+var data = {spacing: {tokens: [
+    {name: "space-3", value: 12},
+    {name: "space-4", value: "16px"}
+]}}
+writeFile("game.theme.json", stringify(data))
+loadTheme("game.theme.json")
+
+print(getThemeSpacing("space-3"))
+print(getThemeSpacing("space-4"))
+
+// An unknown token gives 0
+print(getThemeSpacing("space-9"))
+// Output:
+// 12
+// 16
+// 0
+
+//// getThemeBorder
+import "theme"
+import "file"
+import "json"
+
+writeFile("game.theme.json", stringify({border: {tokens: [{name: "border-rule", value: 2}]}}))
+loadTheme("game.theme.json")
+
+print(getThemeBorder("border-rule"))
+// Output:
+// 2
+
+//// getThemeRadius
+import "theme"
+import "file"
+import "json"
+
+// A token may take a value per theme
+var data = {
+    themes: ["soft", "sharp"],
+    radius: {tokens: [{name: "radius-card", value: {soft: 8, sharp: 0}}]}
+}
+writeFile("game.theme.json", stringify(data))
+loadTheme("game.theme.json")
+
+print(getThemeRadius("radius-card"))
+setCurrentTheme("sharp")
+print(getThemeRadius("radius-card"))
+// Output:
+// 8
+// 0
+
+//// getThemeOpacity
+import "theme"
+import "file"
+import "json"
+
+// An opacity is a number from 0 to 1
+writeFile("game.theme.json", stringify({opacity: {tokens: [{name: "opacity-hatch", value: 0.4}]}}))
+loadTheme("game.theme.json")
+
+print(getThemeOpacity("opacity-hatch"))
+// Output:
+// 0.4

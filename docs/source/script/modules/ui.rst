@@ -39,7 +39,9 @@ Builds a widget tree from a table, as a UI .yaml file does
 
 .. code-block:: text
 
-   buildTree({any}) -> {any}
+   buildTree(table: {any}) -> {any}
+
+:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/UI/uimodule.h#L67>`__
 
 **Usage:** ``buildTree(table)``
 
@@ -54,6 +56,35 @@ Builds a widget tree from a table, as a UI .yaml file does
 A malformed tree (no kind, an unknown kind, a child that is not a table...) is an error naming
 each bad node's path (tree.children[2]): nothing is built then.
 
+**Errors:** the argument is not a table, the tree is malformed, the host has no prefab factories, or it is called in onDelta or onExecute (call it in main.pg or an onEvent handler)
+
+**See also:** :ref:`find <fn-ui-find>`
+
+**Example**
+
+.. code-block:: text
+
+   import "ui"
+
+   // A panel whose children are laid out top to bottom
+   var menu = buildTree({kind: "Panel", x: 20, y: 20, width: 220, height: 110,
+                         flow: "vertical", padding: 8, spacing: 6,
+                         children: [{kind: "Text", name: "title", text: "Paused", scale: 0.5},
+                                    {kind: "Button", name: "resume", text: "Resume", scale: 0.4, width: 200, height: 30}]})
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ui%22%0A%0A%2F%2F%20A%20panel%20whose%20children%20are%20laid%20out%20top%20to%20bottom%0Avar%20menu%20%3D%20buildTree(%7Bkind%3A%20%22Panel%22%2C%20x%3A%2020%2C%20y%3A%2020%2C%20width%3A%20220%2C%20height%3A%20110%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20flow%3A%20%22vertical%22%2C%20padding%3A%208%2C%20spacing%3A%206%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20children%3A%20%5B%7Bkind%3A%20%22Text%22%2C%20name%3A%20%22title%22%2C%20text%3A%20%22Paused%22%2C%20scale%3A%200.5%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7Bkind%3A%20%22Button%22%2C%20name%3A%20%22resume%22%2C%20text%3A%20%22Resume%22%2C%20scale%3A%200.4%2C%20width%3A%20200%2C%20height%3A%2030%7D%5D%7D)%0A>`__
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "ui"
+
+   // The root has no kind: nothing is built, the error names the bad node
+   buildTree({name: "menu", children: [{kind: "Button", text: "Play"}]})
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ui%22%0A%0A%2F%2F%20The%20root%20has%20no%20kind%3A%20nothing%20is%20built%2C%20the%20error%20names%20the%20bad%20node%0AbuildTree(%7Bname%3A%20%22menu%22%2C%20children%3A%20%5B%7Bkind%3A%20%22Button%22%2C%20text%3A%20%22Play%22%7D%5D%7D)%0A>`__
+
 .. _fn-ui-find:
 
 ``find``
@@ -63,9 +94,44 @@ The named node anywhere in a tree built by buildTree (its leaf: the text of a Te
 
 .. code-block:: text
 
-   find({any}, string) -> {any}?
+   find(root: {any}, name: string) -> {any}?
+
+:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/UI/uimodule.h#L118>`__
 
 **Usage:** ``find(root, name)``
+
+**Errors:** the root is not a table holding an int __entityId, or the name is not a string
+
+**See also:** :ref:`buildTree <fn-ui-buildtree>`
+
+**Example**
+
+.. code-block:: text
+
+   import "ui"
+   import "algorithm"
+
+   var menu = buildTree({kind: "Panel", x: 20, y: 20, width: 220, height: 110,
+                         flow: "vertical", padding: 8, spacing: 6,
+                         children: [{kind: "Text", name: "title", text: "Paused", scale: 0.5},
+                                    {kind: "Button", name: "resume", text: "Resume", scale: 0.4, width: 200, height: 30}]})
+
+   // A Text's node is its text entity: its TTFText component holds what it shows
+   var title = find(menu, "title")
+   title["TTFText"].text = "Game paused"
+
+   if (typeOf(find(menu, "quit")) == "none")
+   {
+       print("no quit button in this menu")
+   }
+
+Output:
+
+.. code-block:: text
+
+   no quit button in this menu
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ui%22%0Aimport%20%22algorithm%22%0A%0Avar%20menu%20%3D%20buildTree(%7Bkind%3A%20%22Panel%22%2C%20x%3A%2020%2C%20y%3A%2020%2C%20width%3A%20220%2C%20height%3A%20110%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20flow%3A%20%22vertical%22%2C%20padding%3A%208%2C%20spacing%3A%206%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20children%3A%20%5B%7Bkind%3A%20%22Text%22%2C%20name%3A%20%22title%22%2C%20text%3A%20%22Paused%22%2C%20scale%3A%200.5%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7Bkind%3A%20%22Button%22%2C%20name%3A%20%22resume%22%2C%20text%3A%20%22Resume%22%2C%20scale%3A%200.4%2C%20width%3A%20200%2C%20height%3A%2030%7D%5D%7D)%0A%0A%2F%2F%20A%20Text's%20node%20is%20its%20text%20entity%3A%20its%20TTFText%20component%20holds%20what%20it%20shows%0Avar%20title%20%3D%20find(menu%2C%20%22title%22)%0Atitle%5B%22TTFText%22%5D.text%20%3D%20%22Game%20paused%22%0A%0Aif%20(typeOf(find(menu%2C%20%22quit%22))%20%3D%3D%20%22none%22)%0A%7B%0A%20%20%20%20print(%22no%20quit%20button%20in%20this%20menu%22)%0A%7D%0A>`__
 
 .. _fn-ui-loadfont:
 
@@ -76,8 +142,10 @@ Registers a font with the text system, so createText(name, ...) and a TTFText of
 
 .. code-block:: text
 
-   loadFont(string, string) -> none
-   loadFont(string, string, int) -> none
+   loadFont(path: string, name: string) -> none
+   loadFont(path: string, name: string, size: int) -> none
+
+:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/UI/uimodule.h#L153>`__
 
 **Usage:** ``loadFont(path, name, [size])``
 
@@ -87,7 +155,32 @@ Building the font prepares a texture: it loads only before the program runs (in 
 
 **Param** ``name``: The name texts give to use it
 
-**Param** ``size``: (optional) Pixel size the glyphs are rasterised at, default 48
+**Param** :ref:`size <fn-window-size>`: (optional) Pixel size the glyphs are rasterised at, default 48
+
+**Errors:** the path or the name is not a string, the size is not an int above 0, the host has no text system, it is called in onDelta or onExecute, or the file does not exist or is not a font
+
+**See also:** :ref:`createText <fn-ui-createtext>`
+
+**Example**
+
+.. code-block:: text
+
+   import "ui"
+
+   // fonts/title.ttf, a font file of the program's folder, drawn at 64 pixels
+   loadFont("fonts/title.ttf", "title", 64)
+   createText("title", "Game Over", 300, 200, 1.0, 230, 60, 60, 255)
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "ui"
+
+   // No such file in the program's folder
+   loadFont("fonts/missing.ttf", "title")
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ui%22%0A%0A%2F%2F%20No%20such%20file%20in%20the%20program's%20folder%0AloadFont(%22fonts%2Fmissing.ttf%22%2C%20%22title%22)%0A>`__
 
 .. _fn-ui-createtext:
 
@@ -98,9 +191,11 @@ Creates a TTF text element
 
 .. code-block:: text
 
-   createText(string, string, int|float, int|float) -> {any}
-   createText(string, string, int|float, int|float, int|float) -> {any}
-   createText(string, string, int|float, int|float, int|float, int|float, int|float, int|float, int|float) -> {any}
+   createText(font: string, text: string, x: int|float, y: int|float) -> {any}
+   createText(font: string, text: string, x: int|float, y: int|float, scale: int|float) -> {any}
+   createText(font: string, text: string, x: int|float, y: int|float, scale: int|float, r: int|float, g: int|float, b: int|float, a: int|float) -> {any}
+
+:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/UI/uimodule.h#L209>`__
 
 **Usage:** ``createText(fontPath, text, x, y, [scale], [r, g, b, a])``
 
@@ -117,4 +212,34 @@ Creates a TTF text element
 **Param** ``r,g,b,a``: (optional) Color components 0-255, default white (255,255,255,255)
 
 **Returns:** Entity table with text component
+
+**Errors:** the font or the text is not a string, or x, y, the scale or a colour component is not a number
+
+**See also:** :ref:`loadFont <fn-ui-loadfont>`, :ref:`buildTree <fn-ui-buildtree>`
+
+**Example**
+
+.. code-block:: text
+
+   import "ui"
+   import "string"
+
+   // The "default" font is the one columba gives every program; white at 0.6 of its size
+   var label = createText("default", "Score: 0", 20, 20, 0.6, 255, 255, 255, 255)
+
+   // What it shows is its TTFText component's text
+   label["TTFText"].text = "Score: " + toString(10)
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ui%22%0Aimport%20%22string%22%0A%0A%2F%2F%20The%20%22default%22%20font%20is%20the%20one%20columba%20gives%20every%20program%3B%20white%20at%200.6%20of%20its%20size%0Avar%20label%20%3D%20createText(%22default%22%2C%20%22Score%3A%200%22%2C%2020%2C%2020%2C%200.6%2C%20255%2C%20255%2C%20255%2C%20255)%0A%0A%2F%2F%20What%20it%20shows%20is%20its%20TTFText%20component's%20text%0Alabel%5B%22TTFText%22%5D.text%20%3D%20%22Score%3A%20%22%20%2B%20toString(10)%0A>`__
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "ui"
+
+   // x and y are numbers
+   createText("default", "Score: 0", "left", 20)
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ui%22%0A%0A%2F%2F%20x%20and%20y%20are%20numbers%0AcreateText(%22default%22%2C%20%22Score%3A%200%22%2C%20%22left%22%2C%2020)%0A>`__
 

@@ -29,9 +29,9 @@ namespace pg
         static constexpr int MAX_DEPTH = 512;
 
         // parse gives a new table, so it is not Pure, as copy and split are not
-        static inline const NativeSpec parseSpec{"{any}?", {Param("string")}};
-        static inline const NativeSpec checkSpec{"string?", {Param("string")}, Pure};
-        static inline const NativeSpec stringifySpec{"string", {Param("{any}")}, Pure};
+        static inline const NativeSpec parseSpec{"{any}?", {Param("string").named("text")}};
+        static inline const NativeSpec checkSpec{"string?", {Param("string").named("text")}, Pure};
+        static inline const NativeSpec stringifySpec{"string", {Param("{any}").named("file")}, Pure};
 
         SzModule()
         {
@@ -41,12 +41,18 @@ namespace pg
         }
 
         // parse(text): the file table, none when the text is not .sz
+        // Errors: an argument that is not a string (text that is not .sz is none, not an error)
+        // See also: check, stringify
         static Value nativeParse(VM* vm, int argCount, Value* args);
 
         // check(text): why the text is not .sz (as parse would find), none when it is
+        // Errors: an argument that is not a string
+        // See also: parse
         static Value nativeCheck(VM* vm, int argCount, Value* args);
 
         // stringify(file): the text parse reads back
+        // Errors: an argument that is not a table; a __version other than this engine's; an object table without __className, or an __items that is not a list; an int key; a key or class name with a character the format splits on; none, a float that is not finite, a function or a class in the value; nesting deeper than 512; a value that would read back different (a string with a newline, say)
+        // See also: parse
         static Value nativeStringify(VM* vm, int argCount, Value* args);
     };
 }

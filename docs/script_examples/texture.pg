@@ -1,0 +1,20 @@
+// The examples of the texture module's page: see tools/script_docs/examples.pg for the format.
+// Each runs in test/script_examples.cc and prints exactly its Output block, unless flagged run.
+
+//// createTexture | run local
+import "renderer"
+import "texture"
+
+// The image is registered under a name first: createTexture takes that name
+loadTexture("player", "player.png")
+
+var player = createTexture("player", 48, 64)
+var pos = player["PositionComponent"]
+pos.x = 100
+pos.y = 200
+
+//// createTexture | error
+import "texture"
+
+// The size is in whole pixels: a float is refused
+createTexture("player", 48.5, 64.0)

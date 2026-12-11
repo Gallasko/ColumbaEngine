@@ -26,6 +26,8 @@ namespace pg
 
             // createTexture(path) / createTexture(path, width) / createTexture(path, width, height)
             // Creates an entity showing an image, its size the image's unless given; gives its entity table
+            // Errors: the first argument is not a string, or the width or the height is not an int (a float raises)
+            // See also: renderer.loadTexture
             addNativeFunction("createTexture", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 1)
                 {
@@ -75,8 +77,8 @@ namespace pg
 
         // It creates an entity and gives its entity table, whose components are proxies of the ECS's own:
         // RunsScripts (native_spec.h). The width and height are ints, a float raises
-        static inline const NativeSpec createTextureSpec{"{any}", {Param("string")}, RunsScripts};
-        static inline const NativeSpec createTextureWide{"{any}", {Param("string"), Param("int")}, RunsScripts};
-        static inline const NativeSpec createTextureSized{"{any}", {Param("string"), Param("int"), Param("int")}, RunsScripts};
+        static inline const NativeSpec createTextureSpec{"{any}", {Param("string").named("texture")}, RunsScripts};
+        static inline const NativeSpec createTextureWide{"{any}", {Param("string").named("texture"), Param("int").named("width")}, RunsScripts};
+        static inline const NativeSpec createTextureSized{"{any}", {Param("string").named("texture"), Param("int").named("width"), Param("int").named("height")}, RunsScripts};
     };
 }

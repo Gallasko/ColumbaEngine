@@ -22,6 +22,7 @@ namespace pg
         LogNativeModule(std::shared_ptr<Logger::LogSink> sink)
         {
             // Prints its arguments, joined with nothing between, on the terminal after "[Script]: "
+            // Errors: an argument that is not a bool, a number or a string (none included)
             addNativeFunction("log", [](VM* vm, int argCount, Value* args) -> Value {
                 std::string output;
 
@@ -37,6 +38,8 @@ namespace pg
 
             // Hides the engine logs of a scope, under a filter name; errors still show unless the third
             // argument is false. Gives false when there is no log sink
+            // Errors: a name or a scope that is not a string, or a third argument that is not a bool
+            // See also: addFilterLevel
             addNativeFunction("addFilterScope", [sink](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 2 or argCount > 3)
                 {
@@ -74,6 +77,8 @@ namespace pg
 
             // Hides the engine logs of a level ("log", "info", "mile", "test" or "error"), under a filter name;
             // gives false for an unknown level
+            // Errors: a name or a level that is not a string
+            // See also: addFilterScope
             addNativeFunction("addFilterLevel", [sink](VM* vm, int argCount, Value* args) -> Value {
                 const static std::unordered_map<std::string, Logger::InfoLevel> stringToLevel = {
                     {"log",   Logger::InfoLevel::log},
@@ -117,6 +122,8 @@ namespace pg
             }, {addFilterLevelSpec});
 
             // Turns the terminal's verbose log details on or off; gives false when the logs do not go to a terminal
+            // Errors: an argument that is not a bool
+            // See also: log
             addNativeFunction("setVerboseLogs", [sink](VM*, int argCount, Value* args) -> Value {
                 if (argCount != 1 or not IS_BOOL(args[0]))
                 {
@@ -142,10 +149,10 @@ namespace pg
         // terminal, the log sink's filters), so a call is neither dropped nor moved; none keeps or writes
         // a script value. log turns each argument to text through VM::valueToElement, which raises on
         // anything but a bool, a number or a string (none included)
-        static inline const NativeSpec logSpec{"bool", {Param("bool|int|float|string...")}, Outside};
-        static inline const NativeSpec addFilterScopeSpec{"bool", {Param("string"), Param("string")}, Outside};
-        static inline const NativeSpec addFilterScopeBypassSpec{"bool", {Param("string"), Param("string"), Param("bool")}, Outside};
-        static inline const NativeSpec addFilterLevelSpec{"bool", {Param("string"), Param("string")}, Outside};
-        static inline const NativeSpec setVerboseLogsSpec{"bool", {Param("bool")}, Outside};
+        static inline const NativeSpec logSpec{"bool", {Param("bool|int|float|string...").named("values")}, Outside};
+        static inline const NativeSpec addFilterScopeSpec{"bool", {Param("string").named("name"), Param("string").named("scope")}, Outside};
+        static inline const NativeSpec addFilterScopeBypassSpec{"bool", {Param("string").named("name"), Param("string").named("scope"), Param("bool").named("bypassErrors")}, Outside};
+        static inline const NativeSpec addFilterLevelSpec{"bool", {Param("string").named("name"), Param("string").named("level")}, Outside};
+        static inline const NativeSpec setVerboseLogsSpec{"bool", {Param("bool").named("enabled")}, Outside};
     };
 }

@@ -28,6 +28,7 @@ namespace pg
 
             // load(name)
             // Loads the scene scenes/<name>.sz in place of the current one; a missing file throws
+            // Errors: the name is not a string, the host has no scene system, or scenes/<name>.sz does not exist or is a folder
             addNativeFunction("load", [ecs](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1 or not IS_STRING(args[0]))
                     throw std::runtime_error("scene.load expects 1 argument: the scene's name, a string");
@@ -47,6 +48,6 @@ namespace pg
         }
 
         // It replaces the scene's entities, through an event: RunsScripts (native_spec.h)
-        static inline const NativeSpec loadSpec{"none", {Param("string")}, RunsScripts};
+        static inline const NativeSpec loadSpec{"none", {Param("string").named("name")}, RunsScripts};
     };
 }

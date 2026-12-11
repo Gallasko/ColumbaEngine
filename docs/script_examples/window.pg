@@ -1,0 +1,91 @@
+// The examples of the window module's page: see tools/script_docs/examples.pg for the format.
+// They run in a 960 x 540 window. A change is applied by the window at its next frame.
+
+//// setTitle | run
+import "window"
+
+setTitle("Brick Breaker")
+
+//// setSize | run
+import "ecs"
+import "window"
+import "string"
+
+setSize(1280, 720)
+
+// The window applies the new size at its next frame: a system sees it there
+var watcher = createSystem("SizeWatcher")
+watcher.onInit(fun()
+{
+    sysData.width = 0
+})
+watcher.onDelta(fun()
+{
+    var s = size()
+
+    if (s.width != sysData.width)
+    {
+        print("window: " + toString(s.width) + " x " + toString(s.height))
+        sysData.width = s.width
+    }
+})
+watcher.noSave()
+watcher.build()
+
+//// setSize | error
+import "window"
+
+// A width or a height must be above 0
+setSize(0, 720)
+
+//// setClearColor | run
+import "window"
+
+// A dark blue behind everything drawn; each channel from 0 to 255
+setClearColor(20, 24, 48)
+
+//// size
+import "window"
+
+var s = size()
+print(s.width, s.height)
+// Output:
+// 960 540
+
+//// timings | run
+import "ecs"
+import "window"
+import "string"
+
+// Prints how the last second went, once a second
+var meter = createSystem("FpsMeter")
+meter.onInit(fun()
+{
+    sysData.elapsed = 0.0
+})
+meter.onDelta(fun()
+{
+    sysData.elapsed = sysData.elapsed + deltaTime
+
+    if (sysData.elapsed >= 1.0)
+    {
+        var t = timings()
+        print("fps: " + formatNumber(t.framesPerSecond, 1) + ", pass: " + formatNumber(t.passMs, 2) + " ms")
+        sysData.elapsed = 0.0
+    }
+})
+meter.noSave()
+meter.build()
+
+//// clockMs | run
+import "window"
+import "string"
+
+// Only the difference of two reads means something: how long the loop took
+var start = clockMs()
+var total = 0
+for (var i = 0; i < 100000; i++)
+{
+    total = total + i
+}
+print("counting took " + formatNumber(clockMs() - start, 2) + " ms")

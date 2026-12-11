@@ -39,7 +39,22 @@ Prints its arguments, joined with nothing between, on the terminal after "[Scrip
 
 .. code-block:: text
 
-   log(bool|int|float|string...) -> bool
+   log(values: bool|int|float|string...) -> bool
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Systems/lognativemodule.h#L26>`__
+
+**Errors:** an argument that is not a bool, a number or a string (none included)
+
+**Example**
+
+.. code-block:: text
+
+   import "log"
+
+   // On the terminal: [Script]: score: 120, lives: 3
+   log("score: ", 120, ", lives: ", 3)
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22log%22%0A%0A%2F%2F%20On%20the%20terminal%3A%20%5BScript%5D%3A%20score%3A%20120%2C%20lives%3A%203%0Alog(%22score%3A%20%22%2C%20120%2C%20%22%2C%20lives%3A%20%22%2C%203)%0A>`__
 
 .. _fn-log-addfilterscope:
 
@@ -50,8 +65,35 @@ Hides the engine logs of a scope, under a filter name; errors still show unless 
 
 .. code-block:: text
 
-   addFilterScope(string, string) -> bool
-   addFilterScope(string, string, bool) -> bool
+   addFilterScope(name: string, scope: string) -> bool
+   addFilterScope(name: string, scope: string, bypassErrors: bool) -> bool
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Systems/lognativemodule.h#L43>`__
+
+**Errors:** a name or a scope that is not a string, or a third argument that is not a bool
+
+**See also:** :ref:`addFilterLevel <fn-log-addfilterlevel>`
+
+**Example**
+
+.. code-block:: text
+
+   import "log"
+
+   // Hides the engine's "Renderer" logs; its errors still show
+   print(addFilterScope("quiet renderer", "Renderer"))
+
+   // Hides the "Theme System" logs, errors included
+   print(addFilterScope("quiet theme", "Theme System", false))
+
+Output:
+
+.. code-block:: text
+
+   true
+   true
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22log%22%0A%0A%2F%2F%20Hides%20the%20engine's%20%22Renderer%22%20logs%3B%20its%20errors%20still%20show%0Aprint(addFilterScope(%22quiet%20renderer%22%2C%20%22Renderer%22))%0A%0A%2F%2F%20Hides%20the%20%22Theme%20System%22%20logs%2C%20errors%20included%0Aprint(addFilterScope(%22quiet%20theme%22%2C%20%22Theme%20System%22%2C%20false))%0A>`__
 
 .. _fn-log-addfilterlevel:
 
@@ -62,7 +104,34 @@ Hides the engine logs of a level ("log", "info", "mile", "test" or "error"), und
 
 .. code-block:: text
 
-   addFilterLevel(string, string) -> bool
+   addFilterLevel(name: string, level: string) -> bool
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Systems/lognativemodule.h#L82>`__
+
+**Errors:** a name or a level that is not a string
+
+**See also:** :ref:`addFilterScope <fn-log-addfilterscope>`
+
+**Example**
+
+.. code-block:: text
+
+   import "log"
+
+   // Hides every info log of the engine
+   print(addFilterLevel("no info", "info"))
+
+   // The levels are log, info, mile, test and error: another gives false
+   print(addFilterLevel("no chatter", "verbose"))
+
+Output:
+
+.. code-block:: text
+
+   true
+   false
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22log%22%0A%0A%2F%2F%20Hides%20every%20info%20log%20of%20the%20engine%0Aprint(addFilterLevel(%22no%20info%22%2C%20%22info%22))%0A%0A%2F%2F%20The%20levels%20are%20log%2C%20info%2C%20mile%2C%20test%20and%20error%3A%20another%20gives%20false%0Aprint(addFilterLevel(%22no%20chatter%22%2C%20%22verbose%22))%0A>`__
 
 .. _fn-log-setverboselogs:
 
@@ -73,5 +142,28 @@ Turns the terminal's verbose log details on or off; gives false when the logs do
 
 .. code-block:: text
 
-   setVerboseLogs(bool) -> bool
+   setVerboseLogs(enabled: bool) -> bool
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Systems/lognativemodule.h#L127>`__
+
+**Errors:** an argument that is not a bool
+
+**See also:** :ref:`log <fn-log-log>`
+
+**Example**
+
+.. code-block:: text
+
+   import "log"
+
+   // More details on each terminal log line
+   print(setVerboseLogs(true))
+
+Output:
+
+.. code-block:: text
+
+   true
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22log%22%0A%0A%2F%2F%20More%20details%20on%20each%20terminal%20log%20line%0Aprint(setVerboseLogs(true))%0A>`__
 

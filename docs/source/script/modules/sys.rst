@@ -66,5 +66,60 @@ The entity tables of every entity holding a component this system owns (ownCompo
 
 .. code-block:: text
 
-   getEntities(string) -> [{any}]
+   getEntities(component: string) -> [{any}]
+
+:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/ECS/sysmodule.h#L64>`__
+
+**Errors:** the name is not a string, or this system does not own the component (one another system owns raises too)
+
+**See also:** ``ecs.getEntities``
+
+**Example**
+
+.. code-block:: text
+
+   import "ecs"
+   import "file"
+
+   // count_bullets.pg, the hook script
+   writeFile("count_bullets.pg", "import \"sys\"\nimport \"algorithm\"\nimport \"string\"\n\nprint(\"bullets: \" + toString(len(getEntities(\"Bullet\"))))\n")
+
+   var bullets = createSystem("Bullets")
+   bullets.ownComponent("Bullet")
+   bullets.onEvent("CountBullets", "count_bullets.pg")
+   bullets.noSave()
+   bullets.build()
+
+   createEntity().attachComp("Bullet")
+   createEntity().attachComp("Bullet")
+   sendEvent("CountBullets")
+
+Output:
+
+.. code-block:: text
+
+   bullets: 2
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "ecs"
+   import "file"
+
+   // count_enemies.pg asks for Enemy, a component another system owns
+   writeFile("count_enemies.pg", "import \"sys\"\n\ngetEntities(\"Enemy\")\n")
+
+   var spawner = createSystem("Spawner")
+   spawner.ownComponent("Enemy")
+   spawner.noSave()
+   spawner.build()
+
+   var bullets = createSystem("Bullets")
+   bullets.ownComponent("Bullet")
+   bullets.onEvent("CountEnemies", "count_enemies.pg")
+   bullets.noSave()
+   bullets.build()
+
+   sendEvent("CountEnemies")
 

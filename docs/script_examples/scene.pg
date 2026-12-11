@@ -1,0 +1,14 @@
+// The examples of the scene module's page: see tools/script_docs/examples.pg for the format.
+// Each runs in test/script_examples.cc and prints exactly its Output block, unless flagged run.
+
+//// load | run local needs-files
+import "scene"
+
+// scenes/level1.sz, a scene of the program's folder, takes the place of the scene shown
+load("level1")
+
+//// load | error
+import "scene"
+
+// No scenes/level9.sz in the program's folder
+load("level9")

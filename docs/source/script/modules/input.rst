@@ -45,11 +45,75 @@ Check if a key is currently pressed
 
 .. code-block:: text
 
-   isKeyPressed(int) -> bool
+   isKeyPressed(key: int) -> bool
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/inputmodule_vm.h#L24>`__
 
 **Usage:** ``isKeyPressed(KEY_K)``
 
 **Returns:** true if the key is pressed, false otherwise
+
+**Errors:** a key that is not an int from 0 to 512
+
+**See also:** :ref:`isKeyReleased <fn-input-iskeyreleased>`, :ref:`isKeyGrabbed <fn-input-iskeygrabbed>`
+
+**Example**
+
+.. code-block:: text
+
+   import "ecs"
+   import "input"
+
+   // Moves the paddle while an arrow key is held
+   var paddle = createSystem("Paddle")
+   paddle.onInit(fun()
+   {
+       sysData.x = 400.0
+   })
+   paddle.onDelta(fun()
+   {
+       if (isKeyPressed(KEY_LEFT))
+       {
+           sysData.x = sysData.x - 300 * deltaTime
+       }
+
+       if (isKeyPressed(KEY_RIGHT))
+       {
+           sysData.x = sysData.x + 300 * deltaTime
+       }
+   })
+   paddle.noSave()
+   paddle.build()
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22input%22%0A%0A%2F%2F%20Moves%20the%20paddle%20while%20an%20arrow%20key%20is%20held%0Avar%20paddle%20%3D%20createSystem(%22Paddle%22)%0Apaddle.onInit(fun()%0A%7B%0A%20%20%20%20sysData.x%20%3D%20400.0%0A%7D)%0Apaddle.onDelta(fun()%0A%7B%0A%20%20%20%20if%20(isKeyPressed(KEY_LEFT))%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20sysData.x%20%3D%20sysData.x%20-%20300%20*%20deltaTime%0A%20%20%20%20%7D%0A%0A%20%20%20%20if%20(isKeyPressed(KEY_RIGHT))%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20sysData.x%20%3D%20sysData.x%20%2B%20300%20*%20deltaTime%0A%20%20%20%20%7D%0A%7D)%0Apaddle.noSave()%0Apaddle.build()%0A>`__
+
+**Example**
+
+.. code-block:: text
+
+   import "input"
+
+   // No key is held when the program starts
+   print(isKeyPressed(KEY_SPACE))
+
+Output:
+
+.. code-block:: text
+
+   false
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22input%22%0A%0A%2F%2F%20No%20key%20is%20held%20when%20the%20program%20starts%0Aprint(isKeyPressed(KEY_SPACE))%0A>`__
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "input"
+
+   // A key is a KEY_ constant, a number from 0 to 512
+   print(isKeyPressed(600))
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22input%22%0A%0A%2F%2F%20A%20key%20is%20a%20KEY_%20constant%2C%20a%20number%20from%200%20to%20512%0Aprint(isKeyPressed(600))%0A>`__
 
 .. _fn-input-iskeyreleased:
 
@@ -60,11 +124,38 @@ Check if a key was just released
 
 .. code-block:: text
 
-   isKeyReleased(int) -> bool
+   isKeyReleased(key: int) -> bool
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/inputmodule_vm.h#L28>`__
 
 **Usage:** ``isKeyReleased(KEY_K)``
 
 **Returns:** true if the key was just released, false otherwise
+
+**Errors:** a key that is not an int
+
+**See also:** :ref:`isKeyPressed <fn-input-iskeypressed>`
+
+**Example**
+
+.. code-block:: text
+
+   import "ecs"
+   import "input"
+
+   // Jumps when space comes up, not while it is held
+   var jumper = createSystem("Jumper")
+   jumper.onDelta(fun()
+   {
+       if (isKeyReleased(KEY_SPACE))
+       {
+           print("jump")
+       }
+   })
+   jumper.noSave()
+   jumper.build()
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22input%22%0A%0A%2F%2F%20Jumps%20when%20space%20comes%20up%2C%20not%20while%20it%20is%20held%0Avar%20jumper%20%3D%20createSystem(%22Jumper%22)%0Ajumper.onDelta(fun()%0A%7B%0A%20%20%20%20if%20(isKeyReleased(KEY_SPACE))%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20print(%22jump%22)%0A%20%20%20%20%7D%0A%7D)%0Ajumper.noSave()%0Ajumper.build()%0A>`__
 
 .. _fn-input-iskeygrabbed:
 
@@ -75,11 +166,49 @@ Check if a key is grabbed (held down)
 
 .. code-block:: text
 
-   isKeyGrabbed(int) -> bool
+   isKeyGrabbed(key: int) -> bool
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/inputmodule_vm.h#L32>`__
 
 **Usage:** ``isKeyGrabbed(KEY_K)``
 
 **Returns:** true if the key is grabbed, false otherwise
+
+**Errors:** a key that is not an int
+
+**See also:** :ref:`isKeyPressed <fn-input-iskeypressed>`, :ref:`isKeyReleased <fn-input-iskeyreleased>`
+
+**Example**
+
+.. code-block:: text
+
+   import "ecs"
+   import "input"
+   import "string"
+
+   // Charges a shot while space is held, fires it when space comes up
+   var cannon = createSystem("Cannon")
+   cannon.onInit(fun()
+   {
+       sysData.power = 0.0
+   })
+   cannon.onDelta(fun()
+   {
+       if (isKeyGrabbed(KEY_SPACE))
+       {
+           sysData.power = sysData.power + deltaTime
+       }
+
+       if (isKeyReleased(KEY_SPACE))
+       {
+           print("shot with power " + formatNumber(sysData.power, 2))
+           sysData.power = 0.0
+       }
+   })
+   cannon.noSave()
+   cannon.build()
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22input%22%0Aimport%20%22string%22%0A%0A%2F%2F%20Charges%20a%20shot%20while%20space%20is%20held%2C%20fires%20it%20when%20space%20comes%20up%0Avar%20cannon%20%3D%20createSystem(%22Cannon%22)%0Acannon.onInit(fun()%0A%7B%0A%20%20%20%20sysData.power%20%3D%200.0%0A%7D)%0Acannon.onDelta(fun()%0A%7B%0A%20%20%20%20if%20(isKeyGrabbed(KEY_SPACE))%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20sysData.power%20%3D%20sysData.power%20%2B%20deltaTime%0A%20%20%20%20%7D%0A%0A%20%20%20%20if%20(isKeyReleased(KEY_SPACE))%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20print(%22shot%20with%20power%20%22%20%2B%20formatNumber(sysData.power%2C%202))%0A%20%20%20%20%20%20%20%20sysData.power%20%3D%200.0%0A%20%20%20%20%7D%0A%7D)%0Acannon.noSave()%0Acannon.build()%0A>`__
 
 .. _fn-input-mouseposition:
 
@@ -92,7 +221,31 @@ Where the mouse is, in window coordinates (origin top-left)
 
    mousePosition() -> {float}
 
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/inputmodule_vm.h#L36>`__
+
 **Usage:** ``var p = mousePosition()   // p.x, p.y``
+
+**See also:** :ref:`isMouseDown <fn-input-ismousedown>`
+
+**Example**
+
+.. code-block:: text
+
+   import "ecs"
+   import "input"
+   import "string"
+
+   // Where each click lands, in pixels from the top left of the window
+   var clicks = createSystem("Clicks")
+   clicks.onEvent("OnMouseClick", fun()
+   {
+       var mouse = mousePosition()
+       print("click at " + formatNumber(mouse.x, 0) + ", " + formatNumber(mouse.y, 0))
+   })
+   clicks.noSave()
+   clicks.build()
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22input%22%0Aimport%20%22string%22%0A%0A%2F%2F%20Where%20each%20click%20lands%2C%20in%20pixels%20from%20the%20top%20left%20of%20the%20window%0Avar%20clicks%20%3D%20createSystem(%22Clicks%22)%0Aclicks.onEvent(%22OnMouseClick%22%2C%20fun()%0A%7B%0A%20%20%20%20var%20mouse%20%3D%20mousePosition()%0A%20%20%20%20print(%22click%20at%20%22%20%2B%20formatNumber(mouse.x%2C%200)%20%2B%20%22%2C%20%22%20%2B%20formatNumber(mouse.y%2C%200))%0A%7D)%0Aclicks.noSave()%0Aclicks.build()%0A>`__
 
 .. _fn-input-ismousedown:
 
@@ -103,9 +256,54 @@ Whether a mouse button is held (pressed this frame or grabbed)
 
 .. code-block:: text
 
-   isMouseDown(int) -> bool
+   isMouseDown(button: int) -> bool
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/inputmodule_vm.h#L40>`__
 
 **Usage:** ``isMouseDown(MOUSE_LEFT)``
+
+**Errors:** a button that is not an int from 0 to 255
+
+**See also:** :ref:`mousePosition <fn-input-mouseposition>`, :ref:`isKeyPressed <fn-input-iskeypressed>`
+
+**Example**
+
+.. code-block:: text
+
+   import "ecs"
+   import "input"
+
+   // A line each time the left button goes down or up
+   var button = createSystem("Button")
+   button.onInit(fun()
+   {
+       sysData.down = false
+   })
+   button.onDelta(fun()
+   {
+       var down = isMouseDown(MOUSE_LEFT)
+
+       if (down != sysData.down)
+       {
+           if (down) { print("button down") } else { print("button up") }
+           sysData.down = down
+       }
+   })
+   button.noSave()
+   button.build()
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22input%22%0A%0A%2F%2F%20A%20line%20each%20time%20the%20left%20button%20goes%20down%20or%20up%0Avar%20button%20%3D%20createSystem(%22Button%22)%0Abutton.onInit(fun()%0A%7B%0A%20%20%20%20sysData.down%20%3D%20false%0A%7D)%0Abutton.onDelta(fun()%0A%7B%0A%20%20%20%20var%20down%20%3D%20isMouseDown(MOUSE_LEFT)%0A%0A%20%20%20%20if%20(down%20!%3D%20sysData.down)%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20if%20(down)%20%7B%20print(%22button%20down%22)%20%7D%20else%20%7B%20print(%22button%20up%22)%20%7D%0A%20%20%20%20%20%20%20%20sysData.down%20%3D%20down%0A%20%20%20%20%7D%0A%7D)%0Abutton.noSave()%0Abutton.build()%0A>`__
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "input"
+
+   // A button is MOUSE_LEFT, MOUSE_MIDDLE, MOUSE_RIGHT or another number from 0 to 255
+   print(isMouseDown(300))
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22input%22%0A%0A%2F%2F%20A%20button%20is%20MOUSE_LEFT%2C%20MOUSE_MIDDLE%2C%20MOUSE_RIGHT%20or%20another%20number%20from%200%20to%20255%0Aprint(isMouseDown(300))%0A>`__
 
 .. _fn-input-testinput:
 
@@ -116,5 +314,23 @@ Debug function to test if input module is working
 
 .. code-block:: text
 
-   testInput(any...) -> string
+   testInput(ignored: any...) -> string
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/inputmodule_vm.h#L45>`__
+
+**Example**
+
+.. code-block:: text
+
+   import "input"
+
+   print(testInput())
+
+Output:
+
+.. code-block:: text
+
+   Input system is working!
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22input%22%0A%0Aprint(testInput())%0A>`__
 

@@ -1,0 +1,54 @@
+// The examples of the sz module's page: see tools/script_docs/examples.pg for the format.
+// Each runs in test/script_examples.cc and prints exactly its Output block.
+
+//// parse
+import "sz" as sz
+
+var text = "1.0.0\nsettings: Settings {\n\tvolume: __PGSA int {80},\n\tfullscreen: __PGSA bool {true}\n}\n"
+var file = sz.parse(text)
+print(file.settings.__className)
+print(file.settings.volume)
+print(file.settings.fullscreen)
+// Output:
+// Settings
+// 80
+// true
+
+//// parse
+import "sz" as sz
+
+// Text that is not .sz gives none: check says why
+var file = sz.parse("{\"volume\": 80}")
+print(file)
+// Output:
+// none
+
+//// stringify
+import "sz" as sz
+import "string"
+
+var save = {player: {__className: "Player", name: "Aria", level: 3, items: ["sword", "potion"]}}
+var text = sz.stringify(save)
+var lines = splitLines(text)
+print(lines[0])
+print(lines[1])
+print(sz.parse(text).player.items[1])
+// Output:
+// 1.0.0
+// player: Player {
+// potion
+
+//// stringify | error
+import "sz" as sz
+
+// Every object needs its class: a plain table is refused, with the path of the value
+sz.stringify({player: {name: "Aria"}})
+
+//// check
+import "sz" as sz
+
+print(sz.check("1.0.0\nsettings: Settings {\n\tvolume: __PGSA int {80}\n}\n"))
+print(sz.check("1.0.0\nsettings: Settings {\n\tvolume: __PGSA int {loud}\n}\n"))
+// Output:
+// none
+// settings.volume: 'loud' is not an int

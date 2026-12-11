@@ -1,0 +1,227 @@
+// The examples of the ecs module's page: see tools/script_docs/examples.pg for the format.
+// Each runs in test/script_examples.cc and prints exactly its Output block, unless flagged run.
+
+//// createEntity
+import "ecs"
+
+var bullets = createSystem("Bullets")
+bullets.ownComponent("Bullet", "damage", 1)
+bullets.noSave()
+bullets.build()
+
+var shot = createEntity("shot")
+shot.attachComp("Bullet", "damage", 3)
+
+// The table is made with the entity: getEntity gives one that holds the Bullet attached since
+print(getEntity(shot.__entityId)["Bullet"].damage)
+// Output:
+// 3
+
+//// removeEntity
+import "ecs"
+import "algorithm"
+
+var enemies = createSystem("Enemies")
+enemies.ownComponent("Enemy", "health", 10)
+enemies.noSave()
+enemies.build()
+
+var slime = createEntity()
+slime.attachComp("Enemy")
+var bat = createEntity()
+bat.attachComp("Enemy")
+print(len(getEntities("Enemy")))
+
+// By its entity table, or by its id
+removeEntity(slime)
+removeEntity(bat.__entityId)
+print(len(getEntities("Enemy")))
+// Output:
+// 2
+// 0
+
+//// getEntity
+import "ecs"
+import "string"
+
+var players = createSystem("Players")
+players.ownComponent("Health", "current", 100, "max", 100)
+players.noSave()
+players.build()
+
+var hero = createEntity()
+hero.attachComp("Health", "current", 80)
+var id = hero.__entityId
+
+// max was not given: it has the default ownComponent named
+var health = getEntity(id)["Health"]
+print(toString(health.current) + " / " + toString(health.max))
+
+// A component in an entity table is the entity's own: writing it changes the entity
+health.current = 50
+print(getEntity(id)["Health"].current)
+// Output:
+// 80 / 100
+// 50
+
+//// getEntity | error
+import "ecs"
+
+var hero = createEntity()
+var id = hero.__entityId
+removeEntity(hero)
+
+// No entity has this id any more
+getEntity(id)
+
+//// sendEvent
+import "ecs"
+import "string"
+
+var score = createSystem("Score")
+score.onInit(fun()
+{
+    sysData.points = 0
+})
+score.onEvent("CoinPicked", fun()
+{
+    sysData.points = sysData.points + event.values.value
+    print("points: " + toString(sysData.points))
+})
+score.noSave()
+score.build()
+
+sendEvent("CoinPicked", "value", 5)
+sendEvent("CoinPicked", "value", 10)
+// Output:
+// points: 5
+// points: 15
+
+//// sendEvent | error
+import "ecs"
+
+// An event's values are ints, floats, strings or bools: a list is refused
+sendEvent("LevelDone", "stars", [1, 2, 3])
+
+//// onCollision | run
+import "ecs"
+
+var game = createSystem("Game")
+game.ownComponent("Ball", "bounces", 0)
+game.ownComponent("Wall")
+game.noSave()
+game.build()
+
+// Collisions are between entities with a Position and a Collision component
+var wall = createEntity()
+wall.attachComp("Position", "x", 200, "y", 0, "width", 20, "height", 400)
+wall.attachComp("Collision")
+wall.attachComp("Wall")
+
+var ball = createEntity()
+ball.attachComp("Position", "x", 190, "y", 100, "width", 16, "height", 16)
+ball.attachComp("Collision")
+ball.attachComp("Ball")
+
+// ent1 holds the first component (Ball), ent2 the second (Wall)
+onCollision("Ball", "Wall", fun()
+{
+    ent1["Ball"].bounces = ent1["Ball"].bounces + 1
+    print("the ball hit a wall")
+})
+
+//// onCollision | error
+import "ecs"
+
+// No system owns Ball nor Wall: a collision handler needs components made by ownComponent
+onCollision("Ball", "Wall", fun()
+{
+    print("the ball hit a wall")
+})
+
+//// attachComp
+import "ecs"
+import "string"
+
+var shop = createSystem("Shop")
+shop.ownComponent("Price", "gold", 0)
+shop.noSave()
+shop.build()
+
+// By the entity's id, or through the entity table's own attachComp
+var sword = createEntity("sword")
+attachComp(sword.__entityId, "Price", "gold", 120)
+
+var shield = createEntity("shield")
+shield.attachComp("Price", "gold", 80)
+
+for (var item : getEntities("Price"))
+{
+    print(toString(item["Price"].gold) + " gold")
+}
+// Output:
+// 120 gold
+// 80 gold
+
+//// attachComp | error
+import "ecs"
+
+// A script component exists once a system owns it (ownComponent): here none does
+var coin = createEntity()
+attachComp(coin, "Coin", "value", 5)
+
+//// createSystem
+import "ecs"
+import "string"
+
+var spawner = createSystem("Spawner")
+spawner.ownComponent("Enemy", "health", 3)
+spawner.onInit(fun()
+{
+    sysData.spawned = 0
+    print("spawner ready")
+})
+spawner.onEvent("Spawn", fun()
+{
+    var enemy = createEntity()
+    enemy.attachComp("Enemy")
+    sysData.spawned = sysData.spawned + 1
+    print("enemies spawned: " + toString(sysData.spawned))
+})
+spawner.noSave()
+spawner.build()
+
+sendEvent("Spawn")
+sendEvent("Spawn")
+// Output:
+// spawner ready
+// enemies spawned: 1
+// enemies spawned: 2
+
+//// getEntities
+import "ecs"
+import "string"
+
+var coins = createSystem("Coins")
+coins.ownComponent("Coin", "value", 1)
+coins.noSave()
+coins.build()
+
+createEntity().attachComp("Coin", "value", 5)
+createEntity().attachComp("Coin", "value", 10)
+createEntity().attachComp("Coin")
+
+var total = 0
+for (var coin : getEntities("Coin"))
+{
+    total = total + coin["Coin"].value
+}
+print("coins worth " + toString(total))
+// Output:
+// coins worth 16
+
+//// getEntities | error
+import "ecs"
+
+// Only components owned by a script system are listed: PositionComponent is the engine's
+getEntities("PositionComponent")

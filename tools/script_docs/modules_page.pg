@@ -139,6 +139,7 @@ fun parseSpec(body)
     }
 
     var params = []
+    var names = []
     for (var param : splitTopLevel(braced(parts[1])))
     {
         var type = firstString(param)
@@ -148,9 +149,33 @@ fun parseSpec(body)
         }
 
         params.push(type)
+
+        // Param("string").named("path")
+        var named = indexOf(param, ".named(")
+        var name = none
+        if (named >= 0)
+        {
+            name = firstString(substring(param, named))
+        }
+
+        if (typeOf(name) == "string")
+        {
+            names.push(name)
+        }
+        else
+        {
+            names.push("")
+        }
     }
 
-    return {result: result, params: params}
+    // The flags after the parameters (Pure, Outside, RunsScripts...), as written
+    var flags = ""
+    if (len(parts) > 2)
+    {
+        flags = parts[2]
+    }
+
+    return {result: result, params: params, names: names, flags: flags}
 }
 
 // Every named spec of the text, `NativeSpec name{...}`: name -> {result, params} (none when not read)
@@ -484,7 +509,7 @@ fun implDoc(text, stripped, implArgument, registrationAt)
 }
 
 // The labels a doc line may start with that are shown as their own paragraph, the value of Usage as code
-var FIELDS = ["Usage", "Returns", "Return", "Example", "Note", "Args", "Arguments", "Params", "Parameters", "Throws"]
+var FIELDS = ["Usage", "Returns", "Return", "Errors", "See also", "Example", "Note", "Args", "Arguments", "Params", "Parameters", "Throws"]
 
 // The label of a field line ("Usage: f(x)" gives Usage), "" when the line is not one
 fun fieldLabel(line)
@@ -648,6 +673,17 @@ fun functionDocText(doc)
         {
             out.push("**" + field + ":** " + literal(value) + "\n\n")
         }
+        else if (field == "See also")
+        {
+            // See also: a, b: each name a link when it is a function's
+            var names = []
+            for (var name : split(value, ","))
+            {
+                names.push("`" + trim(name) + "`")
+            }
+
+            out.push("**See also:** " + inlineText(join(names, ", ")) + "\n\n")
+        }
         else
         {
             out.push("**" + field + ":** " + inlineText(value) + "\n\n")
@@ -746,7 +782,21 @@ fun prototype(name, spec)
         result = trim(substring(result, close + 1))
     }
 
-    return generic + name + "(" + join(spec.params, ", ") + ") -> " + result
+    // A named parameter shows as `name: type`
+    var shown = []
+    for (var i = 0; i < len(spec.params); i++)
+    {
+        if (typeOf(spec.names) != "none" and i < len(spec.names) and spec.names[i] != "")
+        {
+            shown.push(spec.names[i] + ": " + spec.params[i])
+        }
+        else
+        {
+            shown.push(spec.params[i])
+        }
+    }
+
+    return generic + name + "(" + join(shown, ", ") + ") -> " + result
 }
 
 // The sentence of a registering file, or its path when the table does not know it
@@ -817,7 +867,7 @@ fun availabilityOf(importName, registrations)
 
 // The body of one module's page: its import line, where it is available, its description, a table of its
 // functions, then each function's entry
-fun moduleSection(importName, module, registrations)
+fun moduleSection(importName, module, registrations, examples, report)
 {
     var out = [literal("import \"" + importName + "\"") + "\n\n"]
     out.push("Available in: " + availabilityOf(importName, registrations) + ".\n\n")
@@ -848,7 +898,7 @@ fun moduleSection(importName, module, registrations)
 
         if (typeOf(entryOf[f.name]) == "none")
         {
-            var entry = {name: f.name, specs: [], doc: f.doc}
+            var entry = {name: f.name, specs: [], doc: f.doc, line: f.line, path: module.path}
             entryOf[f.name] = entry
             entries.push(entry)
         }
@@ -908,12 +958,165 @@ fun moduleSection(importName, module, registrations)
         out.push(docText(about[1]))
     }
 
+    // Each example under the function it names; one naming no function is reported
+    var named = {}
     for (var entry : entries)
     {
+        entry.examples = []
+        named[entry.name] = entry
+    }
+
+    for (var example : examples)
+    {
+        var owner = named[example.name]
+        if (typeOf(owner) == "none")
+        {
+            report.unknown.push(importName + ": " + example.name + " (line " + toString(example.line) + ")")
+        }
+        else
+        {
+            owner.examples.push(example)
+        }
+    }
+
+    for (var entry : entries)
+    {
+        report.total = report.total + 1
+        if (len(entry.examples) == 0)
+        {
+            report.missing.push(importName + "." + entry.name)
+        }
+
         out.push(functionEntry(importName, entry))
     }
 
     return join(out, "")
+}
+
+// Where a function's source line is shown
+var SOURCE_URL = "https://github.com/Gallasko/ColumbaEngine/blob/main/"
+
+// What the specs' flags say a call does, as short tags with their meaning on hover: one tag a flag any spec has
+fun kindTags(specs)
+{
+    var flags = []
+    for (var spec : specs)
+    {
+        if (typeOf(spec.flags) == "string")
+        {
+            flags.push(spec.flags)
+        }
+    }
+
+    var all = join(flags, " ")
+    var tags = []
+    if (contains(all, "Pure"))
+    {
+        tags.push(":abbr:`pure (the same arguments give the same result, and it changes nothing)`")
+    }
+
+    if (contains(all, "Outside"))
+    {
+        tags.push(":abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)`")
+    }
+
+    if (contains(all, "RunsScripts"))
+    {
+        tags.push(":abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)`")
+    }
+
+    return tags
+}
+
+// Each function's anchor by name, for the links of descriptions: {name: {importName: anchor}}. Filled by
+// modulesPages before it writes a page
+var FUNCTION_ANCHORS = {}
+
+// The anchor a `name` in a description of module `importName` names: the module's own function first, then
+// the one module that has it; none when no function or several modules have it
+fun anchorOfName(name, importName)
+{
+    var bare = name
+    if (endsWith(bare, "()"))
+    {
+        bare = substring(bare, 0, strlen(bare) - 2)
+    }
+
+    var owners = FUNCTION_ANCHORS[bare]
+    if (typeOf(owners) == "none")
+    {
+        return none
+    }
+
+    if (typeOf(owners[importName]) == "string")
+    {
+        return owners[importName]
+    }
+
+    var only = none
+    var count = 0
+    for (var module : owners)
+    {
+        only = owners[module]
+        count++
+    }
+
+    if (count == 1)
+    {
+        return only
+    }
+
+    return none
+}
+
+// The page text with each ``name`` literal that names a function (as anchorOfName finds it) made a link to
+// it; a code block (an indented line), a heading and the entry's own name are left alone
+fun linkedText(text, importName, ownName)
+{
+    var lines = splitLines(text)
+    var out = []
+    for (var i = 0; i < len(lines); i++)
+    {
+        var line = lines[i]
+        var heading = i + 1 < len(lines) and strlen(lines[i + 1]) > 0 and trim(lines[i + 1]) == repeated("-", strlen(trim(lines[i + 1])))
+        if (heading or startsWith(line, " ") or not contains(line, "``"))
+        {
+            out.push(line)
+            continue
+        }
+
+        var pieces = split(line, "``")
+        var rebuilt = [pieces[0]]
+        for (var p = 1; p < len(pieces); p++)
+        {
+            // Odd pieces are inside a literal
+            if (p % 2 == 1 and p + 1 < len(pieces))
+            {
+                var target = none
+                if (pieces[p] != ownName and pieces[p] != ownName + "()")
+                {
+                    target = anchorOfName(pieces[p], importName)
+                }
+
+                if (typeOf(target) == "string")
+                {
+                    rebuilt.push(":ref:`" + pieces[p] + " <" + target + ">`")
+                }
+                else
+                {
+                    rebuilt.push("``" + pieces[p] + "``")
+                }
+            }
+            else
+            {
+                rebuilt.push(pieces[p])
+            }
+        }
+
+        out.push(join(rebuilt, ""))
+    }
+
+    return join(out, "\n")
 }
 
 // The label of a function's entry
@@ -960,12 +1163,29 @@ fun functionEntry(importName, entry)
         out.push("*Signature not declared yet.*\n\n")
     }
 
+    var facts = kindTags(entry.specs)
+    if (typeOf(entry.path) == "string" and typeOf(entry.line) == "int")
+    {
+        facts.push("`source <" + SOURCE_URL + entry.path + "#L" + toString(entry.line) + ">`__")
+    }
+
+    if (len(facts) > 0)
+    {
+        out.push(join(facts, " | ") + "\n\n")
+    }
+
     if (cut[1] != "")
     {
         out.push(functionDocText(cut[1]))
     }
 
-    return join(out, "")
+    // The os module is not in the web build: its examples get no playground link
+    for (var example : entry.examples)
+    {
+        out.push(exampleText(example, importName != "os"))
+    }
+
+    return linkedText(join(out, ""), importName, entry.name)
 }
 
 // The note at the top of each generated page
@@ -978,8 +1198,9 @@ fun generatedNote()
 // The pages: the index (modules_reference.rst: type notation, globals, a table of the modules) and one page
 // a module (modules/<import name>.rst), as a list of {path, text}, the index first. modules: what scanModules
 // found in every file; registrations: what scanRegistrations found; globals: what scanGlobals found; stray:
-// what strayCalls found
-fun modulesPages(modules, registrations, globals, stray)
+// what strayCalls found; examplesOf: each import name's examples (readExamples); report: {total, missing,
+// unknown}, filled with the functions shown, those without an example and the examples naming no function
+fun modulesPages(modules, registrations, globals, stray, examplesOf, report)
 {
     var out = [heading("Modules Reference", "="), generatedNote(),
         "The native modules a script imports, one page each: a table of the module's functions, one line " +
@@ -1061,6 +1282,24 @@ fun modulesPages(modules, registrations, globals, stray)
         out.insert(3, join(tree, ""))
     }
 
+    // Every function's anchor, for the links of the descriptions
+    FUNCTION_ANCHORS = {}
+    for (var importName : importNames)
+    {
+        for (var key : keysOf[importName])
+        {
+            for (var f : byClass[split(key, " ")[1]].functions)
+            {
+                if (typeOf(FUNCTION_ANCHORS[f.name]) == "none")
+                {
+                    FUNCTION_ANCHORS[f.name] = {}
+                }
+
+                FUNCTION_ANCHORS[f.name][importName] = functionAnchor(importName, f.name)
+            }
+        }
+    }
+
     var pages = []
     var rows = []
     for (var importName : importNames)
@@ -1072,7 +1311,13 @@ fun modulesPages(modules, registrations, globals, stray)
         for (var key : keysOf[importName])
         {
             var module = byClass[split(key, " ")[1]]
-            page.push(moduleSection(importName, module, registrationsOf[key]))
+            var examples = examplesOf[importName]
+            if (typeOf(examples) == "none")
+            {
+                examples = []
+            }
+
+            page.push(moduleSection(importName, module, registrationsOf[key], examples, report))
             if (module.doc != "")
             {
                 descriptions.push(summaryOf(importName, withoutTitle(module.doc))[0])

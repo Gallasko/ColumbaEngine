@@ -1,0 +1,66 @@
+// The examples of the ui module's page: see tools/script_docs/examples.pg for the format.
+// Each runs in test/script_examples.cc and prints exactly its Output block, unless flagged run.
+
+//// buildTree | run
+import "ui"
+
+// A panel whose children are laid out top to bottom
+var menu = buildTree({kind: "Panel", x: 20, y: 20, width: 220, height: 110,
+                      flow: "vertical", padding: 8, spacing: 6,
+                      children: [{kind: "Text", name: "title", text: "Paused", scale: 0.5},
+                                 {kind: "Button", name: "resume", text: "Resume", scale: 0.4, width: 200, height: 30}]})
+
+//// buildTree | error
+import "ui"
+
+// The root has no kind: nothing is built, the error names the bad node
+buildTree({name: "menu", children: [{kind: "Button", text: "Play"}]})
+
+//// find
+import "ui"
+import "algorithm"
+
+var menu = buildTree({kind: "Panel", x: 20, y: 20, width: 220, height: 110,
+                      flow: "vertical", padding: 8, spacing: 6,
+                      children: [{kind: "Text", name: "title", text: "Paused", scale: 0.5},
+                                 {kind: "Button", name: "resume", text: "Resume", scale: 0.4, width: 200, height: 30}]})
+
+// A Text's node is its text entity: its TTFText component holds what it shows
+var title = find(menu, "title")
+title["TTFText"].text = "Game paused"
+
+if (typeOf(find(menu, "quit")) == "none")
+{
+    print("no quit button in this menu")
+}
+// Output:
+// no quit button in this menu
+
+//// loadFont | run local needs-files
+import "ui"
+
+// fonts/title.ttf, a font file of the program's folder, drawn at 64 pixels
+loadFont("fonts/title.ttf", "title", 64)
+createText("title", "Game Over", 300, 200, 1.0, 230, 60, 60, 255)
+
+//// loadFont | error
+import "ui"
+
+// No such file in the program's folder
+loadFont("fonts/missing.ttf", "title")
+
+//// createText | run
+import "ui"
+import "string"
+
+// The "default" font is the one columba gives every program; white at 0.6 of its size
+var label = createText("default", "Score: 0", 20, 20, 0.6, 255, 255, 255, 255)
+
+// What it shows is its TTFText component's text
+label["TTFText"].text = "Score: " + toString(10)
+
+//// createText | error
+import "ui"
+
+// x and y are numbers
+createText("default", "Score: 0", "left", 20)

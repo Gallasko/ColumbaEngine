@@ -44,6 +44,14 @@ export function parseCheatSheet(text) {
   });
 }
 
+// The program a link to the playground carries: `#code=<percent-encoded text>` (the docs' "Run in the
+// playground" links); null when the address has none or it does not decode
+export function codeFromHash(hash) {
+  const match = /^#?code=(.*)$/s.exec(hash || '');
+  if (!match) return null;
+  try { return decodeURIComponent(match[1]); } catch (e) { return null; }
+}
+
 export function lineNumbers(text) {
   const count = text.split('\n').length;
   const out = [];
@@ -587,7 +595,21 @@ export function mountPlayground(root, { base = './' } = {}) {
   const saved = readStorage();
   // known samples let a pick over untouched sample text go without a confirm
   SAMPLES.forEach((s) => { if (s.id !== 'square' || (saved !== null && saved !== '')) loadSample(s.id).catch(() => {}); });
-  if (saved !== null && saved !== '') {
+  // A docs example in the address replaces the editor's text, after a confirm when the visitor had their own
+  // code there; the address is cleared so that a reload keeps what they write next
+  const linked = codeFromHash(location.hash);
+  if (linked !== null) {
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* kept as is */ }
+  }
+  const takeLinked = linked !== null && (saved === null || saved === '' || saved === linked
+    || confirm('Replace your code with the example from the docs?'));
+  if (takeLinked) {
+    area.value = linked;
+    writeStorage(linked);
+    refresh();
+    syncSelect();
+    log.note('Loaded an example from the docs: press Run.');
+  } else if (saved !== null && saved !== '') {
     area.value = saved;
     refresh();
     syncSelect();

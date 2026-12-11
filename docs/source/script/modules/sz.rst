@@ -55,9 +55,55 @@ The file table, none when the text is not .sz
 
 .. code-block:: text
 
-   parse(string) -> {any}?
+   parse(text: string) -> {any}?
+
+`source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/szmodule.h#L38>`__
 
 **Usage:** ``parse(text)``
+
+**Errors:** an argument that is not a string (text that is not .sz is none, not an error)
+
+**See also:** :ref:`check <fn-sz-check>`, :ref:`stringify <fn-sz-stringify>`
+
+**Example**
+
+.. code-block:: text
+
+   import "sz" as sz
+
+   var text = "1.0.0\nsettings: Settings {\n\tvolume: __PGSA int {80},\n\tfullscreen: __PGSA bool {true}\n}\n"
+   var file = sz.parse(text)
+   print(file.settings.__className)
+   print(file.settings.volume)
+   print(file.settings.fullscreen)
+
+Output:
+
+.. code-block:: text
+
+   Settings
+   80
+   true
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22sz%22%20as%20sz%0A%0Avar%20text%20%3D%20%221.0.0%5Cnsettings%3A%20Settings%20%7B%5Cn%5Ctvolume%3A%20__PGSA%20int%20%7B80%7D%2C%5Cn%5Ctfullscreen%3A%20__PGSA%20bool%20%7Btrue%7D%5Cn%7D%5Cn%22%0Avar%20file%20%3D%20sz.parse(text)%0Aprint(file.settings.__className)%0Aprint(file.settings.volume)%0Aprint(file.settings.fullscreen)%0A>`__
+
+**Example**
+
+.. code-block:: text
+
+   import "sz" as sz
+
+   // Text that is not .sz gives none: check says why
+   var file = sz.parse("{\"volume\": 80}")
+   print(file)
+
+Output:
+
+.. code-block:: text
+
+   none
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22sz%22%20as%20sz%0A%0A%2F%2F%20Text%20that%20is%20not%20.sz%20gives%20none%3A%20check%20says%20why%0Avar%20file%20%3D%20sz.parse(%22%7B%5C%22volume%5C%22%3A%2080%7D%22)%0Aprint(file)%0A>`__
 
 .. _fn-sz-stringify:
 
@@ -68,9 +114,50 @@ The text parse reads back
 
 .. code-block:: text
 
-   stringify({any}) -> string
+   stringify(file: {any}) -> string
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/szmodule.h#L39>`__
 
 **Usage:** ``stringify(file)``
+
+**Errors:** an argument that is not a table; a __version other than this engine's; an object table without __className, or an __items that is not a list; an int key; a key or class name with a character the format splits on; none, a float that is not finite, a function or a class in the value; nesting deeper than 512; a value that would read back different (a string with a newline, say)
+
+**See also:** :ref:`parse <fn-sz-parse>`
+
+**Example**
+
+.. code-block:: text
+
+   import "sz" as sz
+   import "string"
+
+   var save = {player: {__className: "Player", name: "Aria", level: 3, items: ["sword", "potion"]}}
+   var text = sz.stringify(save)
+   var lines = splitLines(text)
+   print(lines[0])
+   print(lines[1])
+   print(sz.parse(text).player.items[1])
+
+Output:
+
+.. code-block:: text
+
+   1.0.0
+   player: Player {
+   potion
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22sz%22%20as%20sz%0Aimport%20%22string%22%0A%0Avar%20save%20%3D%20%7Bplayer%3A%20%7B__className%3A%20%22Player%22%2C%20name%3A%20%22Aria%22%2C%20level%3A%203%2C%20items%3A%20%5B%22sword%22%2C%20%22potion%22%5D%7D%7D%0Avar%20text%20%3D%20sz.stringify(save)%0Avar%20lines%20%3D%20splitLines(text)%0Aprint(lines%5B0%5D)%0Aprint(lines%5B1%5D)%0Aprint(sz.parse(text).player.items%5B1%5D)%0A>`__
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "sz" as sz
+
+   // Every object needs its class: a plain table is refused, with the path of the value
+   sz.stringify({player: {name: "Aria"}})
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22sz%22%20as%20sz%0A%0A%2F%2F%20Every%20object%20needs%20its%20class%3A%20a%20plain%20table%20is%20refused%2C%20with%20the%20path%20of%20the%20value%0Asz.stringify(%7Bplayer%3A%20%7Bname%3A%20%22Aria%22%7D%7D)%0A>`__
 
 .. _fn-sz-check:
 
@@ -81,7 +168,31 @@ Why the text is not .sz (as parse would find), none when it is
 
 .. code-block:: text
 
-   check(string) -> string?
+   check(text: string) -> string?
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/szmodule.h#L40>`__
 
 **Usage:** ``check(text)``
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`parse <fn-sz-parse>`
+
+**Example**
+
+.. code-block:: text
+
+   import "sz" as sz
+
+   print(sz.check("1.0.0\nsettings: Settings {\n\tvolume: __PGSA int {80}\n}\n"))
+   print(sz.check("1.0.0\nsettings: Settings {\n\tvolume: __PGSA int {loud}\n}\n"))
+
+Output:
+
+.. code-block:: text
+
+   none
+   settings.volume: 'loud' is not an int
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22sz%22%20as%20sz%0A%0Aprint(sz.check(%221.0.0%5Cnsettings%3A%20Settings%20%7B%5Cn%5Ctvolume%3A%20__PGSA%20int%20%7B80%7D%5Cn%7D%5Cn%22))%0Aprint(sz.check(%221.0.0%5Cnsettings%3A%20Settings%20%7B%5Cn%5Ctvolume%3A%20__PGSA%20int%20%7Bloud%7D%5Cn%7D%5Cn%22))%0A>`__
 

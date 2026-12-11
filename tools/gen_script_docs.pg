@@ -6,7 +6,7 @@
 // Writes <out dir>/components_reference.rst, from the .pgcomp files of src/Engine/Components, and
 // <out dir>/modules_reference.rst with a page a module in <out dir>/modules/, from the C++ of src/Engine,
 // src/application.cpp and examples/Columba (the NativeModule classes, their registrations and the global
-// natives), <out dir>/columba_cli.rst, from examples/Columba/runneroptions.cpp and .h (the usage text), and
+// natives, each with its examples from docs/script_examples/<module>.pg), <out dir>/columba_cli.rst, from examples/Columba/runneroptions.cpp and .h (the usage text), and
 // <out dir>/project_file.rst, from src/Engine/Project/projectfile.h and .cpp (project.sz's keys and checks),
 // <out dir>/opcodes_reference.rst, from src/Engine/Compiler/chunk.h and compiler_debug.cpp, and
 // <out dir>/script_context.rst, from the C++ that gives scripts their globals, hooks and events. Every rule comes from the
@@ -25,6 +25,7 @@ import "script_docs/rst"
 import "script_docs/cpp_scan"
 import "script_docs/components_page"
 import "script_docs/modules_page"
+import "script_docs/examples"
 import "script_docs/cli_page"
 import "script_docs/project_page"
 import "script_docs/opcodes_page"
@@ -180,7 +181,29 @@ fun modulesReference(root)
         }
     }
 
-    return modulesPages(modules, registrations, globals, stray)
+    // The examples, docs/script_examples/<import name>.pg
+    var examplesOf = {}
+    var examplesFolder = root + "/docs/script_examples"
+    if (os.isDir(examplesFolder))
+    {
+        for (var name : os.listDir(examplesFolder))
+        {
+            if (endsWith(name, ".pg"))
+            {
+                examplesOf[substring(name, 0, strlen(name) - 3)] = readExamples(readFile(examplesFolder + "/" + name))
+            }
+        }
+    }
+
+    var report = {total: 0, missing: [], unknown: []}
+    var pages = modulesPages(modules, registrations, globals, stray, examplesOf, report)
+    for (var unknown : report.unknown)
+    {
+        warn("docs/script_examples/" + unknown + ": an example of no function of its module")
+    }
+
+    print("examples: " + toString(report.total - len(report.missing)) + " of " + toString(report.total) + " functions have one")
+    return pages
 }
 
 fun main()

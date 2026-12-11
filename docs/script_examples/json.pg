@@ -1,0 +1,54 @@
+// The examples of the json module's page: see tools/script_docs/examples.pg for the format.
+// Each runs in test/script_examples.cc and prints exactly its Output block.
+
+//// parse
+import "json" as json
+
+var save = json.parse("{\"name\": \"Aria\", \"level\": 3, \"items\": [\"sword\", \"potion\"]}")
+print(save.name)
+print(save.level + 1)
+print(save.items[1])
+// Output:
+// Aria
+// 4
+// potion
+
+//// parse | error
+import "json" as json
+
+// JSON keys and strings take double quotes: single quotes are not JSON
+json.parse("{'name': 'Aria'}")
+
+//// stringify
+import "json" as json
+
+var save = {name: "Aria", level: 3, items: ["sword", "potion"], boss: none}
+print(json.stringify(save))
+// Output:
+// {"name":"Aria","level":3,"items":["sword","potion"],"boss":null}
+
+//// stringify
+import "json" as json
+
+var scores = {Aria: 1250, Bram: 980}
+print(json.stringify(scores, 2))
+// Output:
+// {
+//   "Aria": 1250,
+//   "Bram": 980
+// }
+
+//// stringify | error
+import "json" as json
+
+// A function has no JSON text
+json.stringify({name: "Aria", onHit: fun (damage) { return damage }})
+
+//// check
+import "json" as json
+
+print(json.check("{\"level\": 3}"))
+print(json.check("{\"level\": 3,}"))
+// Output:
+// none
+// line 1, column 13: syntax error while parsing object key - unexpected '}'; expected string literal

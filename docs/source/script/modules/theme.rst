@@ -49,7 +49,46 @@ Switches the current theme, returns whether the theme id is known
 
 .. code-block:: text
 
-   setCurrentTheme(string) -> bool
+   setCurrentTheme(id: string) -> bool
+
+:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Systems/themenativemodule.h#L25>`__
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`getCurrentTheme <fn-theme-getcurrenttheme>`, :ref:`hasTheme <fn-theme-hastheme>`, :ref:`loadTheme <fn-theme-loadtheme>`
+
+**Example**
+
+.. code-block:: text
+
+   import "theme"
+   import "file"
+   import "json"
+
+   var data = {
+       themes: ["light", "dark"],
+       color: {tokens: [{name: "ink", value: {light: "#202020", dark: "#f0f0f0"}}]}
+   }
+   writeFile("game.theme.json", stringify(data))
+   loadTheme("game.theme.json")
+
+   print(setCurrentTheme("dark"))
+   print(getThemeColor("ink"))
+
+   // An unknown id gives false and keeps the current theme
+   print(setCurrentTheme("sepia"))
+   print(getCurrentTheme())
+
+Output:
+
+.. code-block:: text
+
+   true
+   #f0f0f0ff
+   false
+   dark
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0Avar%20data%20%3D%20%7B%0A%20%20%20%20themes%3A%20%5B%22light%22%2C%20%22dark%22%5D%2C%0A%20%20%20%20color%3A%20%7Btokens%3A%20%5B%7Bname%3A%20%22ink%22%2C%20value%3A%20%7Blight%3A%20%22%23202020%22%2C%20dark%3A%20%22%23f0f0f0%22%7D%7D%5D%7D%0A%7D%0AwriteFile(%22game.theme.json%22%2C%20stringify(data))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(setCurrentTheme(%22dark%22))%0Aprint(getThemeColor(%22ink%22))%0A%0A%2F%2F%20An%20unknown%20id%20gives%20false%20and%20keeps%20the%20current%20theme%0Aprint(setCurrentTheme(%22sepia%22))%0Aprint(getCurrentTheme())%0A>`__
 
 .. _fn-theme-getcurrenttheme:
 
@@ -62,6 +101,32 @@ The id of the current theme
 
    getCurrentTheme() -> string
 
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Systems/themenativemodule.h#L38>`__
+
+**See also:** :ref:`setCurrentTheme <fn-theme-setcurrenttheme>`
+
+**Example**
+
+.. code-block:: text
+
+   import "theme"
+   import "file"
+   import "json"
+
+   writeFile("game.theme.json", stringify({themes: ["day", "night"]}))
+   loadTheme("game.theme.json")
+
+   // The current id was not in the file, so the load moved to the file's first theme
+   print(getCurrentTheme())
+
+Output:
+
+.. code-block:: text
+
+   day
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0AwriteFile(%22game.theme.json%22%2C%20stringify(%7Bthemes%3A%20%5B%22day%22%2C%20%22night%22%5D%7D))%0AloadTheme(%22game.theme.json%22)%0A%0A%2F%2F%20The%20current%20id%20was%20not%20in%20the%20file%2C%20so%20the%20load%20moved%20to%20the%20file's%20first%20theme%0Aprint(getCurrentTheme())%0A>`__
+
 .. _fn-theme-hastheme:
 
 ``hasTheme``
@@ -71,7 +136,36 @@ Whether a theme id is known
 
 .. code-block:: text
 
-   hasTheme(string) -> bool
+   hasTheme(id: string) -> bool
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Systems/themenativemodule.h#L50>`__
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`setCurrentTheme <fn-theme-setcurrenttheme>`, :ref:`loadTheme <fn-theme-loadtheme>`
+
+**Example**
+
+.. code-block:: text
+
+   import "theme"
+   import "file"
+   import "json"
+
+   writeFile("game.theme.json", stringify({themes: ["day", "night"]}))
+   loadTheme("game.theme.json")
+
+   print(hasTheme("night"))
+   print(hasTheme("dusk"))
+
+Output:
+
+.. code-block:: text
+
+   true
+   false
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0AwriteFile(%22game.theme.json%22%2C%20stringify(%7Bthemes%3A%20%5B%22day%22%2C%20%22night%22%5D%7D))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(hasTheme(%22night%22))%0Aprint(hasTheme(%22dusk%22))%0A>`__
 
 .. _fn-theme-loadtheme:
 
@@ -82,7 +176,57 @@ Loads a theme file, returns whether it parsed without errors
 
 .. code-block:: text
 
-   loadTheme(string) -> bool
+   loadTheme(path: string) -> bool
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Systems/themenativemodule.h#L57>`__
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`setCurrentTheme <fn-theme-setcurrenttheme>`, :ref:`getThemeColor <fn-theme-getthemecolor>`
+
+**Example**
+
+.. code-block:: text
+
+   import "theme"
+   import "file"
+   import "json"
+
+   // Two themes and one color token, written as a theme file
+   var data = {
+       themes: ["light", "dark"],
+       color: {tokens: [{name: "ink", value: {light: "#202020", dark: "#f0f0f0"}}]}
+   }
+   writeFile("game.theme.json", stringify(data))
+
+   print(loadTheme("game.theme.json"))
+   print(getThemeColor("ink"))
+
+Output:
+
+.. code-block:: text
+
+   true
+   #202020ff
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0A%2F%2F%20Two%20themes%20and%20one%20color%20token%2C%20written%20as%20a%20theme%20file%0Avar%20data%20%3D%20%7B%0A%20%20%20%20themes%3A%20%5B%22light%22%2C%20%22dark%22%5D%2C%0A%20%20%20%20color%3A%20%7Btokens%3A%20%5B%7Bname%3A%20%22ink%22%2C%20value%3A%20%7Blight%3A%20%22%23202020%22%2C%20dark%3A%20%22%23f0f0f0%22%7D%7D%5D%7D%0A%7D%0AwriteFile(%22game.theme.json%22%2C%20stringify(data))%0A%0Aprint(loadTheme(%22game.theme.json%22))%0Aprint(getThemeColor(%22ink%22))%0A>`__
+
+**Example**
+
+.. code-block:: text
+
+   import "theme"
+
+   // A file that cannot be read gives false
+   print(loadTheme("missing.theme.json"))
+
+Output:
+
+.. code-block:: text
+
+   false
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0A%0A%2F%2F%20A%20file%20that%20cannot%20be%20read%20gives%20false%0Aprint(loadTheme(%22missing.theme.json%22))%0A>`__
 
 .. _fn-theme-getthemecolor:
 
@@ -93,7 +237,43 @@ A color token of the current theme as "#rrggbbaa"
 
 .. code-block:: text
 
-   getThemeColor(string) -> string
+   getThemeColor(token: string) -> string
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Systems/themenativemodule.h#L64>`__
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`getThemeSpacing <fn-theme-getthemespacing>`, :ref:`getThemeOpacity <fn-theme-getthemeopacity>`, :ref:`loadTheme <fn-theme-loadtheme>`
+
+**Example**
+
+.. code-block:: text
+
+   import "theme"
+   import "file"
+   import "json"
+
+   // One theme: "button" names the "accent" token
+   var data = {color: {tokens: [
+       {name: "accent", value: "#3080e0"},
+       {name: "button", value: "{accent}"}
+   ]}}
+   writeFile("game.theme.json", stringify(data))
+   loadTheme("game.theme.json")
+
+   print(getThemeColor("button"))
+
+   // An unknown token is magenta, the color that shows on screen
+   print(getThemeColor("missing"))
+
+Output:
+
+.. code-block:: text
+
+   #3080e0ff
+   #ff00ffff
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0A%2F%2F%20One%20theme%3A%20%22button%22%20names%20the%20%22accent%22%20token%0Avar%20data%20%3D%20%7Bcolor%3A%20%7Btokens%3A%20%5B%0A%20%20%20%20%7Bname%3A%20%22accent%22%2C%20value%3A%20%22%233080e0%22%7D%2C%0A%20%20%20%20%7Bname%3A%20%22button%22%2C%20value%3A%20%22%7Baccent%7D%22%7D%0A%5D%7D%7D%0AwriteFile(%22game.theme.json%22%2C%20stringify(data))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(getThemeColor(%22button%22))%0A%0A%2F%2F%20An%20unknown%20token%20is%20magenta%2C%20the%20color%20that%20shows%20on%20screen%0Aprint(getThemeColor(%22missing%22))%0A>`__
 
 .. _fn-theme-getthemespacing:
 
@@ -104,7 +284,45 @@ A spacing token of the current theme ("space-3" gives 12)
 
 .. code-block:: text
 
-   getThemeSpacing(string) -> float
+   getThemeSpacing(token: string) -> float
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Systems/themenativemodule.h#L76>`__
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`getThemeBorder <fn-theme-getthemeborder>`, :ref:`getThemeRadius <fn-theme-getthemeradius>`
+
+**Example**
+
+.. code-block:: text
+
+   import "theme"
+   import "file"
+   import "json"
+
+   // A spacing is a number of pixels, or a string ending in px
+   var data = {spacing: {tokens: [
+       {name: "space-3", value: 12},
+       {name: "space-4", value: "16px"}
+   ]}}
+   writeFile("game.theme.json", stringify(data))
+   loadTheme("game.theme.json")
+
+   print(getThemeSpacing("space-3"))
+   print(getThemeSpacing("space-4"))
+
+   // An unknown token gives 0
+   print(getThemeSpacing("space-9"))
+
+Output:
+
+.. code-block:: text
+
+   12
+   16
+   0
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0A%2F%2F%20A%20spacing%20is%20a%20number%20of%20pixels%2C%20or%20a%20string%20ending%20in%20px%0Avar%20data%20%3D%20%7Bspacing%3A%20%7Btokens%3A%20%5B%0A%20%20%20%20%7Bname%3A%20%22space-3%22%2C%20value%3A%2012%7D%2C%0A%20%20%20%20%7Bname%3A%20%22space-4%22%2C%20value%3A%20%2216px%22%7D%0A%5D%7D%7D%0AwriteFile(%22game.theme.json%22%2C%20stringify(data))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(getThemeSpacing(%22space-3%22))%0Aprint(getThemeSpacing(%22space-4%22))%0A%0A%2F%2F%20An%20unknown%20token%20gives%200%0Aprint(getThemeSpacing(%22space-9%22))%0A>`__
 
 .. _fn-theme-getthemeborder:
 
@@ -115,7 +333,34 @@ A border width token of the current theme ("border-rule" gives 2)
 
 .. code-block:: text
 
-   getThemeBorder(string) -> float
+   getThemeBorder(token: string) -> float
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Systems/themenativemodule.h#L83>`__
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`getThemeRadius <fn-theme-getthemeradius>`, :ref:`getThemeSpacing <fn-theme-getthemespacing>`
+
+**Example**
+
+.. code-block:: text
+
+   import "theme"
+   import "file"
+   import "json"
+
+   writeFile("game.theme.json", stringify({border: {tokens: [{name: "border-rule", value: 2}]}}))
+   loadTheme("game.theme.json")
+
+   print(getThemeBorder("border-rule"))
+
+Output:
+
+.. code-block:: text
+
+   2
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0AwriteFile(%22game.theme.json%22%2C%20stringify(%7Bborder%3A%20%7Btokens%3A%20%5B%7Bname%3A%20%22border-rule%22%2C%20value%3A%202%7D%5D%7D%7D))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(getThemeBorder(%22border-rule%22))%0A>`__
 
 .. _fn-theme-getthemeradius:
 
@@ -126,7 +371,42 @@ A corner radius token of the current theme ("radius-none" gives 0)
 
 .. code-block:: text
 
-   getThemeRadius(string) -> float
+   getThemeRadius(token: string) -> float
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Systems/themenativemodule.h#L90>`__
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`getThemeBorder <fn-theme-getthemeborder>`, :ref:`getThemeSpacing <fn-theme-getthemespacing>`
+
+**Example**
+
+.. code-block:: text
+
+   import "theme"
+   import "file"
+   import "json"
+
+   // A token may take a value per theme
+   var data = {
+       themes: ["soft", "sharp"],
+       radius: {tokens: [{name: "radius-card", value: {soft: 8, sharp: 0}}]}
+   }
+   writeFile("game.theme.json", stringify(data))
+   loadTheme("game.theme.json")
+
+   print(getThemeRadius("radius-card"))
+   setCurrentTheme("sharp")
+   print(getThemeRadius("radius-card"))
+
+Output:
+
+.. code-block:: text
+
+   8
+   0
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0A%2F%2F%20A%20token%20may%20take%20a%20value%20per%20theme%0Avar%20data%20%3D%20%7B%0A%20%20%20%20themes%3A%20%5B%22soft%22%2C%20%22sharp%22%5D%2C%0A%20%20%20%20radius%3A%20%7Btokens%3A%20%5B%7Bname%3A%20%22radius-card%22%2C%20value%3A%20%7Bsoft%3A%208%2C%20sharp%3A%200%7D%7D%5D%7D%0A%7D%0AwriteFile(%22game.theme.json%22%2C%20stringify(data))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(getThemeRadius(%22radius-card%22))%0AsetCurrentTheme(%22sharp%22)%0Aprint(getThemeRadius(%22radius-card%22))%0A>`__
 
 .. _fn-theme-getthemeopacity:
 
@@ -137,5 +417,33 @@ An opacity token of the current theme ("opacity-hatch" gives 0.4)
 
 .. code-block:: text
 
-   getThemeOpacity(string) -> float
+   getThemeOpacity(token: string) -> float
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Systems/themenativemodule.h#L97>`__
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`getThemeColor <fn-theme-getthemecolor>`
+
+**Example**
+
+.. code-block:: text
+
+   import "theme"
+   import "file"
+   import "json"
+
+   // An opacity is a number from 0 to 1
+   writeFile("game.theme.json", stringify({opacity: {tokens: [{name: "opacity-hatch", value: 0.4}]}}))
+   loadTheme("game.theme.json")
+
+   print(getThemeOpacity("opacity-hatch"))
+
+Output:
+
+.. code-block:: text
+
+   0.4
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0A%2F%2F%20An%20opacity%20is%20a%20number%20from%200%20to%201%0AwriteFile(%22game.theme.json%22%2C%20stringify(%7Bopacity%3A%20%7Btokens%3A%20%5B%7Bname%3A%20%22opacity-hatch%22%2C%20value%3A%200.4%7D%5D%7D%7D))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(getThemeOpacity(%22opacity-hatch%22))%0A>`__
 

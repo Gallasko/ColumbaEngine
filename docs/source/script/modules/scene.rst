@@ -39,7 +39,31 @@ Loads the scene scenes/<name>.sz in place of the current one; a missing file thr
 
 .. code-block:: text
 
-   load(string) -> none
+   load(name: string) -> none
+
+:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Scene/scenemodule.h#L32>`__
 
 **Usage:** ``load(name)``
+
+**Errors:** the name is not a string, the host has no scene system, or scenes/<name>.sz does not exist or is a folder
+
+**Example**
+
+.. code-block:: text
+
+   import "scene"
+
+   // scenes/level1.sz, a scene of the program's folder, takes the place of the scene shown
+   load("level1")
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "scene"
+
+   // No scenes/level9.sz in the program's folder
+   load("level9")
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22scene%22%0A%0A%2F%2F%20No%20scenes%2Flevel9.sz%20in%20the%20program's%20folder%0Aload(%22level9%22)%0A>`__
 

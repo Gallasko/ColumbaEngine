@@ -33,9 +33,41 @@ Creates an entity showing an image, its size the image's unless given; gives its
 
 .. code-block:: text
 
-   createTexture(string) -> {any}
-   createTexture(string, int) -> {any}
-   createTexture(string, int, int) -> {any}
+   createTexture(texture: string) -> {any}
+   createTexture(texture: string, width: int) -> {any}
+   createTexture(texture: string, width: int, height: int) -> {any}
+
+:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/2D/texturemodule.h#L31>`__
 
 **Usage:** ``createTexture(path) / createTexture(path, width) / createTexture(path, width, height)``
+
+**Errors:** the first argument is not a string, or the width or the height is not an int (a float raises)
+
+**See also:** ``renderer.loadTexture``
+
+**Example**
+
+.. code-block:: text
+
+   import "renderer"
+   import "texture"
+
+   // The image is registered under a name first: createTexture takes that name
+   loadTexture("player", "player.png")
+
+   var player = createTexture("player", 48, 64)
+   var pos = player["PositionComponent"]
+   pos.x = 100
+   pos.y = 200
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "texture"
+
+   // The size is in whole pixels: a float is refused
+   createTexture("player", 48.5, 64.0)
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22texture%22%0A%0A%2F%2F%20The%20size%20is%20in%20whole%20pixels%3A%20a%20float%20is%20refused%0AcreateTexture(%22player%22%2C%2048.5%2C%2064.0)%0A>`__
 

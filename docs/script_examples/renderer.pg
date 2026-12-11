@@ -1,0 +1,81 @@
+// The examples of the renderer module's page: see tools/script_docs/examples.pg for the format.
+// The ones that measure or cut an image write a tiny one first (a PGM: a header, then one byte per
+// pixel), so they run in an empty folder.
+
+//// loadShader | error local
+import "ecs"
+import "renderer"
+
+// A shader compiles at once: load it in main.pg, before the program runs.
+// From a system's hook, once the program runs, the call raises
+var effects = createSystem("Effects")
+effects.onDelta(fun()
+{
+    loadShader("glow", "shaders/glow.vs", "shaders/glow.fs")
+})
+effects.noSave()
+effects.build()
+
+//// loadTexture | run local
+import "renderer"
+
+// Named "paddle" from now on; the image is read by the renderer, not here
+loadTexture("paddle", "res/paddle.png")
+
+//// loadAtlasTexture | run local
+import "renderer"
+
+// The atlas file names the frames cut from the image
+loadAtlasTexture("hero", "res/hero.png", "res/hero.atlas")
+
+//// imageSize
+import "file"
+import "renderer"
+
+// A 4 x 2 grey picture
+writeFile("tile.pgm", "P5\n4 2\n255\n" + "AAAAAAAA")
+
+var s = imageSize("tile.pgm")
+print(s.width, s.height)
+// Output:
+// 4 2
+
+//// imageSize | error
+import "renderer"
+
+// A file that cannot be read as an image raises
+imageSize("missing.png")
+
+//// loadGridAtlas
+import "file"
+import "renderer"
+
+// A 48 x 32 grey sheet
+var row = ""
+for (var i = 0; i < 48; i++)
+{
+    row = row + "A"
+}
+
+var pixels = ""
+for (var j = 0; j < 32; j++)
+{
+    pixels = pixels + row
+}
+
+writeFile("sheet.pgm", "P5\n48 32\n255\n" + pixels)
+
+// Frames of 16 x 16, named "walk.0" to "walk.5" row by row
+var grid = loadGridAtlas("walk", "sheet.pgm", 16, 16)
+print(grid.columns, grid.rows, grid.count)
+// Output:
+// 3 2 6
+
+//// loadGridAtlas | error
+import "file"
+import "renderer"
+
+writeFile("tile.pgm", "P5\n4 2\n255\n" + "AAAAAAAA")
+
+// A frame larger than the image raises
+loadGridAtlas("walk", "tile.pgm", 16, 16)

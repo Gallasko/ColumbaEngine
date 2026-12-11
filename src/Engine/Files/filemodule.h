@@ -28,15 +28,17 @@ namespace pg
 
         // A file read is state outside its argument: never dropped nor moved (native_spec.h). So is
         // every other function here: each reads or writes the files and keeps no script value
-        static inline const NativeSpec readFileSpec{"string", {Param("string")}, Outside};
+        static inline const NativeSpec readFileSpec{"string", {Param("string").named("path")}, Outside};
         // writeFile and appendFile give true or raise
-        static inline const NativeSpec writeFileSpec{"bool", {Param("string"), Param("string")}, Outside};
-        static inline const NativeSpec appendFileSpec{"bool", {Param("string"), Param("string")}, Outside};
-        static inline const NativeSpec readFileExactSpec{"string", {Param("string")}, Outside};
-        static inline const NativeSpec fileExistsSpec{"bool", {Param("string")}, Outside};
+        static inline const NativeSpec writeFileSpec{"bool", {Param("string").named("path"), Param("string").named("text")}, Outside};
+        static inline const NativeSpec appendFileSpec{"bool", {Param("string").named("path"), Param("string").named("text")}, Outside};
+        static inline const NativeSpec readFileExactSpec{"string", {Param("string").named("path")}, Outside};
+        static inline const NativeSpec fileExistsSpec{"bool", {Param("string").named("path")}, Outside};
 
     private:
         // The text of a file (a final newline dropped); a missing file gives ""
+        // Errors: a path that is not a string (a missing or unreadable file is "", not an error)
+        // See also: readFileExact, fileExists, writeFile
         static Value nativeReadFile(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -57,6 +59,8 @@ namespace pg
         }
 
         // Writes text to a file, replacing what it held; gives true, throws when it cannot write
+        // Errors: an argument that is not a string, or a file it cannot write
+        // See also: appendFile, readFile
         static Value nativeWriteFile(VM* vm, int argCount, Value* args)
         {
             if (argCount != 2)
@@ -86,6 +90,8 @@ namespace pg
         }
 
         // The file's bytes as they are (readFile drops a final newline)
+        // Errors: a path that is not a string, or a file that is missing or cannot be read
+        // See also: readFile
         static Value nativeReadFileExact(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1 or not IS_STRING(args[0]))
@@ -104,6 +110,8 @@ namespace pg
         }
 
         // The text added at the end of the file, the file made when missing
+        // Errors: an argument that is not a string, or a file it cannot write
+        // See also: writeFile, readFile
         static Value nativeAppendFile(VM* vm, int argCount, Value* args)
         {
             if (argCount != 2)
@@ -128,6 +136,8 @@ namespace pg
         }
 
         // Whether a file exists
+        // Errors: a path that is not a string
+        // See also: readFile
         static Value nativeFileExists(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)

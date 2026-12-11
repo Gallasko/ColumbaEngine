@@ -1,0 +1,121 @@
+// check_examples.pg - runs the examples of one or more docs/script_examples files with PgCompilerBootstrap and
+// compares what each prints with its Output block, for writing examples without a build:
+//
+//   release/PgCompilerBootstrap tools/script_docs/check_examples.pg release/PgCompilerBootstrap docs/script_examples/string.pg ...
+//
+// The bootstrap has the modules a command-line tool has (algorithm, string, math, json, sz, file, os...), not
+// the window's, the input's nor an ECS's frames: an example of those is checked by t1 (test/script_examples.cc),
+// which runs every example. Prints one line an example, ok / FAIL / SKIP; exit 1 when one failed.
+
+import "string"
+import "algorithm"
+import "file"
+import "os" as os
+
+import "examples"
+
+// The bootstrap's own first line, not the script's
+var BANNER = "bytes per Value on this platform."
+
+fun main()
+{
+    if (getArgCount() < 4)
+    {
+        print("Usage: PgCompilerBootstrap tools/script_docs/check_examples.pg <PgCompilerBootstrap> <examples.pg>...")
+        os.exit(2)
+    }
+
+    // The examples run in a folder of their own: a relative path is made from the current one
+    var bootstrap = getArg(2)
+    if (not startsWith(bootstrap, "/"))
+    {
+        bootstrap = os.env("PWD") + "/" + bootstrap
+    }
+
+    var folder = os.env("TMPDIR")
+    if (typeOf(folder) == "none")
+    {
+        folder = "/tmp"
+    }
+
+    // A folder of this run's own: two checks run at once do not write each other's main.pg
+    folder = folder + "/pg_check_examples_" + toString(os.time())
+    os.makeDir(folder)
+
+    var failed = 0
+    for (var a = 3; a < getArgCount(); a++)
+    {
+        var path = getArg(a)
+        for (var example : readExamples(readFile(path)))
+        {
+            var where = path + ":" + toString(example.line) + " " + example.name
+            var main = folder + "/main.pg"
+            writeFile(main, join(example.code, "\n") + "\n")
+            var result = os.call([bootstrap, main], {cwd: folder})
+
+            var printed = []
+            for (var line : splitLines(result.out))
+            {
+                if (not endsWith(line, BANNER))
+                {
+                    printed.push(line)
+                }
+            }
+
+            while (len(printed) > 0 and printed[len(printed) - 1] == "")
+            {
+                printed.pop()
+            }
+
+            var stopped = result.code != 0 or contains(result.out, "[Error]") or contains(result.err, "[Error]")
+            if (hasFlag(example, "error"))
+            {
+                if (not stopped)
+                {
+                    print("FAIL " + where + ": it was to stop with an error")
+                    failed++
+                    continue
+                }
+            }
+            else if (stopped)
+            {
+                print("FAIL " + where + ": " + trim(result.out + " " + result.err))
+                failed++
+                continue
+            }
+
+            if (hasFlag(example, "run") or typeOf(example.output) == "none")
+            {
+                print("ok   " + where + " (runs)")
+                continue
+            }
+
+            // Error lines are the bootstrap's, not prints
+            var kept = []
+            for (var line : printed)
+            {
+                if (not contains(line, "[Error]"))
+                {
+                    kept.push(line)
+                }
+            }
+
+            if (join(kept, "\n") == join(example.output, "\n"))
+            {
+                print("ok   " + where)
+            }
+            else
+            {
+                print("FAIL " + where + ": printed [" + join(kept, "|") + "], Output says [" + join(example.output, "|") + "]")
+                failed++
+            }
+        }
+    }
+
+    if (failed > 0)
+    {
+        os.exit(1)
+    }
+}
+
+main()

@@ -26,12 +26,13 @@ namespace pg
         // What each function takes and gives (native_spec.h): all read or set the generator's state,
         // outside their arguments, so a call is neither dropped nor moved
         static inline const NativeSpec randomSpec{"float", {}, Outside};
-        static inline const NativeSpec randomRangeSpec{"float", {Param("int|float"), Param("int|float")}, Outside};
-        static inline const NativeSpec randomIntSpec{"int", {Param("int|float"), Param("int|float")}, Outside};
-        static inline const NativeSpec randomSeedSpec{"none", {Param("int|float")}, Outside};
+        static inline const NativeSpec randomRangeSpec{"float", {Param("int|float").named("min"), Param("int|float").named("max")}, Outside};
+        static inline const NativeSpec randomIntSpec{"int", {Param("int|float").named("min"), Param("int|float").named("max")}, Outside};
+        static inline const NativeSpec randomSeedSpec{"none", {Param("int|float").named("seed")}, Outside};
 
     private:
         // Generate random float between 0.0 and 1.0
+        // See also: randomRange, randomInt, randomSeed
         static Value nativeRandom(VM*, int argCount, Value*)
         {
             if (argCount != 0)
@@ -48,6 +49,8 @@ namespace pg
         }
 
         // Generate random float between min and max
+        // Errors: an argument is not a number
+        // See also: random, randomInt
         static Value nativeRandomRange(VM*, int argCount, Value* args)
         {
             if (argCount != 2)
@@ -83,6 +86,8 @@ namespace pg
         }
 
         // Generate random integer between min and max (inclusive)
+        // Errors: an argument is not a number, or min is greater than max
+        // See also: randomRange, randomSeed
         static Value nativeRandomInt(VM*, int argCount, Value* args)
         {
             if (argCount != 2)
@@ -123,6 +128,8 @@ namespace pg
         }
 
         // Set random seed for reproducible results
+        // Errors: the seed is not a number
+        // See also: random, randomInt
         static Value nativeRandomSeed(VM*, int argCount, Value* args)
         {
             if (argCount != 1)

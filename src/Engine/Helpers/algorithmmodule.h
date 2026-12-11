@@ -20,47 +20,47 @@ namespace pg
         // the functions below. A spec is the whole truth: what it does not say, the function does not do
 
         // A proxy (sysData, a component) is asked for its key, which reads what is behind it: not Pure
-        static inline const NativeSpec containTable{"bool", {Param("{any}"), Param("int|string")}};
-        static inline const NativeSpec containString{"bool", {Param("string"), Param("string")}};
-        static inline const NativeSpec lookupSpec{"any", {Param("{any}"), Param("int|string"), Param("any")}, NoFlag, fieldOf(0, 1, 2)};
-        static inline const NativeSpec pickTable{"any", {Param("{any}"), Param("int|string"), Param("any")}, NoFlag, fieldOf(0, 1, 2)};
-        static inline const NativeSpec pickList{"any", {Param("[any]"), Param("int"), Param("any")}, NoFlag, fieldOf(0, 1, 2)};
-        static inline const NativeSpec findBySpec{"<T> T?", {Param("[T]"), Param("string"), Param("any")}, NoFlag, entryOf(0)};
-        static inline const NativeSpec indexBySpec{"<T> {T}", {Param("[T]"), Param("string")}, NoFlag, holding(0)};
-        static inline const NativeSpec copyList{"<T> [T]", {Param("[T]")}, NoFlag, holding(0)};
-        static inline const NativeSpec copyTable{"<T> {T}", {Param("{T}")}, NoFlag, holding(0)};
-        static inline const NativeSpec deepCopySpec{"<T> T", {Param("T")}};
+        static inline const NativeSpec containTable{"bool", {Param("{any}").named("table"), Param("int|string").named("key")}};
+        static inline const NativeSpec containString{"bool", {Param("string").named("text"), Param("string").named("piece")}};
+        static inline const NativeSpec lookupSpec{"any", {Param("{any}").named("table"), Param("int|string").named("key"), Param("any").named("fallback")}, NoFlag, fieldOf(0, 1, 2)};
+        static inline const NativeSpec pickTable{"any", {Param("{any}").named("table"), Param("int|string").named("key"), Param("any").named("fallback")}, NoFlag, fieldOf(0, 1, 2)};
+        static inline const NativeSpec pickList{"any", {Param("[any]").named("list"), Param("int").named("index"), Param("any").named("fallback")}, NoFlag, fieldOf(0, 1, 2)};
+        static inline const NativeSpec findBySpec{"<T> T?", {Param("[T]").named("list"), Param("string").named("field"), Param("any").named("value")}, NoFlag, entryOf(0)};
+        static inline const NativeSpec indexBySpec{"<T> {T}", {Param("[T]").named("list"), Param("string").named("field")}, NoFlag, holding(0)};
+        static inline const NativeSpec copyList{"<T> [T]", {Param("[T]").named("list")}, NoFlag, holding(0)};
+        static inline const NativeSpec copyTable{"<T> {T}", {Param("{T}").named("table")}, NoFlag, holding(0)};
+        static inline const NativeSpec deepCopySpec{"<T> T", {Param("T").named("value")}};
         // Its second's int keys are written into the first too, not only its fields
         static inline const NativeSpec mergeSpec{
             "{any}",
-            {Param("{any}", Reads | AddsFields | WritesFields | WritesElements | Returned), Param("{any}", Reads, EntriesStoredIn(0))},
+            {Param("{any}", Reads | AddsFields | WritesFields | WritesElements | Returned).named("into"), Param("{any}", Reads, EntriesStoredIn(0)).named("from")},
         };
-        static inline const NativeSpec toIntSpec{"int", {Param("any")}, Pure | NoRaise};
-        static inline const NativeSpec toFloatSpec{"float", {Param("any")}, Pure | NoRaise};
-        static inline const NativeSpec typeOfSpec{"string", {Param("any")}, Pure | NoRaise};
+        static inline const NativeSpec toIntSpec{"int", {Param("any").named("value")}, Pure | NoRaise};
+        static inline const NativeSpec toFloatSpec{"float", {Param("any").named("value")}, Pure | NoRaise};
+        static inline const NativeSpec typeOfSpec{"string", {Param("any").named("value")}, Pure | NoRaise};
 
         // A list's shape first: a list's method (`xs.len()`) is the list one
-        static inline const NativeSpec lenList{"int", {Param("[any]")}, Measures | Pure | NoRaise};
-        static inline const NativeSpec lenAny{"int", {Param("any")}, Measures | Pure | NoRaise};
-        static inline const NativeSpec pushSpec{"<T> [T]", {Param("[T]", Reads | WritesElements | Returned), Param("any", Reads, StoredIn(0))}};
+        static inline const NativeSpec lenList{"int", {Param("[any]").named("list")}, Measures | Pure | NoRaise};
+        static inline const NativeSpec lenAny{"int", {Param("any").named("value")}, Measures | Pure | NoRaise};
+        static inline const NativeSpec pushSpec{"<T> [T]", {Param("[T]", Reads | WritesElements | Returned).named("list"), Param("any", Reads, StoredIn(0)).named("value")}};
         // pop throws on an empty list
-        static inline const NativeSpec popSpec{"<T> T?", {Param("[T]", Reads | WritesElements)}, NoFlag, entryOf(0)};
+        static inline const NativeSpec popSpec{"<T> T?", {Param("[T]", Reads | WritesElements).named("list")}, NoFlag, entryOf(0)};
         static inline const NativeSpec insertSpec{
             "<T> [T]",
-            {Param("[T]", Reads | WritesElements | Returned), Param("int"), Param("any", Reads, StoredIn(0))},
+            {Param("[T]", Reads | WritesElements | Returned).named("list"), Param("int").named("index"), Param("any", Reads, StoredIn(0)).named("value")},
         };
         static inline const NativeSpec sortList{
             "<T> [T]",
-            {Param("[T]", Reorders | Returned), Param("(T,T)->any?", Reads, CalledWith(elementsOf(0), DuringCall))},
+            {Param("[T]", Reorders | Returned).named("list"), Param("(T,T)->any?", Reads, CalledWith(elementsOf(0), DuringCall)).named("before")},
         };
         // A new list of the table's keys; the table is not changed
         static inline const NativeSpec sortTable{
             "[int|string]",
-            {Param("{any}"), Param("(int|string,int|string)->any?", Reads, CalledWith(keysOf(0), DuringCall))},
+            {Param("{any}").named("table"), Param("(int|string,int|string)->any?", Reads, CalledWith(keysOf(0), DuringCall)).named("before")},
         };
         // sort's overload for a list proved to hold numbers only, no function to order them by
-        static inline const NativeSpec sortNumbers{"[int|float]", {Param("[int|float]", Reorders | Returned)}};
-        static inline const NativeSpec removeAtSpec{"<T> T", {Param("[T]", Reads | WritesElements), Param("int")}, NoFlag, entryOf(0)};
+        static inline const NativeSpec sortNumbers{"[int|float]", {Param("[int|float]", Reorders | Returned).named("list")}};
+        static inline const NativeSpec removeAtSpec{"<T> T", {Param("[T]", Reads | WritesElements).named("list"), Param("int").named("index")}, NoFlag, entryOf(0)};
 
         AlgorithmModule()
         {
@@ -140,6 +140,9 @@ namespace pg
          *   if (not contain(sysData, "i")) {
          *       sysData["i"] = 0
          *   }
+         *
+         * Errors: the first argument is not a table or a string, a table's key is not a string or an integer, or what is looked for in a string is not a string
+         * See also: lookup, pick, contains, indexOf
          */
         static Value nativeContain(VM* vm, int argCount, Value* args)
         {
@@ -191,6 +194,9 @@ namespace pg
          *
          * What a script writes `if (contain(t, k)) return t[k]; return fallback` for, in one call:
          * the key is looked up once, and no script function is called around the native one.
+         *
+         * Errors: the first argument is not a table, or the key is not a string or an integer
+         * See also: pick, contain
          */
         static Value nativeLookup(VM* vm, int argCount, Value* args)
         {
@@ -225,6 +231,9 @@ namespace pg
          * What a script wrote as `var found = table[key]; if (typeOf(found) == "none") return fallback`:
          * the commonest read of the rules. A list takes an integer index (out of range: the fallback).
          * A table's __get metamethod is not asked
+         *
+         * Errors: the first argument is not a table or a list, a table's key is not a string or an integer, or a list's index is not an integer
+         * See also: lookup, contain
          */
         static Value nativePick(VM* vm, int argCount, Value* args)
         {
@@ -272,6 +281,9 @@ namespace pg
          *
          * The search a script wrote as a loop over the list. Entries that are not tables, or have
          * no such field, are passed over
+         *
+         * Errors: the first argument is not a list, or the field name is not a string
+         * See also: indexBy
          */
         static Value nativeFindBy(VM* vm, int argCount, Value* args)
         {
@@ -305,6 +317,9 @@ namespace pg
          *
          * The first entry of a key is the one kept, as a search would find it. Built once, a
          * findBy over the same list is a field read
+         *
+         * Errors: the first argument is not a list, or the field name is not a string
+         * See also: findBy
          */
         static Value nativeIndexBy(VM* vm, int argCount, Value* args)
         {
@@ -357,6 +372,9 @@ namespace pg
          *
          * What a script wrote as `for (var k : t) { copy[k] = t[k] }`. A table copied keeps the
          * layout of its fields, so it is filled at once. The copy of an instance is a table
+         *
+         * Errors: the argument is not a table or a list
+         * See also: deepCopy, merge
          */
         static Value nativeCopy(VM* vm, int argCount, Value* args)
         {
@@ -414,6 +432,9 @@ namespace pg
          *
          * What a `constexpr` table's rows are written through: a `copy` shares what is below its first
          * level, and the compiler refuses a write there
+         *
+         * Errors: tables and lists nested more than 256 deep, or a table that holds itself
+         * See also: copy
          */
         static Value nativeDeepCopy(VM* vm, int argCount, Value* args)
         {
@@ -482,6 +503,9 @@ namespace pg
          * Returns: into, with each key of from set on it, fields in from's order (a key it had takes from's value)
          *
          * What a script wrote as `for (var k : from) { into[k] = from[k] }`. A __set metamethod is not asked
+         *
+         * Errors: either argument is not a table
+         * See also: copy
          */
         static Value nativeMerge(VM* vm, int argCount, Value* args)
         {
@@ -535,6 +559,8 @@ namespace pg
          * Convert a value to an integer
          * Usage: toInt("42") / toInt(3.7)
          * Returns: the value as an int, a float cut toward zero; a string that is not a number throws
+         * Errors: a string that does not start with a number, a string or a float past the int range, or a value that is not a number, a string or a bool (none, a list, a table)
+         * See also: toFloat, floor, toString
          */
         static Value nativeToInt(VM* vm, int argCount, Value* args)
         {
@@ -595,6 +621,8 @@ namespace pg
          * Convert a value to a double
          * Usage: toFloat("12.5") / toFloat(3)
          * Returns: the value as a double; a string that is not a number throws
+         * Errors: a string that is not a number, or a value that is not a number, a string or a bool
+         * See also: toInt, toString
          */
         static Value nativeToFloat(VM* vm, int argCount, Value* args)
         {
@@ -694,6 +722,8 @@ namespace pg
          * Get the length of an array or string, or how many entries a table holds
          * Usage: len(array), len(string) or len(table)
          * Returns: integer length
+         * Errors: the value is not a list, a string or a table (an instance of a class is not a table)
+         * See also: strlen
          */
         static Value nativeLen(VM* vm, int argCount, Value* args)
         {
@@ -732,6 +762,8 @@ namespace pg
          * Push an element to the end of an array
          * Usage: push(array, value)
          * Returns: the array (for chaining)
+         * Errors: the first argument is not a list
+         * See also: pop, insert
          */
         static Value nativePush(VM* vm, int argCount, Value* args)
         {
@@ -756,6 +788,8 @@ namespace pg
          * Pop an element from the end of an array
          * Usage: pop(array)
          * Returns: the popped value
+         * Errors: the list is empty, or the argument is not a list
+         * See also: push, removeAt
          */
         static Value nativePop(VM* vm, int argCount, Value* args)
         {
@@ -849,6 +883,8 @@ namespace pg
          * goes before b; equal values keep their order:
          *   sort(words, fun(a, b) { return strlen(a) < strlen(b) })
          *   var names = sort(counts, fun(a, b) { return counts[a] > counts[b] })
+         *
+         * Errors: the first argument is not a list or a table, the second is not a function, a list sorted without a function holds other than all numbers or all strings, the function raises, or it changes the list's length
          */
         static Value nativeSort(VM* vm, int argCount, Value* args)
         {
@@ -960,6 +996,8 @@ namespace pg
          * Insert a value into a list at an index, the entries from there moved one up
          * Usage: insert(list, index, value)
          * Returns: the list; an index past its length throws
+         * Errors: the first argument is not a list, the index is not an integer, or it is below 0 or past the list's length
+         * See also: push, removeAt
          */
         static Value nativeInsert(VM* vm, int argCount, Value* args)
         {
@@ -996,6 +1034,8 @@ namespace pg
          * Remove an element at a specific index from an array
          * Usage: removeAt(array, index)
          * Returns: the removed value
+         * Errors: the first argument is not a list, the index is not an integer, or it is below 0 or not below the list's length
+         * See also: pop, insert
          */
         static Value nativeRemoveAt(VM* vm, int argCount, Value* args)
         {

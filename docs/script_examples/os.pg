@@ -1,0 +1,135 @@
+// The examples of the os module's page: see tools/script_docs/examples.pg for the format.
+// Each runs in test/script_examples.cc, in an empty folder of its own, and prints exactly its Output block.
+// The os module is not in the web build: every example is local.
+
+//// call | local unix
+import "os" as os
+import "string"
+
+// A list runs the program directly: no shell, no quoting
+var r = os.call(["echo", "level 3 cleared"])
+print(r.code)
+print(trim(r.out))
+// Output:
+// 0
+// level 3 cleared
+
+//// call | local unix
+import "os" as os
+import "string"
+
+// A string runs through /bin/sh: pipes and redirections work
+var r = os.call("printf 'Bram\\nAria\\n' | sort")
+print(join(splitLines(trim(r.out)), ", "))
+// Output:
+// Aria, Bram
+
+//// call | local unix
+import "os" as os
+import "string"
+
+// input is written to the command's standard input
+var r = os.call(["sort"], {input: "Bram\nAria\nCole\n"})
+print(trim(r.out))
+// Output:
+// Aria
+// Bram
+// Cole
+
+//// call | local unix
+import "os" as os
+
+// A command that fails is not an error: it gives its code
+var r = os.call("exit 3")
+print(r.code)
+// Output:
+// 3
+
+//// call | local unix error
+import "os" as os
+
+// The options are input and cwd only
+os.call(["ls"], {folder: "saves"})
+
+//// env | local
+import "os" as os
+
+var level = os.env("GAME_START_LEVEL")
+if (level == none)
+{
+    level = "1"
+}
+print("Starting at level " + level)
+// Output:
+// Starting at level 1
+
+//// time | local run
+import "os" as os
+import "string"
+
+var start = os.time()
+var total = 0
+for (var i = 0; i < 100000; i++)
+{
+    total += i
+}
+print("Took " + toString(os.time() - start) + " ms")
+
+//// formatTime | local
+import "os" as os
+
+var ms = 1765411200 * 1000
+print(os.formatTime(ms, "%Y-%m-%d"))
+print(os.formatTime(ms + 90 * 60000, "%H:%M"))
+// Output:
+// 2025-12-11
+// 01:30
+
+//// formatTime | local run
+import "os" as os
+
+print("Saved on " + os.formatTime(os.time(), "%Y-%m-%d %H:%M"))
+
+//// listDir | local
+import "os" as os
+import "file"
+import "string"
+
+os.makeDir("saves")
+writeFile("saves/slot2.sz", "")
+writeFile("saves/slot1.sz", "")
+print(join(os.listDir("saves"), ", "))
+// Output:
+// slot1.sz, slot2.sz
+
+//// listDir | local error
+import "os" as os
+
+// A folder that does not exist is an error: isDir checks first
+os.listDir("missing")
+
+//// isDir | local
+import "os" as os
+import "file"
+
+os.makeDir("saves")
+writeFile("settings.txt", "volume=80")
+print(os.isDir("saves"))
+print(os.isDir("settings.txt"))
+print(os.isDir("missing"))
+// Output:
+// true
+// false
+// false
+
+//// makeDir | local
+import "os" as os
+import "file"
+
+// Missing parents are made too, and a folder already there is fine
+os.makeDir("saves/slot1")
+os.makeDir("saves/slot1")
+writeFile("saves/slot1/player.txt", "Aria")
+print(readFile("saves/slot1/player.txt"))
+// Output:
+// Aria

@@ -23,7 +23,9 @@ namespace pg
         {
             WindowRequests* requests = requestsRef;
 
-            /** setTitle(text): sets the window's title */
+            /** setTitle(text): sets the window's title
+             * Errors: a title that is not a string
+             */
             addNativeFunction("setTitle", [requests](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1 or not IS_STRING(args[0]))
                     throw std::runtime_error("setTitle expects 1 argument: the title, a string");
@@ -33,7 +35,10 @@ namespace pg
                 return makeNoneValue();
             }, {setTitleSpec});
 
-            /** setSize(width, height): resizes the window, in pixels, at its next frame */
+            /** setSize(width, height): resizes the window, in pixels, at its next frame
+             * Errors: a width or a height that is not a positive int
+             * See also: size
+             */
             addNativeFunction("setSize", [requests](VM*, int argCount, Value* args) -> Value {
                 if (argCount != 2 or not IS_INT(args[0]) or not IS_INT(args[1]) or AS_INT(args[0]) <= 0 or AS_INT(args[1]) <= 0)
                     throw std::runtime_error("setSize expects 2 arguments: a width and a height, positive integers");
@@ -43,7 +48,9 @@ namespace pg
                 return makeNoneValue();
             }, {setSizeSpec});
 
-            /** setClearColor(r, g, b): the colour behind everything drawn, each channel 0..255 */
+            /** setClearColor(r, g, b): the colour behind everything drawn, each channel 0..255
+             * Errors: an r, g or b that is not a number
+             */
             addNativeFunction("setClearColor", [requests](VM*, int argCount, Value* args) -> Value {
                 if (argCount != 3)
                     throw std::runtime_error("setClearColor expects 3 arguments: r, g, b (0..255)");
@@ -65,7 +72,9 @@ namespace pg
                 return makeNoneValue();
             }, {setClearColorSpec});
 
-            /** size() gives {width, height} */
+            /** size() gives {width, height}
+             * See also: setSize
+             */
             addNativeFunction("size", [requests](VM* vm, int argCount, Value*) -> Value {
                 if (argCount != 0)
                     throw std::runtime_error("size expects no argument");
@@ -81,7 +90,9 @@ namespace pg
                 return table;
             }, {sizeSpec});
 
-            /** timings() gives how the last second went: the window's frames, the new pictures, the ECS passes */
+            /** timings() gives how the last second went: the window's frames, the new pictures, the ECS passes
+             * See also: clockMs
+             */
             addNativeFunction("timings", [requests](VM* vm, int argCount, Value*) -> Value {
                 if (argCount != 0)
                     throw std::runtime_error("timings expects no argument");
@@ -101,7 +112,9 @@ namespace pg
                 return table;
             }, {timingsSpec});
 
-            /** clockMs() gives a steady clock in milliseconds, for timing: only the difference of two reads means something */
+            /** clockMs() gives a steady clock in milliseconds, for timing: only the difference of two reads means something
+             * See also: timings
+             */
             addNativeFunction("clockMs", [](VM*, int argCount, Value*) -> Value {
                 if (argCount != 0)
                     throw std::runtime_error("clockMs expects no argument");
@@ -114,9 +127,9 @@ namespace pg
 
         // What each function takes and gives (native_spec.h). All read or set the window's requests, its
         // timings or the clock, outside their arguments, so a call is neither dropped nor moved
-        static inline const NativeSpec setTitleSpec{"none", {Param("string")}, Outside};
-        static inline const NativeSpec setSizeSpec{"none", {Param("int"), Param("int")}, Outside};
-        static inline const NativeSpec setClearColorSpec{"none", {Param("int|float"), Param("int|float"), Param("int|float")}, Outside};
+        static inline const NativeSpec setTitleSpec{"none", {Param("string").named("text")}, Outside};
+        static inline const NativeSpec setSizeSpec{"none", {Param("int").named("width"), Param("int").named("height")}, Outside};
+        static inline const NativeSpec setClearColorSpec{"none", {Param("int|float").named("r"), Param("int|float").named("g"), Param("int|float").named("b")}, Outside};
         // A new table: width and height, both ints
         static inline const NativeSpec sizeSpec{"{int}", {}, Outside};
         // A new table: six fields, all floats

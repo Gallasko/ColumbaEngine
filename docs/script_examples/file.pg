@@ -1,0 +1,65 @@
+// The examples of the file module's page: see tools/script_docs/examples.pg for the format.
+// Each runs in test/script_examples.cc, in an empty folder of its own, and prints exactly its Output block.
+
+//// readFile | local
+import "file"
+
+writeFile("save.txt", "level=3\nscore=1250\n")
+print(readFile("save.txt"))
+// A missing file reads as an empty text
+print("[" + readFile("missing.txt") + "]")
+// Output:
+// level=3
+// score=1250
+// []
+
+//// writeFile | local
+import "file"
+import "string"
+
+var best = 1250
+writeFile("best.txt", toString(best))
+writeFile("best.txt", toString(best + 300))
+print(readFile("best.txt"))
+// Output:
+// 1550
+
+//// appendFile | local
+import "file"
+
+writeFile("log.txt", "game started\n")
+appendFile("log.txt", "level 1 cleared\n")
+print(readFile("log.txt"))
+// Output:
+// game started
+// level 1 cleared
+
+//// readFileExact | local
+import "file"
+import "string"
+
+writeFile("save.txt", "level=3\n")
+print(endsWith(readFileExact("save.txt"), "\n"))
+print(endsWith(readFile("save.txt"), "\n"))
+// Output:
+// true
+// false
+
+//// readFileExact | local error
+import "file"
+
+// Unlike readFile, a missing file is an error
+readFileExact("missing.txt")
+
+//// fileExists | local
+import "file"
+
+if (not fileExists("settings.txt"))
+{
+    writeFile("settings.txt", "volume=80")
+}
+print(fileExists("settings.txt"))
+print(fileExists("missing.txt"))
+// Output:
+// true
+// false

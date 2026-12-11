@@ -1,0 +1,231 @@
+// examples.pg - the examples of the module pages, read from docs/script_examples/<module>.pg.
+//
+// A file holds entries. A line `//// name` opens the example of the function `name` (a function may have
+// several), optionally followed by flags: `//// name | run local`.
+//   - no flag: the example runs and prints exactly the lines of its `// Output:` block;
+//   - run: it runs without error, what it prints is not checked (a window, a clock, a random draw);
+//   - error: it stops with a runtime error, the lines before it are checked as without a flag;
+//   - local: no "Run in the playground" link (it needs files or commands the page cannot have);
+//   - unix: the test skips it on Windows (os.call has no Windows form);
+//   - needs-files: it reads files of a program (a font, a scene) it does not make: the test skips it.
+// The code follows; a closing block `// Output:` then `// line` per printed line gives the output. The
+// test test/script_examples.cc runs every entry; the page shows the code, the output and the link.
+//
+// Imports only natives: the script that runs it imports rst and modules_page first (literal, codeBlock;
+// an import is found from the folder of the script run).
+
+import "string"
+import "algorithm"
+
+// Where the docs' "Run in the playground" links go
+var PLAYGROUND_URL = "https://columbaengine.org/playground"
+
+// The entries of an examples file: [{name, flags, code, output, line}], output a list of lines, none when
+// the entry has no Output block
+fun readExamples(text)
+{
+    var entries = []
+    var current = none
+    var lines = splitLines(text)
+    for (var i = 0; i < len(lines); i++)
+    {
+        var line = lines[i]
+        if (startsWith(line, "////"))
+        {
+            if (typeOf(current) != "none")
+            {
+                entries.push(closeExample(current))
+            }
+
+            var head = trim(substring(line, 4))
+            var flags = []
+            var bar = indexOf(head, "|")
+            if (bar >= 0)
+            {
+                for (var flag : split(trim(substring(head, bar + 1)), " "))
+                {
+                    if (flag != "")
+                    {
+                        flags.push(flag)
+                    }
+                }
+
+                head = trim(substring(head, 0, bar))
+            }
+
+            current = {name: head, flags: flags, lines: [], line: i + 1}
+            continue
+        }
+
+        if (typeOf(current) != "none")
+        {
+            current.lines.push(line)
+        }
+    }
+
+    if (typeOf(current) != "none")
+    {
+        entries.push(closeExample(current))
+    }
+
+    return entries
+}
+
+// An entry's lines split into its code and its Output block, blank lines at either end dropped
+fun closeExample(entry)
+{
+    var outputAt = -1
+    for (var i = 0; i < len(entry.lines); i++)
+    {
+        if (trim(entry.lines[i]) == "// Output:")
+        {
+            outputAt = i
+        }
+    }
+
+    var codeEnd = len(entry.lines)
+    var output = none
+    if (outputAt >= 0)
+    {
+        codeEnd = outputAt
+        output = []
+        for (var j = outputAt + 1; j < len(entry.lines); j++)
+        {
+            var line = entry.lines[j]
+            if (startsWith(line, "// "))
+            {
+                output.push(substring(line, 3))
+            }
+            else if (trim(line) == "//")
+            {
+                output.push("")
+            }
+        }
+
+        // Blank comment lines after the last printed line are not output
+        while (len(output) > 0 and output[len(output) - 1] == "")
+        {
+            output.pop()
+        }
+    }
+
+    var start = 0
+    while (start < codeEnd and trim(entry.lines[start]) == "")
+    {
+        start++
+    }
+
+    while (codeEnd > start and trim(entry.lines[codeEnd - 1]) == "")
+    {
+        codeEnd--
+    }
+
+    var code = []
+    for (var k = start; k < codeEnd; k++)
+    {
+        code.push(entry.lines[k])
+    }
+
+    return {name: entry.name, flags: entry.flags, code: code, output: output, line: entry.line}
+}
+
+fun hasFlag(example, flag)
+{
+    for (var f : example.flags)
+    {
+        if (f == flag)
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+var URL_KEPT = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()"
+var HEX = "0123456789ABCDEF"
+// The printable ASCII characters from the space on, in order: a character's code is 32 + its index
+var PRINTABLE = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+
+// The text percent-encoded as encodeURIComponent does it, for ASCII text; none when a character is not
+// ASCII (an example is ASCII)
+fun percentEncoded(text)
+{
+    var out = []
+    for (var i = 0; i < strlen(text); i++)
+    {
+        var c = text[i]
+        if (contains(URL_KEPT, c))
+        {
+            out.push(c)
+            continue
+        }
+
+        var code = -1
+        if (c == "\n")
+        {
+            code = 10
+        }
+        else if (c == "\t")
+        {
+            code = 9
+        }
+        else
+        {
+            var at = indexOf(PRINTABLE, c)
+            if (at >= 0)
+            {
+                code = 32 + at
+            }
+        }
+
+        if (code < 0)
+        {
+            return none
+        }
+
+        out.push("%" + HEX[code / 16] + HEX[code % 16])
+    }
+
+    return join(out, "")
+}
+
+// The playground link of an example's code, none when it cannot be one
+fun playgroundLink(example)
+{
+    var encoded = percentEncoded(join(example.code, "\n") + "\n")
+    if (typeOf(encoded) == "none")
+    {
+        return none
+    }
+
+    return PLAYGROUND_URL + "#code=" + encoded
+}
+
+// An example as rst: its code, its output when it has one, and the playground link unless `playable` is false
+fun exampleText(example, playable)
+{
+    var title = "**Example**\n\n"
+    if (hasFlag(example, "error"))
+    {
+        title = "**Example** (it stops with an error)\n\n"
+    }
+
+    var out = [title, codeBlock(example.code)]
+    if (typeOf(example.output) != "none" and len(example.output) > 0)
+    {
+        out.push("Output:\n\n")
+        out.push(codeBlock(example.output))
+    }
+
+    if (playable and not hasFlag(example, "local"))
+    {
+        var link = playgroundLink(example)
+        if (typeOf(link) != "none")
+        {
+            out.push("`Run it in the playground <" + link + ">`__\n\n")
+        }
+    }
+
+    return join(out, "")
+}

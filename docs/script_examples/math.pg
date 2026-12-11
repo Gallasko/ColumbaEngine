@@ -1,0 +1,129 @@
+// The examples of the math module's page: see tools/script_docs/examples.pg for the format.
+// Each runs in test/script_examples.cc and prints exactly its Output block.
+
+//// sqrt
+import "math"
+
+// The distance between a player at (0, 0) and an enemy at (3, 4)
+var dx = 3
+var dy = 4
+print(sqrt(dx * dx + dy * dy))
+// Output:
+// 5
+
+//// abs
+import "math"
+
+var playerX = 120
+var enemyX = 155
+print(abs(playerX - enemyX))
+print(abs(-2.5))
+// Output:
+// 35
+// 2.5
+
+//// pow
+import "math"
+
+// The experience a level asks: 100 * 1.5 to the power level - 1
+var level = 3
+print(100 * pow(1.5, level - 1))
+print(pow(2, 10))
+// Output:
+// 225
+// 1024
+
+//// floor
+import "math"
+
+print(floor(7.9))
+print(floor(-2.5))
+// The tile a position of 70 pixels falls in, 32 pixels a tile
+print(floor(70 / 32.0))
+// Output:
+// 7
+// -3
+// 2
+
+//// ceil
+import "math"
+
+// The pages 23 items take, 10 items a page
+print(ceil(23 / 10.0))
+print(ceil(-2.5))
+// Output:
+// 3
+// -2
+
+//// log10
+import "math"
+
+// How many digits a score has
+var score = 4520
+print(floor(log10(score)) + 1)
+print(log10(1000))
+// Output:
+// 4
+// 3
+
+//// sin
+import "math"
+
+print(sin(0))
+print(sin(PI / 2))
+// Output:
+// 0
+// 1
+
+//// cos
+import "math"
+
+print(cos(0))
+print(cos(PI))
+// Output:
+// 1
+// -1
+
+//// tan
+import "math"
+
+print(tan(0))
+print(tan(PI / 4))
+// Output:
+// 0
+// 1
+
+//// atan2
+import "math"
+
+// The angle from a turret at (0, 0) to a target at (10, 10), in degrees
+var angle = atan2(10, 10)
+print(angle * 180 / PI)
+// Output:
+// 45
+
+//// asin
+import "math"
+
+print(asin(1) * 180 / PI)
+print(asin(0.5) * 180 / PI)
+// Output:
+// 90
+// 30
+
+//// acos
+import "math"
+
+print(acos(0) * 180 / PI)
+print(acos(-1))
+// Output:
+// 90
+// 3.14159
+
+//// atan
+import "math"
+
+// The slope of a ramp 1 high for 1 long, in degrees
+print(atan(1) * 180 / PI)
+// Output:
+// 45

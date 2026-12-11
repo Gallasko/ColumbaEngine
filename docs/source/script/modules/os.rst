@@ -61,10 +61,94 @@ Runs a command and waits for it: a string through /bin/sh, or a list (the progra
 
 .. code-block:: text
 
-   call(string|[string]) -> {any}
-   call(string|[string], {string}) -> {any}
+   call(command: string|[string]) -> {any}
+   call(command: string|[string], options: {string}) -> {any}
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L28>`__
 
 **Usage:** ``call(command) / call(command, {input, cwd})``
+
+**Errors:** a command that is neither a string nor a list of strings, or an empty list; options that are not a table, or with a key other than input and cwd, or a value that is not a string; any call on Windows. A command that fails or cannot start is not an error: it gives its code
+
+**Example**
+
+.. code-block:: text
+
+   import "os" as os
+   import "string"
+
+   // A list runs the program directly: no shell, no quoting
+   var r = os.call(["echo", "level 3 cleared"])
+   print(r.code)
+   print(trim(r.out))
+
+Output:
+
+.. code-block:: text
+
+   0
+   level 3 cleared
+
+**Example**
+
+.. code-block:: text
+
+   import "os" as os
+   import "string"
+
+   // A string runs through /bin/sh: pipes and redirections work
+   var r = os.call("printf 'Bram\\nAria\\n' | sort")
+   print(join(splitLines(trim(r.out)), ", "))
+
+Output:
+
+.. code-block:: text
+
+   Aria, Bram
+
+**Example**
+
+.. code-block:: text
+
+   import "os" as os
+   import "string"
+
+   // input is written to the command's standard input
+   var r = os.call(["sort"], {input: "Bram\nAria\nCole\n"})
+   print(trim(r.out))
+
+Output:
+
+.. code-block:: text
+
+   Aria
+   Bram
+   Cole
+
+**Example**
+
+.. code-block:: text
+
+   import "os" as os
+
+   // A command that fails is not an error: it gives its code
+   var r = os.call("exit 3")
+   print(r.code)
+
+Output:
+
+.. code-block:: text
+
+   3
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "os" as os
+
+   // The options are input and cwd only
+   os.call(["ls"], {folder: "saves"})
 
 .. _fn-os-env:
 
@@ -75,9 +159,32 @@ The variable's value, none when it is not set
 
 .. code-block:: text
 
-   env(string) -> string?
+   env(name: string) -> string?
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L29>`__
 
 **Usage:** ``env(name)``
+
+**Errors:** a name that is not a string
+
+**Example**
+
+.. code-block:: text
+
+   import "os" as os
+
+   var level = os.env("GAME_START_LEVEL")
+   if (level == none)
+   {
+       level = "1"
+   }
+   print("Starting at level " + level)
+
+Output:
+
+.. code-block:: text
+
+   Starting at level 1
 
 .. _fn-os-time:
 
@@ -90,7 +197,26 @@ Milliseconds since 1970-01-01 UTC
 
    time() -> int
 
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L30>`__
+
 **Usage:** ``time()``
+
+**See also:** :ref:`formatTime <fn-os-formattime>`
+
+**Example**
+
+.. code-block:: text
+
+   import "os" as os
+   import "string"
+
+   var start = os.time()
+   var total = 0
+   for (var i = 0; i < 100000; i++)
+   {
+       total += i
+   }
+   print("Took " + toString(os.time() - start) + " ms")
 
 .. _fn-os-formattime:
 
@@ -101,9 +227,40 @@ Milliseconds since 1970-01-01 UTC
 
 .. code-block:: text
 
-   formatTime(int|float, string) -> string
+   formatTime(ms: int|float, format: string) -> string
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L31>`__
 
 **Usage:** ``formatTime(ms, format)``
+
+**Errors:** a time that is not a number or a format that is not a string, a time the system calendar cannot hold, or a result longer than 255 characters (a non-empty format that writes nothing raises the same)
+
+**See also:** :ref:`time <fn-os-time>`
+
+**Example**
+
+.. code-block:: text
+
+   import "os" as os
+
+   var ms = 1765411200 * 1000
+   print(os.formatTime(ms, "%Y-%m-%d"))
+   print(os.formatTime(ms + 90 * 60000, "%H:%M"))
+
+Output:
+
+.. code-block:: text
+
+   2025-12-11
+   01:30
+
+**Example**
+
+.. code-block:: text
+
+   import "os" as os
+
+   print("Saved on " + os.formatTime(os.time(), "%Y-%m-%d %H:%M"))
 
 .. _fn-os-listdir:
 
@@ -114,9 +271,43 @@ The names in the folder, sorted
 
 .. code-block:: text
 
-   listDir(string) -> [string]
+   listDir(path: string) -> [string]
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L32>`__
 
 **Usage:** ``listDir(path)``
+
+**Errors:** a path that is not a string, or that is not a folder
+
+**See also:** :ref:`isDir <fn-os-isdir>`, :ref:`makeDir <fn-os-makedir>`
+
+**Example**
+
+.. code-block:: text
+
+   import "os" as os
+   import "file"
+   import "string"
+
+   os.makeDir("saves")
+   writeFile("saves/slot2.sz", "")
+   writeFile("saves/slot1.sz", "")
+   print(join(os.listDir("saves"), ", "))
+
+Output:
+
+.. code-block:: text
+
+   slot1.sz, slot2.sz
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "os" as os
+
+   // A folder that does not exist is an error: isDir checks first
+   os.listDir("missing")
 
 .. _fn-os-isdir:
 
@@ -127,9 +318,36 @@ Whether it is a folder
 
 .. code-block:: text
 
-   isDir(string) -> bool
+   isDir(path: string) -> bool
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L33>`__
 
 **Usage:** ``isDir(path)``
+
+**Errors:** a path that is not a string
+
+**See also:** :ref:`listDir <fn-os-listdir>`, :ref:`makeDir <fn-os-makedir>`
+
+**Example**
+
+.. code-block:: text
+
+   import "os" as os
+   import "file"
+
+   os.makeDir("saves")
+   writeFile("settings.txt", "volume=80")
+   print(os.isDir("saves"))
+   print(os.isDir("settings.txt"))
+   print(os.isDir("missing"))
+
+Output:
+
+.. code-block:: text
+
+   true
+   false
+   false
 
 .. _fn-os-makedir:
 
@@ -140,9 +358,34 @@ The folder and its missing parents
 
 .. code-block:: text
 
-   makeDir(string) -> none
+   makeDir(path: string) -> none
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L34>`__
 
 **Usage:** ``makeDir(path)``
+
+**Errors:** a path that is not a string, or a folder it cannot make (no right to, or a file already there)
+
+**See also:** :ref:`isDir <fn-os-isdir>`, :ref:`listDir <fn-os-listdir>`
+
+**Example**
+
+.. code-block:: text
+
+   import "os" as os
+   import "file"
+
+   // Missing parents are made too, and a folder already there is fine
+   os.makeDir("saves/slot1")
+   os.makeDir("saves/slot1")
+   writeFile("saves/slot1/player.txt", "Aria")
+   print(readFile("saves/slot1/player.txt"))
+
+Output:
+
+.. code-block:: text
+
+   Aria
 
 .. _fn-os-exit:
 
@@ -153,7 +396,11 @@ Ends the program at once
 
 .. code-block:: text
 
-   exit(int) -> none
+   exit(code: int) -> none
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L35>`__
 
 **Usage:** ``exit(code)``
+
+**Errors:** a code that is not an int
 

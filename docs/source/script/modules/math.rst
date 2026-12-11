@@ -59,7 +59,32 @@ Square root
 
 .. code-block:: text
 
-   sqrt(float) -> float
+   sqrt(x: float) -> float
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/mathmodule.h#L22>`__
+
+**Errors:** the argument is not a number
+
+**See also:** :ref:`pow <fn-math-pow>`, :ref:`abs <fn-math-abs>`
+
+**Example**
+
+.. code-block:: text
+
+   import "math"
+
+   // The distance between a player at (0, 0) and an enemy at (3, 4)
+   var dx = 3
+   var dy = 4
+   print(sqrt(dx * dx + dy * dy))
+
+Output:
+
+.. code-block:: text
+
+   5
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0A%2F%2F%20The%20distance%20between%20a%20player%20at%20(0%2C%200)%20and%20an%20enemy%20at%20(3%2C%204)%0Avar%20dx%20%3D%203%0Avar%20dy%20%3D%204%0Aprint(sqrt(dx%20*%20dx%20%2B%20dy%20*%20dy))%0A>`__
 
 .. _fn-math-abs:
 
@@ -70,8 +95,34 @@ Absolute value
 
 .. code-block:: text
 
-   abs(int) -> int
-   abs(float) -> float
+   abs(x: int) -> int
+   abs(x: float) -> float
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/mathmodule.h#L23>`__
+
+**Errors:** the argument is not a number, or it is the smallest int (-70368744177664), whose opposite is past the int range
+
+**See also:** :ref:`sqrt <fn-math-sqrt>`
+
+**Example**
+
+.. code-block:: text
+
+   import "math"
+
+   var playerX = 120
+   var enemyX = 155
+   print(abs(playerX - enemyX))
+   print(abs(-2.5))
+
+Output:
+
+.. code-block:: text
+
+   35
+   2.5
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Avar%20playerX%20%3D%20120%0Avar%20enemyX%20%3D%20155%0Aprint(abs(playerX%20-%20enemyX))%0Aprint(abs(-2.5))%0A>`__
 
 .. _fn-math-pow:
 
@@ -82,7 +133,33 @@ Power
 
 .. code-block:: text
 
-   pow(int|float, int|float) -> float
+   pow(base: int|float, exponent: int|float) -> float
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/mathmodule.h#L24>`__
+
+**Errors:** an argument is not a number
+
+**See also:** :ref:`sqrt <fn-math-sqrt>`, :ref:`log10 <fn-math-log10>`
+
+**Example**
+
+.. code-block:: text
+
+   import "math"
+
+   // The experience a level asks: 100 * 1.5 to the power level - 1
+   var level = 3
+   print(100 * pow(1.5, level - 1))
+   print(pow(2, 10))
+
+Output:
+
+.. code-block:: text
+
+   225
+   1024
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0A%2F%2F%20The%20experience%20a%20level%20asks%3A%20100%20*%201.5%20to%20the%20power%20level%20-%201%0Avar%20level%20%3D%203%0Aprint(100%20*%20pow(1.5%2C%20level%20-%201))%0Aprint(pow(2%2C%2010))%0A>`__
 
 .. _fn-math-floor:
 
@@ -93,7 +170,34 @@ Floor
 
 .. code-block:: text
 
-   floor(int|float) -> int
+   floor(x: int|float) -> int
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/mathmodule.h#L25>`__
+
+**Errors:** the argument is not a number, or it is a float past the int range
+
+**See also:** :ref:`ceil <fn-math-ceil>`, :ref:`toInt <fn-algorithm-toint>`
+
+**Example**
+
+.. code-block:: text
+
+   import "math"
+
+   print(floor(7.9))
+   print(floor(-2.5))
+   // The tile a position of 70 pixels falls in, 32 pixels a tile
+   print(floor(70 / 32.0))
+
+Output:
+
+.. code-block:: text
+
+   7
+   -3
+   2
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Aprint(floor(7.9))%0Aprint(floor(-2.5))%0A%2F%2F%20The%20tile%20a%20position%20of%2070%20pixels%20falls%20in%2C%2032%20pixels%20a%20tile%0Aprint(floor(70%20%2F%2032.0))%0A>`__
 
 .. _fn-math-ceil:
 
@@ -104,7 +208,32 @@ Ceiling
 
 .. code-block:: text
 
-   ceil(int|float) -> int
+   ceil(x: int|float) -> int
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/mathmodule.h#L26>`__
+
+**Errors:** the argument is not a number, or it is a float past the int range
+
+**See also:** :ref:`floor <fn-math-floor>`, :ref:`toInt <fn-algorithm-toint>`
+
+**Example**
+
+.. code-block:: text
+
+   import "math"
+
+   // The pages 23 items take, 10 items a page
+   print(ceil(23 / 10.0))
+   print(ceil(-2.5))
+
+Output:
+
+.. code-block:: text
+
+   3
+   -2
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0A%2F%2F%20The%20pages%2023%20items%20take%2C%2010%20items%20a%20page%0Aprint(ceil(23%20%2F%2010.0))%0Aprint(ceil(-2.5))%0A>`__
 
 .. _fn-math-log10:
 
@@ -115,7 +244,33 @@ Base-10 logarithm, a float
 
 .. code-block:: text
 
-   log10(int|float) -> float
+   log10(x: int|float) -> float
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/mathmodule.h#L27>`__
+
+**Errors:** the argument is not a number
+
+**See also:** :ref:`pow <fn-math-pow>`, :ref:`floor <fn-math-floor>`
+
+**Example**
+
+.. code-block:: text
+
+   import "math"
+
+   // How many digits a score has
+   var score = 4520
+   print(floor(log10(score)) + 1)
+   print(log10(1000))
+
+Output:
+
+.. code-block:: text
+
+   4
+   3
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0A%2F%2F%20How%20many%20digits%20a%20score%20has%0Avar%20score%20%3D%204520%0Aprint(floor(log10(score))%20%2B%201)%0Aprint(log10(1000))%0A>`__
 
 .. _fn-math-sin:
 
@@ -126,7 +281,31 @@ Sine (radians)
 
 .. code-block:: text
 
-   sin(float) -> float
+   sin(x: float) -> float
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/mathmodule.h#L30>`__
+
+**Errors:** the argument is not a number
+
+**See also:** :ref:`cos <fn-math-cos>`, :ref:`asin <fn-math-asin>`
+
+**Example**
+
+.. code-block:: text
+
+   import "math"
+
+   print(sin(0))
+   print(sin(PI / 2))
+
+Output:
+
+.. code-block:: text
+
+   0
+   1
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Aprint(sin(0))%0Aprint(sin(PI%20%2F%202))%0A>`__
 
 .. _fn-math-cos:
 
@@ -137,7 +316,31 @@ Cosine (radians)
 
 .. code-block:: text
 
-   cos(float) -> float
+   cos(x: float) -> float
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/mathmodule.h#L31>`__
+
+**Errors:** the argument is not a number
+
+**See also:** :ref:`sin <fn-math-sin>`, :ref:`acos <fn-math-acos>`
+
+**Example**
+
+.. code-block:: text
+
+   import "math"
+
+   print(cos(0))
+   print(cos(PI))
+
+Output:
+
+.. code-block:: text
+
+   1
+   -1
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Aprint(cos(0))%0Aprint(cos(PI))%0A>`__
 
 .. _fn-math-tan:
 
@@ -148,7 +351,31 @@ Tangent (radians)
 
 .. code-block:: text
 
-   tan(float) -> float
+   tan(x: float) -> float
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/mathmodule.h#L32>`__
+
+**Errors:** the argument is not a number
+
+**See also:** :ref:`atan <fn-math-atan>`, :ref:`atan2 <fn-math-atan2>`
+
+**Example**
+
+.. code-block:: text
+
+   import "math"
+
+   print(tan(0))
+   print(tan(PI / 4))
+
+Output:
+
+.. code-block:: text
+
+   0
+   1
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Aprint(tan(0))%0Aprint(tan(PI%20%2F%204))%0A>`__
 
 .. _fn-math-atan2:
 
@@ -159,7 +386,31 @@ Arc tangent 2 (returns angle in radians from x,y coordinates)
 
 .. code-block:: text
 
-   atan2(float, float) -> float
+   atan2(y: float, x: float) -> float
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/mathmodule.h#L33>`__
+
+**Errors:** an argument is not a number
+
+**See also:** :ref:`atan <fn-math-atan>`
+
+**Example**
+
+.. code-block:: text
+
+   import "math"
+
+   // The angle from a turret at (0, 0) to a target at (10, 10), in degrees
+   var angle = atan2(10, 10)
+   print(angle * 180 / PI)
+
+Output:
+
+.. code-block:: text
+
+   45
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0A%2F%2F%20The%20angle%20from%20a%20turret%20at%20(0%2C%200)%20to%20a%20target%20at%20(10%2C%2010)%2C%20in%20degrees%0Avar%20angle%20%3D%20atan2(10%2C%2010)%0Aprint(angle%20*%20180%20%2F%20PI)%0A>`__
 
 .. _fn-math-asin:
 
@@ -170,7 +421,31 @@ Arc sine (radians)
 
 .. code-block:: text
 
-   asin(float) -> float
+   asin(x: float) -> float
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/mathmodule.h#L34>`__
+
+**Errors:** the argument is not a number
+
+**See also:** :ref:`sin <fn-math-sin>`, :ref:`acos <fn-math-acos>`
+
+**Example**
+
+.. code-block:: text
+
+   import "math"
+
+   print(asin(1) * 180 / PI)
+   print(asin(0.5) * 180 / PI)
+
+Output:
+
+.. code-block:: text
+
+   90
+   30
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Aprint(asin(1)%20*%20180%20%2F%20PI)%0Aprint(asin(0.5)%20*%20180%20%2F%20PI)%0A>`__
 
 .. _fn-math-acos:
 
@@ -181,7 +456,31 @@ Arc cosine (radians)
 
 .. code-block:: text
 
-   acos(float) -> float
+   acos(x: float) -> float
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/mathmodule.h#L35>`__
+
+**Errors:** the argument is not a number
+
+**See also:** :ref:`cos <fn-math-cos>`, :ref:`asin <fn-math-asin>`
+
+**Example**
+
+.. code-block:: text
+
+   import "math"
+
+   print(acos(0) * 180 / PI)
+   print(acos(-1))
+
+Output:
+
+.. code-block:: text
+
+   90
+   3.14159
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Aprint(acos(0)%20*%20180%20%2F%20PI)%0Aprint(acos(-1))%0A>`__
 
 .. _fn-math-atan:
 
@@ -192,5 +491,28 @@ Arc tangent (radians)
 
 .. code-block:: text
 
-   atan(float) -> float
+   atan(x: float) -> float
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/mathmodule.h#L36>`__
+
+**Errors:** the argument is not a number
+
+**See also:** :ref:`atan2 <fn-math-atan2>`, :ref:`tan <fn-math-tan>`
+
+**Example**
+
+.. code-block:: text
+
+   import "math"
+
+   // The slope of a ramp 1 high for 1 long, in degrees
+   print(atan(1) * 180 / PI)
+
+Output:
+
+.. code-block:: text
+
+   45
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0A%2F%2F%20The%20slope%20of%20a%20ramp%201%20high%20for%201%20long%2C%20in%20degrees%0Aprint(atan(1)%20*%20180%20%2F%20PI)%0A>`__
 

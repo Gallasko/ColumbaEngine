@@ -41,7 +41,30 @@ Registers a shader under a name from its vertex and fragment files; only before 
 
 .. code-block:: text
 
-   loadShader(string, string, string) -> bool
+   loadShader(name: string, vsPath: string, fsPath: string) -> bool
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Renderer/renderernativemodule.h#L27>`__
+
+**Errors:** an argument that is not a string, or a call while the program runs (from a system's hook)
+
+**See also:** :ref:`loadTexture <fn-renderer-loadtexture>`
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "ecs"
+   import "renderer"
+
+   // A shader compiles at once: load it in main.pg, before the program runs.
+   // From a system's hook, once the program runs, the call raises
+   var effects = createSystem("Effects")
+   effects.onDelta(fun()
+   {
+       loadShader("glow", "shaders/glow.vs", "shaders/glow.fs")
+   })
+   effects.noSave()
+   effects.build()
 
 .. _fn-renderer-loadtexture:
 
@@ -52,7 +75,22 @@ Registers a texture under a name from an image file; loaded by the next render p
 
 .. code-block:: text
 
-   loadTexture(string, string) -> bool
+   loadTexture(name: string, path: string) -> bool
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Renderer/renderernativemodule.h#L57>`__
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`loadAtlasTexture <fn-renderer-loadatlastexture>`, :ref:`loadGridAtlas <fn-renderer-loadgridatlas>`, :ref:`imageSize <fn-renderer-imagesize>`
+
+**Example**
+
+.. code-block:: text
+
+   import "renderer"
+
+   // Named "paddle" from now on; the image is read by the renderer, not here
+   loadTexture("paddle", "res/paddle.png")
 
 .. _fn-renderer-loadatlastexture:
 
@@ -63,7 +101,22 @@ Registers an atlas under a name from an image and the atlas file naming its fram
 
 .. code-block:: text
 
-   loadAtlasTexture(string, string, string) -> bool
+   loadAtlasTexture(name: string, texturePath: string, atlasPath: string) -> bool
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Renderer/renderernativemodule.h#L77>`__
+
+**Errors:** an argument that is not a string
+
+**See also:** :ref:`loadGridAtlas <fn-renderer-loadgridatlas>`, :ref:`loadTexture <fn-renderer-loadtexture>`
+
+**Example**
+
+.. code-block:: text
+
+   import "renderer"
+
+   // The atlas file names the frames cut from the image
+   loadAtlasTexture("hero", "res/hero.png", "res/hero.atlas")
 
 .. _fn-renderer-imagesize:
 
@@ -74,9 +127,47 @@ Registers an atlas under a name from an image and the atlas file naming its fram
 
 .. code-block:: text
 
-   imageSize(string) -> {any}
+   imageSize(path: string) -> {any}
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Renderer/renderernativemodule.h#L96>`__
 
 **Usage:** ``imageSize(path)``
+
+**Errors:** a path that is not a string, or a file that cannot be read as an image
+
+**See also:** :ref:`loadGridAtlas <fn-renderer-loadgridatlas>`, :ref:`loadTexture <fn-renderer-loadtexture>`
+
+**Example**
+
+.. code-block:: text
+
+   import "file"
+   import "renderer"
+
+   // A 4 x 2 grey picture
+   writeFile("tile.pgm", "P5\n4 2\n255\n" + "AAAAAAAA")
+
+   var s = imageSize("tile.pgm")
+   print(s.width, s.height)
+
+Output:
+
+.. code-block:: text
+
+   4 2
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22file%22%0Aimport%20%22renderer%22%0A%0A%2F%2F%20A%204%20x%202%20grey%20picture%0AwriteFile(%22tile.pgm%22%2C%20%22P5%5Cn4%202%5Cn255%5Cn%22%20%2B%20%22AAAAAAAA%22)%0A%0Avar%20s%20%3D%20imageSize(%22tile.pgm%22)%0Aprint(s.width%2C%20s.height)%0A>`__
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "renderer"
+
+   // A file that cannot be read as an image raises
+   imageSize("missing.png")
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22renderer%22%0A%0A%2F%2F%20A%20file%20that%20cannot%20be%20read%20as%20an%20image%20raises%0AimageSize(%22missing.png%22)%0A>`__
 
 .. _fn-renderer-loadgridatlas:
 
@@ -87,7 +178,61 @@ The image cut in frames "<name>.<i>", row by row; gives {columns, rows, count}
 
 .. code-block:: text
 
-   loadGridAtlas(string, string, int, int) -> {any}
+   loadGridAtlas(name: string, path: string, frameWidth: int, frameHeight: int) -> {any}
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Renderer/renderernativemodule.h#L117>`__
 
 **Usage:** ``loadGridAtlas(name, path, frameWidth, frameHeight)``
+
+**Errors:** a name or path that is not a string, a frame size that is not an int, a file that cannot be read as an image, or a frame that is not positive or larger than the image
+
+**See also:** :ref:`imageSize <fn-renderer-imagesize>`, :ref:`loadAtlasTexture <fn-renderer-loadatlastexture>`
+
+**Example**
+
+.. code-block:: text
+
+   import "file"
+   import "renderer"
+
+   // A 48 x 32 grey sheet
+   var row = ""
+   for (var i = 0; i < 48; i++)
+   {
+       row = row + "A"
+   }
+
+   var pixels = ""
+   for (var j = 0; j < 32; j++)
+   {
+       pixels = pixels + row
+   }
+
+   writeFile("sheet.pgm", "P5\n48 32\n255\n" + pixels)
+
+   // Frames of 16 x 16, named "walk.0" to "walk.5" row by row
+   var grid = loadGridAtlas("walk", "sheet.pgm", 16, 16)
+   print(grid.columns, grid.rows, grid.count)
+
+Output:
+
+.. code-block:: text
+
+   3 2 6
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22file%22%0Aimport%20%22renderer%22%0A%0A%2F%2F%20A%2048%20x%2032%20grey%20sheet%0Avar%20row%20%3D%20%22%22%0Afor%20(var%20i%20%3D%200%3B%20i%20%3C%2048%3B%20i%2B%2B)%0A%7B%0A%20%20%20%20row%20%3D%20row%20%2B%20%22A%22%0A%7D%0A%0Avar%20pixels%20%3D%20%22%22%0Afor%20(var%20j%20%3D%200%3B%20j%20%3C%2032%3B%20j%2B%2B)%0A%7B%0A%20%20%20%20pixels%20%3D%20pixels%20%2B%20row%0A%7D%0A%0AwriteFile(%22sheet.pgm%22%2C%20%22P5%5Cn48%2032%5Cn255%5Cn%22%20%2B%20pixels)%0A%0A%2F%2F%20Frames%20of%2016%20x%2016%2C%20named%20%22walk.0%22%20to%20%22walk.5%22%20row%20by%20row%0Avar%20grid%20%3D%20loadGridAtlas(%22walk%22%2C%20%22sheet.pgm%22%2C%2016%2C%2016)%0Aprint(grid.columns%2C%20grid.rows%2C%20grid.count)%0A>`__
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "file"
+   import "renderer"
+
+   writeFile("tile.pgm", "P5\n4 2\n255\n" + "AAAAAAAA")
+
+   // A frame larger than the image raises
+   loadGridAtlas("walk", "tile.pgm", 16, 16)
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22file%22%0Aimport%20%22renderer%22%0A%0AwriteFile(%22tile.pgm%22%2C%20%22P5%5Cn4%202%5Cn255%5Cn%22%20%2B%20%22AAAAAAAA%22)%0A%0A%2F%2F%20A%20frame%20larger%20than%20the%20image%20raises%0AloadGridAtlas(%22walk%22%2C%20%22tile.pgm%22%2C%2016%2C%2016)%0A>`__
 

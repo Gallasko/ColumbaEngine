@@ -1,0 +1,44 @@
+// The examples of the sys module's page: see tools/script_docs/examples.pg for the format.
+// Each runs in test/script_examples.cc and prints exactly its Output block, unless flagged run.
+//
+// sys exists only in a system's hook scripts, not in main.pg: each example writes its hook script
+// first, so that it is one file. A program keeps the hook script as a file of its own.
+
+//// getEntities | local
+import "ecs"
+import "file"
+
+// count_bullets.pg, the hook script
+writeFile("count_bullets.pg", "import \"sys\"\nimport \"algorithm\"\nimport \"string\"\n\nprint(\"bullets: \" + toString(len(getEntities(\"Bullet\"))))\n")
+
+var bullets = createSystem("Bullets")
+bullets.ownComponent("Bullet")
+bullets.onEvent("CountBullets", "count_bullets.pg")
+bullets.noSave()
+bullets.build()
+
+createEntity().attachComp("Bullet")
+createEntity().attachComp("Bullet")
+sendEvent("CountBullets")
+// Output:
+// bullets: 2
+
+//// getEntities | error local
+import "ecs"
+import "file"
+
+// count_enemies.pg asks for Enemy, a component another system owns
+writeFile("count_enemies.pg", "import \"sys\"\n\ngetEntities(\"Enemy\")\n")
+
+var spawner = createSystem("Spawner")
+spawner.ownComponent("Enemy")
+spawner.noSave()
+spawner.build()
+
+var bullets = createSystem("Bullets")
+bullets.ownComponent("Bullet")
+bullets.onEvent("CountEnemies", "count_enemies.pg")
+bullets.noSave()
+bullets.build()
+
+sendEvent("CountEnemies")

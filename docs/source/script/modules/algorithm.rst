@@ -65,8 +65,10 @@ Check if a table contains a specific key, or a string a piece of text
 
 .. code-block:: text
 
-   contain({any}, int|string) -> bool
-   contain(string, string) -> bool
+   contain(table: {any}, key: int|string) -> bool
+   contain(text: string, piece: string) -> bool
+
+`source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/algorithmmodule.h#L68>`__
 
 **Usage:** ``contain(table, "keyName") / contain(text, "piece")``
 
@@ -80,6 +82,43 @@ This is useful for checking if a key exists before accessing it:
        sysData["i"] = 0
    }
 
+**Errors:** the first argument is not a table or a string, a table's key is not a string or an integer, or what is looked for in a string is not a string
+
+**See also:** :ref:`lookup <fn-algorithm-lookup>`, :ref:`pick <fn-algorithm-pick>`, :ref:`contains <fn-string-contains>`, :ref:`indexOf <fn-string-indexof>`
+
+**Example**
+
+.. code-block:: text
+
+   import "algorithm"
+
+   var inventory = {sword: 1, potion: 3}
+   print(contain(inventory, "potion"))
+   print(contain(inventory, "shield"))
+   print(contain("Dragon Slayer", "Slay"))
+
+Output:
+
+.. code-block:: text
+
+   true
+   false
+   true
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20inventory%20%3D%20%7Bsword%3A%201%2C%20potion%3A%203%7D%0Aprint(contain(inventory%2C%20%22potion%22))%0Aprint(contain(inventory%2C%20%22shield%22))%0Aprint(contain(%22Dragon%20Slayer%22%2C%20%22Slay%22))%0A>`__
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "algorithm"
+
+   // A table's key is a string or an integer, not a float
+   var scores = {1: 120, 2: 95}
+   contain(scores, 1.5)
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0A%2F%2F%20A%20table's%20key%20is%20a%20string%20or%20an%20integer%2C%20not%20a%20float%0Avar%20scores%20%3D%20%7B1%3A%20120%2C%202%3A%2095%7D%0Acontain(scores%2C%201.5)%0A>`__
+
 .. _fn-algorithm-lookup:
 
 ``lookup``
@@ -89,12 +128,37 @@ The field of a table, or a fallback when it has none
 
 .. code-block:: text
 
-   lookup({any}, int|string, any) -> any
+   lookup(table: {any}, key: int|string, fallback: any) -> any
+
+`source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/algorithmmodule.h#L69>`__
 
 **Usage:** ``lookup(table, "keyName", fallback)``
 
 What a script writes ``if (contain(t, k)) return t[k]; return fallback`` for, in one call:
 the key is looked up once, and no script function is called around the native one.
+
+**Errors:** the first argument is not a table, or the key is not a string or an integer
+
+**See also:** :ref:`pick <fn-algorithm-pick>`, :ref:`contain <fn-algorithm-contain>`
+
+**Example**
+
+.. code-block:: text
+
+   import "algorithm"
+
+   var prices = {sword: 50, shield: 30}
+   print(lookup(prices, "shield", 0))
+   print(lookup(prices, "bow", 0))
+
+Output:
+
+.. code-block:: text
+
+   30
+   0
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20prices%20%3D%20%7Bsword%3A%2050%2C%20shield%3A%2030%7D%0Aprint(lookup(prices%2C%20%22shield%22%2C%200))%0Aprint(lookup(prices%2C%20%22bow%22%2C%200))%0A>`__
 
 .. _fn-algorithm-pick:
 
@@ -105,8 +169,10 @@ A field read with a default
 
 .. code-block:: text
 
-   pick({any}, int|string, any) -> any
-   pick([any], int, any) -> any
+   pick(table: {any}, key: int|string, fallback: any) -> any
+   pick(list: [any], index: int, fallback: any) -> any
+
+`source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/algorithmmodule.h#L70>`__
 
 **Usage:** ``pick(table, key, fallback)``
 
@@ -115,6 +181,31 @@ A field read with a default
 What a script wrote as ``var found = table[key]; if (typeOf(found) == "none") return fallback``:
 the commonest read of the rules. A list takes an integer index (out of range: the fallback).
 A table's __get metamethod is not asked
+
+**Errors:** the first argument is not a table or a list, a table's key is not a string or an integer, or a list's index is not an integer
+
+**See also:** :ref:`lookup <fn-algorithm-lookup>`, :ref:`contain <fn-algorithm-contain>`
+
+**Example**
+
+.. code-block:: text
+
+   import "algorithm"
+
+   var hero = {name: "Ayla", title: none}
+   print(pick(hero, "name", "nobody"))
+   print(pick(hero, "title", "the Brave"))
+   print(pick(["easy", "hard"], 5, "normal"))
+
+Output:
+
+.. code-block:: text
+
+   Ayla
+   the Brave
+   normal
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20hero%20%3D%20%7Bname%3A%20%22Ayla%22%2C%20title%3A%20none%7D%0Aprint(pick(hero%2C%20%22name%22%2C%20%22nobody%22))%0Aprint(pick(hero%2C%20%22title%22%2C%20%22the%20Brave%22))%0Aprint(pick(%5B%22easy%22%2C%20%22hard%22%5D%2C%205%2C%20%22normal%22))%0A>`__
 
 .. _fn-algorithm-findby:
 
@@ -125,7 +216,9 @@ The first entry of a list whose field has a value
 
 .. code-block:: text
 
-   <T> findBy([T], string, any) -> T?
+   <T> findBy(list: [T], field: string, value: any) -> T?
+
+`source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/algorithmmodule.h#L71>`__
 
 **Usage:** ``findBy(list, "id", id)``
 
@@ -133,6 +226,29 @@ The first entry of a list whose field has a value
 
 The search a script wrote as a loop over the list. Entries that are not tables, or have
 no such field, are passed over
+
+**Errors:** the first argument is not a list, or the field name is not a string
+
+**See also:** :ref:`indexBy <fn-algorithm-indexby>`
+
+**Example**
+
+.. code-block:: text
+
+   import "algorithm"
+
+   var party = [{id: 1, name: "Ayla"}, {id: 2, name: "Bram"}]
+   print(findBy(party, "id", 2).name)
+   print(findBy(party, "id", 7))
+
+Output:
+
+.. code-block:: text
+
+   Bram
+   none
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20party%20%3D%20%5B%7Bid%3A%201%2C%20name%3A%20%22Ayla%22%7D%2C%20%7Bid%3A%202%2C%20name%3A%20%22Bram%22%7D%5D%0Aprint(findBy(party%2C%20%22id%22%2C%202).name)%0Aprint(findBy(party%2C%20%22id%22%2C%207))%0A>`__
 
 .. _fn-algorithm-indexby:
 
@@ -143,7 +259,9 @@ A table of a list's entries by one of their fields
 
 .. code-block:: text
 
-   <T> indexBy([T], string) -> {T}
+   <T> indexBy(list: [T], field: string) -> {T}
+
+`source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/algorithmmodule.h#L72>`__
 
 **Usage:** ``var byId = indexBy(list, "id")``
 
@@ -151,6 +269,30 @@ A table of a list's entries by one of their fields
 
 The first entry of a key is the one kept, as a search would find it. Built once, a
 findBy over the same list is a field read
+
+**Errors:** the first argument is not a list, or the field name is not a string
+
+**See also:** :ref:`findBy <fn-algorithm-findby>`
+
+**Example**
+
+.. code-block:: text
+
+   import "algorithm"
+
+   var items = [{id: "sword", damage: 7}, {id: "axe", damage: 9}]
+   var byId = indexBy(items, "id")
+   print(byId.axe.damage)
+   print(len(byId))
+
+Output:
+
+.. code-block:: text
+
+   9
+   2
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20items%20%3D%20%5B%7Bid%3A%20%22sword%22%2C%20damage%3A%207%7D%2C%20%7Bid%3A%20%22axe%22%2C%20damage%3A%209%7D%5D%0Avar%20byId%20%3D%20indexBy(items%2C%20%22id%22)%0Aprint(byId.axe.damage)%0Aprint(len(byId))%0A>`__
 
 .. _fn-algorithm-copy:
 
@@ -161,8 +303,10 @@ A copy of a table or of a list, one level deep
 
 .. code-block:: text
 
-   <T> copy([T]) -> [T]
-   <T> copy({T}) -> {T}
+   <T> copy(list: [T]) -> [T]
+   <T> copy(table: {T}) -> {T}
+
+`source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/algorithmmodule.h#L73>`__
 
 **Usage:** ``var after = copy(character)``
 
@@ -173,6 +317,32 @@ entries); the values are the same values, not copies of them
 What a script wrote as ``for (var k : t) { copy[k] = t[k] }``. A table copied keeps the
 layout of its fields, so it is filled at once. The copy of an instance is a table
 
+**Errors:** the argument is not a table or a list
+
+**See also:** :ref:`deepCopy <fn-algorithm-deepcopy>`, :ref:`merge <fn-algorithm-merge>`
+
+**Example**
+
+.. code-block:: text
+
+   import "algorithm"
+
+   var base = {hp: 10, tags: ["slime"]}
+   var clone = copy(base)
+   clone.hp = 4
+   clone.tags.push("boss")
+   print(base.hp)
+   print(len(base.tags))
+
+Output:
+
+.. code-block:: text
+
+   10
+   2
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20base%20%3D%20%7Bhp%3A%2010%2C%20tags%3A%20%5B%22slime%22%5D%7D%0Avar%20clone%20%3D%20copy(base)%0Aclone.hp%20%3D%204%0Aclone.tags.push(%22boss%22)%0Aprint(base.hp)%0Aprint(len(base.tags))%0A>`__
+
 .. _fn-algorithm-deepcopy:
 
 ``deepCopy``
@@ -182,14 +352,41 @@ A table or a list and all it holds made anew
 
 .. code-block:: text
 
-   <T> deepCopy(T) -> T
+   <T> deepCopy(value: T) -> T
+
+`source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/algorithmmodule.h#L74>`__
 
 **Usage:** ``deepCopy(value)``
 
 **Returns:** a value sharing no table or list with ``value``
 
-What a ``constexpr`` table's rows are written through: a ``copy`` shares what is below its first
+What a ``constexpr`` table's rows are written through: a :ref:`copy <fn-algorithm-copy>` shares what is below its first
 level, and the compiler refuses a write there
+
+**Errors:** tables and lists nested more than 256 deep, or a table that holds itself
+
+**See also:** :ref:`copy <fn-algorithm-copy>`
+
+**Example**
+
+.. code-block:: text
+
+   import "algorithm"
+
+   var base = {hp: 10, tags: ["slime"]}
+   var clone = deepCopy(base)
+   clone.tags.push("boss")
+   print(len(base.tags))
+   print(len(clone.tags))
+
+Output:
+
+.. code-block:: text
+
+   1
+   2
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20base%20%3D%20%7Bhp%3A%2010%2C%20tags%3A%20%5B%22slime%22%5D%7D%0Avar%20clone%20%3D%20deepCopy(base)%0Aclone.tags.push(%22boss%22)%0Aprint(len(base.tags))%0Aprint(len(clone.tags))%0A>`__
 
 .. _fn-algorithm-merge:
 
@@ -200,13 +397,41 @@ One table's fields written into another
 
 .. code-block:: text
 
-   merge({any}, {any}) -> {any}
+   merge(into: {any}, from: {any}) -> {any}
+
+`source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/algorithmmodule.h#L75>`__
 
 **Usage:** ``merge(into, from)``
 
 **Returns:** into, with each key of from set on it, fields in from's order (a key it had takes from's value)
 
 What a script wrote as ``for (var k : from) { into[k] = from[k] }``. A __set metamethod is not asked
+
+**Errors:** either argument is not a table
+
+**See also:** :ref:`copy <fn-algorithm-copy>`
+
+**Example**
+
+.. code-block:: text
+
+   import "algorithm"
+
+   var settings = {volume: 5, music: true}
+   merge(settings, {volume: 8, fullscreen: true})
+   print(settings.volume)
+   print(settings.fullscreen)
+   print(settings.music)
+
+Output:
+
+.. code-block:: text
+
+   8
+   true
+   true
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20settings%20%3D%20%7Bvolume%3A%205%2C%20music%3A%20true%7D%0Amerge(settings%2C%20%7Bvolume%3A%208%2C%20fullscreen%3A%20true%7D)%0Aprint(settings.volume)%0Aprint(settings.fullscreen)%0Aprint(settings.music)%0A>`__
 
 .. _fn-algorithm-toint:
 
@@ -217,11 +442,48 @@ Convert a value to an integer
 
 .. code-block:: text
 
-   toInt(any) -> int
+   toInt(value: any) -> int
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/algorithmmodule.h#L76>`__
 
 **Usage:** ``toInt("42") / toInt(3.7)``
 
 **Returns:** the value as an int, a float cut toward zero; a string that is not a number throws
+
+**Errors:** a string that does not start with a number, a string or a float past the int range, or a value that is not a number, a string or a bool (none, a list, a table)
+
+**See also:** :ref:`toFloat <fn-algorithm-tofloat>`, :ref:`floor <fn-math-floor>`, :ref:`toString <fn-string-tostring>`
+
+**Example**
+
+.. code-block:: text
+
+   import "algorithm"
+
+   print(toInt("42") + 1)
+   print(toInt(3.7))
+   print(toInt(-3.7))
+
+Output:
+
+.. code-block:: text
+
+   43
+   3
+   -3
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Aprint(toInt(%2242%22)%20%2B%201)%0Aprint(toInt(3.7))%0Aprint(toInt(-3.7))%0A>`__
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "algorithm"
+
+   // A string that does not start with a number cannot be read
+   toInt("ten")
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0A%2F%2F%20A%20string%20that%20does%20not%20start%20with%20a%20number%20cannot%20be%20read%0AtoInt(%22ten%22)%0A>`__
 
 .. _fn-algorithm-tofloat:
 
@@ -232,11 +494,35 @@ Convert a value to a double
 
 .. code-block:: text
 
-   toFloat(any) -> float
+   toFloat(value: any) -> float
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/algorithmmodule.h#L77>`__
 
 **Usage:** ``toFloat("12.5") / toFloat(3)``
 
 **Returns:** the value as a double; a string that is not a number throws
+
+**Errors:** a string that is not a number, or a value that is not a number, a string or a bool
+
+**See also:** :ref:`toInt <fn-algorithm-toint>`, :ref:`toString <fn-string-tostring>`
+
+**Example**
+
+.. code-block:: text
+
+   import "algorithm"
+
+   print(toFloat("12.5") * 2)
+   print(toFloat(3) / 2)
+
+Output:
+
+.. code-block:: text
+
+   25
+   1.5
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Aprint(toFloat(%2212.5%22)%20*%202)%0Aprint(toFloat(3)%20%2F%202)%0A>`__
 
 .. _fn-algorithm-typeof:
 
@@ -247,11 +533,39 @@ Get the type of a value as a string
 
 .. code-block:: text
 
-   typeOf(any) -> string
+   typeOf(value: any) -> string
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/algorithmmodule.h#L78>`__
 
 **Usage:** ``typeOf(value)``
 
 **Returns:** string describing the type ("int", "double", "string", "bool", "none", "array", "table", "function", "class", etc.)
+
+**Example**
+
+.. code-block:: text
+
+   import "algorithm"
+
+   print(typeOf(42))
+   print(typeOf(1.5))
+   print(typeOf("Ayla"))
+   print(typeOf([1, 2]))
+   print(typeOf({hp: 10}))
+   print(typeOf(none))
+
+Output:
+
+.. code-block:: text
+
+   int
+   double
+   string
+   array
+   table
+   none
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Aprint(typeOf(42))%0Aprint(typeOf(1.5))%0Aprint(typeOf(%22Ayla%22))%0Aprint(typeOf(%5B1%2C%202%5D))%0Aprint(typeOf(%7Bhp%3A%2010%7D))%0Aprint(typeOf(none))%0A>`__
 
 .. _fn-algorithm-len:
 
@@ -262,12 +576,38 @@ Get the length of an array or string, or how many entries a table holds
 
 .. code-block:: text
 
-   len([any]) -> int
-   len(any) -> int
+   len(list: [any]) -> int
+   len(value: any) -> int
+
+:abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/algorithmmodule.h#L81>`__
 
 **Usage:** ``len(array), len(string) or len(table)``
 
 **Returns:** integer length
+
+**Errors:** the value is not a list, a string or a table (an instance of a class is not a table)
+
+**See also:** :ref:`strlen <fn-string-strlen>`
+
+**Example**
+
+.. code-block:: text
+
+   import "algorithm"
+
+   print(len([10, 20, 30]))
+   print(len("Ayla"))
+   print(len({hp: 10, mp: 4}))
+
+Output:
+
+.. code-block:: text
+
+   3
+   4
+   2
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Aprint(len(%5B10%2C%2020%2C%2030%5D))%0Aprint(len(%22Ayla%22))%0Aprint(len(%7Bhp%3A%2010%2C%20mp%3A%204%7D))%0A>`__
 
 .. _fn-algorithm-push:
 
@@ -278,11 +618,37 @@ Push an element to the end of an array
 
 .. code-block:: text
 
-   <T> push([T], any) -> [T]
+   <T> push(list: [T], value: any) -> [T]
+
+`source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/algorithmmodule.h#L82>`__
 
 **Usage:** ``push(array, value)``
 
 **Returns:** the array (for chaining)
+
+**Errors:** the first argument is not a list
+
+**See also:** :ref:`pop <fn-algorithm-pop>`, :ref:`insert <fn-algorithm-insert>`
+
+**Example**
+
+.. code-block:: text
+
+   import "algorithm"
+   import "string"
+
+   var queue = ["Ayla"]
+   push(queue, "Bram")
+   queue.push("Cora")
+   print(join(queue, ", "))
+
+Output:
+
+.. code-block:: text
+
+   Ayla, Bram, Cora
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0Aimport%20%22string%22%0A%0Avar%20queue%20%3D%20%5B%22Ayla%22%5D%0Apush(queue%2C%20%22Bram%22)%0Aqueue.push(%22Cora%22)%0Aprint(join(queue%2C%20%22%2C%20%22))%0A>`__
 
 .. _fn-algorithm-pop:
 
@@ -293,11 +659,48 @@ Pop an element from the end of an array
 
 .. code-block:: text
 
-   <T> pop([T]) -> T?
+   <T> pop(list: [T]) -> T?
+
+`source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/algorithmmodule.h#L83>`__
 
 **Usage:** ``pop(array)``
 
 **Returns:** the popped value
+
+**Errors:** the list is empty, or the argument is not a list
+
+**See also:** :ref:`push <fn-algorithm-push>`, :ref:`removeAt <fn-algorithm-removeat>`
+
+**Example**
+
+.. code-block:: text
+
+   import "algorithm"
+
+   var stack = ["card 1", "card 2", "card 3"]
+   print(pop(stack))
+   print(len(stack))
+
+Output:
+
+.. code-block:: text
+
+   card 3
+   2
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20stack%20%3D%20%5B%22card%201%22%2C%20%22card%202%22%2C%20%22card%203%22%5D%0Aprint(pop(stack))%0Aprint(len(stack))%0A>`__
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "algorithm"
+
+   // An empty list has nothing to pop
+   var stack = []
+   pop(stack)
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0A%2F%2F%20An%20empty%20list%20has%20nothing%20to%20pop%0Avar%20stack%20%3D%20%5B%5D%0Apop(stack)%0A>`__
 
 .. _fn-algorithm-insert:
 
@@ -308,11 +711,37 @@ Insert a value into a list at an index, the entries from there moved one up
 
 .. code-block:: text
 
-   <T> insert([T], int, any) -> [T]
+   <T> insert(list: [T], index: int, value: any) -> [T]
+
+`source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/algorithmmodule.h#L84>`__
 
 **Usage:** ``insert(list, index, value)``
 
 **Returns:** the list; an index past its length throws
+
+**Errors:** the first argument is not a list, the index is not an integer, or it is below 0 or past the list's length
+
+**See also:** :ref:`push <fn-algorithm-push>`, :ref:`removeAt <fn-algorithm-removeat>`
+
+**Example**
+
+.. code-block:: text
+
+   import "algorithm"
+   import "string"
+
+   var ranking = ["Ayla", "Cora"]
+   insert(ranking, 1, "Bram")
+   insert(ranking, 3, "Dain")
+   print(join(ranking, ", "))
+
+Output:
+
+.. code-block:: text
+
+   Ayla, Bram, Cora, Dain
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0Aimport%20%22string%22%0A%0Avar%20ranking%20%3D%20%5B%22Ayla%22%2C%20%22Cora%22%5D%0Ainsert(ranking%2C%201%2C%20%22Bram%22)%0Ainsert(ranking%2C%203%2C%20%22Dain%22)%0Aprint(join(ranking%2C%20%22%2C%20%22))%0A>`__
 
 .. _fn-algorithm-sort:
 
@@ -323,8 +752,10 @@ Sort a list, or the keys of a table
 
 .. code-block:: text
 
-   <T> sort([T], (T,T)->any?) -> [T]
-   sort({any}, (int|string,int|string)->any?) -> [int|string]
+   <T> sort(list: [T], before: (T,T)->any?) -> [T]
+   sort(table: {any}, before: (int|string,int|string)->any?) -> [int|string]
+
+`source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/algorithmmodule.h#L85>`__
 
 **Usage:** ``sort(list), sort(list, before), sort(table), sort(table, before)``
 
@@ -338,6 +769,61 @@ goes before b; equal values keep their order:
    sort(words, fun(a, b) { return strlen(a) < strlen(b) })
    var names = sort(counts, fun(a, b) { return counts[a] > counts[b] })
 
+**Errors:** the first argument is not a list or a table, the second is not a function, a list sorted without a function holds other than all numbers or all strings, the function raises, or it changes the list's length
+
+**Example**
+
+.. code-block:: text
+
+   import "algorithm"
+   import "string"
+
+   var scores = [40, 120, 75]
+   sort(scores)
+   print(join(scores, ", "))
+   sort(scores, fun(a, b) { return a > b })
+   print(join(scores, ", "))
+
+Output:
+
+.. code-block:: text
+
+   40, 75, 120
+   120, 75, 40
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0Aimport%20%22string%22%0A%0Avar%20scores%20%3D%20%5B40%2C%20120%2C%2075%5D%0Asort(scores)%0Aprint(join(scores%2C%20%22%2C%20%22))%0Asort(scores%2C%20fun(a%2C%20b)%20%7B%20return%20a%20%3E%20b%20%7D)%0Aprint(join(scores%2C%20%22%2C%20%22))%0A>`__
+
+**Example**
+
+.. code-block:: text
+
+   import "algorithm"
+   import "string"
+
+   var kills = {Bram: 3, Ayla: 7, Cora: 5}
+   print(join(sort(kills), ", "))
+   print(join(sort(kills, fun(a, b) { return kills[a] > kills[b] }), ", "))
+
+Output:
+
+.. code-block:: text
+
+   Ayla, Bram, Cora
+   Ayla, Cora, Bram
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0Aimport%20%22string%22%0A%0Avar%20kills%20%3D%20%7BBram%3A%203%2C%20Ayla%3A%207%2C%20Cora%3A%205%7D%0Aprint(join(sort(kills)%2C%20%22%2C%20%22))%0Aprint(join(sort(kills%2C%20fun(a%2C%20b)%20%7B%20return%20kills%5Ba%5D%20%3E%20kills%5Bb%5D%20%7D)%2C%20%22%2C%20%22))%0A>`__
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "algorithm"
+
+   // Numbers and strings together need a function to order them by
+   sort([3, "Ayla", 1])
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0A%2F%2F%20Numbers%20and%20strings%20together%20need%20a%20function%20to%20order%20them%20by%0Asort(%5B3%2C%20%22Ayla%22%2C%201%5D)%0A>`__
+
 .. _fn-algorithm-removeat:
 
 ``removeAt``
@@ -347,9 +833,47 @@ Remove an element at a specific index from an array
 
 .. code-block:: text
 
-   <T> removeAt([T], int) -> T
+   <T> removeAt(list: [T], index: int) -> T
+
+`source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/algorithmmodule.h#L87>`__
 
 **Usage:** ``removeAt(array, index)``
 
 **Returns:** the removed value
+
+**Errors:** the first argument is not a list, the index is not an integer, or it is below 0 or not below the list's length
+
+**See also:** :ref:`pop <fn-algorithm-pop>`, :ref:`insert <fn-algorithm-insert>`
+
+**Example**
+
+.. code-block:: text
+
+   import "algorithm"
+   import "string"
+
+   var hand = ["ace", "king", "queen"]
+   print(removeAt(hand, 1))
+   print(join(hand, ", "))
+
+Output:
+
+.. code-block:: text
+
+   king
+   ace, queen
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0Aimport%20%22string%22%0A%0Avar%20hand%20%3D%20%5B%22ace%22%2C%20%22king%22%2C%20%22queen%22%5D%0Aprint(removeAt(hand%2C%201))%0Aprint(join(hand%2C%20%22%2C%20%22))%0A>`__
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "algorithm"
+
+   // The last index of a list of 3 is 2
+   var hand = ["ace", "king", "queen"]
+   removeAt(hand, 3)
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0A%2F%2F%20The%20last%20index%20of%20a%20list%20of%203%20is%202%0Avar%20hand%20%3D%20%5B%22ace%22%2C%20%22king%22%2C%20%22queen%22%5D%0AremoveAt(hand%2C%203)%0A>`__
 

@@ -1,0 +1,51 @@
+// The examples of the random module's page: see tools/script_docs/examples.pg for the format.
+// Each runs in test/script_examples.cc and prints exactly its Output block; a draw differs from run to
+// run (and a seeded one from platform to platform), so the examples print what does not.
+
+//// random | run
+import "random"
+
+// A critical hit one time in five
+if (random() < 0.2)
+{
+    print("Critical hit!")
+}
+else
+{
+    print("Hit")
+}
+
+//// randomRange
+import "random"
+
+// A falling leaf starts anywhere along a 640 pixels wide screen
+var x = randomRange(0, 640)
+print(x >= 0 and x <= 640)
+// Output:
+// true
+
+//// randomInt
+import "random"
+
+// A roll of a six-sided die, 1 to 6 both included
+var roll = randomInt(1, 6)
+print(roll >= 1 and roll <= 6)
+// Output:
+// true
+
+//// randomInt | error
+import "random"
+
+// The smallest value goes first
+randomInt(6, 1)
+
+//// randomSeed
+import "random"
+
+// The same seed gives the same draws again, on the same platform
+randomSeed(2026)
+var first = randomInt(1, 100)
+randomSeed(2026)
+print(randomInt(1, 100) == first)
+// Output:
+// true

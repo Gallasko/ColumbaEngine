@@ -41,6 +41,28 @@ Generate random float between 0.0 and 1.0
 
    random() -> float
 
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/randommodule.h#L20>`__
+
+**See also:** :ref:`randomRange <fn-random-randomrange>`, :ref:`randomInt <fn-random-randomint>`, :ref:`randomSeed <fn-random-randomseed>`
+
+**Example**
+
+.. code-block:: text
+
+   import "random"
+
+   // A critical hit one time in five
+   if (random() < 0.2)
+   {
+       print("Critical hit!")
+   }
+   else
+   {
+       print("Hit")
+   }
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22random%22%0A%0A%2F%2F%20A%20critical%20hit%20one%20time%20in%20five%0Aif%20(random()%20%3C%200.2)%0A%7B%0A%20%20%20%20print(%22Critical%20hit!%22)%0A%7D%0Aelse%0A%7B%0A%20%20%20%20print(%22Hit%22)%0A%7D%0A>`__
+
 .. _fn-random-randomrange:
 
 ``randomRange``
@@ -50,7 +72,31 @@ Generate random float between min and max
 
 .. code-block:: text
 
-   randomRange(int|float, int|float) -> float
+   randomRange(min: int|float, max: int|float) -> float
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/randommodule.h#L21>`__
+
+**Errors:** an argument is not a number
+
+**See also:** :ref:`random <fn-random-random>`, :ref:`randomInt <fn-random-randomint>`
+
+**Example**
+
+.. code-block:: text
+
+   import "random"
+
+   // A falling leaf starts anywhere along a 640 pixels wide screen
+   var x = randomRange(0, 640)
+   print(x >= 0 and x <= 640)
+
+Output:
+
+.. code-block:: text
+
+   true
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22random%22%0A%0A%2F%2F%20A%20falling%20leaf%20starts%20anywhere%20along%20a%20640%20pixels%20wide%20screen%0Avar%20x%20%3D%20randomRange(0%2C%20640)%0Aprint(x%20%3E%3D%200%20and%20x%20%3C%3D%20640)%0A>`__
 
 .. _fn-random-randomint:
 
@@ -61,7 +107,42 @@ Generate random integer between min and max (inclusive)
 
 .. code-block:: text
 
-   randomInt(int|float, int|float) -> int
+   randomInt(min: int|float, max: int|float) -> int
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/randommodule.h#L22>`__
+
+**Errors:** an argument is not a number, or min is greater than max
+
+**See also:** :ref:`randomRange <fn-random-randomrange>`, :ref:`randomSeed <fn-random-randomseed>`
+
+**Example**
+
+.. code-block:: text
+
+   import "random"
+
+   // A roll of a six-sided die, 1 to 6 both included
+   var roll = randomInt(1, 6)
+   print(roll >= 1 and roll <= 6)
+
+Output:
+
+.. code-block:: text
+
+   true
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22random%22%0A%0A%2F%2F%20A%20roll%20of%20a%20six-sided%20die%2C%201%20to%206%20both%20included%0Avar%20roll%20%3D%20randomInt(1%2C%206)%0Aprint(roll%20%3E%3D%201%20and%20roll%20%3C%3D%206)%0A>`__
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "random"
+
+   // The smallest value goes first
+   randomInt(6, 1)
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22random%22%0A%0A%2F%2F%20The%20smallest%20value%20goes%20first%0ArandomInt(6%2C%201)%0A>`__
 
 .. _fn-random-randomseed:
 
@@ -72,5 +153,31 @@ Set random seed for reproducible results
 
 .. code-block:: text
 
-   randomSeed(int|float) -> none
+   randomSeed(seed: int|float) -> none
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/randommodule.h#L23>`__
+
+**Errors:** the seed is not a number
+
+**See also:** :ref:`random <fn-random-random>`, :ref:`randomInt <fn-random-randomint>`
+
+**Example**
+
+.. code-block:: text
+
+   import "random"
+
+   // The same seed gives the same draws again, on the same platform
+   randomSeed(2026)
+   var first = randomInt(1, 100)
+   randomSeed(2026)
+   print(randomInt(1, 100) == first)
+
+Output:
+
+.. code-block:: text
+
+   true
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22random%22%0A%0A%2F%2F%20The%20same%20seed%20gives%20the%20same%20draws%20again%2C%20on%20the%20same%20platform%0ArandomSeed(2026)%0Avar%20first%20%3D%20randomInt(1%2C%20100)%0ArandomSeed(2026)%0Aprint(randomInt(1%2C%20100)%20%3D%3D%20first)%0A>`__
 

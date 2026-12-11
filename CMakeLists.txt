@@ -2404,6 +2404,7 @@ ${COLUMBA_DESKTOP_ENGINE_FILES_SZ}
             test/standardsystem.cc
             test/functionhook.cc
             test/playground.cc
+            test/script_examples.cc
             test/programapi.cc
             test/rendermodule.cc
             examples/Columba/playground.cpp

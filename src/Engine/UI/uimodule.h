@@ -35,16 +35,16 @@ namespace pg
         // system or gives entity tables, whose components are proxies of the ECS's own (two tables of one
         // entity share their fields): RunsScripts
         // The tree is read into the engine's own nodes, nothing of it is kept
-        static inline const NativeSpec buildTreeSpec{"{any}", {Param("{any}")}, RunsScripts};
+        static inline const NativeSpec buildTreeSpec{"{any}", {Param("{any}").named("table")}, RunsScripts};
         // none when the root has no Prefab or no node has the name
-        static inline const NativeSpec findSpec{"{any}?", {Param("{any}"), Param("string")}, RunsScripts};
+        static inline const NativeSpec findSpec{"{any}?", {Param("{any}").named("root"), Param("string").named("name")}, RunsScripts};
         // The size is an int above 0, a float raises
-        static inline const NativeSpec loadFontSpec{"none", {Param("string"), Param("string")}, RunsScripts};
-        static inline const NativeSpec loadFontSized{"none", {Param("string"), Param("string"), Param("int")}, RunsScripts};
+        static inline const NativeSpec loadFontSpec{"none", {Param("string").named("path"), Param("string").named("name")}, RunsScripts};
+        static inline const NativeSpec loadFontSized{"none", {Param("string").named("path"), Param("string").named("name"), Param("int").named("size")}, RunsScripts};
         // fontPath, text, x, y, then the scale, then r, g, b, a; a colour is read only when all four are given
-        static inline const NativeSpec createTextSpec{"{any}", {Param("string"), Param("string"), Param("int|float"), Param("int|float")}, RunsScripts};
-        static inline const NativeSpec createTextScaled{"{any}", {Param("string"), Param("string"), Param("int|float"), Param("int|float"), Param("int|float")}, RunsScripts};
-        static inline const NativeSpec createTextColoured{"{any}", {Param("string"), Param("string"), Param("int|float"), Param("int|float"), Param("int|float"), Param("int|float"), Param("int|float"), Param("int|float"), Param("int|float")}, RunsScripts};
+        static inline const NativeSpec createTextSpec{"{any}", {Param("string").named("font"), Param("string").named("text"), Param("int|float").named("x"), Param("int|float").named("y")}, RunsScripts};
+        static inline const NativeSpec createTextScaled{"{any}", {Param("string").named("font"), Param("string").named("text"), Param("int|float").named("x"), Param("int|float").named("y"), Param("int|float").named("scale")}, RunsScripts};
+        static inline const NativeSpec createTextColoured{"{any}", {Param("string").named("font"), Param("string").named("text"), Param("int|float").named("x"), Param("int|float").named("y"), Param("int|float").named("scale"), Param("int|float").named("r"), Param("int|float").named("g"), Param("int|float").named("b"), Param("int|float").named("a")}, RunsScripts};
 
         UIModule(EntitySystem* ecsRef)
         {
@@ -60,6 +60,9 @@ namespace pg
              *
              * A malformed tree (no kind, an unknown kind, a child that is not a table...) is an error naming
              * each bad node's path (tree.children[2]): nothing is built then.
+             *
+             * Errors: the argument is not a table, the tree is malformed, the host has no prefab factories, or it is called in onDelta or onExecute (call it in main.pg or an onEvent handler)
+             * See also: find
              */
             addNativeFunction("buildTree", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1 or not IS_INSTANCE(args[0]))
@@ -108,6 +111,9 @@ namespace pg
              * find(root, name)
              * The named node anywhere in a tree built by buildTree (its leaf: the text of a Text, the
              * prefab of a Button), or none
+             *
+             * Errors: the root is not a table holding an int __entityId, or the name is not a string
+             * See also: buildTree
              */
             addNativeFunction("find", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 2 or not IS_INSTANCE(args[0]) or not IS_STRING(args[1]))
@@ -140,6 +146,9 @@ namespace pg
              * @param path - Path to the TTF font file
              * @param name - The name texts give to use it
              * @param size - (optional) Pixel size the glyphs are rasterised at, default 48
+             *
+             * Errors: the path or the name is not a string, the size is not an int above 0, the host has no text system, it is called in onDelta or onExecute, or the file does not exist or is not a font
+             * See also: createText
              */
             addNativeFunction("loadFont", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 2 or argCount > 3)
@@ -193,6 +202,9 @@ namespace pg
              * @param scale - (optional) Text scale, default 1.0
              * @param r,g,b,a - (optional) Color components 0-255, default white (255,255,255,255)
              * @returns Entity table with text component
+             *
+             * Errors: the font or the text is not a string, or x, y, the scale or a colour component is not a number
+             * See also: loadFont, buildTree
              */
             addNativeFunction("createText", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 4)

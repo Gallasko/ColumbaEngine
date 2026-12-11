@@ -3,7 +3,7 @@
 // Usage (from the repo root):
 //     release/PgCompilerBootstrap tools/script_docs/test/run.pg [group]
 //
-// Groups: components, scan, modules, cli, project, opcodes, context. Each check prints FAIL with what it got; the last line counts them,
+// Groups: components, scan, modules, cli, project, opcodes, context, examples. Each check prints FAIL with what it got; the last line counts them,
 // and the exit code is 1 when one failed.
 
 import "string"
@@ -17,6 +17,7 @@ import "../rst"
 import "../components_page"
 import "../cpp_scan"
 import "../modules_page"
+import "../examples"
 import "../cli_page"
 import "../project_page"
 import "../opcodes_page"
@@ -26,7 +27,7 @@ import "../context_page"
 fun modulesPage(modules, registrations, globals, stray)
 {
     var texts = []
-    for (var page : modulesPages(modules, registrations, globals, stray))
+    for (var page : modulesPages(modules, registrations, globals, stray, {}, {total: 0, missing: [], unknown: []}))
     {
         texts.push(page.text)
     }
@@ -184,8 +185,8 @@ fun testModules()
     checkEq("parse spec no params", len(parseSpec("\"float\", {}, Outside").params), 0)
     // Into a var first: indexing a table a call has just returned reads garbage (f()[k])
     var algoSpecs = scanSpecs(algoText)
-    checkEq("multiLineSpec", prototype("merge", algoSpecs["mergeSpec"]), "merge({any}, {any}) -> {any}")
-    checkEq("generic prototype", prototype("push", algoSpecs["pushSpec"]), "<T> push([T], any) -> [T]")
+    checkEq("multiLineSpec", prototype("merge", algoSpecs["mergeSpec"]), "merge(into: {any}, from: {any}) -> {any}")
+    checkEq("generic prototype", prototype("push", algoSpecs["pushSpec"]), "<T> push(list: [T], value: any) -> [T]")
     checkEq("no spec", prototype("writeFile", none), "writeFile(...)")
 
     var stringModules = scanModules(stringText, "src/Engine/Helpers/stringmodule.h")
@@ -245,7 +246,7 @@ fun testModules()
 
     var pageAlgo = modulesPage(scanModules(algoText, algoPath), [registration("algorithm", "AlgorithmModule", "src/Engine/ECS/entitysystem.cpp")], [], [])
     check("overload skipped", not contains(pageAlgo, "sort([int|float])"))
-    check("general sort listed", contains(pageAlgo, "<T> sort([T]"))
+    check("general sort listed", contains(pageAlgo, "<T> sort(list: [T]"))
 
     var indented = "/**\n * Use it so:\n *\n *     import \"os\" as os\n *     os.exit(1)\n */\nclass X"
     checkEq("doc keeps indentation", docCommentBefore(indented, indexOf(indented, "class")), "Use it so:\n\n    import \"os\" as os\n    os.exit(1)")
@@ -346,13 +347,13 @@ fun testModules()
     check("prototype under the description", startsWith(substring(sqrtPart, indexOf(sqrtPart, "number\n\n") + 8), ".. code-block:: text\n\n   sqrt(...)\n"))
     check("undeclared said under it", contains(sqrtPart, "Signature not declared"))
 
-    var apiPages = modulesPages(ds, [registration("math", "D", "src/Engine/ECS/entitysystem.cpp")], [], [])
+    var apiPages = modulesPages(ds, [registration("math", "D", "src/Engine/ECS/entitysystem.cpp")], [], [], {}, {total: 0, missing: [], unknown: []})
     checkEq("index then a page a module", apiPages[0].path + "|" + apiPages[1].path, "modules_reference.rst|modules/math.rst")
     check("index links the module", contains(apiPages[0].text, "   * - :doc:`math <modules/math>`\n") and contains(apiPages[0].text, ":hidden:\n\n   modules/math\n"))
     check("index has no function entry", not contains(apiPages[0].text, "fn-math-sqrt"))
     check("module page title", startsWith(apiPages[1].text, ".. _module-math:\n\nmath\n====\n\n"))
     check("module page links the notation", contains(apiPages[1].text, ":ref:`type notation <type-notation>`"))
-    var shared = modulesPages(both, [registration("input", "InputLike", "src/Engine/ECS/entitysystem.cpp"), registration("input", "RandomLike", "src/Engine/ECS/entitysystem.cpp")], [], [])
+    var shared = modulesPages(both, [registration("input", "InputLike", "src/Engine/ECS/entitysystem.cpp"), registration("input", "RandomLike", "src/Engine/ECS/entitysystem.cpp")], [], [], {}, {total: 0, missing: [], unknown: []})
     checkEq("two classes of one name share a page", len(shared), 2)
 
     var twice = scanModules(moduleText("W", "    static inline const NativeSpec a{\"int\", {Param(\"int\")}};\n    static inline const NativeSpec b{\"string\", {Param(\"string\")}};\n    W()\n    {\n        addNativeFunction(\"f\", g, {a});\n        addNativeFunction(\"f\", h, {b});\n    }"), "w.h")
@@ -361,11 +362,60 @@ fun testModules()
     check("usage in place of name(...)", not contains(usagePage, "find(...)") and contains(usagePage, "**Usage:** ``find(root, name)``"))
     checkEq("a name registered twice is one entry", len(split(twicePage, ".. _fn-w-f:")), 2)
     check("its specs together", contains(twicePage, "   f(int) -> int\n   f(string) -> string\n"))
+    var namedSpec = parseSpec("\"string\", {Param(\"string\").named(\"path\"), Param(\"int\"), Param(\"any...\").named(\"rest\")}, Outside")
+    checkEq("named params in the prototype", prototype("f", namedSpec), "f(path: string, int, rest: any...) -> string")
 
     var docGlobals = scanGlobals("// Writes its arguments\nvm.registerNative(\"print\", [](VM*, int, Value*) -> Value {\n    return makeNoneValue();\n});", "src/Engine/ECS/entitysystem.cpp")
     checkEq("global doc", docGlobals[0].doc, "Writes its arguments")
     var docGlobalsPage = modulesPage([], [], docGlobals, [])
     check("global description column", contains(docGlobalsPage, "     - Writes its arguments\n"))
+}
+
+fun testExamples()
+{
+    var text = "// header, not an entry\n\n//// split\nimport \"string\"\nprint(join(split(\"a,b\", \",\"), \" \"))\n\n// Output:\n// a b\n//\n\n//// clockMs | run local\nprint(clockMs())\n//// split | error\nsplit(\"a\", \"\")\n"
+    var examples = readExamples(text)
+    checkEq("examples read", len(examples), 3)
+    checkEq("example name", examples[0].name, "split")
+    checkEq("example code", join(examples[0].code, "|"), "import \"string\"|print(join(split(\"a,b\", \",\"), \" \"))")
+    checkEq("example output", join(examples[0].output, "|"), "a b")
+    checkEq("example flags", join(examples[1].flags, ","), "run,local")
+    checkEq("example without output", typeOf(examples[1].output), "none")
+    check("error flag", hasFlag(examples[2], "error"))
+    checkEq("percent encoding", percentEncoded("print(\"a b\")\n"), "print(%22a%20b%22)%0A")
+    var shown = exampleText(examples[0], true)
+    check("example code block", contains(shown, "**Example**\n\n.. code-block:: text\n\n   import \"string\"\n"))
+    check("example output block", contains(shown, "Output:\n\n.. code-block:: text\n\n   a b\n"))
+    check("example link", contains(shown, "`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A"))
+    check("local example has no link", not contains(exampleText(examples[1], true), "playground"))
+    check("unplayable module has no link", not contains(exampleText(examples[0], false), "playground"))
+
+    var described = moduleText("D", "    D()\n    {\n        addNativeFunction(\"split\", nativeSplit);\n        addNativeFunction(\"join\", nativeJoin);\n    }")
+    var report = {total: 0, missing: [], unknown: []}
+    var pages = modulesPages(scanModules(described, "d.h"), [registration("string", "D", "src/Engine/ECS/entitysystem.cpp")], [], [], {string: examples}, report)
+    var page = pages[1].text
+    var splitPart = substring(page, indexOf(page, ".. _fn-string-split:"))
+    check("example under its function", contains(splitPart, "**Example**"))
+    checkEq("functions counted", report.total, 2)
+    checkEq("function without example", join(report.missing, ","), "string.join")
+    checkEq("example of no function", join(report.unknown, ","), "string: clockMs (line 11)")
+}
+
+fun testEntryExtras()
+{
+    var text = moduleText("S", "    static inline const NativeSpec splitSpec{\"[string]\", {Param(\"string\").named(\"text\"), Param(\"string\").named(\"delimiter\")}, Pure};\n    S()\n    {\n        addNativeFunction(\"split\", nativeSplit, {splitSpec});\n        addNativeFunction(\"join\", nativeJoin);\n    }\n\n    // The pieces of `text`; `join` puts them back, `parse` is not ours\n    // Errors: an empty delimiter\n    // See also: join, missing\n    static Value nativeSplit(VM*, int, Value*);")
+    var pages = modulesPages(scanModules(text, "src/s.h"), [registration("string", "S", "src/Engine/ECS/entitysystem.cpp")], [], [], {}, {total: 0, missing: [], unknown: []})
+    var page = pages[1].text
+    var splitPart = substring(page, indexOf(page, ".. _fn-string-split:"), indexOf(page, ".. _fn-string-join:"))
+    check("named prototype", contains(splitPart, "split(text: string, delimiter: string) -> [string]"))
+    check("pure tag", contains(splitPart, ":abbr:`pure ("))
+    check("source link", contains(splitPart, "`source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/s.h#L"))
+    check("a name of the module linked", contains(splitPart, ":ref:`join <fn-string-join>`"))
+    check("an unknown name left literal", contains(splitPart, "``parse``"))
+    check("own name not linked", contains(splitPart, "``split``\n--------"))
+    check("errors field", contains(splitPart, "**Errors:** an empty delimiter"))
+    check("see also links", contains(splitPart, "**See also:** :ref:`join <fn-string-join>`, ``missing``"))
+    checkEq("no tag without flags", len(kindTags([{flags: ""}])), 0)
 }
 
 fun testCli()
@@ -425,6 +475,12 @@ fun testProject()
 if (wants("cli"))
 {
     testCli()
+}
+
+if (wants("examples"))
+{
+    testExamples()
+    testEntryExtras()
 }
 
 fun testOpcodes()

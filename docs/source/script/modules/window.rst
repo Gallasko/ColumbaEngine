@@ -49,9 +49,23 @@ Sets the window's title
 
 .. code-block:: text
 
-   setTitle(string) -> none
+   setTitle(text: string) -> none
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Systems/windowmodule.h#L29>`__
 
 **Usage:** ``setTitle(text)``
+
+**Errors:** a title that is not a string
+
+**Example**
+
+.. code-block:: text
+
+   import "window"
+
+   setTitle("Brick Breaker")
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22window%22%0A%0AsetTitle(%22Brick%20Breaker%22)%0A>`__
 
 .. _fn-window-setsize:
 
@@ -62,9 +76,57 @@ Resizes the window, in pixels, at its next frame
 
 .. code-block:: text
 
-   setSize(int, int) -> none
+   setSize(width: int, height: int) -> none
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Systems/windowmodule.h#L42>`__
 
 **Usage:** ``setSize(width, height)``
+
+**Errors:** a width or a height that is not a positive int
+
+**See also:** :ref:`size <fn-window-size>`
+
+**Example**
+
+.. code-block:: text
+
+   import "ecs"
+   import "window"
+   import "string"
+
+   setSize(1280, 720)
+
+   // The window applies the new size at its next frame: a system sees it there
+   var watcher = createSystem("SizeWatcher")
+   watcher.onInit(fun()
+   {
+       sysData.width = 0
+   })
+   watcher.onDelta(fun()
+   {
+       var s = size()
+
+       if (s.width != sysData.width)
+       {
+           print("window: " + toString(s.width) + " x " + toString(s.height))
+           sysData.width = s.width
+       }
+   })
+   watcher.noSave()
+   watcher.build()
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22window%22%0Aimport%20%22string%22%0A%0AsetSize(1280%2C%20720)%0A%0A%2F%2F%20The%20window%20applies%20the%20new%20size%20at%20its%20next%20frame%3A%20a%20system%20sees%20it%20there%0Avar%20watcher%20%3D%20createSystem(%22SizeWatcher%22)%0Awatcher.onInit(fun()%0A%7B%0A%20%20%20%20sysData.width%20%3D%200%0A%7D)%0Awatcher.onDelta(fun()%0A%7B%0A%20%20%20%20var%20s%20%3D%20size()%0A%0A%20%20%20%20if%20(s.width%20!%3D%20sysData.width)%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20print(%22window%3A%20%22%20%2B%20toString(s.width)%20%2B%20%22%20x%20%22%20%2B%20toString(s.height))%0A%20%20%20%20%20%20%20%20sysData.width%20%3D%20s.width%0A%20%20%20%20%7D%0A%7D)%0Awatcher.noSave()%0Awatcher.build()%0A>`__
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "window"
+
+   // A width or a height must be above 0
+   setSize(0, 720)
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22window%22%0A%0A%2F%2F%20A%20width%20or%20a%20height%20must%20be%20above%200%0AsetSize(0%2C%20720)%0A>`__
 
 .. _fn-window-setclearcolor:
 
@@ -75,9 +137,24 @@ The colour behind everything drawn, each channel 0..255
 
 .. code-block:: text
 
-   setClearColor(int|float, int|float, int|float) -> none
+   setClearColor(r: int|float, g: int|float, b: int|float) -> none
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Systems/windowmodule.h#L54>`__
 
 **Usage:** ``setClearColor(r, g, b)``
+
+**Errors:** an r, g or b that is not a number
+
+**Example**
+
+.. code-block:: text
+
+   import "window"
+
+   // A dark blue behind everything drawn; each channel from 0 to 255
+   setClearColor(20, 24, 48)
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22window%22%0A%0A%2F%2F%20A%20dark%20blue%20behind%20everything%20drawn%3B%20each%20channel%20from%200%20to%20255%0AsetClearColor(20%2C%2024%2C%2048)%0A>`__
 
 .. _fn-window-size:
 
@@ -90,7 +167,28 @@ Gives {width, height}
 
    size() -> {int}
 
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Systems/windowmodule.h#L78>`__
+
 **Usage:** ``size()``
+
+**See also:** :ref:`setSize <fn-window-setsize>`
+
+**Example**
+
+.. code-block:: text
+
+   import "window"
+
+   var s = size()
+   print(s.width, s.height)
+
+Output:
+
+.. code-block:: text
+
+   960 540
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22window%22%0A%0Avar%20s%20%3D%20size()%0Aprint(s.width%2C%20s.height)%0A>`__
 
 .. _fn-window-timings:
 
@@ -103,7 +201,41 @@ Gives how the last second went: the window's frames, the new pictures, the ECS p
 
    timings() -> {float}
 
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Systems/windowmodule.h#L96>`__
+
 **Usage:** ``timings()``
+
+**See also:** :ref:`clockMs <fn-window-clockms>`
+
+**Example**
+
+.. code-block:: text
+
+   import "ecs"
+   import "window"
+   import "string"
+
+   // Prints how the last second went, once a second
+   var meter = createSystem("FpsMeter")
+   meter.onInit(fun()
+   {
+       sysData.elapsed = 0.0
+   })
+   meter.onDelta(fun()
+   {
+       sysData.elapsed = sysData.elapsed + deltaTime
+
+       if (sysData.elapsed >= 1.0)
+       {
+           var t = timings()
+           print("fps: " + formatNumber(t.framesPerSecond, 1) + ", pass: " + formatNumber(t.passMs, 2) + " ms")
+           sysData.elapsed = 0.0
+       }
+   })
+   meter.noSave()
+   meter.build()
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22window%22%0Aimport%20%22string%22%0A%0A%2F%2F%20Prints%20how%20the%20last%20second%20went%2C%20once%20a%20second%0Avar%20meter%20%3D%20createSystem(%22FpsMeter%22)%0Ameter.onInit(fun()%0A%7B%0A%20%20%20%20sysData.elapsed%20%3D%200.0%0A%7D)%0Ameter.onDelta(fun()%0A%7B%0A%20%20%20%20sysData.elapsed%20%3D%20sysData.elapsed%20%2B%20deltaTime%0A%0A%20%20%20%20if%20(sysData.elapsed%20%3E%3D%201.0)%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20var%20t%20%3D%20timings()%0A%20%20%20%20%20%20%20%20print(%22fps%3A%20%22%20%2B%20formatNumber(t.framesPerSecond%2C%201)%20%2B%20%22%2C%20pass%3A%20%22%20%2B%20formatNumber(t.passMs%2C%202)%20%2B%20%22%20ms%22)%0A%20%20%20%20%20%20%20%20sysData.elapsed%20%3D%200.0%0A%20%20%20%20%7D%0A%7D)%0Ameter.noSave()%0Ameter.build()%0A>`__
 
 .. _fn-window-clockms:
 
@@ -116,5 +248,27 @@ Gives a steady clock in milliseconds, for timing: only the difference of two rea
 
    clockMs() -> float
 
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Systems/windowmodule.h#L118>`__
+
 **Usage:** ``clockMs()``
+
+**See also:** :ref:`timings <fn-window-timings>`
+
+**Example**
+
+.. code-block:: text
+
+   import "window"
+   import "string"
+
+   // Only the difference of two reads means something: how long the loop took
+   var start = clockMs()
+   var total = 0
+   for (var i = 0; i < 100000; i++)
+   {
+       total = total + i
+   }
+   print("counting took " + formatNumber(clockMs() - start, 2) + " ms")
+
+`Run it in the playground <https://columbaengine.org/playground#code=import%20%22window%22%0Aimport%20%22string%22%0A%0A%2F%2F%20Only%20the%20difference%20of%20two%20reads%20means%20something%3A%20how%20long%20the%20loop%20took%0Avar%20start%20%3D%20clockMs()%0Avar%20total%20%3D%200%0Afor%20(var%20i%20%3D%200%3B%20i%20%3C%20100000%3B%20i%2B%2B)%0A%7B%0A%20%20%20%20total%20%3D%20total%20%2B%20i%0A%7D%0Aprint(%22counting%20took%20%22%20%2B%20formatNumber(clockMs()%20-%20start%2C%202)%20%2B%20%22%20ms%22)%0A>`__
 

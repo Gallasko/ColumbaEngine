@@ -23,6 +23,7 @@ on:
       - 'tools/vm_ops_def.pg'
       - 'tools/gen_script_docs.pg'
       - 'tools/script_docs/**'
+      - 'docs/script_examples/**'
       - 'tools/component_lib.pg'
       - 'src/Engine/**/*module*.h'
       - 'src/Engine/2D/collisionsystem.h'

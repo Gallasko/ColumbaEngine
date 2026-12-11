@@ -39,7 +39,7 @@ namespace pg
 
             addNativeFunction("isMouseDown", [inputPtr](VM* vm, int argCount, Value* args) -> Value {
                 return nativeIsMouseDown(vm, argCount, args, inputPtr);
-            }, {inputQuerySpec});
+            }, {mouseButtonSpec});
 
             // Debug function to test if input module is working
             addNativeFunction("testInput", [inputPtr](VM* vm, int, Value*) -> Value {
@@ -116,17 +116,20 @@ namespace pg
 
         // What each function takes and gives (native_spec.h). All read the input state, outside their
         // arguments, so a call is neither dropped nor moved.
-        // isKeyPressed, isKeyReleased, isKeyGrabbed and isMouseDown: a key or button number, always a bool
-        static inline const NativeSpec inputQuerySpec{"bool", {Param("int")}, Outside};
+        // isKeyPressed, isKeyReleased and isKeyGrabbed: a key number, always a bool
+        static inline const NativeSpec inputQuerySpec{"bool", {Param("int").named("key")}, Outside};
+        // isMouseDown: a button number, always a bool
+        static inline const NativeSpec mouseButtonSpec{"bool", {Param("int").named("button")}, Outside};
         // A new table: x and y, both floats
         static inline const NativeSpec mousePositionSpec{"{float}", {}, Outside};
         // Checks no argument; its text tells whether the module was given an input system
-        static inline const NativeSpec testInputSpec{"string", {Param("any...")}, Outside};
+        static inline const NativeSpec testInputSpec{"string", {Param("any...").named("ignored")}, Outside};
 
     private:
         /**
          * Where the mouse is, in window coordinates (origin top-left)
          * Usage: var p = mousePosition()   // p.x, p.y
+         * See also: isMouseDown
          */
         static Value nativeMousePosition(VM* vm, int argCount, Value*, Input* inputHandler)
         {
@@ -154,6 +157,8 @@ namespace pg
         /**
          * Whether a mouse button is held (pressed this frame or grabbed)
          * Usage: isMouseDown(MOUSE_LEFT)
+         * Errors: a button that is not an int from 0 to 255
+         * See also: mousePosition, isKeyPressed
          */
         static Value nativeIsMouseDown(VM*, int argCount, Value* args, Input* inputHandler)
         {
@@ -181,6 +186,8 @@ namespace pg
          * Check if a key is currently pressed
          * Usage: isKeyPressed(KEY_K)
          * Returns: true if the key is pressed, false otherwise
+         * Errors: a key that is not an int from 0 to 512
+         * See also: isKeyReleased, isKeyGrabbed
          */
         static Value nativeIsKeyPressed(VM*, int argCount, Value* args, Input* inputHandler)
         {
@@ -223,6 +230,8 @@ namespace pg
          * Check if a key was just released
          * Usage: isKeyReleased(KEY_K)
          * Returns: true if the key was just released, false otherwise
+         * Errors: a key that is not an int
+         * See also: isKeyPressed
          */
         static Value nativeIsKeyReleased(VM*, int argCount, Value* args, Input* inputHandler)
         {
@@ -251,6 +260,8 @@ namespace pg
          * Check if a key is grabbed (held down)
          * Usage: isKeyGrabbed(KEY_K)
          * Returns: true if the key is grabbed, false otherwise
+         * Errors: a key that is not an int
+         * See also: isKeyPressed, isKeyReleased
          */
         static Value nativeIsKeyGrabbed(VM*, int argCount, Value* args, Input* inputHandler)
         {

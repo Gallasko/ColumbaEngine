@@ -41,7 +41,32 @@ The text of a file (a final newline dropped); a missing file gives ""
 
 .. code-block:: text
 
-   readFile(string) -> string
+   readFile(path: string) -> string
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Files/filemodule.h#L22>`__
+
+**Errors:** a path that is not a string (a missing or unreadable file is "", not an error)
+
+**See also:** :ref:`readFileExact <fn-file-readfileexact>`, :ref:`fileExists <fn-file-fileexists>`, :ref:`writeFile <fn-file-writefile>`
+
+**Example**
+
+.. code-block:: text
+
+   import "file"
+
+   writeFile("save.txt", "level=3\nscore=1250\n")
+   print(readFile("save.txt"))
+   // A missing file reads as an empty text
+   print("[" + readFile("missing.txt") + "]")
+
+Output:
+
+.. code-block:: text
+
+   level=3
+   score=1250
+   []
 
 .. _fn-file-writefile:
 
@@ -52,7 +77,31 @@ Writes text to a file, replacing what it held; gives true, throws when it cannot
 
 .. code-block:: text
 
-   writeFile(string, string) -> bool
+   writeFile(path: string, text: string) -> bool
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Files/filemodule.h#L23>`__
+
+**Errors:** an argument that is not a string, or a file it cannot write
+
+**See also:** :ref:`appendFile <fn-file-appendfile>`, :ref:`readFile <fn-file-readfile>`
+
+**Example**
+
+.. code-block:: text
+
+   import "file"
+   import "string"
+
+   var best = 1250
+   writeFile("best.txt", toString(best))
+   writeFile("best.txt", toString(best + 300))
+   print(readFile("best.txt"))
+
+Output:
+
+.. code-block:: text
+
+   1550
 
 .. _fn-file-appendfile:
 
@@ -63,7 +112,30 @@ The text added at the end of the file, the file made when missing
 
 .. code-block:: text
 
-   appendFile(string, string) -> bool
+   appendFile(path: string, text: string) -> bool
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Files/filemodule.h#L24>`__
+
+**Errors:** an argument that is not a string, or a file it cannot write
+
+**See also:** :ref:`writeFile <fn-file-writefile>`, :ref:`readFile <fn-file-readfile>`
+
+**Example**
+
+.. code-block:: text
+
+   import "file"
+
+   writeFile("log.txt", "game started\n")
+   appendFile("log.txt", "level 1 cleared\n")
+   print(readFile("log.txt"))
+
+Output:
+
+.. code-block:: text
+
+   game started
+   level 1 cleared
 
 .. _fn-file-readfileexact:
 
@@ -74,7 +146,40 @@ The file's bytes as they are (readFile drops a final newline)
 
 .. code-block:: text
 
-   readFileExact(string) -> string
+   readFileExact(path: string) -> string
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Files/filemodule.h#L25>`__
+
+**Errors:** a path that is not a string, or a file that is missing or cannot be read
+
+**See also:** :ref:`readFile <fn-file-readfile>`
+
+**Example**
+
+.. code-block:: text
+
+   import "file"
+   import "string"
+
+   writeFile("save.txt", "level=3\n")
+   print(endsWith(readFileExact("save.txt"), "\n"))
+   print(endsWith(readFile("save.txt"), "\n"))
+
+Output:
+
+.. code-block:: text
+
+   true
+   false
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "file"
+
+   // Unlike readFile, a missing file is an error
+   readFileExact("missing.txt")
 
 .. _fn-file-fileexists:
 
@@ -85,5 +190,31 @@ Whether a file exists
 
 .. code-block:: text
 
-   fileExists(string) -> bool
+   fileExists(path: string) -> bool
+
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Files/filemodule.h#L26>`__
+
+**Errors:** a path that is not a string
+
+**See also:** :ref:`readFile <fn-file-readfile>`
+
+**Example**
+
+.. code-block:: text
+
+   import "file"
+
+   if (not fileExists("settings.txt"))
+   {
+       writeFile("settings.txt", "volume=80")
+   }
+   print(fileExists("settings.txt"))
+   print(fileExists("missing.txt"))
+
+Output:
+
+.. code-block:: text
+
+   true
+   false
 

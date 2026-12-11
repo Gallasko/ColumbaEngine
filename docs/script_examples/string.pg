@@ -1,0 +1,200 @@
+// The examples of the string module's page: see tools/script_docs/examples.pg for the format.
+// Each runs in test/script_examples.cc and prints exactly its Output block.
+
+//// toString
+import "string"
+
+var score = 1250
+var lives = 3
+print("Score: " + toString(score) + ", lives: " + toString(lives))
+print(toString(true))
+print(toString(none))
+// Output:
+// Score: 1250, lives: 3
+// true
+// none
+
+//// formatNumber
+import "string"
+
+var accuracy = 2.0 / 3.0
+print(formatNumber(accuracy * 100, 1) + "%")
+print(formatNumber(2.50, 2))
+print(formatNumber(117, 2))
+// Output:
+// 66.7%
+// 2.5
+// 117
+
+//// strlen
+import "string"
+
+var name = "Aria"
+print(strlen(name))
+print(strlen(""))
+// Output:
+// 4
+// 0
+
+//// split
+import "string"
+import "algorithm"
+
+var parts = split("red,green,blue", ",")
+print(parts[1])
+print(len(parts))
+// Output:
+// green
+// 3
+
+//// split | error
+import "string"
+
+// An empty delimiter has nothing to cut at
+split("abc", "")
+
+//// splitLines
+import "string"
+import "algorithm"
+
+var save = "level=3\nscore=1250\r\nname=Aria"
+for (var line : splitLines(save))
+{
+    print(line)
+}
+print(len(splitLines("one\ntwo\n")))
+// Output:
+// level=3
+// score=1250
+// name=Aria
+// 3
+
+//// startsWith
+import "string"
+
+var command = "/give sword"
+print(startsWith(command, "/"))
+print(startsWith(command, "/kick"))
+// Output:
+// true
+// false
+
+//// endsWith
+import "string"
+
+var file = "level1.sz"
+print(endsWith(file, ".sz"))
+print(endsWith(file, ".json"))
+// Output:
+// true
+// false
+
+//// contains
+import "string"
+
+var chat = "gg well played"
+print(contains(chat, "well"))
+print(contains(chat, "Well"))
+// Output:
+// true
+// false
+
+//// charAt
+import "string"
+
+var name = "Aria"
+print(charAt(name, 0))
+print(charAt(name, 3))
+// Output:
+// A
+// a
+
+//// charAt | error
+import "string"
+
+// The last character is at strlen(text) - 1
+print(charAt("Aria", 4))
+
+//// substring
+import "string"
+
+var entry = "score=1250"
+var eq = indexOf(entry, "=")
+print(substring(entry, 0, eq))
+print(substring(entry, eq + 1))
+// Output:
+// score
+// 1250
+
+//// substring | error
+import "string"
+
+// An end past the string is not cut short: it stops
+print(substring("Aria", 0, 10))
+
+//// replace
+import "string"
+
+var line = "Hello, {name}! {name} has 3 lives."
+print(replace(line, "{name}", "Aria"))
+// Output:
+// Hello, Aria! Aria has 3 lives.
+
+//// join
+import "string"
+
+var inventory = ["sword", "shield", "potion"]
+print(join(inventory, ", "))
+print(join([3, 1, 4], "-"))
+// Output:
+// sword, shield, potion
+// 3-1-4
+
+//// capitalize
+import "string"
+
+print(capitalize("goblin king"))
+// Output:
+// Goblin king
+
+//// lowerize
+import "string"
+
+print(lowerize("PlayerScore"))
+// Output:
+// playerScore
+
+//// toLowerCase
+import "string"
+
+var answer = "YES"
+print(toLowerCase(answer) == "yes")
+print(toLowerCase("Game Over"))
+// Output:
+// true
+// game over
+
+//// toUpperCase
+import "string"
+
+print(toUpperCase("game over"))
+// Output:
+// GAME OVER
+
+//// trim
+import "string"
+
+var typed = "   Aria \n"
+print("[" + trim(typed) + "]")
+// Output:
+// [Aria]
+
+//// indexOf
+import "string"
+
+var entry = "lives=3"
+print(indexOf(entry, "="))
+print(indexOf(entry, ":"))
+// Output:
+// 5
+// -1

@@ -38,17 +38,19 @@ namespace pg
 
         // What each function takes and gives (native_spec.h): all Pure. sqrt and the trigonometric
         // ones take an int too, but are declared on floats, the types the inference pass knew them by
-        static inline const NativeSpec floatOfFloat{"float", {Param("float")}, Pure | NoRaise};
-        static inline const NativeSpec absInt{"int", {Param("int")}, Pure | NoRaise};
-        static inline const NativeSpec absFloat{"float", {Param("float")}, Pure | NoRaise};
-        static inline const NativeSpec powSpec{"float", {Param("int|float"), Param("int|float")}, Pure};
+        static inline const NativeSpec floatOfFloat{"float", {Param("float").named("x")}, Pure | NoRaise};
+        static inline const NativeSpec absInt{"int", {Param("int").named("x")}, Pure | NoRaise};
+        static inline const NativeSpec absFloat{"float", {Param("float").named("x")}, Pure | NoRaise};
+        static inline const NativeSpec powSpec{"float", {Param("int|float").named("base"), Param("int|float").named("exponent")}, Pure};
         // floor and ceil
-        static inline const NativeSpec roundedSpec{"int", {Param("int|float")}, Pure};
-        static inline const NativeSpec log10Spec{"float", {Param("int|float")}, Pure};
-        static inline const NativeSpec atan2Spec{"float", {Param("float"), Param("float")}, Pure | NoRaise};
+        static inline const NativeSpec roundedSpec{"int", {Param("int|float").named("x")}, Pure};
+        static inline const NativeSpec log10Spec{"float", {Param("int|float").named("x")}, Pure};
+        static inline const NativeSpec atan2Spec{"float", {Param("float").named("y"), Param("float").named("x")}, Pure | NoRaise};
 
     private:
         // Base-10 logarithm, a float
+        // Errors: the argument is not a number
+        // See also: pow, floor
         static Value nativeLog10(VM*, int argCount, Value* args)
         {
             if (argCount != 1 or not (IS_INT(args[0]) or IS_DOUBLE(args[0])))
@@ -60,6 +62,8 @@ namespace pg
         }
 
         // Square root
+        // Errors: the argument is not a number
+        // See also: pow, abs
         static Value nativeSqrt(VM*, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -80,6 +84,8 @@ namespace pg
         }
 
         // Absolute value
+        // Errors: the argument is not a number, or it is the smallest int (-70368744177664), whose opposite is past the int range
+        // See also: sqrt
         static Value nativeAbs(VM*, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -100,6 +106,8 @@ namespace pg
         }
 
         // Power
+        // Errors: an argument is not a number
+        // See also: sqrt, log10
         static Value nativePow(VM*, int argCount, Value* args)
         {
             if (argCount != 2)
@@ -128,6 +136,8 @@ namespace pg
         }
 
         // Floor
+        // Errors: the argument is not a number, or it is a float past the int range
+        // See also: ceil, toInt
         static Value nativeFloor(VM*, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -153,6 +163,8 @@ namespace pg
         }
 
         // Ceiling
+        // Errors: the argument is not a number, or it is a float past the int range
+        // See also: floor, toInt
         static Value nativeCeil(VM*, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -178,6 +190,8 @@ namespace pg
         }
 
         // Sine (radians)
+        // Errors: the argument is not a number
+        // See also: cos, asin
         static Value nativeSin(VM*, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -198,6 +212,8 @@ namespace pg
         }
 
         // Cosine (radians)
+        // Errors: the argument is not a number
+        // See also: sin, acos
         static Value nativeCos(VM*, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -218,6 +234,8 @@ namespace pg
         }
 
         // Tangent (radians)
+        // Errors: the argument is not a number
+        // See also: atan, atan2
         static Value nativeTan(VM*, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -238,6 +256,8 @@ namespace pg
         }
 
         // Arc tangent 2 (returns angle in radians from x,y coordinates)
+        // Errors: an argument is not a number
+        // See also: atan
         static Value nativeAtan2(VM*, int argCount, Value* args)
         {
             if (argCount != 2)
@@ -266,6 +286,8 @@ namespace pg
         }
 
         // Arc sine (radians)
+        // Errors: the argument is not a number
+        // See also: sin, acos
         static Value nativeAsin(VM*, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -286,6 +308,8 @@ namespace pg
         }
 
         // Arc cosine (radians)
+        // Errors: the argument is not a number
+        // See also: cos, asin
         static Value nativeAcos(VM*, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -306,6 +330,8 @@ namespace pg
         }
 
         // Arc tangent (radians)
+        // Errors: the argument is not a number
+        // See also: atan2, tan
         static Value nativeAtan(VM*, int argCount, Value* args)
         {
             if (argCount != 1)

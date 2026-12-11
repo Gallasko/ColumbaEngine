@@ -137,35 +137,35 @@ namespace pg
         // a component, a system, an event that runs handlers) is RunsScripts. So is every one that gives
         // entity tables: their components are proxies of the ECS's own, so two tables of one entity share
         // their fields, which no analysis may take for two separate new tables
-        static inline const NativeSpec removeEntityById{"int", {Param("int", Reads | Returned)}, RunsScripts};
-        static inline const NativeSpec removeEntityByTable{"{any}", {Param("{any}", Reads | Returned)}, RunsScripts};
+        static inline const NativeSpec removeEntityById{"int", {Param("int", Reads | Returned).named("id")}, RunsScripts};
+        static inline const NativeSpec removeEntityByTable{"{any}", {Param("{any}", Reads | Returned).named("entity")}, RunsScripts};
         static inline const NativeSpec createEntitySpec{"{any}", {}, RunsScripts};
-        static inline const NativeSpec createEntityNamed{"{any}", {Param("string")}, RunsScripts};
+        static inline const NativeSpec createEntityNamed{"{any}", {Param("string").named("name")}, RunsScripts};
         // An unknown id raises, it never gives none
-        static inline const NativeSpec getEntitySpec{"{any}", {Param("int")}, RunsScripts};
+        static inline const NativeSpec getEntitySpec{"{any}", {Param("int").named("id")}, RunsScripts};
         // Keys and values alternate: the keys are strings, the values ints, floats, strings or bools
-        static inline const NativeSpec sendEventSpec{"none", {Param("string"), Param("int|float|string|bool...")}, RunsScripts};
+        static inline const NativeSpec sendEventSpec{"none", {Param("string").named("name"), Param("int|float|string|bool...").named("pairs")}, RunsScripts};
         // The handler is a script path or a function; the function is compiled again from its source, not kept
-        static inline const NativeSpec onCollisionSpec{"none", {Param("string"), Param("string"), Param("any")}, RunsScripts};
+        static inline const NativeSpec onCollisionSpec{"none", {Param("string").named("compA"), Param("string").named("compB"), Param("any").named("handler")}, RunsScripts};
         // A component with an attach handler takes lists and tables too: the values are any
-        static inline const NativeSpec attachCompSpec{"bool", {Param("int|{any}"), Param("string"), Param("any...")}, RunsScripts};
+        static inline const NativeSpec attachCompSpec{"bool", {Param("int|{any}").named("entity"), Param("string").named("component"), Param("any...").named("pairs")}, RunsScripts};
         // It reads the __StandardSysClass global, which a script may write
-        static inline const NativeSpec createSystemSpec{"{any}", {Param("string")}, RunsScripts};
-        static inline const NativeSpec getEntitiesSpec{"[{any}]", {Param("string")}, RunsScripts};
+        static inline const NativeSpec createSystemSpec{"{any}", {Param("string").named("name")}, RunsScripts};
+        static inline const NativeSpec getEntitiesSpec{"[{any}]", {Param("string").named("component")}, RunsScripts};
         // Only the ids, read from the ECS: a new list of ints
-        static inline const NativeSpec ecsEntityIdsSpec{"[int]", {Param("string")}, Outside};
+        static inline const NativeSpec ecsEntityIdsSpec{"[int]", {Param("string").named("component")}, Outside};
         // An id no entity has gives a table holding only __entityId, never none
-        static inline const NativeSpec ecsEntityViewSpec{"{any}", {Param("int"), Param("string...")}, RunsScripts};
+        static inline const NativeSpec ecsEntityViewSpec{"{any}", {Param("int").named("id"), Param("string...").named("components")}, RunsScripts};
 
         // The builder's methods, param 0 the receiver. Those that push into the lists the receiver holds
         // (its components, defaults, event scripts, function hooks) write a script value no param names:
         // RunsScripts. A hook is a script path or a function, read and not kept
-        static inline const NativeSpec ownComponentSpec{"{any}", {Param("{any}", Reads | Returned), Param("string"), Param("string|int|float|bool...", Reads | Keeps)}, RunsScripts};
-        static inline const NativeSpec setHookSpec{"{any}", {Param("{any}", Reads | WritesFields | AddsFields | Returned), Param("any")}, RunsScripts};
-        static inline const NativeSpec noSaveSpec{"{any}", {Param("{any}", Reads | WritesFields | AddsFields | Returned)}};
-        static inline const NativeSpec onEventSpec{"{any}", {Param("{any}", Reads | Returned), Param("string"), Param("any")}, RunsScripts};
+        static inline const NativeSpec ownComponentSpec{"{any}", {Param("{any}", Reads | Returned).named("self"), Param("string").named("component"), Param("string|int|float|bool...", Reads | Keeps).named("defaults")}, RunsScripts};
+        static inline const NativeSpec setHookSpec{"{any}", {Param("{any}", Reads | WritesFields | AddsFields | Returned).named("self"), Param("any").named("handler")}, RunsScripts};
+        static inline const NativeSpec noSaveSpec{"{any}", {Param("{any}", Reads | WritesFields | AddsFields | Returned).named("self")}};
+        static inline const NativeSpec onEventSpec{"{any}", {Param("{any}", Reads | Returned).named("self"), Param("string").named("event"), Param("any").named("handler")}, RunsScripts};
         // Registers the system and puts it in the receiver's __systemImpl; gives true or raises
-        static inline const NativeSpec buildSpec{"bool", {Param("{any}", Reads | WritesFields | AddsFields)}, RunsScripts};
+        static inline const NativeSpec buildSpec{"bool", {Param("{any}", Reads | WritesFields | AddsFields).named("self")}, RunsScripts};
 
         virtual void init(VM* vm) const override
         {
@@ -552,6 +552,8 @@ namespace pg
             // Capture ecsRef by value instead of capturing 'this' to avoid dangling pointer
             auto ecsRefCopy = ecsRef;
             // Removes an entity, given by its id or its entity table; gives back what it was given
+            // Errors: the argument is neither an int nor an entity table, or the table has no int __entityId (an id no entity has does nothing)
+            // See also: createEntity, getEntity
             addNativeFunction("removeEntity", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1)
                 {
@@ -591,6 +593,8 @@ namespace pg
             }, {removeEntityById, removeEntityByTable});
 
             // Creates an entity, named when a name is given; gives its entity table
+            // Errors: the name is not a string
+            // See also: attachComp, getEntity, removeEntity
             addNativeFunction("createEntity", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount > 1)
                 {
@@ -622,6 +626,8 @@ namespace pg
             }, {createEntitySpec, createEntityNamed});
 
             // The entity table of an entity id (its components by name); an unknown id throws
+            // Errors: the id is not an int, or no entity has it (never made, or removed)
+            // See also: getEntities, createEntity
             addNativeFunction("getEntity", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1)
                 {
@@ -646,6 +652,8 @@ namespace pg
 
             // Sends an event by name, its values as key, value pairs after it (int, float, string or bool);
             // queued while the ECS runs
+            // Errors: the name or a key is not a string, the last key has no value, or a value is not an int, a float, a string or a bool
+            // See also: createSystem
             addNativeFunction("sendEvent", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 1)
                 {
@@ -707,6 +715,8 @@ namespace pg
 
             // onCollision(compA, compB, handler): the handler (a script path or a function) runs on each
             // contact between an entity holding compA (ent1) and one holding compB (ent2)
+            // Errors: compA or compB is not a string, the host did not turn collisions on, no system owns compA or compB (ownComponent), or the handler is neither a script path nor a function, or is a function that uses a local around it or a variable of its file
+            // See also: createSystem, attachComp
             addNativeFunction("onCollision", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 3 or not IS_STRING(args[0]) or not IS_STRING(args[1]))
                 {
@@ -741,6 +751,8 @@ namespace pg
 
             // Attaches a component by name to an entity (id or entity table), its fields as key, value pairs;
             // gives true
+            // Errors: the entity is neither an id nor an entity table, or no entity has the id; for a script component, no system owns it (ownComponent), a key is not a string, the last key has no value, or a value is not an int, a float, a string or a bool
+            // See also: createEntity, createSystem
             addNativeFunction("attachComp", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 2)
                 {
@@ -877,6 +889,8 @@ namespace pg
             }, {attachCompSpec});
 
             // A builder for a system run by scripts: ownComponent, onInit, onExecute, onEvent... then build()
+            // Errors: the name is not a string
+            // See also: getEntities, sendEvent
             addNativeFunction("createSystem", [](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 1)
                 {
@@ -928,6 +942,8 @@ namespace pg
             }, {createSystemSpec});
 
             // The entity tables of every entity holding a component, as a list
+            // Errors: the name is not a string, or no system owns the component (ownComponent): an engine component such as PositionComponent raises
+            // See also: getEntity, createSystem
             addNativeFunction("getEntities", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1)
                 {

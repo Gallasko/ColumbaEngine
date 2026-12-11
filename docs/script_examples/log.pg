@@ -1,0 +1,41 @@
+// The examples of the log module's page: see tools/script_docs/examples.pg for the format.
+// log writes to the terminal, not through print: its example only runs. The others print what the
+// filter functions give.
+
+//// log | run
+import "log"
+
+// On the terminal: [Script]: score: 120, lives: 3
+log("score: ", 120, ", lives: ", 3)
+
+//// addFilterScope
+import "log"
+
+// Hides the engine's "Renderer" logs; its errors still show
+print(addFilterScope("quiet renderer", "Renderer"))
+
+// Hides the "Theme System" logs, errors included
+print(addFilterScope("quiet theme", "Theme System", false))
+// Output:
+// true
+// true
+
+//// addFilterLevel
+import "log"
+
+// Hides every info log of the engine
+print(addFilterLevel("no info", "info"))
+
+// The levels are log, info, mile, test and error: another gives false
+print(addFilterLevel("no chatter", "verbose"))
+// Output:
+// true
+// false
+
+//// setVerboseLogs
+import "log"
+
+// More details on each terminal log line
+print(setVerboseLogs(true))
+// Output:
+// true

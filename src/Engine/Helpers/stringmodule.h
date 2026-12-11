@@ -19,21 +19,23 @@ namespace pg
     public:
         // What each function takes, gives and does to its arguments (native_spec.h). None calls script
         // code. A new list is not Pure: two calls give two lists, each its caller's to write
-        static inline const NativeSpec toStringSpec{"string", {Param("any")}, Pure | NoRaise};
-        static inline const NativeSpec formatNumberSpec{"string", {Param("int|float"), Param("int")}, Pure};
-        static inline const NativeSpec strlenSpec{"int", {Param("string")}, Measures | Pure};
-        static inline const NativeSpec splitSpec{"[string]", {Param("string"), Param("string")}};
-        static inline const NativeSpec splitLinesSpec{"[string]", {Param("string")}};
-        // startsWith, endsWith, contains
-        static inline const NativeSpec stringTest{"bool", {Param("string"), Param("string")}, Pure};
-        static inline const NativeSpec charAtSpec{"string", {Param("string"), Param("int")}, Pure};
-        static inline const NativeSpec substringFrom{"string", {Param("string"), Param("int")}, Pure};
-        static inline const NativeSpec substringBetween{"string", {Param("string"), Param("int"), Param("int")}, Pure};
-        static inline const NativeSpec replaceSpec{"string", {Param("string"), Param("string"), Param("string")}, Pure};
-        static inline const NativeSpec joinSpec{"string", {Param("[any]"), Param("string")}, Pure};
+        static inline const NativeSpec toStringSpec{"string", {Param("any").named("value")}, Pure | NoRaise};
+        static inline const NativeSpec formatNumberSpec{"string", {Param("int|float").named("number"), Param("int").named("decimals")}, Pure};
+        static inline const NativeSpec strlenSpec{"int", {Param("string").named("text")}, Measures | Pure};
+        static inline const NativeSpec splitSpec{"[string]", {Param("string").named("text"), Param("string").named("delimiter")}};
+        static inline const NativeSpec splitLinesSpec{"[string]", {Param("string").named("text")}};
+        // startsWith, endsWith, contains: one shape, a spec each for the name of their second argument
+        static inline const NativeSpec startsWithSpec{"bool", {Param("string").named("text"), Param("string").named("prefix")}, Pure};
+        static inline const NativeSpec endsWithSpec{"bool", {Param("string").named("text"), Param("string").named("suffix")}, Pure};
+        static inline const NativeSpec containsSpec{"bool", {Param("string").named("text"), Param("string").named("piece")}, Pure};
+        static inline const NativeSpec charAtSpec{"string", {Param("string").named("text"), Param("int").named("index")}, Pure};
+        static inline const NativeSpec substringFrom{"string", {Param("string").named("text"), Param("int").named("start")}, Pure};
+        static inline const NativeSpec substringBetween{"string", {Param("string").named("text"), Param("int").named("start"), Param("int").named("end")}, Pure};
+        static inline const NativeSpec replaceSpec{"string", {Param("string").named("text"), Param("string").named("from"), Param("string").named("to")}, Pure};
+        static inline const NativeSpec joinSpec{"string", {Param("[any]").named("list"), Param("string").named("separator")}, Pure};
         // capitalize, lowerize, toLowerCase, toUpperCase, trim
-        static inline const NativeSpec stringOfString{"string", {Param("string")}, Pure};
-        static inline const NativeSpec indexOfSpec{"int", {Param("string"), Param("string")}, Pure};
+        static inline const NativeSpec stringOfString{"string", {Param("string").named("text")}, Pure};
+        static inline const NativeSpec indexOfSpec{"int", {Param("string").named("text"), Param("string").named("piece")}, Pure};
 
         StringModule()
         {
@@ -45,9 +47,9 @@ namespace pg
             addNativeFunction("splitLines", nativeSplitLines, {splitLinesSpec});
 
             // New string manipulation functions
-            addNativeFunction("startsWith", nativeStartsWith, {stringTest});
-            addNativeFunction("endsWith", nativeEndsWith, {stringTest});
-            addNativeFunction("contains", nativeContains, {stringTest});
+            addNativeFunction("startsWith", nativeStartsWith, {startsWithSpec});
+            addNativeFunction("endsWith", nativeEndsWith, {endsWithSpec});
+            addNativeFunction("contains", nativeContains, {containsSpec});
             addNativeFunction("charAt", nativeCharAt, {charAtSpec});
             addNativeFunction("substring", nativeSubstring, {substringFrom, substringBetween});
             addNativeFunction("replace", nativeReplace, {replaceSpec});
@@ -63,6 +65,8 @@ namespace pg
     private:
         // A number with at most `decimals` digits after the point, its trailing zeros and a bare
         // point removed ("2.5", "117", "0.33"); never "-0"
+        // Errors: a first argument that is not a number, or a count of decimals that is not an int
+        // See also: toString
         static Value nativeFormatNumber(VM* vm, int argCount, Value* args)
         {
             if (argCount != 2 or not (IS_INT(args[0]) or IS_DOUBLE(args[0])) or not IS_INT(args[1]))
@@ -87,6 +91,8 @@ namespace pg
         }
 
         // The value as text: an int in full, none as "none"
+        // Errors: a list, a table, a function or a class, which have no text here
+        // See also: formatNumber, join
         static Value nativeToString(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -112,6 +118,7 @@ namespace pg
         }
 
         // The length of a string, in bytes
+        // Errors: an argument that is not a string
         static Value nativeStrlen(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -131,6 +138,8 @@ namespace pg
         }
 
         // The pieces of a string between each delimiter, in order; an empty delimiter throws
+        // Errors: an argument that is not a string, or an empty delimiter
+        // See also: join, splitLines
         static Value nativeSplit(VM* vm, int argCount, Value* args)
         {
             if (argCount != 2)
@@ -179,6 +188,8 @@ namespace pg
         }
 
         // The lines of a string, at \n, \r\n or \r; a final line ending gives an empty last line
+        // Errors: an argument that is not a string
+        // See also: split
         static Value nativeSplitLines(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -239,6 +250,8 @@ namespace pg
         }
 
         // Whether a string starts with a prefix
+        // Errors: an argument that is not a string
+        // See also: endsWith, contains
         static Value nativeStartsWith(VM* vm, int argCount, Value* args)
         {
             if (argCount != 2)
@@ -262,6 +275,8 @@ namespace pg
         }
 
         // Whether a string ends with a suffix
+        // Errors: an argument that is not a string
+        // See also: startsWith, contains
         static Value nativeEndsWith(VM* vm, int argCount, Value* args)
         {
             if (argCount != 2)
@@ -285,6 +300,8 @@ namespace pg
         }
 
         // Whether a string holds a piece of text
+        // Errors: an argument that is not a string
+        // See also: indexOf, startsWith, endsWith
         static Value nativeContains(VM* vm, int argCount, Value* args)
         {
             if (argCount != 2)
@@ -307,6 +324,8 @@ namespace pg
         }
 
         // The character at an index, as a one-character string; an index out of the string throws
+        // Errors: a first argument that is not a string, an index that is not an int, or an index below 0 or past the last character
+        // See also: substring, strlen
         static Value nativeCharAt(VM* vm, int argCount, Value* args)
         {
             if (argCount != 2)
@@ -339,6 +358,8 @@ namespace pg
 
         // The part of a string from start to end (end excluded), or from start to its end; an index out
         // of the string throws, it is not clamped
+        // Errors: a first argument that is not a string, a start or end that is not an int, a start below 0 or past the string's length, or an end below the start or past the length
+        // See also: charAt, indexOf, split
         static Value nativeSubstring(VM* vm, int argCount, Value* args)
         {
             if (argCount < 2 || argCount > 3)
@@ -376,6 +397,8 @@ namespace pg
         }
 
         // A string with every occurrence of one piece replaced by another
+        // Errors: an argument that is not a string (an empty piece to replace is not one: the string comes back as it was)
+        // See also: indexOf, split
         static Value nativeReplace(VM* vm, int argCount, Value* args)
         {
             if (argCount != 3)
@@ -410,6 +433,8 @@ namespace pg
         }
 
         // The entries of a list as text, a separator between each; numbers, bools and none written out
+        // Errors: a first argument that is not a list, a separator that is not a string, or an entry that is a list, a table or a function
+        // See also: split, toString
         static Value nativeJoin(VM* vm, int argCount, Value* args)
         {
             if (argCount != 2)
@@ -470,6 +495,8 @@ namespace pg
         }
 
         // A string with its first character made upper case
+        // Errors: an argument that is not a string
+        // See also: lowerize, toUpperCase
         static Value nativeCapitalize(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -496,6 +523,8 @@ namespace pg
         }
 
         // A string with its first character made lower case
+        // Errors: an argument that is not a string
+        // See also: capitalize, toLowerCase
         static Value nativeLowerize(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -522,6 +551,8 @@ namespace pg
         }
 
         // A string with every letter made lower case (ASCII)
+        // Errors: an argument that is not a string
+        // See also: toUpperCase, lowerize
         static Value nativeToLowerCase(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -544,6 +575,8 @@ namespace pg
         }
 
         // A string with every letter made upper case (ASCII)
+        // Errors: an argument that is not a string
+        // See also: toLowerCase, capitalize
         static Value nativeToUpperCase(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -566,6 +599,7 @@ namespace pg
         }
 
         // A string without the blanks at either end
+        // Errors: an argument that is not a string
         static Value nativeTrim(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -599,6 +633,8 @@ namespace pg
         }
 
         // The index of the first occurrence of a piece in a string, -1 when it has none
+        // Errors: an argument that is not a string
+        // See also: contains, substring
         static Value nativeIndexOf(VM* vm, int argCount, Value* args)
         {
             if (argCount != 2)

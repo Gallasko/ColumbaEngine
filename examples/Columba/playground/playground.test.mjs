@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCheatSheet, SAMPLES, lineNumbers, isFrameMessage, canIsolateFrames, isHung, STORAGE_KEY } from './playground.js';
+import { parseCheatSheet, SAMPLES, lineNumbers, isFrameMessage, canIsolateFrames, isHung, STORAGE_KEY, codeFromHash } from './playground.js';
 
 test('lineNumbers counts lines, at least one', () => {
   assert.equal(lineNumbers(''), '1');
@@ -58,4 +58,12 @@ test('SAMPLES has three entries, the third fits', () => {
   assert.equal(SAMPLES.length, 3);
   assert.equal(SAMPLES[2].id, 'fits');
   assert.equal(SAMPLES[2].file, 'samples/fits.pg');
+});
+
+test('codeFromHash reads a docs link', () => {
+  assert.equal(codeFromHash('#code=print(%22hi%22)%0Aprint(1)'), 'print("hi")\nprint(1)');
+  assert.equal(codeFromHash('code=x'), 'x');
+  assert.equal(codeFromHash(''), null);
+  assert.equal(codeFromHash('#other=1'), null);
+  assert.equal(codeFromHash('#code=%E0%A4%A'), null);
 });

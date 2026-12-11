@@ -1,0 +1,243 @@
+// The examples of the algorithm module's page: see tools/script_docs/examples.pg for the format.
+// Each runs in test/script_examples.cc and prints exactly its Output block.
+
+//// contain
+import "algorithm"
+
+var inventory = {sword: 1, potion: 3}
+print(contain(inventory, "potion"))
+print(contain(inventory, "shield"))
+print(contain("Dragon Slayer", "Slay"))
+// Output:
+// true
+// false
+// true
+
+//// contain | error
+import "algorithm"
+
+// A table's key is a string or an integer, not a float
+var scores = {1: 120, 2: 95}
+contain(scores, 1.5)
+
+//// lookup
+import "algorithm"
+
+var prices = {sword: 50, shield: 30}
+print(lookup(prices, "shield", 0))
+print(lookup(prices, "bow", 0))
+// Output:
+// 30
+// 0
+
+//// pick
+import "algorithm"
+
+var hero = {name: "Ayla", title: none}
+print(pick(hero, "name", "nobody"))
+print(pick(hero, "title", "the Brave"))
+print(pick(["easy", "hard"], 5, "normal"))
+// Output:
+// Ayla
+// the Brave
+// normal
+
+//// findBy
+import "algorithm"
+
+var party = [{id: 1, name: "Ayla"}, {id: 2, name: "Bram"}]
+print(findBy(party, "id", 2).name)
+print(findBy(party, "id", 7))
+// Output:
+// Bram
+// none
+
+//// indexBy
+import "algorithm"
+
+var items = [{id: "sword", damage: 7}, {id: "axe", damage: 9}]
+var byId = indexBy(items, "id")
+print(byId.axe.damage)
+print(len(byId))
+// Output:
+// 9
+// 2
+
+//// copy
+import "algorithm"
+
+var base = {hp: 10, tags: ["slime"]}
+var clone = copy(base)
+clone.hp = 4
+clone.tags.push("boss")
+print(base.hp)
+print(len(base.tags))
+// Output:
+// 10
+// 2
+
+//// deepCopy
+import "algorithm"
+
+var base = {hp: 10, tags: ["slime"]}
+var clone = deepCopy(base)
+clone.tags.push("boss")
+print(len(base.tags))
+print(len(clone.tags))
+// Output:
+// 1
+// 2
+
+//// merge
+import "algorithm"
+
+var settings = {volume: 5, music: true}
+merge(settings, {volume: 8, fullscreen: true})
+print(settings.volume)
+print(settings.fullscreen)
+print(settings.music)
+// Output:
+// 8
+// true
+// true
+
+//// toInt
+import "algorithm"
+
+print(toInt("42") + 1)
+print(toInt(3.7))
+print(toInt(-3.7))
+// Output:
+// 43
+// 3
+// -3
+
+//// toInt | error
+import "algorithm"
+
+// A string that does not start with a number cannot be read
+toInt("ten")
+
+//// toFloat
+import "algorithm"
+
+print(toFloat("12.5") * 2)
+print(toFloat(3) / 2)
+// Output:
+// 25
+// 1.5
+
+//// typeOf
+import "algorithm"
+
+print(typeOf(42))
+print(typeOf(1.5))
+print(typeOf("Ayla"))
+print(typeOf([1, 2]))
+print(typeOf({hp: 10}))
+print(typeOf(none))
+// Output:
+// int
+// double
+// string
+// array
+// table
+// none
+
+//// len
+import "algorithm"
+
+print(len([10, 20, 30]))
+print(len("Ayla"))
+print(len({hp: 10, mp: 4}))
+// Output:
+// 3
+// 4
+// 2
+
+//// push
+import "algorithm"
+import "string"
+
+var queue = ["Ayla"]
+push(queue, "Bram")
+queue.push("Cora")
+print(join(queue, ", "))
+// Output:
+// Ayla, Bram, Cora
+
+//// pop
+import "algorithm"
+
+var stack = ["card 1", "card 2", "card 3"]
+print(pop(stack))
+print(len(stack))
+// Output:
+// card 3
+// 2
+
+//// pop | error
+import "algorithm"
+
+// An empty list has nothing to pop
+var stack = []
+pop(stack)
+
+//// insert
+import "algorithm"
+import "string"
+
+var ranking = ["Ayla", "Cora"]
+insert(ranking, 1, "Bram")
+insert(ranking, 3, "Dain")
+print(join(ranking, ", "))
+// Output:
+// Ayla, Bram, Cora, Dain
+
+//// sort
+import "algorithm"
+import "string"
+
+var scores = [40, 120, 75]
+sort(scores)
+print(join(scores, ", "))
+sort(scores, fun(a, b) { return a > b })
+print(join(scores, ", "))
+// Output:
+// 40, 75, 120
+// 120, 75, 40
+
+//// sort
+import "algorithm"
+import "string"
+
+var kills = {Bram: 3, Ayla: 7, Cora: 5}
+print(join(sort(kills), ", "))
+print(join(sort(kills, fun(a, b) { return kills[a] > kills[b] }), ", "))
+// Output:
+// Ayla, Bram, Cora
+// Ayla, Cora, Bram
+
+//// sort | error
+import "algorithm"
+
+// Numbers and strings together need a function to order them by
+sort([3, "Ayla", 1])
+
+//// removeAt
+import "algorithm"
+import "string"
+
+var hand = ["ace", "king", "queen"]
+print(removeAt(hand, 1))
+print(join(hand, ", "))
+// Output:
+// king
+// ace, queen
+
+//// removeAt | error
+import "algorithm"
+
+// The last index of a list of 3 is 2
+var hand = ["ace", "king", "queen"]
+removeAt(hand, 3)

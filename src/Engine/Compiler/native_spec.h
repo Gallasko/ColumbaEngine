@@ -91,10 +91,20 @@ namespace pg
         Param(const char* type, uint32_t effects, Placement placement);
         Param(const char* type, uint32_t effects, CallContract calls);
 
+        // The same parameter with its name, for the docs and an editor's hints: Param("string").named("path").
+        // No analysis reads it
+        Param named(const char* parameterName) const
+        {
+            Param copy = *this;
+            copy.name = parameterName;
+            return copy;
+        }
+
         std::string type;
         uint32_t effects;
         Placement placement;
         CallContract calls;
+        std::string name;
     };
 
     struct NativeSpec
