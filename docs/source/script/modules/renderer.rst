@@ -156,7 +156,11 @@ Output:
 
    4 2
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22file%22%0Aimport%20%22renderer%22%0A%0A%2F%2F%20A%204%20x%202%20grey%20picture%0AwriteFile(%22tile.pgm%22%2C%20%22P5%5Cn4%202%5Cn255%5Cn%22%20%2B%20%22AAAAAAAA%22)%0A%0Avar%20s%20%3D%20imageSize(%22tile.pgm%22)%0Aprint(s.width%2C%20s.height)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22file%22%0Aimport%20%22renderer%22%0A%0A%2F%2F%20A%204%20x%202%20grey%20picture%0AwriteFile(%22tile.pgm%22%2C%20%22P5%5Cn4%202%5Cn255%5Cn%22%20%2B%20%22AAAAAAAA%22)%0A%0Avar%20s%20%3D%20imageSize(%22tile.pgm%22)%0Aprint(s.width%2C%20s.height)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22file%22%0Aimport%20%22renderer%22%0A%0A%2F%2F%20A%204%20x%202%20grey%20picture%0AwriteFile(%22tile.pgm%22%2C%20%22P5%5Cn4%202%5Cn255%5Cn%22%20%2B%20%22AAAAAAAA%22)%0A%0Avar%20s%20%3D%20imageSize(%22tile.pgm%22)%0Aprint(s.width%2C%20s.height)%0A>`__
 
 **Example** (it stops with an error)
 
@@ -167,7 +171,11 @@ Output:
    // A file that cannot be read as an image raises
    imageSize("missing.png")
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22renderer%22%0A%0A%2F%2F%20A%20file%20that%20cannot%20be%20read%20as%20an%20image%20raises%0AimageSize(%22missing.png%22)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22renderer%22%0A%0A%2F%2F%20A%20file%20that%20cannot%20be%20read%20as%20an%20image%20raises%0AimageSize(%22missing.png%22)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22renderer%22%0A%0A%2F%2F%20A%20file%20that%20cannot%20be%20read%20as%20an%20image%20raises%0AimageSize(%22missing.png%22)%0A>`__
 
 .. _fn-renderer-loadgridatlas:
 
@@ -220,7 +228,11 @@ Output:
 
    3 2 6
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22file%22%0Aimport%20%22renderer%22%0A%0A%2F%2F%20A%2048%20x%2032%20grey%20sheet%0Avar%20row%20%3D%20%22%22%0Afor%20(var%20i%20%3D%200%3B%20i%20%3C%2048%3B%20i%2B%2B)%0A%7B%0A%20%20%20%20row%20%3D%20row%20%2B%20%22A%22%0A%7D%0A%0Avar%20pixels%20%3D%20%22%22%0Afor%20(var%20j%20%3D%200%3B%20j%20%3C%2032%3B%20j%2B%2B)%0A%7B%0A%20%20%20%20pixels%20%3D%20pixels%20%2B%20row%0A%7D%0A%0AwriteFile(%22sheet.pgm%22%2C%20%22P5%5Cn48%2032%5Cn255%5Cn%22%20%2B%20pixels)%0A%0A%2F%2F%20Frames%20of%2016%20x%2016%2C%20named%20%22walk.0%22%20to%20%22walk.5%22%20row%20by%20row%0Avar%20grid%20%3D%20loadGridAtlas(%22walk%22%2C%20%22sheet.pgm%22%2C%2016%2C%2016)%0Aprint(grid.columns%2C%20grid.rows%2C%20grid.count)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22file%22%0Aimport%20%22renderer%22%0A%0A%2F%2F%20A%2048%20x%2032%20grey%20sheet%0Avar%20row%20%3D%20%22%22%0Afor%20(var%20i%20%3D%200%3B%20i%20%3C%2048%3B%20i%2B%2B)%0A%7B%0A%20%20%20%20row%20%3D%20row%20%2B%20%22A%22%0A%7D%0A%0Avar%20pixels%20%3D%20%22%22%0Afor%20(var%20j%20%3D%200%3B%20j%20%3C%2032%3B%20j%2B%2B)%0A%7B%0A%20%20%20%20pixels%20%3D%20pixels%20%2B%20row%0A%7D%0A%0AwriteFile(%22sheet.pgm%22%2C%20%22P5%5Cn48%2032%5Cn255%5Cn%22%20%2B%20pixels)%0A%0A%2F%2F%20Frames%20of%2016%20x%2016%2C%20named%20%22walk.0%22%20to%20%22walk.5%22%20row%20by%20row%0Avar%20grid%20%3D%20loadGridAtlas(%22walk%22%2C%20%22sheet.pgm%22%2C%2016%2C%2016)%0Aprint(grid.columns%2C%20grid.rows%2C%20grid.count)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22file%22%0Aimport%20%22renderer%22%0A%0A%2F%2F%20A%2048%20x%2032%20grey%20sheet%0Avar%20row%20%3D%20%22%22%0Afor%20(var%20i%20%3D%200%3B%20i%20%3C%2048%3B%20i%2B%2B)%0A%7B%0A%20%20%20%20row%20%3D%20row%20%2B%20%22A%22%0A%7D%0A%0Avar%20pixels%20%3D%20%22%22%0Afor%20(var%20j%20%3D%200%3B%20j%20%3C%2032%3B%20j%2B%2B)%0A%7B%0A%20%20%20%20pixels%20%3D%20pixels%20%2B%20row%0A%7D%0A%0AwriteFile(%22sheet.pgm%22%2C%20%22P5%5Cn48%2032%5Cn255%5Cn%22%20%2B%20pixels)%0A%0A%2F%2F%20Frames%20of%2016%20x%2016%2C%20named%20%22walk.0%22%20to%20%22walk.5%22%20row%20by%20row%0Avar%20grid%20%3D%20loadGridAtlas(%22walk%22%2C%20%22sheet.pgm%22%2C%2016%2C%2016)%0Aprint(grid.columns%2C%20grid.rows%2C%20grid.count)%0A>`__
 
 **Example** (it stops with an error)
 
@@ -234,5 +246,9 @@ Output:
    // A frame larger than the image raises
    loadGridAtlas("walk", "tile.pgm", 16, 16)
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22file%22%0Aimport%20%22renderer%22%0A%0AwriteFile(%22tile.pgm%22%2C%20%22P5%5Cn4%202%5Cn255%5Cn%22%20%2B%20%22AAAAAAAA%22)%0A%0A%2F%2F%20A%20frame%20larger%20than%20the%20image%20raises%0AloadGridAtlas(%22walk%22%2C%20%22tile.pgm%22%2C%2016%2C%2016)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22file%22%0Aimport%20%22renderer%22%0A%0AwriteFile(%22tile.pgm%22%2C%20%22P5%5Cn4%202%5Cn255%5Cn%22%20%2B%20%22AAAAAAAA%22)%0A%0A%2F%2F%20A%20frame%20larger%20than%20the%20image%20raises%0AloadGridAtlas(%22walk%22%2C%20%22tile.pgm%22%2C%2016%2C%2016)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22file%22%0Aimport%20%22renderer%22%0A%0AwriteFile(%22tile.pgm%22%2C%20%22P5%5Cn4%202%5Cn255%5Cn%22%20%2B%20%22AAAAAAAA%22)%0A%0A%2F%2F%20A%20frame%20larger%20than%20the%20image%20raises%0AloadGridAtlas(%22walk%22%2C%20%22tile.pgm%22%2C%2016%2C%2016)%0A>`__
 

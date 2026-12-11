@@ -78,7 +78,11 @@ Output:
    4
    potion
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22json%22%20as%20json%0A%0Avar%20save%20%3D%20json.parse(%22%7B%5C%22name%5C%22%3A%20%5C%22Aria%5C%22%2C%20%5C%22level%5C%22%3A%203%2C%20%5C%22items%5C%22%3A%20%5B%5C%22sword%5C%22%2C%20%5C%22potion%5C%22%5D%7D%22)%0Aprint(save.name)%0Aprint(save.level%20%2B%201)%0Aprint(save.items%5B1%5D)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22json%22%20as%20json%0A%0Avar%20save%20%3D%20json.parse(%22%7B%5C%22name%5C%22%3A%20%5C%22Aria%5C%22%2C%20%5C%22level%5C%22%3A%203%2C%20%5C%22items%5C%22%3A%20%5B%5C%22sword%5C%22%2C%20%5C%22potion%5C%22%5D%7D%22)%0Aprint(save.name)%0Aprint(save.level%20%2B%201)%0Aprint(save.items%5B1%5D)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22json%22%20as%20json%0A%0Avar%20save%20%3D%20json.parse(%22%7B%5C%22name%5C%22%3A%20%5C%22Aria%5C%22%2C%20%5C%22level%5C%22%3A%203%2C%20%5C%22items%5C%22%3A%20%5B%5C%22sword%5C%22%2C%20%5C%22potion%5C%22%5D%7D%22)%0Aprint(save.name)%0Aprint(save.level%20%2B%201)%0Aprint(save.items%5B1%5D)%0A>`__
 
 **Example** (it stops with an error)
 
@@ -89,7 +93,11 @@ Output:
    // JSON keys and strings take double quotes: single quotes are not JSON
    json.parse("{'name': 'Aria'}")
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22json%22%20as%20json%0A%0A%2F%2F%20JSON%20keys%20and%20strings%20take%20double%20quotes%3A%20single%20quotes%20are%20not%20JSON%0Ajson.parse(%22%7B'name'%3A%20'Aria'%7D%22)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22json%22%20as%20json%0A%0A%2F%2F%20JSON%20keys%20and%20strings%20take%20double%20quotes%3A%20single%20quotes%20are%20not%20JSON%0Ajson.parse(%22%7B'name'%3A%20'Aria'%7D%22)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22json%22%20as%20json%0A%0A%2F%2F%20JSON%20keys%20and%20strings%20take%20double%20quotes%3A%20single%20quotes%20are%20not%20JSON%0Ajson.parse(%22%7B'name'%3A%20'Aria'%7D%22)%0A>`__
 
 .. _fn-json-stringify:
 
@@ -126,7 +134,11 @@ Output:
 
    {"name":"Aria","level":3,"items":["sword","potion"],"boss":null}
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22json%22%20as%20json%0A%0Avar%20save%20%3D%20%7Bname%3A%20%22Aria%22%2C%20level%3A%203%2C%20items%3A%20%5B%22sword%22%2C%20%22potion%22%5D%2C%20boss%3A%20none%7D%0Aprint(json.stringify(save))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22json%22%20as%20json%0A%0Avar%20save%20%3D%20%7Bname%3A%20%22Aria%22%2C%20level%3A%203%2C%20items%3A%20%5B%22sword%22%2C%20%22potion%22%5D%2C%20boss%3A%20none%7D%0Aprint(json.stringify(save))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22json%22%20as%20json%0A%0Avar%20save%20%3D%20%7Bname%3A%20%22Aria%22%2C%20level%3A%203%2C%20items%3A%20%5B%22sword%22%2C%20%22potion%22%5D%2C%20boss%3A%20none%7D%0Aprint(json.stringify(save))%0A>`__
 
 **Example**
 
@@ -146,7 +158,11 @@ Output:
      "Bram": 980
    }
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22json%22%20as%20json%0A%0Avar%20scores%20%3D%20%7BAria%3A%201250%2C%20Bram%3A%20980%7D%0Aprint(json.stringify(scores%2C%202))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22json%22%20as%20json%0A%0Avar%20scores%20%3D%20%7BAria%3A%201250%2C%20Bram%3A%20980%7D%0Aprint(json.stringify(scores%2C%202))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22json%22%20as%20json%0A%0Avar%20scores%20%3D%20%7BAria%3A%201250%2C%20Bram%3A%20980%7D%0Aprint(json.stringify(scores%2C%202))%0A>`__
 
 **Example** (it stops with an error)
 
@@ -157,7 +173,11 @@ Output:
    // A function has no JSON text
    json.stringify({name: "Aria", onHit: fun (damage) { return damage }})
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22json%22%20as%20json%0A%0A%2F%2F%20A%20function%20has%20no%20JSON%20text%0Ajson.stringify(%7Bname%3A%20%22Aria%22%2C%20onHit%3A%20fun%20(damage)%20%7B%20return%20damage%20%7D%7D)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22json%22%20as%20json%0A%0A%2F%2F%20A%20function%20has%20no%20JSON%20text%0Ajson.stringify(%7Bname%3A%20%22Aria%22%2C%20onHit%3A%20fun%20(damage)%20%7B%20return%20damage%20%7D%7D)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22json%22%20as%20json%0A%0A%2F%2F%20A%20function%20has%20no%20JSON%20text%0Ajson.stringify(%7Bname%3A%20%22Aria%22%2C%20onHit%3A%20fun%20(damage)%20%7B%20return%20damage%20%7D%7D)%0A>`__
 
 .. _fn-json-check:
 
@@ -194,5 +214,9 @@ Output:
    none
    line 1, column 13: syntax error while parsing object key - unexpected '}'; expected string literal
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22json%22%20as%20json%0A%0Aprint(json.check(%22%7B%5C%22level%5C%22%3A%203%7D%22))%0Aprint(json.check(%22%7B%5C%22level%5C%22%3A%203%2C%7D%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22json%22%20as%20json%0A%0Aprint(json.check(%22%7B%5C%22level%5C%22%3A%203%7D%22))%0Aprint(json.check(%22%7B%5C%22level%5C%22%3A%203%2C%7D%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22json%22%20as%20json%0A%0Aprint(json.check(%22%7B%5C%22level%5C%22%3A%203%7D%22))%0Aprint(json.check(%22%7B%5C%22level%5C%22%3A%203%2C%7D%22))%0A>`__
 

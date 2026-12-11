@@ -65,7 +65,11 @@ Sets the window's title
 
    setTitle("Brick Breaker")
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22window%22%0A%0AsetTitle(%22Brick%20Breaker%22)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22window%22%0A%0AsetTitle(%22Brick%20Breaker%22)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22window%22%0A%0AsetTitle(%22Brick%20Breaker%22)%0A>`__
 
 .. _fn-window-setsize:
 
@@ -115,7 +119,11 @@ Resizes the window, in pixels, at its next frame
    watcher.noSave()
    watcher.build()
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22window%22%0Aimport%20%22string%22%0A%0AsetSize(1280%2C%20720)%0A%0A%2F%2F%20The%20window%20applies%20the%20new%20size%20at%20its%20next%20frame%3A%20a%20system%20sees%20it%20there%0Avar%20watcher%20%3D%20createSystem(%22SizeWatcher%22)%0Awatcher.onInit(fun()%0A%7B%0A%20%20%20%20sysData.width%20%3D%200%0A%7D)%0Awatcher.onDelta(fun()%0A%7B%0A%20%20%20%20var%20s%20%3D%20size()%0A%0A%20%20%20%20if%20(s.width%20!%3D%20sysData.width)%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20print(%22window%3A%20%22%20%2B%20toString(s.width)%20%2B%20%22%20x%20%22%20%2B%20toString(s.height))%0A%20%20%20%20%20%20%20%20sysData.width%20%3D%20s.width%0A%20%20%20%20%7D%0A%7D)%0Awatcher.noSave()%0Awatcher.build()%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ecs%22%0Aimport%20%22window%22%0Aimport%20%22string%22%0A%0AsetSize(1280%2C%20720)%0A%0A%2F%2F%20The%20window%20applies%20the%20new%20size%20at%20its%20next%20frame%3A%20a%20system%20sees%20it%20there%0Avar%20watcher%20%3D%20createSystem(%22SizeWatcher%22)%0Awatcher.onInit(fun()%0A%7B%0A%20%20%20%20sysData.width%20%3D%200%0A%7D)%0Awatcher.onDelta(fun()%0A%7B%0A%20%20%20%20var%20s%20%3D%20size()%0A%0A%20%20%20%20if%20(s.width%20!%3D%20sysData.width)%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20print(%22window%3A%20%22%20%2B%20toString(s.width)%20%2B%20%22%20x%20%22%20%2B%20toString(s.height))%0A%20%20%20%20%20%20%20%20sysData.width%20%3D%20s.width%0A%20%20%20%20%7D%0A%7D)%0Awatcher.noSave()%0Awatcher.build()%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22window%22%0Aimport%20%22string%22%0A%0AsetSize(1280%2C%20720)%0A%0A%2F%2F%20The%20window%20applies%20the%20new%20size%20at%20its%20next%20frame%3A%20a%20system%20sees%20it%20there%0Avar%20watcher%20%3D%20createSystem(%22SizeWatcher%22)%0Awatcher.onInit(fun()%0A%7B%0A%20%20%20%20sysData.width%20%3D%200%0A%7D)%0Awatcher.onDelta(fun()%0A%7B%0A%20%20%20%20var%20s%20%3D%20size()%0A%0A%20%20%20%20if%20(s.width%20!%3D%20sysData.width)%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20print(%22window%3A%20%22%20%2B%20toString(s.width)%20%2B%20%22%20x%20%22%20%2B%20toString(s.height))%0A%20%20%20%20%20%20%20%20sysData.width%20%3D%20s.width%0A%20%20%20%20%7D%0A%7D)%0Awatcher.noSave()%0Awatcher.build()%0A>`__
 
 **Example** (it stops with an error)
 
@@ -126,7 +134,11 @@ Resizes the window, in pixels, at its next frame
    // A width or a height must be above 0
    setSize(0, 720)
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22window%22%0A%0A%2F%2F%20A%20width%20or%20a%20height%20must%20be%20above%200%0AsetSize(0%2C%20720)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22window%22%0A%0A%2F%2F%20A%20width%20or%20a%20height%20must%20be%20above%200%0AsetSize(0%2C%20720)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22window%22%0A%0A%2F%2F%20A%20width%20or%20a%20height%20must%20be%20above%200%0AsetSize(0%2C%20720)%0A>`__
 
 .. _fn-window-setclearcolor:
 
@@ -154,7 +166,11 @@ The colour behind everything drawn, each channel 0..255
    // A dark blue behind everything drawn; each channel from 0 to 255
    setClearColor(20, 24, 48)
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22window%22%0A%0A%2F%2F%20A%20dark%20blue%20behind%20everything%20drawn%3B%20each%20channel%20from%200%20to%20255%0AsetClearColor(20%2C%2024%2C%2048)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22window%22%0A%0A%2F%2F%20A%20dark%20blue%20behind%20everything%20drawn%3B%20each%20channel%20from%200%20to%20255%0AsetClearColor(20%2C%2024%2C%2048)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22window%22%0A%0A%2F%2F%20A%20dark%20blue%20behind%20everything%20drawn%3B%20each%20channel%20from%200%20to%20255%0AsetClearColor(20%2C%2024%2C%2048)%0A>`__
 
 .. _fn-window-size:
 
@@ -188,7 +204,11 @@ Output:
 
    960 540
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22window%22%0A%0Avar%20s%20%3D%20size()%0Aprint(s.width%2C%20s.height)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22window%22%0A%0Avar%20s%20%3D%20size()%0Aprint(s.width%2C%20s.height)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22window%22%0A%0Avar%20s%20%3D%20size()%0Aprint(s.width%2C%20s.height)%0A>`__
 
 .. _fn-window-timings:
 
@@ -235,7 +255,11 @@ Gives how the last second went: the window's frames, the new pictures, the ECS p
    meter.noSave()
    meter.build()
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22window%22%0Aimport%20%22string%22%0A%0A%2F%2F%20Prints%20how%20the%20last%20second%20went%2C%20once%20a%20second%0Avar%20meter%20%3D%20createSystem(%22FpsMeter%22)%0Ameter.onInit(fun()%0A%7B%0A%20%20%20%20sysData.elapsed%20%3D%200.0%0A%7D)%0Ameter.onDelta(fun()%0A%7B%0A%20%20%20%20sysData.elapsed%20%3D%20sysData.elapsed%20%2B%20deltaTime%0A%0A%20%20%20%20if%20(sysData.elapsed%20%3E%3D%201.0)%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20var%20t%20%3D%20timings()%0A%20%20%20%20%20%20%20%20print(%22fps%3A%20%22%20%2B%20formatNumber(t.framesPerSecond%2C%201)%20%2B%20%22%2C%20pass%3A%20%22%20%2B%20formatNumber(t.passMs%2C%202)%20%2B%20%22%20ms%22)%0A%20%20%20%20%20%20%20%20sysData.elapsed%20%3D%200.0%0A%20%20%20%20%7D%0A%7D)%0Ameter.noSave()%0Ameter.build()%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ecs%22%0Aimport%20%22window%22%0Aimport%20%22string%22%0A%0A%2F%2F%20Prints%20how%20the%20last%20second%20went%2C%20once%20a%20second%0Avar%20meter%20%3D%20createSystem(%22FpsMeter%22)%0Ameter.onInit(fun()%0A%7B%0A%20%20%20%20sysData.elapsed%20%3D%200.0%0A%7D)%0Ameter.onDelta(fun()%0A%7B%0A%20%20%20%20sysData.elapsed%20%3D%20sysData.elapsed%20%2B%20deltaTime%0A%0A%20%20%20%20if%20(sysData.elapsed%20%3E%3D%201.0)%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20var%20t%20%3D%20timings()%0A%20%20%20%20%20%20%20%20print(%22fps%3A%20%22%20%2B%20formatNumber(t.framesPerSecond%2C%201)%20%2B%20%22%2C%20pass%3A%20%22%20%2B%20formatNumber(t.passMs%2C%202)%20%2B%20%22%20ms%22)%0A%20%20%20%20%20%20%20%20sysData.elapsed%20%3D%200.0%0A%20%20%20%20%7D%0A%7D)%0Ameter.noSave()%0Ameter.build()%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22window%22%0Aimport%20%22string%22%0A%0A%2F%2F%20Prints%20how%20the%20last%20second%20went%2C%20once%20a%20second%0Avar%20meter%20%3D%20createSystem(%22FpsMeter%22)%0Ameter.onInit(fun()%0A%7B%0A%20%20%20%20sysData.elapsed%20%3D%200.0%0A%7D)%0Ameter.onDelta(fun()%0A%7B%0A%20%20%20%20sysData.elapsed%20%3D%20sysData.elapsed%20%2B%20deltaTime%0A%0A%20%20%20%20if%20(sysData.elapsed%20%3E%3D%201.0)%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20var%20t%20%3D%20timings()%0A%20%20%20%20%20%20%20%20print(%22fps%3A%20%22%20%2B%20formatNumber(t.framesPerSecond%2C%201)%20%2B%20%22%2C%20pass%3A%20%22%20%2B%20formatNumber(t.passMs%2C%202)%20%2B%20%22%20ms%22)%0A%20%20%20%20%20%20%20%20sysData.elapsed%20%3D%200.0%0A%20%20%20%20%7D%0A%7D)%0Ameter.noSave()%0Ameter.build()%0A>`__
 
 .. _fn-window-clockms:
 
@@ -270,5 +294,9 @@ Gives a steady clock in milliseconds, for timing: only the difference of two rea
    }
    print("counting took " + formatNumber(clockMs() - start, 2) + " ms")
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22window%22%0Aimport%20%22string%22%0A%0A%2F%2F%20Only%20the%20difference%20of%20two%20reads%20means%20something%3A%20how%20long%20the%20loop%20took%0Avar%20start%20%3D%20clockMs()%0Avar%20total%20%3D%200%0Afor%20(var%20i%20%3D%200%3B%20i%20%3C%20100000%3B%20i%2B%2B)%0A%7B%0A%20%20%20%20total%20%3D%20total%20%2B%20i%0A%7D%0Aprint(%22counting%20took%20%22%20%2B%20formatNumber(clockMs()%20-%20start%2C%202)%20%2B%20%22%20ms%22)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22window%22%0Aimport%20%22string%22%0A%0A%2F%2F%20Only%20the%20difference%20of%20two%20reads%20means%20something%3A%20how%20long%20the%20loop%20took%0Avar%20start%20%3D%20clockMs()%0Avar%20total%20%3D%200%0Afor%20(var%20i%20%3D%200%3B%20i%20%3C%20100000%3B%20i%2B%2B)%0A%7B%0A%20%20%20%20total%20%3D%20total%20%2B%20i%0A%7D%0Aprint(%22counting%20took%20%22%20%2B%20formatNumber(clockMs()%20-%20start%2C%202)%20%2B%20%22%20ms%22)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22window%22%0Aimport%20%22string%22%0A%0A%2F%2F%20Only%20the%20difference%20of%20two%20reads%20means%20something%3A%20how%20long%20the%20loop%20took%0Avar%20start%20%3D%20clockMs()%0Avar%20total%20%3D%200%0Afor%20(var%20i%20%3D%200%3B%20i%20%3C%20100000%3B%20i%2B%2B)%0A%7B%0A%20%20%20%20total%20%3D%20total%20%2B%20i%0A%7D%0Aprint(%22counting%20took%20%22%20%2B%20formatNumber(clockMs()%20-%20start%2C%202)%20%2B%20%22%20ms%22)%0A>`__
 

@@ -54,7 +54,11 @@ Prints its arguments, joined with nothing between, on the terminal after "[Scrip
    // On the terminal: [Script]: score: 120, lives: 3
    log("score: ", 120, ", lives: ", 3)
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22log%22%0A%0A%2F%2F%20On%20the%20terminal%3A%20%5BScript%5D%3A%20score%3A%20120%2C%20lives%3A%203%0Alog(%22score%3A%20%22%2C%20120%2C%20%22%2C%20lives%3A%20%22%2C%203)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22log%22%0A%0A%2F%2F%20On%20the%20terminal%3A%20%5BScript%5D%3A%20score%3A%20120%2C%20lives%3A%203%0Alog(%22score%3A%20%22%2C%20120%2C%20%22%2C%20lives%3A%20%22%2C%203)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22log%22%0A%0A%2F%2F%20On%20the%20terminal%3A%20%5BScript%5D%3A%20score%3A%20120%2C%20lives%3A%203%0Alog(%22score%3A%20%22%2C%20120%2C%20%22%2C%20lives%3A%20%22%2C%203)%0A>`__
 
 .. _fn-log-addfilterscope:
 
@@ -93,7 +97,11 @@ Output:
    true
    true
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22log%22%0A%0A%2F%2F%20Hides%20the%20engine's%20%22Renderer%22%20logs%3B%20its%20errors%20still%20show%0Aprint(addFilterScope(%22quiet%20renderer%22%2C%20%22Renderer%22))%0A%0A%2F%2F%20Hides%20the%20%22Theme%20System%22%20logs%2C%20errors%20included%0Aprint(addFilterScope(%22quiet%20theme%22%2C%20%22Theme%20System%22%2C%20false))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22log%22%0A%0A%2F%2F%20Hides%20the%20engine's%20%22Renderer%22%20logs%3B%20its%20errors%20still%20show%0Aprint(addFilterScope(%22quiet%20renderer%22%2C%20%22Renderer%22))%0A%0A%2F%2F%20Hides%20the%20%22Theme%20System%22%20logs%2C%20errors%20included%0Aprint(addFilterScope(%22quiet%20theme%22%2C%20%22Theme%20System%22%2C%20false))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22log%22%0A%0A%2F%2F%20Hides%20the%20engine's%20%22Renderer%22%20logs%3B%20its%20errors%20still%20show%0Aprint(addFilterScope(%22quiet%20renderer%22%2C%20%22Renderer%22))%0A%0A%2F%2F%20Hides%20the%20%22Theme%20System%22%20logs%2C%20errors%20included%0Aprint(addFilterScope(%22quiet%20theme%22%2C%20%22Theme%20System%22%2C%20false))%0A>`__
 
 .. _fn-log-addfilterlevel:
 
@@ -131,7 +139,11 @@ Output:
    true
    false
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22log%22%0A%0A%2F%2F%20Hides%20every%20info%20log%20of%20the%20engine%0Aprint(addFilterLevel(%22no%20info%22%2C%20%22info%22))%0A%0A%2F%2F%20The%20levels%20are%20log%2C%20info%2C%20mile%2C%20test%20and%20error%3A%20another%20gives%20false%0Aprint(addFilterLevel(%22no%20chatter%22%2C%20%22verbose%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22log%22%0A%0A%2F%2F%20Hides%20every%20info%20log%20of%20the%20engine%0Aprint(addFilterLevel(%22no%20info%22%2C%20%22info%22))%0A%0A%2F%2F%20The%20levels%20are%20log%2C%20info%2C%20mile%2C%20test%20and%20error%3A%20another%20gives%20false%0Aprint(addFilterLevel(%22no%20chatter%22%2C%20%22verbose%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22log%22%0A%0A%2F%2F%20Hides%20every%20info%20log%20of%20the%20engine%0Aprint(addFilterLevel(%22no%20info%22%2C%20%22info%22))%0A%0A%2F%2F%20The%20levels%20are%20log%2C%20info%2C%20mile%2C%20test%20and%20error%3A%20another%20gives%20false%0Aprint(addFilterLevel(%22no%20chatter%22%2C%20%22verbose%22))%0A>`__
 
 .. _fn-log-setverboselogs:
 
@@ -165,5 +177,9 @@ Output:
 
    true
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22log%22%0A%0A%2F%2F%20More%20details%20on%20each%20terminal%20log%20line%0Aprint(setVerboseLogs(true))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22log%22%0A%0A%2F%2F%20More%20details%20on%20each%20terminal%20log%20line%0Aprint(setVerboseLogs(true))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22log%22%0A%0A%2F%2F%20More%20details%20on%20each%20terminal%20log%20line%0Aprint(setVerboseLogs(true))%0A>`__
 

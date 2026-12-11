@@ -192,10 +192,10 @@ namespace pg
             }, {loadFontSpec, loadFontSized});
 
             /**
-             * createText(fontPath, text, x, y, [scale], [r, g, b, a])
+             * createText(font, text, x, y, [scale], [r, g, b, a])
              * Creates a TTF text element
              *
-             * @param fontPath - Path to TTF font file
+             * @param font - A font's name: "default", or a name given to loadFont
              * @param text - Text content to display
              * @param x - X position
              * @param y - Y position
@@ -203,18 +203,24 @@ namespace pg
              * @param r,g,b,a - (optional) Color components 0-255, default white (255,255,255,255)
              * @returns Entity table with text component
              *
-             * Errors: the font or the text is not a string, or x, y, the scale or a colour component is not a number
+             * Errors: 6 to 8 or more than 9 arguments (the colour is the four r, g, b, a or none), the font or the text is not a string, or x, y, the scale or a colour component is not a number
              * See also: loadFont, buildTree
              */
             addNativeFunction("createText", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 4)
                 {
-                    throw std::runtime_error("createText expects at least 4 arguments: fontPath, text, x, y");
+                    throw std::runtime_error("createText expects at least 4 arguments: font, text, x, y");
+                }
+
+                // A colour is all of r, g, b, a: a part of one was dropped without a word before
+                if (argCount > 5 and argCount != 9)
+                {
+                    throw std::runtime_error("createText takes 4, 5 or 9 arguments: font, text, x, y, then a scale, then r, g, b, a (" + std::to_string(argCount) + " given)");
                 }
 
                 if (!IS_STRING(args[0]))
                 {
-                    throw std::runtime_error("createText: fontPath must be a string");
+                    throw std::runtime_error("createText: font must be a string (a font's name)");
                 }
 
                 if (!IS_STRING(args[1]))

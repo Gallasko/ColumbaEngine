@@ -207,7 +207,11 @@ Output:
    2
    0
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22algorithm%22%0A%0Avar%20enemies%20%3D%20createSystem(%22Enemies%22)%0Aenemies.ownComponent(%22Enemy%22%2C%20%22health%22%2C%2010)%0Aenemies.noSave()%0Aenemies.build()%0A%0Avar%20slime%20%3D%20createEntity()%0Aslime.attachComp(%22Enemy%22)%0Avar%20bat%20%3D%20createEntity()%0Abat.attachComp(%22Enemy%22)%0Aprint(len(getEntities(%22Enemy%22)))%0A%0A%2F%2F%20By%20its%20entity%20table%2C%20or%20by%20its%20id%0AremoveEntity(slime)%0AremoveEntity(bat.__entityId)%0Aprint(len(getEntities(%22Enemy%22)))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ecs%22%0Aimport%20%22algorithm%22%0A%0Avar%20enemies%20%3D%20createSystem(%22Enemies%22)%0Aenemies.ownComponent(%22Enemy%22%2C%20%22health%22%2C%2010)%0Aenemies.noSave()%0Aenemies.build()%0A%0Avar%20slime%20%3D%20createEntity()%0Aslime.attachComp(%22Enemy%22)%0Avar%20bat%20%3D%20createEntity()%0Abat.attachComp(%22Enemy%22)%0Aprint(len(getEntities(%22Enemy%22)))%0A%0A%2F%2F%20By%20its%20entity%20table%2C%20or%20by%20its%20id%0AremoveEntity(slime)%0AremoveEntity(bat.__entityId)%0Aprint(len(getEntities(%22Enemy%22)))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22algorithm%22%0A%0Avar%20enemies%20%3D%20createSystem(%22Enemies%22)%0Aenemies.ownComponent(%22Enemy%22%2C%20%22health%22%2C%2010)%0Aenemies.noSave()%0Aenemies.build()%0A%0Avar%20slime%20%3D%20createEntity()%0Aslime.attachComp(%22Enemy%22)%0Avar%20bat%20%3D%20createEntity()%0Abat.attachComp(%22Enemy%22)%0Aprint(len(getEntities(%22Enemy%22)))%0A%0A%2F%2F%20By%20its%20entity%20table%2C%20or%20by%20its%20id%0AremoveEntity(slime)%0AremoveEntity(bat.__entityId)%0Aprint(len(getEntities(%22Enemy%22)))%0A>`__
 
 .. _fn-ecs-createentity:
 
@@ -221,7 +225,11 @@ Creates an entity, named when a name is given; gives its entity table
    createEntity() -> {any}
    createEntity(name: string) -> {any}
 
-:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/ECS/ecsnativemodule.h#L598>`__
+:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/ECS/ecsnativemodule.h#L604>`__
+
+The table lists the components the entity has when it is made: a component attached later is not in it
+(read the entity again with getEntity). A component of the components reference (a .pgcomp) or a script's own
+component is live in it: writing a field changes the entity; any other component is a copy
 
 **Errors:** the name is not a string
 
@@ -250,7 +258,11 @@ Output:
 
    3
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0A%0Avar%20bullets%20%3D%20createSystem(%22Bullets%22)%0Abullets.ownComponent(%22Bullet%22%2C%20%22damage%22%2C%201)%0Abullets.noSave()%0Abullets.build()%0A%0Avar%20shot%20%3D%20createEntity(%22shot%22)%0Ashot.attachComp(%22Bullet%22%2C%20%22damage%22%2C%203)%0A%0A%2F%2F%20The%20table%20is%20made%20with%20the%20entity%3A%20getEntity%20gives%20one%20that%20holds%20the%20Bullet%20attached%20since%0Aprint(getEntity(shot.__entityId)%5B%22Bullet%22%5D.damage)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ecs%22%0A%0Avar%20bullets%20%3D%20createSystem(%22Bullets%22)%0Abullets.ownComponent(%22Bullet%22%2C%20%22damage%22%2C%201)%0Abullets.noSave()%0Abullets.build()%0A%0Avar%20shot%20%3D%20createEntity(%22shot%22)%0Ashot.attachComp(%22Bullet%22%2C%20%22damage%22%2C%203)%0A%0A%2F%2F%20The%20table%20is%20made%20with%20the%20entity%3A%20getEntity%20gives%20one%20that%20holds%20the%20Bullet%20attached%20since%0Aprint(getEntity(shot.__entityId)%5B%22Bullet%22%5D.damage)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0A%0Avar%20bullets%20%3D%20createSystem(%22Bullets%22)%0Abullets.ownComponent(%22Bullet%22%2C%20%22damage%22%2C%201)%0Abullets.noSave()%0Abullets.build()%0A%0Avar%20shot%20%3D%20createEntity(%22shot%22)%0Ashot.attachComp(%22Bullet%22%2C%20%22damage%22%2C%203)%0A%0A%2F%2F%20The%20table%20is%20made%20with%20the%20entity%3A%20getEntity%20gives%20one%20that%20holds%20the%20Bullet%20attached%20since%0Aprint(getEntity(shot.__entityId)%5B%22Bullet%22%5D.damage)%0A>`__
 
 .. _fn-ecs-getentity:
 
@@ -263,7 +275,10 @@ The entity table of an entity id (its components by name); an unknown id throws
 
    getEntity(id: int) -> {any}
 
-:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/ECS/ecsnativemodule.h#L631>`__
+:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/ECS/ecsnativemodule.h#L640>`__
+
+The table lists the components the entity has now. A component of the components reference (a .pgcomp) or a
+script's own component is live in it: writing a field changes the entity; any other component is a copy
 
 **Errors:** the id is not an int, or no entity has it (never made, or removed)
 
@@ -300,7 +315,11 @@ Output:
    80 / 100
    50
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22string%22%0A%0Avar%20players%20%3D%20createSystem(%22Players%22)%0Aplayers.ownComponent(%22Health%22%2C%20%22current%22%2C%20100%2C%20%22max%22%2C%20100)%0Aplayers.noSave()%0Aplayers.build()%0A%0Avar%20hero%20%3D%20createEntity()%0Ahero.attachComp(%22Health%22%2C%20%22current%22%2C%2080)%0Avar%20id%20%3D%20hero.__entityId%0A%0A%2F%2F%20max%20was%20not%20given%3A%20it%20has%20the%20default%20ownComponent%20named%0Avar%20health%20%3D%20getEntity(id)%5B%22Health%22%5D%0Aprint(toString(health.current)%20%2B%20%22%20%2F%20%22%20%2B%20toString(health.max))%0A%0A%2F%2F%20A%20component%20in%20an%20entity%20table%20is%20the%20entity's%20own%3A%20writing%20it%20changes%20the%20entity%0Ahealth.current%20%3D%2050%0Aprint(getEntity(id)%5B%22Health%22%5D.current)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ecs%22%0Aimport%20%22string%22%0A%0Avar%20players%20%3D%20createSystem(%22Players%22)%0Aplayers.ownComponent(%22Health%22%2C%20%22current%22%2C%20100%2C%20%22max%22%2C%20100)%0Aplayers.noSave()%0Aplayers.build()%0A%0Avar%20hero%20%3D%20createEntity()%0Ahero.attachComp(%22Health%22%2C%20%22current%22%2C%2080)%0Avar%20id%20%3D%20hero.__entityId%0A%0A%2F%2F%20max%20was%20not%20given%3A%20it%20has%20the%20default%20ownComponent%20named%0Avar%20health%20%3D%20getEntity(id)%5B%22Health%22%5D%0Aprint(toString(health.current)%20%2B%20%22%20%2F%20%22%20%2B%20toString(health.max))%0A%0A%2F%2F%20A%20component%20in%20an%20entity%20table%20is%20the%20entity's%20own%3A%20writing%20it%20changes%20the%20entity%0Ahealth.current%20%3D%2050%0Aprint(getEntity(id)%5B%22Health%22%5D.current)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22string%22%0A%0Avar%20players%20%3D%20createSystem(%22Players%22)%0Aplayers.ownComponent(%22Health%22%2C%20%22current%22%2C%20100%2C%20%22max%22%2C%20100)%0Aplayers.noSave()%0Aplayers.build()%0A%0Avar%20hero%20%3D%20createEntity()%0Ahero.attachComp(%22Health%22%2C%20%22current%22%2C%2080)%0Avar%20id%20%3D%20hero.__entityId%0A%0A%2F%2F%20max%20was%20not%20given%3A%20it%20has%20the%20default%20ownComponent%20named%0Avar%20health%20%3D%20getEntity(id)%5B%22Health%22%5D%0Aprint(toString(health.current)%20%2B%20%22%20%2F%20%22%20%2B%20toString(health.max))%0A%0A%2F%2F%20A%20component%20in%20an%20entity%20table%20is%20the%20entity's%20own%3A%20writing%20it%20changes%20the%20entity%0Ahealth.current%20%3D%2050%0Aprint(getEntity(id)%5B%22Health%22%5D.current)%0A>`__
 
 **Example** (it stops with an error)
 
@@ -315,7 +334,11 @@ Output:
    // No entity has this id any more
    getEntity(id)
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0A%0Avar%20hero%20%3D%20createEntity()%0Avar%20id%20%3D%20hero.__entityId%0AremoveEntity(hero)%0A%0A%2F%2F%20No%20entity%20has%20this%20id%20any%20more%0AgetEntity(id)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ecs%22%0A%0Avar%20hero%20%3D%20createEntity()%0Avar%20id%20%3D%20hero.__entityId%0AremoveEntity(hero)%0A%0A%2F%2F%20No%20entity%20has%20this%20id%20any%20more%0AgetEntity(id)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0A%0Avar%20hero%20%3D%20createEntity()%0Avar%20id%20%3D%20hero.__entityId%0AremoveEntity(hero)%0A%0A%2F%2F%20No%20entity%20has%20this%20id%20any%20more%0AgetEntity(id)%0A>`__
 
 .. _fn-ecs-sendevent:
 
@@ -328,7 +351,7 @@ Sends an event by name, its values as key, value pairs after it (int, float, str
 
    sendEvent(name: string, pairs: int|float|string|bool...) -> none
 
-:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/ECS/ecsnativemodule.h#L657>`__
+:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/ECS/ecsnativemodule.h#L666>`__
 
 **Errors:** the name or a key is not a string, the last key has no value, or a value is not an int, a float, a string or a bool
 
@@ -364,7 +387,11 @@ Output:
    points: 5
    points: 15
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22string%22%0A%0Avar%20score%20%3D%20createSystem(%22Score%22)%0Ascore.onInit(fun()%0A%7B%0A%20%20%20%20sysData.points%20%3D%200%0A%7D)%0Ascore.onEvent(%22CoinPicked%22%2C%20fun()%0A%7B%0A%20%20%20%20sysData.points%20%3D%20sysData.points%20%2B%20event.values.value%0A%20%20%20%20print(%22points%3A%20%22%20%2B%20toString(sysData.points))%0A%7D)%0Ascore.noSave()%0Ascore.build()%0A%0AsendEvent(%22CoinPicked%22%2C%20%22value%22%2C%205)%0AsendEvent(%22CoinPicked%22%2C%20%22value%22%2C%2010)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ecs%22%0Aimport%20%22string%22%0A%0Avar%20score%20%3D%20createSystem(%22Score%22)%0Ascore.onInit(fun()%0A%7B%0A%20%20%20%20sysData.points%20%3D%200%0A%7D)%0Ascore.onEvent(%22CoinPicked%22%2C%20fun()%0A%7B%0A%20%20%20%20sysData.points%20%3D%20sysData.points%20%2B%20event.values.value%0A%20%20%20%20print(%22points%3A%20%22%20%2B%20toString(sysData.points))%0A%7D)%0Ascore.noSave()%0Ascore.build()%0A%0AsendEvent(%22CoinPicked%22%2C%20%22value%22%2C%205)%0AsendEvent(%22CoinPicked%22%2C%20%22value%22%2C%2010)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22string%22%0A%0Avar%20score%20%3D%20createSystem(%22Score%22)%0Ascore.onInit(fun()%0A%7B%0A%20%20%20%20sysData.points%20%3D%200%0A%7D)%0Ascore.onEvent(%22CoinPicked%22%2C%20fun()%0A%7B%0A%20%20%20%20sysData.points%20%3D%20sysData.points%20%2B%20event.values.value%0A%20%20%20%20print(%22points%3A%20%22%20%2B%20toString(sysData.points))%0A%7D)%0Ascore.noSave()%0Ascore.build()%0A%0AsendEvent(%22CoinPicked%22%2C%20%22value%22%2C%205)%0AsendEvent(%22CoinPicked%22%2C%20%22value%22%2C%2010)%0A>`__
 
 **Example** (it stops with an error)
 
@@ -375,7 +402,11 @@ Output:
    // An event's values are ints, floats, strings or bools: a list is refused
    sendEvent("LevelDone", "stars", [1, 2, 3])
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0A%0A%2F%2F%20An%20event's%20values%20are%20ints%2C%20floats%2C%20strings%20or%20bools%3A%20a%20list%20is%20refused%0AsendEvent(%22LevelDone%22%2C%20%22stars%22%2C%20%5B1%2C%202%2C%203%5D)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ecs%22%0A%0A%2F%2F%20An%20event's%20values%20are%20ints%2C%20floats%2C%20strings%20or%20bools%3A%20a%20list%20is%20refused%0AsendEvent(%22LevelDone%22%2C%20%22stars%22%2C%20%5B1%2C%202%2C%203%5D)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0A%0A%2F%2F%20An%20event's%20values%20are%20ints%2C%20floats%2C%20strings%20or%20bools%3A%20a%20list%20is%20refused%0AsendEvent(%22LevelDone%22%2C%20%22stars%22%2C%20%5B1%2C%202%2C%203%5D)%0A>`__
 
 .. _fn-ecs-oncollision:
 
@@ -388,7 +419,7 @@ The handler (a script path or a function) runs on each contact between an entity
 
    onCollision(compA: string, compB: string, handler: any) -> none
 
-:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/ECS/ecsnativemodule.h#L720>`__
+:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/ECS/ecsnativemodule.h#L729>`__
 
 **Usage:** ``onCollision(compA, compB, handler)``
 
@@ -426,7 +457,11 @@ The handler (a script path or a function) runs on each contact between an entity
        print("the ball hit a wall")
    })
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0A%0Avar%20game%20%3D%20createSystem(%22Game%22)%0Agame.ownComponent(%22Ball%22%2C%20%22bounces%22%2C%200)%0Agame.ownComponent(%22Wall%22)%0Agame.noSave()%0Agame.build()%0A%0A%2F%2F%20Collisions%20are%20between%20entities%20with%20a%20Position%20and%20a%20Collision%20component%0Avar%20wall%20%3D%20createEntity()%0Awall.attachComp(%22Position%22%2C%20%22x%22%2C%20200%2C%20%22y%22%2C%200%2C%20%22width%22%2C%2020%2C%20%22height%22%2C%20400)%0Awall.attachComp(%22Collision%22)%0Awall.attachComp(%22Wall%22)%0A%0Avar%20ball%20%3D%20createEntity()%0Aball.attachComp(%22Position%22%2C%20%22x%22%2C%20190%2C%20%22y%22%2C%20100%2C%20%22width%22%2C%2016%2C%20%22height%22%2C%2016)%0Aball.attachComp(%22Collision%22)%0Aball.attachComp(%22Ball%22)%0A%0A%2F%2F%20ent1%20holds%20the%20first%20component%20(Ball)%2C%20ent2%20the%20second%20(Wall)%0AonCollision(%22Ball%22%2C%20%22Wall%22%2C%20fun()%0A%7B%0A%20%20%20%20ent1%5B%22Ball%22%5D.bounces%20%3D%20ent1%5B%22Ball%22%5D.bounces%20%2B%201%0A%20%20%20%20print(%22the%20ball%20hit%20a%20wall%22)%0A%7D)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ecs%22%0A%0Avar%20game%20%3D%20createSystem(%22Game%22)%0Agame.ownComponent(%22Ball%22%2C%20%22bounces%22%2C%200)%0Agame.ownComponent(%22Wall%22)%0Agame.noSave()%0Agame.build()%0A%0A%2F%2F%20Collisions%20are%20between%20entities%20with%20a%20Position%20and%20a%20Collision%20component%0Avar%20wall%20%3D%20createEntity()%0Awall.attachComp(%22Position%22%2C%20%22x%22%2C%20200%2C%20%22y%22%2C%200%2C%20%22width%22%2C%2020%2C%20%22height%22%2C%20400)%0Awall.attachComp(%22Collision%22)%0Awall.attachComp(%22Wall%22)%0A%0Avar%20ball%20%3D%20createEntity()%0Aball.attachComp(%22Position%22%2C%20%22x%22%2C%20190%2C%20%22y%22%2C%20100%2C%20%22width%22%2C%2016%2C%20%22height%22%2C%2016)%0Aball.attachComp(%22Collision%22)%0Aball.attachComp(%22Ball%22)%0A%0A%2F%2F%20ent1%20holds%20the%20first%20component%20(Ball)%2C%20ent2%20the%20second%20(Wall)%0AonCollision(%22Ball%22%2C%20%22Wall%22%2C%20fun()%0A%7B%0A%20%20%20%20ent1%5B%22Ball%22%5D.bounces%20%3D%20ent1%5B%22Ball%22%5D.bounces%20%2B%201%0A%20%20%20%20print(%22the%20ball%20hit%20a%20wall%22)%0A%7D)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0A%0Avar%20game%20%3D%20createSystem(%22Game%22)%0Agame.ownComponent(%22Ball%22%2C%20%22bounces%22%2C%200)%0Agame.ownComponent(%22Wall%22)%0Agame.noSave()%0Agame.build()%0A%0A%2F%2F%20Collisions%20are%20between%20entities%20with%20a%20Position%20and%20a%20Collision%20component%0Avar%20wall%20%3D%20createEntity()%0Awall.attachComp(%22Position%22%2C%20%22x%22%2C%20200%2C%20%22y%22%2C%200%2C%20%22width%22%2C%2020%2C%20%22height%22%2C%20400)%0Awall.attachComp(%22Collision%22)%0Awall.attachComp(%22Wall%22)%0A%0Avar%20ball%20%3D%20createEntity()%0Aball.attachComp(%22Position%22%2C%20%22x%22%2C%20190%2C%20%22y%22%2C%20100%2C%20%22width%22%2C%2016%2C%20%22height%22%2C%2016)%0Aball.attachComp(%22Collision%22)%0Aball.attachComp(%22Ball%22)%0A%0A%2F%2F%20ent1%20holds%20the%20first%20component%20(Ball)%2C%20ent2%20the%20second%20(Wall)%0AonCollision(%22Ball%22%2C%20%22Wall%22%2C%20fun()%0A%7B%0A%20%20%20%20ent1%5B%22Ball%22%5D.bounces%20%3D%20ent1%5B%22Ball%22%5D.bounces%20%2B%201%0A%20%20%20%20print(%22the%20ball%20hit%20a%20wall%22)%0A%7D)%0A>`__
 
 **Example** (it stops with an error)
 
@@ -440,7 +475,11 @@ The handler (a script path or a function) runs on each contact between an entity
        print("the ball hit a wall")
    })
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0A%0A%2F%2F%20No%20system%20owns%20Ball%20nor%20Wall%3A%20a%20collision%20handler%20needs%20components%20made%20by%20ownComponent%0AonCollision(%22Ball%22%2C%20%22Wall%22%2C%20fun()%0A%7B%0A%20%20%20%20print(%22the%20ball%20hit%20a%20wall%22)%0A%7D)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ecs%22%0A%0A%2F%2F%20No%20system%20owns%20Ball%20nor%20Wall%3A%20a%20collision%20handler%20needs%20components%20made%20by%20ownComponent%0AonCollision(%22Ball%22%2C%20%22Wall%22%2C%20fun()%0A%7B%0A%20%20%20%20print(%22the%20ball%20hit%20a%20wall%22)%0A%7D)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0A%0A%2F%2F%20No%20system%20owns%20Ball%20nor%20Wall%3A%20a%20collision%20handler%20needs%20components%20made%20by%20ownComponent%0AonCollision(%22Ball%22%2C%20%22Wall%22%2C%20fun()%0A%7B%0A%20%20%20%20print(%22the%20ball%20hit%20a%20wall%22)%0A%7D)%0A>`__
 
 .. _fn-ecs-attachcomp:
 
@@ -453,7 +492,7 @@ Attaches a component by name to an entity (id or entity table), its fields as ke
 
    attachComp(entity: int|{any}, component: string, pairs: any...) -> bool
 
-:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/ECS/ecsnativemodule.h#L756>`__
+:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/ECS/ecsnativemodule.h#L765>`__
 
 **Errors:** the entity is neither an id nor an entity table, or no entity has the id; for a script component, no system owns it (ownComponent), a key is not a string, the last key has no value, or a value is not an int, a float, a string or a bool
 
@@ -490,7 +529,11 @@ Output:
    120 gold
    80 gold
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22string%22%0A%0Avar%20shop%20%3D%20createSystem(%22Shop%22)%0Ashop.ownComponent(%22Price%22%2C%20%22gold%22%2C%200)%0Ashop.noSave()%0Ashop.build()%0A%0A%2F%2F%20By%20the%20entity's%20id%2C%20or%20through%20the%20entity%20table's%20own%20attachComp%0Avar%20sword%20%3D%20createEntity(%22sword%22)%0AattachComp(sword.__entityId%2C%20%22Price%22%2C%20%22gold%22%2C%20120)%0A%0Avar%20shield%20%3D%20createEntity(%22shield%22)%0Ashield.attachComp(%22Price%22%2C%20%22gold%22%2C%2080)%0A%0Afor%20(var%20item%20%3A%20getEntities(%22Price%22))%0A%7B%0A%20%20%20%20print(toString(item%5B%22Price%22%5D.gold)%20%2B%20%22%20gold%22)%0A%7D%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ecs%22%0Aimport%20%22string%22%0A%0Avar%20shop%20%3D%20createSystem(%22Shop%22)%0Ashop.ownComponent(%22Price%22%2C%20%22gold%22%2C%200)%0Ashop.noSave()%0Ashop.build()%0A%0A%2F%2F%20By%20the%20entity's%20id%2C%20or%20through%20the%20entity%20table's%20own%20attachComp%0Avar%20sword%20%3D%20createEntity(%22sword%22)%0AattachComp(sword.__entityId%2C%20%22Price%22%2C%20%22gold%22%2C%20120)%0A%0Avar%20shield%20%3D%20createEntity(%22shield%22)%0Ashield.attachComp(%22Price%22%2C%20%22gold%22%2C%2080)%0A%0Afor%20(var%20item%20%3A%20getEntities(%22Price%22))%0A%7B%0A%20%20%20%20print(toString(item%5B%22Price%22%5D.gold)%20%2B%20%22%20gold%22)%0A%7D%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22string%22%0A%0Avar%20shop%20%3D%20createSystem(%22Shop%22)%0Ashop.ownComponent(%22Price%22%2C%20%22gold%22%2C%200)%0Ashop.noSave()%0Ashop.build()%0A%0A%2F%2F%20By%20the%20entity's%20id%2C%20or%20through%20the%20entity%20table's%20own%20attachComp%0Avar%20sword%20%3D%20createEntity(%22sword%22)%0AattachComp(sword.__entityId%2C%20%22Price%22%2C%20%22gold%22%2C%20120)%0A%0Avar%20shield%20%3D%20createEntity(%22shield%22)%0Ashield.attachComp(%22Price%22%2C%20%22gold%22%2C%2080)%0A%0Afor%20(var%20item%20%3A%20getEntities(%22Price%22))%0A%7B%0A%20%20%20%20print(toString(item%5B%22Price%22%5D.gold)%20%2B%20%22%20gold%22)%0A%7D%0A>`__
 
 **Example** (it stops with an error)
 
@@ -502,7 +545,11 @@ Output:
    var coin = createEntity()
    attachComp(coin, "Coin", "value", 5)
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0A%0A%2F%2F%20A%20script%20component%20exists%20once%20a%20system%20owns%20it%20(ownComponent)%3A%20here%20none%20does%0Avar%20coin%20%3D%20createEntity()%0AattachComp(coin%2C%20%22Coin%22%2C%20%22value%22%2C%205)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ecs%22%0A%0A%2F%2F%20A%20script%20component%20exists%20once%20a%20system%20owns%20it%20(ownComponent)%3A%20here%20none%20does%0Avar%20coin%20%3D%20createEntity()%0AattachComp(coin%2C%20%22Coin%22%2C%20%22value%22%2C%205)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0A%0A%2F%2F%20A%20script%20component%20exists%20once%20a%20system%20owns%20it%20(ownComponent)%3A%20here%20none%20does%0Avar%20coin%20%3D%20createEntity()%0AattachComp(coin%2C%20%22Coin%22%2C%20%22value%22%2C%205)%0A>`__
 
 .. _fn-ecs-createsystem:
 
@@ -515,7 +562,7 @@ A builder for a system run by scripts: ownComponent, onInit, onExecute, onEvent.
 
    createSystem(name: string) -> {any}
 
-:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/ECS/ecsnativemodule.h#L894>`__
+:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/ECS/ecsnativemodule.h#L903>`__
 
 **Errors:** the name is not a string
 
@@ -556,7 +603,11 @@ Output:
    enemies spawned: 1
    enemies spawned: 2
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22string%22%0A%0Avar%20spawner%20%3D%20createSystem(%22Spawner%22)%0Aspawner.ownComponent(%22Enemy%22%2C%20%22health%22%2C%203)%0Aspawner.onInit(fun()%0A%7B%0A%20%20%20%20sysData.spawned%20%3D%200%0A%20%20%20%20print(%22spawner%20ready%22)%0A%7D)%0Aspawner.onEvent(%22Spawn%22%2C%20fun()%0A%7B%0A%20%20%20%20var%20enemy%20%3D%20createEntity()%0A%20%20%20%20enemy.attachComp(%22Enemy%22)%0A%20%20%20%20sysData.spawned%20%3D%20sysData.spawned%20%2B%201%0A%20%20%20%20print(%22enemies%20spawned%3A%20%22%20%2B%20toString(sysData.spawned))%0A%7D)%0Aspawner.noSave()%0Aspawner.build()%0A%0AsendEvent(%22Spawn%22)%0AsendEvent(%22Spawn%22)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ecs%22%0Aimport%20%22string%22%0A%0Avar%20spawner%20%3D%20createSystem(%22Spawner%22)%0Aspawner.ownComponent(%22Enemy%22%2C%20%22health%22%2C%203)%0Aspawner.onInit(fun()%0A%7B%0A%20%20%20%20sysData.spawned%20%3D%200%0A%20%20%20%20print(%22spawner%20ready%22)%0A%7D)%0Aspawner.onEvent(%22Spawn%22%2C%20fun()%0A%7B%0A%20%20%20%20var%20enemy%20%3D%20createEntity()%0A%20%20%20%20enemy.attachComp(%22Enemy%22)%0A%20%20%20%20sysData.spawned%20%3D%20sysData.spawned%20%2B%201%0A%20%20%20%20print(%22enemies%20spawned%3A%20%22%20%2B%20toString(sysData.spawned))%0A%7D)%0Aspawner.noSave()%0Aspawner.build()%0A%0AsendEvent(%22Spawn%22)%0AsendEvent(%22Spawn%22)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22string%22%0A%0Avar%20spawner%20%3D%20createSystem(%22Spawner%22)%0Aspawner.ownComponent(%22Enemy%22%2C%20%22health%22%2C%203)%0Aspawner.onInit(fun()%0A%7B%0A%20%20%20%20sysData.spawned%20%3D%200%0A%20%20%20%20print(%22spawner%20ready%22)%0A%7D)%0Aspawner.onEvent(%22Spawn%22%2C%20fun()%0A%7B%0A%20%20%20%20var%20enemy%20%3D%20createEntity()%0A%20%20%20%20enemy.attachComp(%22Enemy%22)%0A%20%20%20%20sysData.spawned%20%3D%20sysData.spawned%20%2B%201%0A%20%20%20%20print(%22enemies%20spawned%3A%20%22%20%2B%20toString(sysData.spawned))%0A%7D)%0Aspawner.noSave()%0Aspawner.build()%0A%0AsendEvent(%22Spawn%22)%0AsendEvent(%22Spawn%22)%0A>`__
 
 .. _fn-ecs-getentities:
 
@@ -569,7 +620,7 @@ The entity tables of every entity holding a component, as a list
 
    getEntities(component: string) -> [{any}]
 
-:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/ECS/ecsnativemodule.h#L947>`__
+:abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/ECS/ecsnativemodule.h#L956>`__
 
 **Errors:** the name is not a string, or no system owns the component (ownComponent): an engine component such as PositionComponent raises
 
@@ -604,7 +655,11 @@ Output:
 
    coins worth 16
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22string%22%0A%0Avar%20coins%20%3D%20createSystem(%22Coins%22)%0Acoins.ownComponent(%22Coin%22%2C%20%22value%22%2C%201)%0Acoins.noSave()%0Acoins.build()%0A%0AcreateEntity().attachComp(%22Coin%22%2C%20%22value%22%2C%205)%0AcreateEntity().attachComp(%22Coin%22%2C%20%22value%22%2C%2010)%0AcreateEntity().attachComp(%22Coin%22)%0A%0Avar%20total%20%3D%200%0Afor%20(var%20coin%20%3A%20getEntities(%22Coin%22))%0A%7B%0A%20%20%20%20total%20%3D%20total%20%2B%20coin%5B%22Coin%22%5D.value%0A%7D%0Aprint(%22coins%20worth%20%22%20%2B%20toString(total))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ecs%22%0Aimport%20%22string%22%0A%0Avar%20coins%20%3D%20createSystem(%22Coins%22)%0Acoins.ownComponent(%22Coin%22%2C%20%22value%22%2C%201)%0Acoins.noSave()%0Acoins.build()%0A%0AcreateEntity().attachComp(%22Coin%22%2C%20%22value%22%2C%205)%0AcreateEntity().attachComp(%22Coin%22%2C%20%22value%22%2C%2010)%0AcreateEntity().attachComp(%22Coin%22)%0A%0Avar%20total%20%3D%200%0Afor%20(var%20coin%20%3A%20getEntities(%22Coin%22))%0A%7B%0A%20%20%20%20total%20%3D%20total%20%2B%20coin%5B%22Coin%22%5D.value%0A%7D%0Aprint(%22coins%20worth%20%22%20%2B%20toString(total))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22string%22%0A%0Avar%20coins%20%3D%20createSystem(%22Coins%22)%0Acoins.ownComponent(%22Coin%22%2C%20%22value%22%2C%201)%0Acoins.noSave()%0Acoins.build()%0A%0AcreateEntity().attachComp(%22Coin%22%2C%20%22value%22%2C%205)%0AcreateEntity().attachComp(%22Coin%22%2C%20%22value%22%2C%2010)%0AcreateEntity().attachComp(%22Coin%22)%0A%0Avar%20total%20%3D%200%0Afor%20(var%20coin%20%3A%20getEntities(%22Coin%22))%0A%7B%0A%20%20%20%20total%20%3D%20total%20%2B%20coin%5B%22Coin%22%5D.value%0A%7D%0Aprint(%22coins%20worth%20%22%20%2B%20toString(total))%0A>`__
 
 **Example** (it stops with an error)
 
@@ -615,5 +670,9 @@ Output:
    // Only components owned by a script system are listed: PositionComponent is the engine's
    getEntities("PositionComponent")
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0A%0A%2F%2F%20Only%20components%20owned%20by%20a%20script%20system%20are%20listed%3A%20PositionComponent%20is%20the%20engine's%0AgetEntities(%22PositionComponent%22)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ecs%22%0A%0A%2F%2F%20Only%20components%20owned%20by%20a%20script%20system%20are%20listed%3A%20PositionComponent%20is%20the%20engine's%0AgetEntities(%22PositionComponent%22)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0A%0A%2F%2F%20Only%20components%20owned%20by%20a%20script%20system%20are%20listed%3A%20PositionComponent%20is%20the%20engine's%0AgetEntities(%22PositionComponent%22)%0A>`__
 

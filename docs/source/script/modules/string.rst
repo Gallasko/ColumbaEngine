@@ -95,7 +95,11 @@ Output:
    true
    none
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20score%20%3D%201250%0Avar%20lives%20%3D%203%0Aprint(%22Score%3A%20%22%20%2B%20toString(score)%20%2B%20%22%2C%20lives%3A%20%22%20%2B%20toString(lives))%0Aprint(toString(true))%0Aprint(toString(none))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0A%0Avar%20score%20%3D%201250%0Avar%20lives%20%3D%203%0Aprint(%22Score%3A%20%22%20%2B%20toString(score)%20%2B%20%22%2C%20lives%3A%20%22%20%2B%20toString(lives))%0Aprint(toString(true))%0Aprint(toString(none))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20score%20%3D%201250%0Avar%20lives%20%3D%203%0Aprint(%22Score%3A%20%22%20%2B%20toString(score)%20%2B%20%22%2C%20lives%3A%20%22%20%2B%20toString(lives))%0Aprint(toString(true))%0Aprint(toString(none))%0A>`__
 
 .. _fn-string-formatnumber:
 
@@ -133,7 +137,11 @@ Output:
    2.5
    117
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20accuracy%20%3D%202.0%20%2F%203.0%0Aprint(formatNumber(accuracy%20*%20100%2C%201)%20%2B%20%22%25%22)%0Aprint(formatNumber(2.50%2C%202))%0Aprint(formatNumber(117%2C%202))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0A%0Avar%20accuracy%20%3D%202.0%20%2F%203.0%0Aprint(formatNumber(accuracy%20*%20100%2C%201)%20%2B%20%22%25%22)%0Aprint(formatNumber(2.50%2C%202))%0Aprint(formatNumber(117%2C%202))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20accuracy%20%3D%202.0%20%2F%203.0%0Aprint(formatNumber(accuracy%20*%20100%2C%201)%20%2B%20%22%25%22)%0Aprint(formatNumber(2.50%2C%202))%0Aprint(formatNumber(117%2C%202))%0A>`__
 
 .. _fn-string-strlen:
 
@@ -167,7 +175,11 @@ Output:
    4
    0
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20name%20%3D%20%22Aria%22%0Aprint(strlen(name))%0Aprint(strlen(%22%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0A%0Avar%20name%20%3D%20%22Aria%22%0Aprint(strlen(name))%0Aprint(strlen(%22%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20name%20%3D%20%22Aria%22%0Aprint(strlen(name))%0Aprint(strlen(%22%22))%0A>`__
 
 .. _fn-string-split:
 
@@ -204,7 +216,11 @@ Output:
    green
    3
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0Aimport%20%22algorithm%22%0A%0Avar%20parts%20%3D%20split(%22red%2Cgreen%2Cblue%22%2C%20%22%2C%22)%0Aprint(parts%5B1%5D)%0Aprint(len(parts))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0Aimport%20%22algorithm%22%0A%0Avar%20parts%20%3D%20split(%22red%2Cgreen%2Cblue%22%2C%20%22%2C%22)%0Aprint(parts%5B1%5D)%0Aprint(len(parts))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0Aimport%20%22algorithm%22%0A%0Avar%20parts%20%3D%20split(%22red%2Cgreen%2Cblue%22%2C%20%22%2C%22)%0Aprint(parts%5B1%5D)%0Aprint(len(parts))%0A>`__
 
 **Example** (it stops with an error)
 
@@ -215,7 +231,11 @@ Output:
    // An empty delimiter has nothing to cut at
    split("abc", "")
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0A%2F%2F%20An%20empty%20delimiter%20has%20nothing%20to%20cut%20at%0Asplit(%22abc%22%2C%20%22%22)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0A%0A%2F%2F%20An%20empty%20delimiter%20has%20nothing%20to%20cut%20at%0Asplit(%22abc%22%2C%20%22%22)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0A%2F%2F%20An%20empty%20delimiter%20has%20nothing%20to%20cut%20at%0Asplit(%22abc%22%2C%20%22%22)%0A>`__
 
 .. _fn-string-splitlines:
 
@@ -257,7 +277,11 @@ Output:
    name=Aria
    3
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0Aimport%20%22algorithm%22%0A%0Avar%20save%20%3D%20%22level%3D3%5Cnscore%3D1250%5Cr%5Cnname%3DAria%22%0Afor%20(var%20line%20%3A%20splitLines(save))%0A%7B%0A%20%20%20%20print(line)%0A%7D%0Aprint(len(splitLines(%22one%5Cntwo%5Cn%22)))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0Aimport%20%22algorithm%22%0A%0Avar%20save%20%3D%20%22level%3D3%5Cnscore%3D1250%5Cr%5Cnname%3DAria%22%0Afor%20(var%20line%20%3A%20splitLines(save))%0A%7B%0A%20%20%20%20print(line)%0A%7D%0Aprint(len(splitLines(%22one%5Cntwo%5Cn%22)))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0Aimport%20%22algorithm%22%0A%0Avar%20save%20%3D%20%22level%3D3%5Cnscore%3D1250%5Cr%5Cnname%3DAria%22%0Afor%20(var%20line%20%3A%20splitLines(save))%0A%7B%0A%20%20%20%20print(line)%0A%7D%0Aprint(len(splitLines(%22one%5Cntwo%5Cn%22)))%0A>`__
 
 .. _fn-string-startswith:
 
@@ -293,7 +317,11 @@ Output:
    true
    false
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20command%20%3D%20%22%2Fgive%20sword%22%0Aprint(startsWith(command%2C%20%22%2F%22))%0Aprint(startsWith(command%2C%20%22%2Fkick%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0A%0Avar%20command%20%3D%20%22%2Fgive%20sword%22%0Aprint(startsWith(command%2C%20%22%2F%22))%0Aprint(startsWith(command%2C%20%22%2Fkick%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20command%20%3D%20%22%2Fgive%20sword%22%0Aprint(startsWith(command%2C%20%22%2F%22))%0Aprint(startsWith(command%2C%20%22%2Fkick%22))%0A>`__
 
 .. _fn-string-endswith:
 
@@ -329,7 +357,11 @@ Output:
    true
    false
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20file%20%3D%20%22level1.sz%22%0Aprint(endsWith(file%2C%20%22.sz%22))%0Aprint(endsWith(file%2C%20%22.json%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0A%0Avar%20file%20%3D%20%22level1.sz%22%0Aprint(endsWith(file%2C%20%22.sz%22))%0Aprint(endsWith(file%2C%20%22.json%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20file%20%3D%20%22level1.sz%22%0Aprint(endsWith(file%2C%20%22.sz%22))%0Aprint(endsWith(file%2C%20%22.json%22))%0A>`__
 
 .. _fn-string-contains:
 
@@ -365,7 +397,11 @@ Output:
    true
    false
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20chat%20%3D%20%22gg%20well%20played%22%0Aprint(contains(chat%2C%20%22well%22))%0Aprint(contains(chat%2C%20%22Well%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0A%0Avar%20chat%20%3D%20%22gg%20well%20played%22%0Aprint(contains(chat%2C%20%22well%22))%0Aprint(contains(chat%2C%20%22Well%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20chat%20%3D%20%22gg%20well%20played%22%0Aprint(contains(chat%2C%20%22well%22))%0Aprint(contains(chat%2C%20%22Well%22))%0A>`__
 
 .. _fn-string-charat:
 
@@ -401,7 +437,11 @@ Output:
    A
    a
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20name%20%3D%20%22Aria%22%0Aprint(charAt(name%2C%200))%0Aprint(charAt(name%2C%203))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0A%0Avar%20name%20%3D%20%22Aria%22%0Aprint(charAt(name%2C%200))%0Aprint(charAt(name%2C%203))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20name%20%3D%20%22Aria%22%0Aprint(charAt(name%2C%200))%0Aprint(charAt(name%2C%203))%0A>`__
 
 **Example** (it stops with an error)
 
@@ -412,7 +452,11 @@ Output:
    // The last character is at strlen(text) - 1
    print(charAt("Aria", 4))
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0A%2F%2F%20The%20last%20character%20is%20at%20strlen(text)%20-%201%0Aprint(charAt(%22Aria%22%2C%204))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0A%0A%2F%2F%20The%20last%20character%20is%20at%20strlen(text)%20-%201%0Aprint(charAt(%22Aria%22%2C%204))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0A%2F%2F%20The%20last%20character%20is%20at%20strlen(text)%20-%201%0Aprint(charAt(%22Aria%22%2C%204))%0A>`__
 
 .. _fn-string-substring:
 
@@ -450,7 +494,11 @@ Output:
    score
    1250
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20entry%20%3D%20%22score%3D1250%22%0Avar%20eq%20%3D%20indexOf(entry%2C%20%22%3D%22)%0Aprint(substring(entry%2C%200%2C%20eq))%0Aprint(substring(entry%2C%20eq%20%2B%201))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0A%0Avar%20entry%20%3D%20%22score%3D1250%22%0Avar%20eq%20%3D%20indexOf(entry%2C%20%22%3D%22)%0Aprint(substring(entry%2C%200%2C%20eq))%0Aprint(substring(entry%2C%20eq%20%2B%201))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20entry%20%3D%20%22score%3D1250%22%0Avar%20eq%20%3D%20indexOf(entry%2C%20%22%3D%22)%0Aprint(substring(entry%2C%200%2C%20eq))%0Aprint(substring(entry%2C%20eq%20%2B%201))%0A>`__
 
 **Example** (it stops with an error)
 
@@ -461,7 +509,11 @@ Output:
    // An end past the string is not cut short: it stops
    print(substring("Aria", 0, 10))
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0A%2F%2F%20An%20end%20past%20the%20string%20is%20not%20cut%20short%3A%20it%20stops%0Aprint(substring(%22Aria%22%2C%200%2C%2010))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0A%0A%2F%2F%20An%20end%20past%20the%20string%20is%20not%20cut%20short%3A%20it%20stops%0Aprint(substring(%22Aria%22%2C%200%2C%2010))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0A%2F%2F%20An%20end%20past%20the%20string%20is%20not%20cut%20short%3A%20it%20stops%0Aprint(substring(%22Aria%22%2C%200%2C%2010))%0A>`__
 
 .. _fn-string-replace:
 
@@ -495,7 +547,11 @@ Output:
 
    Hello, Aria! Aria has 3 lives.
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20line%20%3D%20%22Hello%2C%20%7Bname%7D!%20%7Bname%7D%20has%203%20lives.%22%0Aprint(replace(line%2C%20%22%7Bname%7D%22%2C%20%22Aria%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0A%0Avar%20line%20%3D%20%22Hello%2C%20%7Bname%7D!%20%7Bname%7D%20has%203%20lives.%22%0Aprint(replace(line%2C%20%22%7Bname%7D%22%2C%20%22Aria%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20line%20%3D%20%22Hello%2C%20%7Bname%7D!%20%7Bname%7D%20has%203%20lives.%22%0Aprint(replace(line%2C%20%22%7Bname%7D%22%2C%20%22Aria%22))%0A>`__
 
 .. _fn-string-join:
 
@@ -531,7 +587,11 @@ Output:
    sword, shield, potion
    3-1-4
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20inventory%20%3D%20%5B%22sword%22%2C%20%22shield%22%2C%20%22potion%22%5D%0Aprint(join(inventory%2C%20%22%2C%20%22))%0Aprint(join(%5B3%2C%201%2C%204%5D%2C%20%22-%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0A%0Avar%20inventory%20%3D%20%5B%22sword%22%2C%20%22shield%22%2C%20%22potion%22%5D%0Aprint(join(inventory%2C%20%22%2C%20%22))%0Aprint(join(%5B3%2C%201%2C%204%5D%2C%20%22-%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20inventory%20%3D%20%5B%22sword%22%2C%20%22shield%22%2C%20%22potion%22%5D%0Aprint(join(inventory%2C%20%22%2C%20%22))%0Aprint(join(%5B3%2C%201%2C%204%5D%2C%20%22-%22))%0A>`__
 
 .. _fn-string-capitalize:
 
@@ -564,7 +624,11 @@ Output:
 
    Goblin king
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Aprint(capitalize(%22goblin%20king%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0A%0Aprint(capitalize(%22goblin%20king%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Aprint(capitalize(%22goblin%20king%22))%0A>`__
 
 .. _fn-string-lowerize:
 
@@ -597,7 +661,11 @@ Output:
 
    playerScore
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Aprint(lowerize(%22PlayerScore%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0A%0Aprint(lowerize(%22PlayerScore%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Aprint(lowerize(%22PlayerScore%22))%0A>`__
 
 .. _fn-string-tolowercase:
 
@@ -633,7 +701,11 @@ Output:
    true
    game over
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20answer%20%3D%20%22YES%22%0Aprint(toLowerCase(answer)%20%3D%3D%20%22yes%22)%0Aprint(toLowerCase(%22Game%20Over%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0A%0Avar%20answer%20%3D%20%22YES%22%0Aprint(toLowerCase(answer)%20%3D%3D%20%22yes%22)%0Aprint(toLowerCase(%22Game%20Over%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20answer%20%3D%20%22YES%22%0Aprint(toLowerCase(answer)%20%3D%3D%20%22yes%22)%0Aprint(toLowerCase(%22Game%20Over%22))%0A>`__
 
 .. _fn-string-touppercase:
 
@@ -666,7 +738,11 @@ Output:
 
    GAME OVER
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Aprint(toUpperCase(%22game%20over%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0A%0Aprint(toUpperCase(%22game%20over%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Aprint(toUpperCase(%22game%20over%22))%0A>`__
 
 .. _fn-string-trim:
 
@@ -698,7 +774,11 @@ Output:
 
    [Aria]
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20typed%20%3D%20%22%20%20%20Aria%20%5Cn%22%0Aprint(%22%5B%22%20%2B%20trim(typed)%20%2B%20%22%5D%22)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0A%0Avar%20typed%20%3D%20%22%20%20%20Aria%20%5Cn%22%0Aprint(%22%5B%22%20%2B%20trim(typed)%20%2B%20%22%5D%22)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20typed%20%3D%20%22%20%20%20Aria%20%5Cn%22%0Aprint(%22%5B%22%20%2B%20trim(typed)%20%2B%20%22%5D%22)%0A>`__
 
 .. _fn-string-indexof:
 
@@ -734,5 +814,9 @@ Output:
    5
    -1
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20entry%20%3D%20%22lives%3D3%22%0Aprint(indexOf(entry%2C%20%22%3D%22))%0Aprint(indexOf(entry%2C%20%22%3A%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22string%22%0A%0Avar%20entry%20%3D%20%22lives%3D3%22%0Aprint(indexOf(entry%2C%20%22%3D%22))%0Aprint(indexOf(entry%2C%20%22%3A%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22string%22%0A%0Avar%20entry%20%3D%20%22lives%3D3%22%0Aprint(indexOf(entry%2C%20%22%3D%22))%0Aprint(indexOf(entry%2C%20%22%3A%22))%0A>`__
 

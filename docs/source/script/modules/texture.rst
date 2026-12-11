@@ -22,14 +22,14 @@ Creates entities that show an image
    * - Function
      - Description
    * - :ref:`createTexture <fn-texture-createtexture>`
-     - Creates an entity showing an image, its size the image's unless given; gives its entity table
+     - Creates an entity showing a texture registered with renderer.loadTexture (or an atlas frame, "atlas.3"); gives its entity table. Its size is 0 x 0 unless given: pass the width and the height to see it
 
 .. _fn-texture-createtexture:
 
 ``createTexture``
 -----------------
 
-Creates an entity showing an image, its size the image's unless given; gives its entity table
+Creates an entity showing a texture registered with renderer.loadTexture (or an atlas frame, "atlas.3"); gives its entity table. Its size is 0 x 0 unless given: pass the width and the height to see it
 
 .. code-block:: text
 
@@ -39,7 +39,7 @@ Creates an entity showing an image, its size the image's unless given; gives its
 
 :abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/2D/texturemodule.h#L31>`__
 
-**Usage:** ``createTexture(path) / createTexture(path, width) / createTexture(path, width, height)``
+**Usage:** ``createTexture(texture) / createTexture(texture, width) / createTexture(texture, width, height)``
 
 **Errors:** the first argument is not a string, or the width or the height is not an int (a float raises)
 
@@ -69,5 +69,9 @@ Creates an entity showing an image, its size the image's unless given; gives its
    // The size is in whole pixels: a float is refused
    createTexture("player", 48.5, 64.0)
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22texture%22%0A%0A%2F%2F%20The%20size%20is%20in%20whole%20pixels%3A%20a%20float%20is%20refused%0AcreateTexture(%22player%22%2C%2048.5%2C%2064.0)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22texture%22%0A%0A%2F%2F%20The%20size%20is%20in%20whole%20pixels%3A%20a%20float%20is%20refused%0AcreateTexture(%22player%22%2C%2048.5%2C%2064.0)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22texture%22%0A%0A%2F%2F%20The%20size%20is%20in%20whole%20pixels%3A%20a%20float%20is%20refused%0AcreateTexture(%22player%22%2C%2048.5%2C%2064.0)%0A>`__
 

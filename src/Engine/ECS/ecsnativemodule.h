@@ -586,13 +586,19 @@ namespace pg
                     LOG_MILE("Ecs Compiled Module", "Removing entity with id " << entityId);
 
                     ecsRefCopy->removeEntity(entityId);
-                    return args[0];
+
+                    // The table goes back to the script: a result is owned by the caller, the argument was not
+                    return vm->retainValue(args[0]);
                 }
 
                 throw std::runtime_error("removeEntity expects an integer id or an entity instance");
             }, {removeEntityById, removeEntityByTable});
 
             // Creates an entity, named when a name is given; gives its entity table
+            //
+            // The table lists the components the entity has when it is made: a component attached later is not in it
+            // (read the entity again with getEntity). A component of the components reference (a .pgcomp) or a script's own
+            // component is live in it: writing a field changes the entity; any other component is a copy
             // Errors: the name is not a string
             // See also: attachComp, getEntity, removeEntity
             addNativeFunction("createEntity", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
@@ -626,6 +632,9 @@ namespace pg
             }, {createEntitySpec, createEntityNamed});
 
             // The entity table of an entity id (its components by name); an unknown id throws
+            //
+            // The table lists the components the entity has now. A component of the components reference (a .pgcomp) or a
+            // script's own component is live in it: writing a field changes the entity; any other component is a copy
             // Errors: the id is not an int, or no entity has it (never made, or removed)
             // See also: getEntities, createEntity
             addNativeFunction("getEntity", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
@@ -1022,7 +1031,11 @@ namespace pg
 
                 for (auto* component : componentView)
                 {
-                    vector->fields.push_back(makeIntValue(static_cast<int64_t>(component->entityId)));
+                    // Mirror getEntities' filtering: only entities that resolve are iterated, as sys's does
+                    if (ecsRefCopy->getEntity(component->entityId))
+                    {
+                        vector->fields.push_back(makeIntValue(static_cast<int64_t>(component->entityId)));
+                    }
                 }
 
                 return vectorValue;

@@ -65,5 +65,9 @@ Loads the scene scenes/<name>.sz in place of the current one; a missing file thr
    // No scenes/level9.sz in the program's folder
    load("level9")
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22scene%22%0A%0A%2F%2F%20No%20scenes%2Flevel9.sz%20in%20the%20program's%20folder%0Aload(%22level9%22)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22scene%22%0A%0A%2F%2F%20No%20scenes%2Flevel9.sz%20in%20the%20program's%20folder%0Aload(%22level9%22)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22scene%22%0A%0A%2F%2F%20No%20scenes%2Flevel9.sz%20in%20the%20program's%20folder%0Aload(%22level9%22)%0A>`__
 

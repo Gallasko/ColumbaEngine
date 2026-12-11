@@ -105,7 +105,11 @@ Output:
    false
    true
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20inventory%20%3D%20%7Bsword%3A%201%2C%20potion%3A%203%7D%0Aprint(contain(inventory%2C%20%22potion%22))%0Aprint(contain(inventory%2C%20%22shield%22))%0Aprint(contain(%22Dragon%20Slayer%22%2C%20%22Slay%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0A%0Avar%20inventory%20%3D%20%7Bsword%3A%201%2C%20potion%3A%203%7D%0Aprint(contain(inventory%2C%20%22potion%22))%0Aprint(contain(inventory%2C%20%22shield%22))%0Aprint(contain(%22Dragon%20Slayer%22%2C%20%22Slay%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20inventory%20%3D%20%7Bsword%3A%201%2C%20potion%3A%203%7D%0Aprint(contain(inventory%2C%20%22potion%22))%0Aprint(contain(inventory%2C%20%22shield%22))%0Aprint(contain(%22Dragon%20Slayer%22%2C%20%22Slay%22))%0A>`__
 
 **Example** (it stops with an error)
 
@@ -117,7 +121,11 @@ Output:
    var scores = {1: 120, 2: 95}
    contain(scores, 1.5)
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0A%2F%2F%20A%20table's%20key%20is%20a%20string%20or%20an%20integer%2C%20not%20a%20float%0Avar%20scores%20%3D%20%7B1%3A%20120%2C%202%3A%2095%7D%0Acontain(scores%2C%201.5)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0A%0A%2F%2F%20A%20table's%20key%20is%20a%20string%20or%20an%20integer%2C%20not%20a%20float%0Avar%20scores%20%3D%20%7B1%3A%20120%2C%202%3A%2095%7D%0Acontain(scores%2C%201.5)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0A%2F%2F%20A%20table's%20key%20is%20a%20string%20or%20an%20integer%2C%20not%20a%20float%0Avar%20scores%20%3D%20%7B1%3A%20120%2C%202%3A%2095%7D%0Acontain(scores%2C%201.5)%0A>`__
 
 .. _fn-algorithm-lookup:
 
@@ -158,7 +166,11 @@ Output:
    30
    0
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20prices%20%3D%20%7Bsword%3A%2050%2C%20shield%3A%2030%7D%0Aprint(lookup(prices%2C%20%22shield%22%2C%200))%0Aprint(lookup(prices%2C%20%22bow%22%2C%200))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0A%0Avar%20prices%20%3D%20%7Bsword%3A%2050%2C%20shield%3A%2030%7D%0Aprint(lookup(prices%2C%20%22shield%22%2C%200))%0Aprint(lookup(prices%2C%20%22bow%22%2C%200))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20prices%20%3D%20%7Bsword%3A%2050%2C%20shield%3A%2030%7D%0Aprint(lookup(prices%2C%20%22shield%22%2C%200))%0Aprint(lookup(prices%2C%20%22bow%22%2C%200))%0A>`__
 
 .. _fn-algorithm-pick:
 
@@ -179,7 +191,8 @@ A field read with a default
 **Returns:** table[key], or fallback when the table has no such field or it holds none
 
 What a script wrote as ``var found = table[key]; if (typeOf(found) == "none") return fallback``:
-the commonest read of the rules. A list takes an integer index (out of range: the fallback).
+the commonest read of the rules. A list takes an integer index; a negative one counts from the
+end (-1 the last entry), and one out of range either way gives the fallback.
 A table's __get metamethod is not asked
 
 **Errors:** the first argument is not a table or a list, a table's key is not a string or an integer, or a list's index is not an integer
@@ -196,6 +209,8 @@ A table's __get metamethod is not asked
    print(pick(hero, "name", "nobody"))
    print(pick(hero, "title", "the Brave"))
    print(pick(["easy", "hard"], 5, "normal"))
+   // A negative index counts from the end
+   print(pick(["easy", "hard"], -1, "normal"))
 
 Output:
 
@@ -204,8 +219,13 @@ Output:
    Ayla
    the Brave
    normal
+   hard
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20hero%20%3D%20%7Bname%3A%20%22Ayla%22%2C%20title%3A%20none%7D%0Aprint(pick(hero%2C%20%22name%22%2C%20%22nobody%22))%0Aprint(pick(hero%2C%20%22title%22%2C%20%22the%20Brave%22))%0Aprint(pick(%5B%22easy%22%2C%20%22hard%22%5D%2C%205%2C%20%22normal%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0A%0Avar%20hero%20%3D%20%7Bname%3A%20%22Ayla%22%2C%20title%3A%20none%7D%0Aprint(pick(hero%2C%20%22name%22%2C%20%22nobody%22))%0Aprint(pick(hero%2C%20%22title%22%2C%20%22the%20Brave%22))%0Aprint(pick(%5B%22easy%22%2C%20%22hard%22%5D%2C%205%2C%20%22normal%22))%0A%2F%2F%20A%20negative%20index%20counts%20from%20the%20end%0Aprint(pick(%5B%22easy%22%2C%20%22hard%22%5D%2C%20-1%2C%20%22normal%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20hero%20%3D%20%7Bname%3A%20%22Ayla%22%2C%20title%3A%20none%7D%0Aprint(pick(hero%2C%20%22name%22%2C%20%22nobody%22))%0Aprint(pick(hero%2C%20%22title%22%2C%20%22the%20Brave%22))%0Aprint(pick(%5B%22easy%22%2C%20%22hard%22%5D%2C%205%2C%20%22normal%22))%0A%2F%2F%20A%20negative%20index%20counts%20from%20the%20end%0Aprint(pick(%5B%22easy%22%2C%20%22hard%22%5D%2C%20-1%2C%20%22normal%22))%0A>`__
 
 .. _fn-algorithm-findby:
 
@@ -248,7 +268,11 @@ Output:
    Bram
    none
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20party%20%3D%20%5B%7Bid%3A%201%2C%20name%3A%20%22Ayla%22%7D%2C%20%7Bid%3A%202%2C%20name%3A%20%22Bram%22%7D%5D%0Aprint(findBy(party%2C%20%22id%22%2C%202).name)%0Aprint(findBy(party%2C%20%22id%22%2C%207))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0A%0Avar%20party%20%3D%20%5B%7Bid%3A%201%2C%20name%3A%20%22Ayla%22%7D%2C%20%7Bid%3A%202%2C%20name%3A%20%22Bram%22%7D%5D%0Aprint(findBy(party%2C%20%22id%22%2C%202).name)%0Aprint(findBy(party%2C%20%22id%22%2C%207))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20party%20%3D%20%5B%7Bid%3A%201%2C%20name%3A%20%22Ayla%22%7D%2C%20%7Bid%3A%202%2C%20name%3A%20%22Bram%22%7D%5D%0Aprint(findBy(party%2C%20%22id%22%2C%202).name)%0Aprint(findBy(party%2C%20%22id%22%2C%207))%0A>`__
 
 .. _fn-algorithm-indexby:
 
@@ -292,7 +316,11 @@ Output:
    9
    2
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20items%20%3D%20%5B%7Bid%3A%20%22sword%22%2C%20damage%3A%207%7D%2C%20%7Bid%3A%20%22axe%22%2C%20damage%3A%209%7D%5D%0Avar%20byId%20%3D%20indexBy(items%2C%20%22id%22)%0Aprint(byId.axe.damage)%0Aprint(len(byId))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0A%0Avar%20items%20%3D%20%5B%7Bid%3A%20%22sword%22%2C%20damage%3A%207%7D%2C%20%7Bid%3A%20%22axe%22%2C%20damage%3A%209%7D%5D%0Avar%20byId%20%3D%20indexBy(items%2C%20%22id%22)%0Aprint(byId.axe.damage)%0Aprint(len(byId))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20items%20%3D%20%5B%7Bid%3A%20%22sword%22%2C%20damage%3A%207%7D%2C%20%7Bid%3A%20%22axe%22%2C%20damage%3A%209%7D%5D%0Avar%20byId%20%3D%20indexBy(items%2C%20%22id%22)%0Aprint(byId.axe.damage)%0Aprint(len(byId))%0A>`__
 
 .. _fn-algorithm-copy:
 
@@ -341,7 +369,11 @@ Output:
    10
    2
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20base%20%3D%20%7Bhp%3A%2010%2C%20tags%3A%20%5B%22slime%22%5D%7D%0Avar%20clone%20%3D%20copy(base)%0Aclone.hp%20%3D%204%0Aclone.tags.push(%22boss%22)%0Aprint(base.hp)%0Aprint(len(base.tags))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0A%0Avar%20base%20%3D%20%7Bhp%3A%2010%2C%20tags%3A%20%5B%22slime%22%5D%7D%0Avar%20clone%20%3D%20copy(base)%0Aclone.hp%20%3D%204%0Aclone.tags.push(%22boss%22)%0Aprint(base.hp)%0Aprint(len(base.tags))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20base%20%3D%20%7Bhp%3A%2010%2C%20tags%3A%20%5B%22slime%22%5D%7D%0Avar%20clone%20%3D%20copy(base)%0Aclone.hp%20%3D%204%0Aclone.tags.push(%22boss%22)%0Aprint(base.hp)%0Aprint(len(base.tags))%0A>`__
 
 .. _fn-algorithm-deepcopy:
 
@@ -386,7 +418,11 @@ Output:
    1
    2
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20base%20%3D%20%7Bhp%3A%2010%2C%20tags%3A%20%5B%22slime%22%5D%7D%0Avar%20clone%20%3D%20deepCopy(base)%0Aclone.tags.push(%22boss%22)%0Aprint(len(base.tags))%0Aprint(len(clone.tags))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0A%0Avar%20base%20%3D%20%7Bhp%3A%2010%2C%20tags%3A%20%5B%22slime%22%5D%7D%0Avar%20clone%20%3D%20deepCopy(base)%0Aclone.tags.push(%22boss%22)%0Aprint(len(base.tags))%0Aprint(len(clone.tags))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20base%20%3D%20%7Bhp%3A%2010%2C%20tags%3A%20%5B%22slime%22%5D%7D%0Avar%20clone%20%3D%20deepCopy(base)%0Aclone.tags.push(%22boss%22)%0Aprint(len(base.tags))%0Aprint(len(clone.tags))%0A>`__
 
 .. _fn-algorithm-merge:
 
@@ -431,7 +467,11 @@ Output:
    true
    true
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20settings%20%3D%20%7Bvolume%3A%205%2C%20music%3A%20true%7D%0Amerge(settings%2C%20%7Bvolume%3A%208%2C%20fullscreen%3A%20true%7D)%0Aprint(settings.volume)%0Aprint(settings.fullscreen)%0Aprint(settings.music)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0A%0Avar%20settings%20%3D%20%7Bvolume%3A%205%2C%20music%3A%20true%7D%0Amerge(settings%2C%20%7Bvolume%3A%208%2C%20fullscreen%3A%20true%7D)%0Aprint(settings.volume)%0Aprint(settings.fullscreen)%0Aprint(settings.music)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20settings%20%3D%20%7Bvolume%3A%205%2C%20music%3A%20true%7D%0Amerge(settings%2C%20%7Bvolume%3A%208%2C%20fullscreen%3A%20true%7D)%0Aprint(settings.volume)%0Aprint(settings.fullscreen)%0Aprint(settings.music)%0A>`__
 
 .. _fn-algorithm-toint:
 
@@ -446,11 +486,14 @@ Convert a value to an integer
 
 :abbr:`pure (the same arguments give the same result, and it changes nothing)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/algorithmmodule.h#L76>`__
 
-**Usage:** ``toInt("42") / toInt(3.7)``
+**Usage:** ``toInt("42") / toInt(3.7) / toInt(true)``
 
-**Returns:** the value as an int, a float cut toward zero; a string that is not a number throws
+**Returns:** the value as an int, a float cut toward zero, a bool as 1 or 0; a string that is not a whole number throws
 
-**Errors:** a string that does not start with a number, a string or a float past the int range, or a value that is not a number, a string or a bool (none, a list, a table)
+Spaces around a string's number are allowed, anything else after it is not: "12abc" and "2.5" throw
+(toInt(toFloat("2.5")) cuts the float instead).
+
+**Errors:** a string that is not a whole number, a string or a float past the int range, or a value that is not a number, a string or a bool (none, a list, a table)
 
 **See also:** :ref:`toFloat <fn-algorithm-tofloat>`, :ref:`floor <fn-math-floor>`, :ref:`toString <fn-string-tostring>`
 
@@ -463,6 +506,7 @@ Convert a value to an integer
    print(toInt("42") + 1)
    print(toInt(3.7))
    print(toInt(-3.7))
+   print(toInt(" 7 ") + toInt(true))
 
 Output:
 
@@ -471,8 +515,13 @@ Output:
    43
    3
    -3
+   8
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Aprint(toInt(%2242%22)%20%2B%201)%0Aprint(toInt(3.7))%0Aprint(toInt(-3.7))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0A%0Aprint(toInt(%2242%22)%20%2B%201)%0Aprint(toInt(3.7))%0Aprint(toInt(-3.7))%0Aprint(toInt(%22%207%20%22)%20%2B%20toInt(true))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Aprint(toInt(%2242%22)%20%2B%201)%0Aprint(toInt(3.7))%0Aprint(toInt(-3.7))%0Aprint(toInt(%22%207%20%22)%20%2B%20toInt(true))%0A>`__
 
 **Example** (it stops with an error)
 
@@ -483,7 +532,26 @@ Output:
    // A string that does not start with a number cannot be read
    toInt("ten")
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0A%2F%2F%20A%20string%20that%20does%20not%20start%20with%20a%20number%20cannot%20be%20read%0AtoInt(%22ten%22)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0A%0A%2F%2F%20A%20string%20that%20does%20not%20start%20with%20a%20number%20cannot%20be%20read%0AtoInt(%22ten%22)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0A%2F%2F%20A%20string%20that%20does%20not%20start%20with%20a%20number%20cannot%20be%20read%0AtoInt(%22ten%22)%0A>`__
+
+**Example** (it stops with an error)
+
+.. code-block:: text
+
+   import "algorithm"
+
+   // Nor one with more than a whole number in it: "12abc", "2.5"
+   toInt("12abc")
+
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0A%0A%2F%2F%20Nor%20one%20with%20more%20than%20a%20whole%20number%20in%20it%3A%20%2212abc%22%2C%20%222.5%22%0AtoInt(%2212abc%22)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0A%2F%2F%20Nor%20one%20with%20more%20than%20a%20whole%20number%20in%20it%3A%20%2212abc%22%2C%20%222.5%22%0AtoInt(%2212abc%22)%0A>`__
 
 .. _fn-algorithm-tofloat:
 
@@ -522,7 +590,11 @@ Output:
    25
    1.5
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Aprint(toFloat(%2212.5%22)%20*%202)%0Aprint(toFloat(3)%20%2F%202)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0A%0Aprint(toFloat(%2212.5%22)%20*%202)%0Aprint(toFloat(3)%20%2F%202)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Aprint(toFloat(%2212.5%22)%20*%202)%0Aprint(toFloat(3)%20%2F%202)%0A>`__
 
 .. _fn-algorithm-typeof:
 
@@ -539,7 +611,10 @@ Get the type of a value as a string
 
 **Usage:** ``typeOf(value)``
 
-**Returns:** string describing the type ("int", "double", "string", "bool", "none", "array", "table", "function", "class", etc.)
+**Returns:** "int", "double" (a float), "bool", "string", "array" (a list), "table" (a table or a class's instance), "class", "closure" (a script function or a lambda), "native_function" (a native such as print), "bound_method" (a method read off an instance, ``a.m``) or "none"
+
+The VM's inner values, which a script does not hold, give "function" (a function not yet made a
+closure), "upvalue" and "unknown".
 
 **Example**
 
@@ -553,6 +628,8 @@ Get the type of a value as a string
    print(typeOf([1, 2]))
    print(typeOf({hp: 10}))
    print(typeOf(none))
+   print(typeOf(fun(x) { return x * 2 }))
+   print(typeOf(print))
 
 Output:
 
@@ -564,8 +641,14 @@ Output:
    array
    table
    none
+   closure
+   native_function
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Aprint(typeOf(42))%0Aprint(typeOf(1.5))%0Aprint(typeOf(%22Ayla%22))%0Aprint(typeOf(%5B1%2C%202%5D))%0Aprint(typeOf(%7Bhp%3A%2010%7D))%0Aprint(typeOf(none))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0A%0Aprint(typeOf(42))%0Aprint(typeOf(1.5))%0Aprint(typeOf(%22Ayla%22))%0Aprint(typeOf(%5B1%2C%202%5D))%0Aprint(typeOf(%7Bhp%3A%2010%7D))%0Aprint(typeOf(none))%0Aprint(typeOf(fun(x)%20%7B%20return%20x%20*%202%20%7D))%0Aprint(typeOf(print))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Aprint(typeOf(42))%0Aprint(typeOf(1.5))%0Aprint(typeOf(%22Ayla%22))%0Aprint(typeOf(%5B1%2C%202%5D))%0Aprint(typeOf(%7Bhp%3A%2010%7D))%0Aprint(typeOf(none))%0Aprint(typeOf(fun(x)%20%7B%20return%20x%20*%202%20%7D))%0Aprint(typeOf(print))%0A>`__
 
 .. _fn-algorithm-len:
 
@@ -607,7 +690,11 @@ Output:
    4
    2
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Aprint(len(%5B10%2C%2020%2C%2030%5D))%0Aprint(len(%22Ayla%22))%0Aprint(len(%7Bhp%3A%2010%2C%20mp%3A%204%7D))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0A%0Aprint(len(%5B10%2C%2020%2C%2030%5D))%0Aprint(len(%22Ayla%22))%0Aprint(len(%7Bhp%3A%2010%2C%20mp%3A%204%7D))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Aprint(len(%5B10%2C%2020%2C%2030%5D))%0Aprint(len(%22Ayla%22))%0Aprint(len(%7Bhp%3A%2010%2C%20mp%3A%204%7D))%0A>`__
 
 .. _fn-algorithm-push:
 
@@ -648,7 +735,11 @@ Output:
 
    Ayla, Bram, Cora
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0Aimport%20%22string%22%0A%0Avar%20queue%20%3D%20%5B%22Ayla%22%5D%0Apush(queue%2C%20%22Bram%22)%0Aqueue.push(%22Cora%22)%0Aprint(join(queue%2C%20%22%2C%20%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0Aimport%20%22string%22%0A%0Avar%20queue%20%3D%20%5B%22Ayla%22%5D%0Apush(queue%2C%20%22Bram%22)%0Aqueue.push(%22Cora%22)%0Aprint(join(queue%2C%20%22%2C%20%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0Aimport%20%22string%22%0A%0Avar%20queue%20%3D%20%5B%22Ayla%22%5D%0Apush(queue%2C%20%22Bram%22)%0Aqueue.push(%22Cora%22)%0Aprint(join(queue%2C%20%22%2C%20%22))%0A>`__
 
 .. _fn-algorithm-pop:
 
@@ -688,7 +779,11 @@ Output:
    card 3
    2
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20stack%20%3D%20%5B%22card%201%22%2C%20%22card%202%22%2C%20%22card%203%22%5D%0Aprint(pop(stack))%0Aprint(len(stack))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0A%0Avar%20stack%20%3D%20%5B%22card%201%22%2C%20%22card%202%22%2C%20%22card%203%22%5D%0Aprint(pop(stack))%0Aprint(len(stack))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0Avar%20stack%20%3D%20%5B%22card%201%22%2C%20%22card%202%22%2C%20%22card%203%22%5D%0Aprint(pop(stack))%0Aprint(len(stack))%0A>`__
 
 **Example** (it stops with an error)
 
@@ -700,7 +795,11 @@ Output:
    var stack = []
    pop(stack)
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0A%2F%2F%20An%20empty%20list%20has%20nothing%20to%20pop%0Avar%20stack%20%3D%20%5B%5D%0Apop(stack)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0A%0A%2F%2F%20An%20empty%20list%20has%20nothing%20to%20pop%0Avar%20stack%20%3D%20%5B%5D%0Apop(stack)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0A%2F%2F%20An%20empty%20list%20has%20nothing%20to%20pop%0Avar%20stack%20%3D%20%5B%5D%0Apop(stack)%0A>`__
 
 .. _fn-algorithm-insert:
 
@@ -741,7 +840,11 @@ Output:
 
    Ayla, Bram, Cora, Dain
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0Aimport%20%22string%22%0A%0Avar%20ranking%20%3D%20%5B%22Ayla%22%2C%20%22Cora%22%5D%0Ainsert(ranking%2C%201%2C%20%22Bram%22)%0Ainsert(ranking%2C%203%2C%20%22Dain%22)%0Aprint(join(ranking%2C%20%22%2C%20%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0Aimport%20%22string%22%0A%0Avar%20ranking%20%3D%20%5B%22Ayla%22%2C%20%22Cora%22%5D%0Ainsert(ranking%2C%201%2C%20%22Bram%22)%0Ainsert(ranking%2C%203%2C%20%22Dain%22)%0Aprint(join(ranking%2C%20%22%2C%20%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0Aimport%20%22string%22%0A%0Avar%20ranking%20%3D%20%5B%22Ayla%22%2C%20%22Cora%22%5D%0Ainsert(ranking%2C%201%2C%20%22Bram%22)%0Ainsert(ranking%2C%203%2C%20%22Dain%22)%0Aprint(join(ranking%2C%20%22%2C%20%22))%0A>`__
 
 .. _fn-algorithm-sort:
 
@@ -791,7 +894,11 @@ Output:
    40, 75, 120
    120, 75, 40
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0Aimport%20%22string%22%0A%0Avar%20scores%20%3D%20%5B40%2C%20120%2C%2075%5D%0Asort(scores)%0Aprint(join(scores%2C%20%22%2C%20%22))%0Asort(scores%2C%20fun(a%2C%20b)%20%7B%20return%20a%20%3E%20b%20%7D)%0Aprint(join(scores%2C%20%22%2C%20%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0Aimport%20%22string%22%0A%0Avar%20scores%20%3D%20%5B40%2C%20120%2C%2075%5D%0Asort(scores)%0Aprint(join(scores%2C%20%22%2C%20%22))%0Asort(scores%2C%20fun(a%2C%20b)%20%7B%20return%20a%20%3E%20b%20%7D)%0Aprint(join(scores%2C%20%22%2C%20%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0Aimport%20%22string%22%0A%0Avar%20scores%20%3D%20%5B40%2C%20120%2C%2075%5D%0Asort(scores)%0Aprint(join(scores%2C%20%22%2C%20%22))%0Asort(scores%2C%20fun(a%2C%20b)%20%7B%20return%20a%20%3E%20b%20%7D)%0Aprint(join(scores%2C%20%22%2C%20%22))%0A>`__
 
 **Example**
 
@@ -811,7 +918,11 @@ Output:
    Ayla, Bram, Cora
    Ayla, Cora, Bram
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0Aimport%20%22string%22%0A%0Avar%20kills%20%3D%20%7BBram%3A%203%2C%20Ayla%3A%207%2C%20Cora%3A%205%7D%0Aprint(join(sort(kills)%2C%20%22%2C%20%22))%0Aprint(join(sort(kills%2C%20fun(a%2C%20b)%20%7B%20return%20kills%5Ba%5D%20%3E%20kills%5Bb%5D%20%7D)%2C%20%22%2C%20%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0Aimport%20%22string%22%0A%0Avar%20kills%20%3D%20%7BBram%3A%203%2C%20Ayla%3A%207%2C%20Cora%3A%205%7D%0Aprint(join(sort(kills)%2C%20%22%2C%20%22))%0Aprint(join(sort(kills%2C%20fun(a%2C%20b)%20%7B%20return%20kills%5Ba%5D%20%3E%20kills%5Bb%5D%20%7D)%2C%20%22%2C%20%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0Aimport%20%22string%22%0A%0Avar%20kills%20%3D%20%7BBram%3A%203%2C%20Ayla%3A%207%2C%20Cora%3A%205%7D%0Aprint(join(sort(kills)%2C%20%22%2C%20%22))%0Aprint(join(sort(kills%2C%20fun(a%2C%20b)%20%7B%20return%20kills%5Ba%5D%20%3E%20kills%5Bb%5D%20%7D)%2C%20%22%2C%20%22))%0A>`__
 
 **Example** (it stops with an error)
 
@@ -822,7 +933,11 @@ Output:
    // Numbers and strings together need a function to order them by
    sort([3, "Ayla", 1])
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0A%2F%2F%20Numbers%20and%20strings%20together%20need%20a%20function%20to%20order%20them%20by%0Asort(%5B3%2C%20%22Ayla%22%2C%201%5D)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0A%0A%2F%2F%20Numbers%20and%20strings%20together%20need%20a%20function%20to%20order%20them%20by%0Asort(%5B3%2C%20%22Ayla%22%2C%201%5D)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0A%2F%2F%20Numbers%20and%20strings%20together%20need%20a%20function%20to%20order%20them%20by%0Asort(%5B3%2C%20%22Ayla%22%2C%201%5D)%0A>`__
 
 .. _fn-algorithm-removeat:
 
@@ -863,7 +978,11 @@ Output:
    king
    ace, queen
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0Aimport%20%22string%22%0A%0Avar%20hand%20%3D%20%5B%22ace%22%2C%20%22king%22%2C%20%22queen%22%5D%0Aprint(removeAt(hand%2C%201))%0Aprint(join(hand%2C%20%22%2C%20%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0Aimport%20%22string%22%0A%0Avar%20hand%20%3D%20%5B%22ace%22%2C%20%22king%22%2C%20%22queen%22%5D%0Aprint(removeAt(hand%2C%201))%0Aprint(join(hand%2C%20%22%2C%20%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0Aimport%20%22string%22%0A%0Avar%20hand%20%3D%20%5B%22ace%22%2C%20%22king%22%2C%20%22queen%22%5D%0Aprint(removeAt(hand%2C%201))%0Aprint(join(hand%2C%20%22%2C%20%22))%0A>`__
 
 **Example** (it stops with an error)
 
@@ -875,5 +994,9 @@ Output:
    var hand = ["ace", "king", "queen"]
    removeAt(hand, 3)
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0A%2F%2F%20The%20last%20index%20of%20a%20list%20of%203%20is%202%0Avar%20hand%20%3D%20%5B%22ace%22%2C%20%22king%22%2C%20%22queen%22%5D%0AremoveAt(hand%2C%203)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22algorithm%22%0A%0A%2F%2F%20The%20last%20index%20of%20a%20list%20of%203%20is%202%0Avar%20hand%20%3D%20%5B%22ace%22%2C%20%22king%22%2C%20%22queen%22%5D%0AremoveAt(hand%2C%203)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22algorithm%22%0A%0A%2F%2F%20The%20last%20index%20of%20a%20list%20of%203%20is%202%0Avar%20hand%20%3D%20%5B%22ace%22%2C%20%22king%22%2C%20%22queen%22%5D%0AremoveAt(hand%2C%203)%0A>`__
 

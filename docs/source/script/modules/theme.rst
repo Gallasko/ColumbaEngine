@@ -88,7 +88,11 @@ Output:
    false
    dark
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0Avar%20data%20%3D%20%7B%0A%20%20%20%20themes%3A%20%5B%22light%22%2C%20%22dark%22%5D%2C%0A%20%20%20%20color%3A%20%7Btokens%3A%20%5B%7Bname%3A%20%22ink%22%2C%20value%3A%20%7Blight%3A%20%22%23202020%22%2C%20dark%3A%20%22%23f0f0f0%22%7D%7D%5D%7D%0A%7D%0AwriteFile(%22game.theme.json%22%2C%20stringify(data))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(setCurrentTheme(%22dark%22))%0Aprint(getThemeColor(%22ink%22))%0A%0A%2F%2F%20An%20unknown%20id%20gives%20false%20and%20keeps%20the%20current%20theme%0Aprint(setCurrentTheme(%22sepia%22))%0Aprint(getCurrentTheme())%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0Avar%20data%20%3D%20%7B%0A%20%20%20%20themes%3A%20%5B%22light%22%2C%20%22dark%22%5D%2C%0A%20%20%20%20color%3A%20%7Btokens%3A%20%5B%7Bname%3A%20%22ink%22%2C%20value%3A%20%7Blight%3A%20%22%23202020%22%2C%20dark%3A%20%22%23f0f0f0%22%7D%7D%5D%7D%0A%7D%0AwriteFile(%22game.theme.json%22%2C%20stringify(data))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(setCurrentTheme(%22dark%22))%0Aprint(getThemeColor(%22ink%22))%0A%0A%2F%2F%20An%20unknown%20id%20gives%20false%20and%20keeps%20the%20current%20theme%0Aprint(setCurrentTheme(%22sepia%22))%0Aprint(getCurrentTheme())%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0Avar%20data%20%3D%20%7B%0A%20%20%20%20themes%3A%20%5B%22light%22%2C%20%22dark%22%5D%2C%0A%20%20%20%20color%3A%20%7Btokens%3A%20%5B%7Bname%3A%20%22ink%22%2C%20value%3A%20%7Blight%3A%20%22%23202020%22%2C%20dark%3A%20%22%23f0f0f0%22%7D%7D%5D%7D%0A%7D%0AwriteFile(%22game.theme.json%22%2C%20stringify(data))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(setCurrentTheme(%22dark%22))%0Aprint(getThemeColor(%22ink%22))%0A%0A%2F%2F%20An%20unknown%20id%20gives%20false%20and%20keeps%20the%20current%20theme%0Aprint(setCurrentTheme(%22sepia%22))%0Aprint(getCurrentTheme())%0A>`__
 
 .. _fn-theme-getcurrenttheme:
 
@@ -125,7 +129,11 @@ Output:
 
    day
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0AwriteFile(%22game.theme.json%22%2C%20stringify(%7Bthemes%3A%20%5B%22day%22%2C%20%22night%22%5D%7D))%0AloadTheme(%22game.theme.json%22)%0A%0A%2F%2F%20The%20current%20id%20was%20not%20in%20the%20file%2C%20so%20the%20load%20moved%20to%20the%20file's%20first%20theme%0Aprint(getCurrentTheme())%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0AwriteFile(%22game.theme.json%22%2C%20stringify(%7Bthemes%3A%20%5B%22day%22%2C%20%22night%22%5D%7D))%0AloadTheme(%22game.theme.json%22)%0A%0A%2F%2F%20The%20current%20id%20was%20not%20in%20the%20file%2C%20so%20the%20load%20moved%20to%20the%20file's%20first%20theme%0Aprint(getCurrentTheme())%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0AwriteFile(%22game.theme.json%22%2C%20stringify(%7Bthemes%3A%20%5B%22day%22%2C%20%22night%22%5D%7D))%0AloadTheme(%22game.theme.json%22)%0A%0A%2F%2F%20The%20current%20id%20was%20not%20in%20the%20file%2C%20so%20the%20load%20moved%20to%20the%20file's%20first%20theme%0Aprint(getCurrentTheme())%0A>`__
 
 .. _fn-theme-hastheme:
 
@@ -165,7 +173,11 @@ Output:
    true
    false
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0AwriteFile(%22game.theme.json%22%2C%20stringify(%7Bthemes%3A%20%5B%22day%22%2C%20%22night%22%5D%7D))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(hasTheme(%22night%22))%0Aprint(hasTheme(%22dusk%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0AwriteFile(%22game.theme.json%22%2C%20stringify(%7Bthemes%3A%20%5B%22day%22%2C%20%22night%22%5D%7D))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(hasTheme(%22night%22))%0Aprint(hasTheme(%22dusk%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0AwriteFile(%22game.theme.json%22%2C%20stringify(%7Bthemes%3A%20%5B%22day%22%2C%20%22night%22%5D%7D))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(hasTheme(%22night%22))%0Aprint(hasTheme(%22dusk%22))%0A>`__
 
 .. _fn-theme-loadtheme:
 
@@ -209,7 +221,11 @@ Output:
    true
    #202020ff
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0A%2F%2F%20Two%20themes%20and%20one%20color%20token%2C%20written%20as%20a%20theme%20file%0Avar%20data%20%3D%20%7B%0A%20%20%20%20themes%3A%20%5B%22light%22%2C%20%22dark%22%5D%2C%0A%20%20%20%20color%3A%20%7Btokens%3A%20%5B%7Bname%3A%20%22ink%22%2C%20value%3A%20%7Blight%3A%20%22%23202020%22%2C%20dark%3A%20%22%23f0f0f0%22%7D%7D%5D%7D%0A%7D%0AwriteFile(%22game.theme.json%22%2C%20stringify(data))%0A%0Aprint(loadTheme(%22game.theme.json%22))%0Aprint(getThemeColor(%22ink%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0A%2F%2F%20Two%20themes%20and%20one%20color%20token%2C%20written%20as%20a%20theme%20file%0Avar%20data%20%3D%20%7B%0A%20%20%20%20themes%3A%20%5B%22light%22%2C%20%22dark%22%5D%2C%0A%20%20%20%20color%3A%20%7Btokens%3A%20%5B%7Bname%3A%20%22ink%22%2C%20value%3A%20%7Blight%3A%20%22%23202020%22%2C%20dark%3A%20%22%23f0f0f0%22%7D%7D%5D%7D%0A%7D%0AwriteFile(%22game.theme.json%22%2C%20stringify(data))%0A%0Aprint(loadTheme(%22game.theme.json%22))%0Aprint(getThemeColor(%22ink%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0A%2F%2F%20Two%20themes%20and%20one%20color%20token%2C%20written%20as%20a%20theme%20file%0Avar%20data%20%3D%20%7B%0A%20%20%20%20themes%3A%20%5B%22light%22%2C%20%22dark%22%5D%2C%0A%20%20%20%20color%3A%20%7Btokens%3A%20%5B%7Bname%3A%20%22ink%22%2C%20value%3A%20%7Blight%3A%20%22%23202020%22%2C%20dark%3A%20%22%23f0f0f0%22%7D%7D%5D%7D%0A%7D%0AwriteFile(%22game.theme.json%22%2C%20stringify(data))%0A%0Aprint(loadTheme(%22game.theme.json%22))%0Aprint(getThemeColor(%22ink%22))%0A>`__
 
 **Example**
 
@@ -226,7 +242,11 @@ Output:
 
    false
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0A%0A%2F%2F%20A%20file%20that%20cannot%20be%20read%20gives%20false%0Aprint(loadTheme(%22missing.theme.json%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22theme%22%0A%0A%2F%2F%20A%20file%20that%20cannot%20be%20read%20gives%20false%0Aprint(loadTheme(%22missing.theme.json%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0A%0A%2F%2F%20A%20file%20that%20cannot%20be%20read%20gives%20false%0Aprint(loadTheme(%22missing.theme.json%22))%0A>`__
 
 .. _fn-theme-getthemecolor:
 
@@ -273,7 +293,11 @@ Output:
    #3080e0ff
    #ff00ffff
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0A%2F%2F%20One%20theme%3A%20%22button%22%20names%20the%20%22accent%22%20token%0Avar%20data%20%3D%20%7Bcolor%3A%20%7Btokens%3A%20%5B%0A%20%20%20%20%7Bname%3A%20%22accent%22%2C%20value%3A%20%22%233080e0%22%7D%2C%0A%20%20%20%20%7Bname%3A%20%22button%22%2C%20value%3A%20%22%7Baccent%7D%22%7D%0A%5D%7D%7D%0AwriteFile(%22game.theme.json%22%2C%20stringify(data))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(getThemeColor(%22button%22))%0A%0A%2F%2F%20An%20unknown%20token%20is%20magenta%2C%20the%20color%20that%20shows%20on%20screen%0Aprint(getThemeColor(%22missing%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0A%2F%2F%20One%20theme%3A%20%22button%22%20names%20the%20%22accent%22%20token%0Avar%20data%20%3D%20%7Bcolor%3A%20%7Btokens%3A%20%5B%0A%20%20%20%20%7Bname%3A%20%22accent%22%2C%20value%3A%20%22%233080e0%22%7D%2C%0A%20%20%20%20%7Bname%3A%20%22button%22%2C%20value%3A%20%22%7Baccent%7D%22%7D%0A%5D%7D%7D%0AwriteFile(%22game.theme.json%22%2C%20stringify(data))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(getThemeColor(%22button%22))%0A%0A%2F%2F%20An%20unknown%20token%20is%20magenta%2C%20the%20color%20that%20shows%20on%20screen%0Aprint(getThemeColor(%22missing%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0A%2F%2F%20One%20theme%3A%20%22button%22%20names%20the%20%22accent%22%20token%0Avar%20data%20%3D%20%7Bcolor%3A%20%7Btokens%3A%20%5B%0A%20%20%20%20%7Bname%3A%20%22accent%22%2C%20value%3A%20%22%233080e0%22%7D%2C%0A%20%20%20%20%7Bname%3A%20%22button%22%2C%20value%3A%20%22%7Baccent%7D%22%7D%0A%5D%7D%7D%0AwriteFile(%22game.theme.json%22%2C%20stringify(data))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(getThemeColor(%22button%22))%0A%0A%2F%2F%20An%20unknown%20token%20is%20magenta%2C%20the%20color%20that%20shows%20on%20screen%0Aprint(getThemeColor(%22missing%22))%0A>`__
 
 .. _fn-theme-getthemespacing:
 
@@ -322,7 +346,11 @@ Output:
    16
    0
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0A%2F%2F%20A%20spacing%20is%20a%20number%20of%20pixels%2C%20or%20a%20string%20ending%20in%20px%0Avar%20data%20%3D%20%7Bspacing%3A%20%7Btokens%3A%20%5B%0A%20%20%20%20%7Bname%3A%20%22space-3%22%2C%20value%3A%2012%7D%2C%0A%20%20%20%20%7Bname%3A%20%22space-4%22%2C%20value%3A%20%2216px%22%7D%0A%5D%7D%7D%0AwriteFile(%22game.theme.json%22%2C%20stringify(data))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(getThemeSpacing(%22space-3%22))%0Aprint(getThemeSpacing(%22space-4%22))%0A%0A%2F%2F%20An%20unknown%20token%20gives%200%0Aprint(getThemeSpacing(%22space-9%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0A%2F%2F%20A%20spacing%20is%20a%20number%20of%20pixels%2C%20or%20a%20string%20ending%20in%20px%0Avar%20data%20%3D%20%7Bspacing%3A%20%7Btokens%3A%20%5B%0A%20%20%20%20%7Bname%3A%20%22space-3%22%2C%20value%3A%2012%7D%2C%0A%20%20%20%20%7Bname%3A%20%22space-4%22%2C%20value%3A%20%2216px%22%7D%0A%5D%7D%7D%0AwriteFile(%22game.theme.json%22%2C%20stringify(data))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(getThemeSpacing(%22space-3%22))%0Aprint(getThemeSpacing(%22space-4%22))%0A%0A%2F%2F%20An%20unknown%20token%20gives%200%0Aprint(getThemeSpacing(%22space-9%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0A%2F%2F%20A%20spacing%20is%20a%20number%20of%20pixels%2C%20or%20a%20string%20ending%20in%20px%0Avar%20data%20%3D%20%7Bspacing%3A%20%7Btokens%3A%20%5B%0A%20%20%20%20%7Bname%3A%20%22space-3%22%2C%20value%3A%2012%7D%2C%0A%20%20%20%20%7Bname%3A%20%22space-4%22%2C%20value%3A%20%2216px%22%7D%0A%5D%7D%7D%0AwriteFile(%22game.theme.json%22%2C%20stringify(data))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(getThemeSpacing(%22space-3%22))%0Aprint(getThemeSpacing(%22space-4%22))%0A%0A%2F%2F%20An%20unknown%20token%20gives%200%0Aprint(getThemeSpacing(%22space-9%22))%0A>`__
 
 .. _fn-theme-getthemeborder:
 
@@ -360,7 +388,11 @@ Output:
 
    2
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0AwriteFile(%22game.theme.json%22%2C%20stringify(%7Bborder%3A%20%7Btokens%3A%20%5B%7Bname%3A%20%22border-rule%22%2C%20value%3A%202%7D%5D%7D%7D))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(getThemeBorder(%22border-rule%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0AwriteFile(%22game.theme.json%22%2C%20stringify(%7Bborder%3A%20%7Btokens%3A%20%5B%7Bname%3A%20%22border-rule%22%2C%20value%3A%202%7D%5D%7D%7D))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(getThemeBorder(%22border-rule%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0AwriteFile(%22game.theme.json%22%2C%20stringify(%7Bborder%3A%20%7Btokens%3A%20%5B%7Bname%3A%20%22border-rule%22%2C%20value%3A%202%7D%5D%7D%7D))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(getThemeBorder(%22border-rule%22))%0A>`__
 
 .. _fn-theme-getthemeradius:
 
@@ -406,7 +438,11 @@ Output:
    8
    0
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0A%2F%2F%20A%20token%20may%20take%20a%20value%20per%20theme%0Avar%20data%20%3D%20%7B%0A%20%20%20%20themes%3A%20%5B%22soft%22%2C%20%22sharp%22%5D%2C%0A%20%20%20%20radius%3A%20%7Btokens%3A%20%5B%7Bname%3A%20%22radius-card%22%2C%20value%3A%20%7Bsoft%3A%208%2C%20sharp%3A%200%7D%7D%5D%7D%0A%7D%0AwriteFile(%22game.theme.json%22%2C%20stringify(data))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(getThemeRadius(%22radius-card%22))%0AsetCurrentTheme(%22sharp%22)%0Aprint(getThemeRadius(%22radius-card%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0A%2F%2F%20A%20token%20may%20take%20a%20value%20per%20theme%0Avar%20data%20%3D%20%7B%0A%20%20%20%20themes%3A%20%5B%22soft%22%2C%20%22sharp%22%5D%2C%0A%20%20%20%20radius%3A%20%7Btokens%3A%20%5B%7Bname%3A%20%22radius-card%22%2C%20value%3A%20%7Bsoft%3A%208%2C%20sharp%3A%200%7D%7D%5D%7D%0A%7D%0AwriteFile(%22game.theme.json%22%2C%20stringify(data))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(getThemeRadius(%22radius-card%22))%0AsetCurrentTheme(%22sharp%22)%0Aprint(getThemeRadius(%22radius-card%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0A%2F%2F%20A%20token%20may%20take%20a%20value%20per%20theme%0Avar%20data%20%3D%20%7B%0A%20%20%20%20themes%3A%20%5B%22soft%22%2C%20%22sharp%22%5D%2C%0A%20%20%20%20radius%3A%20%7Btokens%3A%20%5B%7Bname%3A%20%22radius-card%22%2C%20value%3A%20%7Bsoft%3A%208%2C%20sharp%3A%200%7D%7D%5D%7D%0A%7D%0AwriteFile(%22game.theme.json%22%2C%20stringify(data))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(getThemeRadius(%22radius-card%22))%0AsetCurrentTheme(%22sharp%22)%0Aprint(getThemeRadius(%22radius-card%22))%0A>`__
 
 .. _fn-theme-getthemeopacity:
 
@@ -445,5 +481,9 @@ Output:
 
    0.4
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0A%2F%2F%20An%20opacity%20is%20a%20number%20from%200%20to%201%0AwriteFile(%22game.theme.json%22%2C%20stringify(%7Bopacity%3A%20%7Btokens%3A%20%5B%7Bname%3A%20%22opacity-hatch%22%2C%20value%3A%200.4%7D%5D%7D%7D))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(getThemeOpacity(%22opacity-hatch%22))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0A%2F%2F%20An%20opacity%20is%20a%20number%20from%200%20to%201%0AwriteFile(%22game.theme.json%22%2C%20stringify(%7Bopacity%3A%20%7Btokens%3A%20%5B%7Bname%3A%20%22opacity-hatch%22%2C%20value%3A%200.4%7D%5D%7D%7D))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(getThemeOpacity(%22opacity-hatch%22))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22theme%22%0Aimport%20%22file%22%0Aimport%20%22json%22%0A%0A%2F%2F%20An%20opacity%20is%20a%20number%20from%200%20to%201%0AwriteFile(%22game.theme.json%22%2C%20stringify(%7Bopacity%3A%20%7Btokens%3A%20%5B%7Bname%3A%20%22opacity-hatch%22%2C%20value%3A%200.4%7D%5D%7D%7D))%0AloadTheme(%22game.theme.json%22)%0A%0Aprint(getThemeOpacity(%22opacity-hatch%22))%0A>`__
 

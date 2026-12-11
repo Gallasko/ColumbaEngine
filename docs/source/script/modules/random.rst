@@ -22,20 +22,20 @@ Provides random number generation functions for scripts
    * - Function
      - Description
    * - :ref:`random <fn-random-random>`
-     - Generate random float between 0.0 and 1.0
+     - A random float from 0.0 included to 1.0 excluded
    * - :ref:`randomRange <fn-random-randomrange>`
-     - Generate random float between min and max
+     - A random float from min included to max excluded
    * - :ref:`randomInt <fn-random-randomint>`
-     - Generate random integer between min and max (inclusive)
+     - A random integer from min to max, both included, each as likely as the others (a float argument is truncated toward zero)
    * - :ref:`randomSeed <fn-random-randomseed>`
-     - Set random seed for reproducible results
+     - Set the seed: the draws that follow are the same for a given seed on every platform (without it a program draws differently on every run; a float seed is truncated toward zero)
 
 .. _fn-random-random:
 
 ``random``
 ----------
 
-Generate random float between 0.0 and 1.0
+A random float from 0.0 included to 1.0 excluded
 
 .. code-block:: text
 
@@ -61,14 +61,18 @@ Generate random float between 0.0 and 1.0
        print("Hit")
    }
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22random%22%0A%0A%2F%2F%20A%20critical%20hit%20one%20time%20in%20five%0Aif%20(random()%20%3C%200.2)%0A%7B%0A%20%20%20%20print(%22Critical%20hit!%22)%0A%7D%0Aelse%0A%7B%0A%20%20%20%20print(%22Hit%22)%0A%7D%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22random%22%0A%0A%2F%2F%20A%20critical%20hit%20one%20time%20in%20five%0Aif%20(random()%20%3C%200.2)%0A%7B%0A%20%20%20%20print(%22Critical%20hit!%22)%0A%7D%0Aelse%0A%7B%0A%20%20%20%20print(%22Hit%22)%0A%7D%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22random%22%0A%0A%2F%2F%20A%20critical%20hit%20one%20time%20in%20five%0Aif%20(random()%20%3C%200.2)%0A%7B%0A%20%20%20%20print(%22Critical%20hit!%22)%0A%7D%0Aelse%0A%7B%0A%20%20%20%20print(%22Hit%22)%0A%7D%0A>`__
 
 .. _fn-random-randomrange:
 
 ``randomRange``
 ---------------
 
-Generate random float between min and max
+A random float from min included to max excluded
 
 .. code-block:: text
 
@@ -86,9 +90,9 @@ Generate random float between min and max
 
    import "random"
 
-   // A falling leaf starts anywhere along a 640 pixels wide screen
+   // A falling leaf starts anywhere along a 640 pixels wide screen (640 itself excluded)
    var x = randomRange(0, 640)
-   print(x >= 0 and x <= 640)
+   print(x >= 0 and x < 640)
 
 Output:
 
@@ -96,14 +100,18 @@ Output:
 
    true
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22random%22%0A%0A%2F%2F%20A%20falling%20leaf%20starts%20anywhere%20along%20a%20640%20pixels%20wide%20screen%0Avar%20x%20%3D%20randomRange(0%2C%20640)%0Aprint(x%20%3E%3D%200%20and%20x%20%3C%3D%20640)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22random%22%0A%0A%2F%2F%20A%20falling%20leaf%20starts%20anywhere%20along%20a%20640%20pixels%20wide%20screen%20(640%20itself%20excluded)%0Avar%20x%20%3D%20randomRange(0%2C%20640)%0Aprint(x%20%3E%3D%200%20and%20x%20%3C%20640)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22random%22%0A%0A%2F%2F%20A%20falling%20leaf%20starts%20anywhere%20along%20a%20640%20pixels%20wide%20screen%20(640%20itself%20excluded)%0Avar%20x%20%3D%20randomRange(0%2C%20640)%0Aprint(x%20%3E%3D%200%20and%20x%20%3C%20640)%0A>`__
 
 .. _fn-random-randomint:
 
 ``randomInt``
 -------------
 
-Generate random integer between min and max (inclusive)
+A random integer from min to max, both included, each as likely as the others (a float argument is truncated toward zero)
 
 .. code-block:: text
 
@@ -131,7 +139,11 @@ Output:
 
    true
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22random%22%0A%0A%2F%2F%20A%20roll%20of%20a%20six-sided%20die%2C%201%20to%206%20both%20included%0Avar%20roll%20%3D%20randomInt(1%2C%206)%0Aprint(roll%20%3E%3D%201%20and%20roll%20%3C%3D%206)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22random%22%0A%0A%2F%2F%20A%20roll%20of%20a%20six-sided%20die%2C%201%20to%206%20both%20included%0Avar%20roll%20%3D%20randomInt(1%2C%206)%0Aprint(roll%20%3E%3D%201%20and%20roll%20%3C%3D%206)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22random%22%0A%0A%2F%2F%20A%20roll%20of%20a%20six-sided%20die%2C%201%20to%206%20both%20included%0Avar%20roll%20%3D%20randomInt(1%2C%206)%0Aprint(roll%20%3E%3D%201%20and%20roll%20%3C%3D%206)%0A>`__
 
 **Example** (it stops with an error)
 
@@ -142,14 +154,18 @@ Output:
    // The smallest value goes first
    randomInt(6, 1)
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22random%22%0A%0A%2F%2F%20The%20smallest%20value%20goes%20first%0ArandomInt(6%2C%201)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22random%22%0A%0A%2F%2F%20The%20smallest%20value%20goes%20first%0ArandomInt(6%2C%201)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22random%22%0A%0A%2F%2F%20The%20smallest%20value%20goes%20first%0ArandomInt(6%2C%201)%0A>`__
 
 .. _fn-random-randomseed:
 
 ``randomSeed``
 --------------
 
-Set random seed for reproducible results
+Set the seed: the draws that follow are the same for a given seed on every platform (without it a program draws differently on every run; a float seed is truncated toward zero)
 
 .. code-block:: text
 
@@ -167,9 +183,10 @@ Set random seed for reproducible results
 
    import "random"
 
-   // The same seed gives the same draws again, on the same platform
+   // The same seed gives the same draws again, on every platform
    randomSeed(2026)
    var first = randomInt(1, 100)
+   print(first)
    randomSeed(2026)
    print(randomInt(1, 100) == first)
 
@@ -177,7 +194,12 @@ Output:
 
 .. code-block:: text
 
+   52
    true
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22random%22%0A%0A%2F%2F%20The%20same%20seed%20gives%20the%20same%20draws%20again%2C%20on%20the%20same%20platform%0ArandomSeed(2026)%0Avar%20first%20%3D%20randomInt(1%2C%20100)%0ArandomSeed(2026)%0Aprint(randomInt(1%2C%20100)%20%3D%3D%20first)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22random%22%0A%0A%2F%2F%20The%20same%20seed%20gives%20the%20same%20draws%20again%2C%20on%20every%20platform%0ArandomSeed(2026)%0Avar%20first%20%3D%20randomInt(1%2C%20100)%0Aprint(first)%0ArandomSeed(2026)%0Aprint(randomInt(1%2C%20100)%20%3D%3D%20first)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22random%22%0A%0A%2F%2F%20The%20same%20seed%20gives%20the%20same%20draws%20again%2C%20on%20every%20platform%0ArandomSeed(2026)%0Avar%20first%20%3D%20randomInt(1%2C%20100)%0Aprint(first)%0ArandomSeed(2026)%0Aprint(randomInt(1%2C%20100)%20%3D%3D%20first)%0A>`__
 

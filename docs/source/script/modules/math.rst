@@ -84,7 +84,11 @@ Output:
 
    5
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0A%2F%2F%20The%20distance%20between%20a%20player%20at%20(0%2C%200)%20and%20an%20enemy%20at%20(3%2C%204)%0Avar%20dx%20%3D%203%0Avar%20dy%20%3D%204%0Aprint(sqrt(dx%20*%20dx%20%2B%20dy%20*%20dy))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22math%22%0A%0A%2F%2F%20The%20distance%20between%20a%20player%20at%20(0%2C%200)%20and%20an%20enemy%20at%20(3%2C%204)%0Avar%20dx%20%3D%203%0Avar%20dy%20%3D%204%0Aprint(sqrt(dx%20*%20dx%20%2B%20dy%20*%20dy))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0A%2F%2F%20The%20distance%20between%20a%20player%20at%20(0%2C%200)%20and%20an%20enemy%20at%20(3%2C%204)%0Avar%20dx%20%3D%203%0Avar%20dy%20%3D%204%0Aprint(sqrt(dx%20*%20dx%20%2B%20dy%20*%20dy))%0A>`__
 
 .. _fn-math-abs:
 
@@ -122,7 +126,11 @@ Output:
    35
    2.5
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Avar%20playerX%20%3D%20120%0Avar%20enemyX%20%3D%20155%0Aprint(abs(playerX%20-%20enemyX))%0Aprint(abs(-2.5))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22math%22%0A%0Avar%20playerX%20%3D%20120%0Avar%20enemyX%20%3D%20155%0Aprint(abs(playerX%20-%20enemyX))%0Aprint(abs(-2.5))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Avar%20playerX%20%3D%20120%0Avar%20enemyX%20%3D%20155%0Aprint(abs(playerX%20-%20enemyX))%0Aprint(abs(-2.5))%0A>`__
 
 .. _fn-math-pow:
 
@@ -159,7 +167,11 @@ Output:
    225
    1024
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0A%2F%2F%20The%20experience%20a%20level%20asks%3A%20100%20*%201.5%20to%20the%20power%20level%20-%201%0Avar%20level%20%3D%203%0Aprint(100%20*%20pow(1.5%2C%20level%20-%201))%0Aprint(pow(2%2C%2010))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22math%22%0A%0A%2F%2F%20The%20experience%20a%20level%20asks%3A%20100%20*%201.5%20to%20the%20power%20level%20-%201%0Avar%20level%20%3D%203%0Aprint(100%20*%20pow(1.5%2C%20level%20-%201))%0Aprint(pow(2%2C%2010))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0A%2F%2F%20The%20experience%20a%20level%20asks%3A%20100%20*%201.5%20to%20the%20power%20level%20-%201%0Avar%20level%20%3D%203%0Aprint(100%20*%20pow(1.5%2C%20level%20-%201))%0Aprint(pow(2%2C%2010))%0A>`__
 
 .. _fn-math-floor:
 
@@ -197,7 +209,11 @@ Output:
    -3
    2
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Aprint(floor(7.9))%0Aprint(floor(-2.5))%0A%2F%2F%20The%20tile%20a%20position%20of%2070%20pixels%20falls%20in%2C%2032%20pixels%20a%20tile%0Aprint(floor(70%20%2F%2032.0))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22math%22%0A%0Aprint(floor(7.9))%0Aprint(floor(-2.5))%0A%2F%2F%20The%20tile%20a%20position%20of%2070%20pixels%20falls%20in%2C%2032%20pixels%20a%20tile%0Aprint(floor(70%20%2F%2032.0))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Aprint(floor(7.9))%0Aprint(floor(-2.5))%0A%2F%2F%20The%20tile%20a%20position%20of%2070%20pixels%20falls%20in%2C%2032%20pixels%20a%20tile%0Aprint(floor(70%20%2F%2032.0))%0A>`__
 
 .. _fn-math-ceil:
 
@@ -233,7 +249,11 @@ Output:
    3
    -2
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0A%2F%2F%20The%20pages%2023%20items%20take%2C%2010%20items%20a%20page%0Aprint(ceil(23%20%2F%2010.0))%0Aprint(ceil(-2.5))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22math%22%0A%0A%2F%2F%20The%20pages%2023%20items%20take%2C%2010%20items%20a%20page%0Aprint(ceil(23%20%2F%2010.0))%0Aprint(ceil(-2.5))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0A%2F%2F%20The%20pages%2023%20items%20take%2C%2010%20items%20a%20page%0Aprint(ceil(23%20%2F%2010.0))%0Aprint(ceil(-2.5))%0A>`__
 
 .. _fn-math-log10:
 
@@ -270,7 +290,11 @@ Output:
    4
    3
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0A%2F%2F%20How%20many%20digits%20a%20score%20has%0Avar%20score%20%3D%204520%0Aprint(floor(log10(score))%20%2B%201)%0Aprint(log10(1000))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22math%22%0A%0A%2F%2F%20How%20many%20digits%20a%20score%20has%0Avar%20score%20%3D%204520%0Aprint(floor(log10(score))%20%2B%201)%0Aprint(log10(1000))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0A%2F%2F%20How%20many%20digits%20a%20score%20has%0Avar%20score%20%3D%204520%0Aprint(floor(log10(score))%20%2B%201)%0Aprint(log10(1000))%0A>`__
 
 .. _fn-math-sin:
 
@@ -305,7 +329,11 @@ Output:
    0
    1
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Aprint(sin(0))%0Aprint(sin(PI%20%2F%202))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22math%22%0A%0Aprint(sin(0))%0Aprint(sin(PI%20%2F%202))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Aprint(sin(0))%0Aprint(sin(PI%20%2F%202))%0A>`__
 
 .. _fn-math-cos:
 
@@ -340,7 +368,11 @@ Output:
    1
    -1
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Aprint(cos(0))%0Aprint(cos(PI))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22math%22%0A%0Aprint(cos(0))%0Aprint(cos(PI))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Aprint(cos(0))%0Aprint(cos(PI))%0A>`__
 
 .. _fn-math-tan:
 
@@ -375,7 +407,11 @@ Output:
    0
    1
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Aprint(tan(0))%0Aprint(tan(PI%20%2F%204))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22math%22%0A%0Aprint(tan(0))%0Aprint(tan(PI%20%2F%204))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Aprint(tan(0))%0Aprint(tan(PI%20%2F%204))%0A>`__
 
 .. _fn-math-atan2:
 
@@ -410,7 +446,11 @@ Output:
 
    45
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0A%2F%2F%20The%20angle%20from%20a%20turret%20at%20(0%2C%200)%20to%20a%20target%20at%20(10%2C%2010)%2C%20in%20degrees%0Avar%20angle%20%3D%20atan2(10%2C%2010)%0Aprint(angle%20*%20180%20%2F%20PI)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22math%22%0A%0A%2F%2F%20The%20angle%20from%20a%20turret%20at%20(0%2C%200)%20to%20a%20target%20at%20(10%2C%2010)%2C%20in%20degrees%0Avar%20angle%20%3D%20atan2(10%2C%2010)%0Aprint(angle%20*%20180%20%2F%20PI)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0A%2F%2F%20The%20angle%20from%20a%20turret%20at%20(0%2C%200)%20to%20a%20target%20at%20(10%2C%2010)%2C%20in%20degrees%0Avar%20angle%20%3D%20atan2(10%2C%2010)%0Aprint(angle%20*%20180%20%2F%20PI)%0A>`__
 
 .. _fn-math-asin:
 
@@ -445,7 +485,11 @@ Output:
    90
    30
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Aprint(asin(1)%20*%20180%20%2F%20PI)%0Aprint(asin(0.5)%20*%20180%20%2F%20PI)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22math%22%0A%0Aprint(asin(1)%20*%20180%20%2F%20PI)%0Aprint(asin(0.5)%20*%20180%20%2F%20PI)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Aprint(asin(1)%20*%20180%20%2F%20PI)%0Aprint(asin(0.5)%20*%20180%20%2F%20PI)%0A>`__
 
 .. _fn-math-acos:
 
@@ -480,7 +524,11 @@ Output:
    90
    3.14159
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Aprint(acos(0)%20*%20180%20%2F%20PI)%0Aprint(acos(-1))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22math%22%0A%0Aprint(acos(0)%20*%20180%20%2F%20PI)%0Aprint(acos(-1))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0Aprint(acos(0)%20*%20180%20%2F%20PI)%0Aprint(acos(-1))%0A>`__
 
 .. _fn-math-atan:
 
@@ -514,5 +562,9 @@ Output:
 
    45
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0A%2F%2F%20The%20slope%20of%20a%20ramp%201%20high%20for%201%20long%2C%20in%20degrees%0Aprint(atan(1)%20*%20180%20%2F%20PI)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22math%22%0A%0A%2F%2F%20The%20slope%20of%20a%20ramp%201%20high%20for%201%20long%2C%20in%20degrees%0Aprint(atan(1)%20*%20180%20%2F%20PI)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22math%22%0A%0A%2F%2F%20The%20slope%20of%20a%20ramp%201%20high%20for%201%20long%2C%20in%20degrees%0Aprint(atan(1)%20*%20180%20%2F%20PI)%0A>`__
 

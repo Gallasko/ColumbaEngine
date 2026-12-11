@@ -24,8 +24,8 @@ namespace pg
         {
             auto ecsRefCopy = ecsRef;
 
-            // createTexture(path) / createTexture(path, width) / createTexture(path, width, height)
-            // Creates an entity showing an image, its size the image's unless given; gives its entity table
+            // createTexture(texture) / createTexture(texture, width) / createTexture(texture, width, height)
+            // Creates an entity showing a texture registered with renderer.loadTexture (or an atlas frame, "atlas.3"); gives its entity table. Its size is 0 x 0 unless given: pass the width and the height to see it
             // Errors: the first argument is not a string, or the width or the height is not an int (a float raises)
             // See also: renderer.loadTexture
             addNativeFunction("createTexture", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
@@ -41,7 +41,7 @@ namespace pg
 
                 if (!IS_STRING(args[0]))
                 {
-                    throw std::runtime_error("createTexture expects the first argument to be a string (file path)");
+                    throw std::runtime_error("createTexture expects the first argument to be a string (a texture name)");
                 }
 
                 std::string filePath = vm->asString(args[0]);

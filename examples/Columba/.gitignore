@@ -1,4 +1,5 @@
 # What a run of a sample writes next to it
 *.pgc
 save/
+global.sz
 samples/tiles/map.json

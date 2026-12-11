@@ -72,7 +72,11 @@ each bad node's path (tree.children[2]): nothing is built then.
                          children: [{kind: "Text", name: "title", text: "Paused", scale: 0.5},
                                     {kind: "Button", name: "resume", text: "Resume", scale: 0.4, width: 200, height: 30}]})
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ui%22%0A%0A%2F%2F%20A%20panel%20whose%20children%20are%20laid%20out%20top%20to%20bottom%0Avar%20menu%20%3D%20buildTree(%7Bkind%3A%20%22Panel%22%2C%20x%3A%2020%2C%20y%3A%2020%2C%20width%3A%20220%2C%20height%3A%20110%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20flow%3A%20%22vertical%22%2C%20padding%3A%208%2C%20spacing%3A%206%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20children%3A%20%5B%7Bkind%3A%20%22Text%22%2C%20name%3A%20%22title%22%2C%20text%3A%20%22Paused%22%2C%20scale%3A%200.5%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7Bkind%3A%20%22Button%22%2C%20name%3A%20%22resume%22%2C%20text%3A%20%22Resume%22%2C%20scale%3A%200.4%2C%20width%3A%20200%2C%20height%3A%2030%7D%5D%7D)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ui%22%0A%0A%2F%2F%20A%20panel%20whose%20children%20are%20laid%20out%20top%20to%20bottom%0Avar%20menu%20%3D%20buildTree(%7Bkind%3A%20%22Panel%22%2C%20x%3A%2020%2C%20y%3A%2020%2C%20width%3A%20220%2C%20height%3A%20110%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20flow%3A%20%22vertical%22%2C%20padding%3A%208%2C%20spacing%3A%206%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20children%3A%20%5B%7Bkind%3A%20%22Text%22%2C%20name%3A%20%22title%22%2C%20text%3A%20%22Paused%22%2C%20scale%3A%200.5%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7Bkind%3A%20%22Button%22%2C%20name%3A%20%22resume%22%2C%20text%3A%20%22Resume%22%2C%20scale%3A%200.4%2C%20width%3A%20200%2C%20height%3A%2030%7D%5D%7D)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ui%22%0A%0A%2F%2F%20A%20panel%20whose%20children%20are%20laid%20out%20top%20to%20bottom%0Avar%20menu%20%3D%20buildTree(%7Bkind%3A%20%22Panel%22%2C%20x%3A%2020%2C%20y%3A%2020%2C%20width%3A%20220%2C%20height%3A%20110%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20flow%3A%20%22vertical%22%2C%20padding%3A%208%2C%20spacing%3A%206%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20children%3A%20%5B%7Bkind%3A%20%22Text%22%2C%20name%3A%20%22title%22%2C%20text%3A%20%22Paused%22%2C%20scale%3A%200.5%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7Bkind%3A%20%22Button%22%2C%20name%3A%20%22resume%22%2C%20text%3A%20%22Resume%22%2C%20scale%3A%200.4%2C%20width%3A%20200%2C%20height%3A%2030%7D%5D%7D)%0A>`__
 
 **Example** (it stops with an error)
 
@@ -83,7 +87,11 @@ each bad node's path (tree.children[2]): nothing is built then.
    // The root has no kind: nothing is built, the error names the bad node
    buildTree({name: "menu", children: [{kind: "Button", text: "Play"}]})
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ui%22%0A%0A%2F%2F%20The%20root%20has%20no%20kind%3A%20nothing%20is%20built%2C%20the%20error%20names%20the%20bad%20node%0AbuildTree(%7Bname%3A%20%22menu%22%2C%20children%3A%20%5B%7Bkind%3A%20%22Button%22%2C%20text%3A%20%22Play%22%7D%5D%7D)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ui%22%0A%0A%2F%2F%20The%20root%20has%20no%20kind%3A%20nothing%20is%20built%2C%20the%20error%20names%20the%20bad%20node%0AbuildTree(%7Bname%3A%20%22menu%22%2C%20children%3A%20%5B%7Bkind%3A%20%22Button%22%2C%20text%3A%20%22Play%22%7D%5D%7D)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ui%22%0A%0A%2F%2F%20The%20root%20has%20no%20kind%3A%20nothing%20is%20built%2C%20the%20error%20names%20the%20bad%20node%0AbuildTree(%7Bname%3A%20%22menu%22%2C%20children%3A%20%5B%7Bkind%3A%20%22Button%22%2C%20text%3A%20%22Play%22%7D%5D%7D)%0A>`__
 
 .. _fn-ui-find:
 
@@ -131,7 +139,11 @@ Output:
 
    no quit button in this menu
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ui%22%0Aimport%20%22algorithm%22%0A%0Avar%20menu%20%3D%20buildTree(%7Bkind%3A%20%22Panel%22%2C%20x%3A%2020%2C%20y%3A%2020%2C%20width%3A%20220%2C%20height%3A%20110%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20flow%3A%20%22vertical%22%2C%20padding%3A%208%2C%20spacing%3A%206%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20children%3A%20%5B%7Bkind%3A%20%22Text%22%2C%20name%3A%20%22title%22%2C%20text%3A%20%22Paused%22%2C%20scale%3A%200.5%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7Bkind%3A%20%22Button%22%2C%20name%3A%20%22resume%22%2C%20text%3A%20%22Resume%22%2C%20scale%3A%200.4%2C%20width%3A%20200%2C%20height%3A%2030%7D%5D%7D)%0A%0A%2F%2F%20A%20Text's%20node%20is%20its%20text%20entity%3A%20its%20TTFText%20component%20holds%20what%20it%20shows%0Avar%20title%20%3D%20find(menu%2C%20%22title%22)%0Atitle%5B%22TTFText%22%5D.text%20%3D%20%22Game%20paused%22%0A%0Aif%20(typeOf(find(menu%2C%20%22quit%22))%20%3D%3D%20%22none%22)%0A%7B%0A%20%20%20%20print(%22no%20quit%20button%20in%20this%20menu%22)%0A%7D%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ui%22%0Aimport%20%22algorithm%22%0A%0Avar%20menu%20%3D%20buildTree(%7Bkind%3A%20%22Panel%22%2C%20x%3A%2020%2C%20y%3A%2020%2C%20width%3A%20220%2C%20height%3A%20110%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20flow%3A%20%22vertical%22%2C%20padding%3A%208%2C%20spacing%3A%206%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20children%3A%20%5B%7Bkind%3A%20%22Text%22%2C%20name%3A%20%22title%22%2C%20text%3A%20%22Paused%22%2C%20scale%3A%200.5%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7Bkind%3A%20%22Button%22%2C%20name%3A%20%22resume%22%2C%20text%3A%20%22Resume%22%2C%20scale%3A%200.4%2C%20width%3A%20200%2C%20height%3A%2030%7D%5D%7D)%0A%0A%2F%2F%20A%20Text's%20node%20is%20its%20text%20entity%3A%20its%20TTFText%20component%20holds%20what%20it%20shows%0Avar%20title%20%3D%20find(menu%2C%20%22title%22)%0Atitle%5B%22TTFText%22%5D.text%20%3D%20%22Game%20paused%22%0A%0Aif%20(typeOf(find(menu%2C%20%22quit%22))%20%3D%3D%20%22none%22)%0A%7B%0A%20%20%20%20print(%22no%20quit%20button%20in%20this%20menu%22)%0A%7D%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ui%22%0Aimport%20%22algorithm%22%0A%0Avar%20menu%20%3D%20buildTree(%7Bkind%3A%20%22Panel%22%2C%20x%3A%2020%2C%20y%3A%2020%2C%20width%3A%20220%2C%20height%3A%20110%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20flow%3A%20%22vertical%22%2C%20padding%3A%208%2C%20spacing%3A%206%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20children%3A%20%5B%7Bkind%3A%20%22Text%22%2C%20name%3A%20%22title%22%2C%20text%3A%20%22Paused%22%2C%20scale%3A%200.5%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7Bkind%3A%20%22Button%22%2C%20name%3A%20%22resume%22%2C%20text%3A%20%22Resume%22%2C%20scale%3A%200.4%2C%20width%3A%20200%2C%20height%3A%2030%7D%5D%7D)%0A%0A%2F%2F%20A%20Text's%20node%20is%20its%20text%20entity%3A%20its%20TTFText%20component%20holds%20what%20it%20shows%0Avar%20title%20%3D%20find(menu%2C%20%22title%22)%0Atitle%5B%22TTFText%22%5D.text%20%3D%20%22Game%20paused%22%0A%0Aif%20(typeOf(find(menu%2C%20%22quit%22))%20%3D%3D%20%22none%22)%0A%7B%0A%20%20%20%20print(%22no%20quit%20button%20in%20this%20menu%22)%0A%7D%0A>`__
 
 .. _fn-ui-loadfont:
 
@@ -180,7 +192,11 @@ Building the font prepares a texture: it loads only before the program runs (in 
    // No such file in the program's folder
    loadFont("fonts/missing.ttf", "title")
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ui%22%0A%0A%2F%2F%20No%20such%20file%20in%20the%20program's%20folder%0AloadFont(%22fonts%2Fmissing.ttf%22%2C%20%22title%22)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ui%22%0A%0A%2F%2F%20No%20such%20file%20in%20the%20program's%20folder%0AloadFont(%22fonts%2Fmissing.ttf%22%2C%20%22title%22)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ui%22%0A%0A%2F%2F%20No%20such%20file%20in%20the%20program's%20folder%0AloadFont(%22fonts%2Fmissing.ttf%22%2C%20%22title%22)%0A>`__
 
 .. _fn-ui-createtext:
 
@@ -197,9 +213,9 @@ Creates a TTF text element
 
 :abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/UI/uimodule.h#L209>`__
 
-**Usage:** ``createText(fontPath, text, x, y, [scale], [r, g, b, a])``
+**Usage:** ``createText(font, text, x, y, [scale], [r, g, b, a])``
 
-**Param** ``fontPath``: Path to TTF font file
+**Param** ``font``: A font's name: "default", or a name given to loadFont
 
 **Param** ``text``: Text content to display
 
@@ -213,7 +229,7 @@ Creates a TTF text element
 
 **Returns:** Entity table with text component
 
-**Errors:** the font or the text is not a string, or x, y, the scale or a colour component is not a number
+**Errors:** 6 to 8 or more than 9 arguments (the colour is the four r, g, b, a or none), the font or the text is not a string, or x, y, the scale or a colour component is not a number
 
 **See also:** :ref:`loadFont <fn-ui-loadfont>`, :ref:`buildTree <fn-ui-buildtree>`
 
@@ -230,7 +246,11 @@ Creates a TTF text element
    // What it shows is its TTFText component's text
    label["TTFText"].text = "Score: " + toString(10)
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ui%22%0Aimport%20%22string%22%0A%0A%2F%2F%20The%20%22default%22%20font%20is%20the%20one%20columba%20gives%20every%20program%3B%20white%20at%200.6%20of%20its%20size%0Avar%20label%20%3D%20createText(%22default%22%2C%20%22Score%3A%200%22%2C%2020%2C%2020%2C%200.6%2C%20255%2C%20255%2C%20255%2C%20255)%0A%0A%2F%2F%20What%20it%20shows%20is%20its%20TTFText%20component's%20text%0Alabel%5B%22TTFText%22%5D.text%20%3D%20%22Score%3A%20%22%20%2B%20toString(10)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ui%22%0Aimport%20%22string%22%0A%0A%2F%2F%20The%20%22default%22%20font%20is%20the%20one%20columba%20gives%20every%20program%3B%20white%20at%200.6%20of%20its%20size%0Avar%20label%20%3D%20createText(%22default%22%2C%20%22Score%3A%200%22%2C%2020%2C%2020%2C%200.6%2C%20255%2C%20255%2C%20255%2C%20255)%0A%0A%2F%2F%20What%20it%20shows%20is%20its%20TTFText%20component's%20text%0Alabel%5B%22TTFText%22%5D.text%20%3D%20%22Score%3A%20%22%20%2B%20toString(10)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ui%22%0Aimport%20%22string%22%0A%0A%2F%2F%20The%20%22default%22%20font%20is%20the%20one%20columba%20gives%20every%20program%3B%20white%20at%200.6%20of%20its%20size%0Avar%20label%20%3D%20createText(%22default%22%2C%20%22Score%3A%200%22%2C%2020%2C%2020%2C%200.6%2C%20255%2C%20255%2C%20255%2C%20255)%0A%0A%2F%2F%20What%20it%20shows%20is%20its%20TTFText%20component's%20text%0Alabel%5B%22TTFText%22%5D.text%20%3D%20%22Score%3A%20%22%20%2B%20toString(10)%0A>`__
 
 **Example** (it stops with an error)
 
@@ -241,5 +261,9 @@ Creates a TTF text element
    // x and y are numbers
    createText("default", "Score: 0", "left", 20)
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ui%22%0A%0A%2F%2F%20x%20and%20y%20are%20numbers%0AcreateText(%22default%22%2C%20%22Score%3A%200%22%2C%20%22left%22%2C%2020)%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ui%22%0A%0A%2F%2F%20x%20and%20y%20are%20numbers%0AcreateText(%22default%22%2C%20%22Score%3A%200%22%2C%20%22left%22%2C%2020)%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ui%22%0A%0A%2F%2F%20x%20and%20y%20are%20numbers%0AcreateText(%22default%22%2C%20%22Score%3A%200%22%2C%20%22left%22%2C%2020)%0A>`__
 

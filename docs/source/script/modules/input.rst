@@ -85,7 +85,11 @@ Check if a key is currently pressed
    paddle.noSave()
    paddle.build()
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22input%22%0A%0A%2F%2F%20Moves%20the%20paddle%20while%20an%20arrow%20key%20is%20held%0Avar%20paddle%20%3D%20createSystem(%22Paddle%22)%0Apaddle.onInit(fun()%0A%7B%0A%20%20%20%20sysData.x%20%3D%20400.0%0A%7D)%0Apaddle.onDelta(fun()%0A%7B%0A%20%20%20%20if%20(isKeyPressed(KEY_LEFT))%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20sysData.x%20%3D%20sysData.x%20-%20300%20*%20deltaTime%0A%20%20%20%20%7D%0A%0A%20%20%20%20if%20(isKeyPressed(KEY_RIGHT))%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20sysData.x%20%3D%20sysData.x%20%2B%20300%20*%20deltaTime%0A%20%20%20%20%7D%0A%7D)%0Apaddle.noSave()%0Apaddle.build()%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ecs%22%0Aimport%20%22input%22%0A%0A%2F%2F%20Moves%20the%20paddle%20while%20an%20arrow%20key%20is%20held%0Avar%20paddle%20%3D%20createSystem(%22Paddle%22)%0Apaddle.onInit(fun()%0A%7B%0A%20%20%20%20sysData.x%20%3D%20400.0%0A%7D)%0Apaddle.onDelta(fun()%0A%7B%0A%20%20%20%20if%20(isKeyPressed(KEY_LEFT))%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20sysData.x%20%3D%20sysData.x%20-%20300%20*%20deltaTime%0A%20%20%20%20%7D%0A%0A%20%20%20%20if%20(isKeyPressed(KEY_RIGHT))%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20sysData.x%20%3D%20sysData.x%20%2B%20300%20*%20deltaTime%0A%20%20%20%20%7D%0A%7D)%0Apaddle.noSave()%0Apaddle.build()%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22input%22%0A%0A%2F%2F%20Moves%20the%20paddle%20while%20an%20arrow%20key%20is%20held%0Avar%20paddle%20%3D%20createSystem(%22Paddle%22)%0Apaddle.onInit(fun()%0A%7B%0A%20%20%20%20sysData.x%20%3D%20400.0%0A%7D)%0Apaddle.onDelta(fun()%0A%7B%0A%20%20%20%20if%20(isKeyPressed(KEY_LEFT))%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20sysData.x%20%3D%20sysData.x%20-%20300%20*%20deltaTime%0A%20%20%20%20%7D%0A%0A%20%20%20%20if%20(isKeyPressed(KEY_RIGHT))%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20sysData.x%20%3D%20sysData.x%20%2B%20300%20*%20deltaTime%0A%20%20%20%20%7D%0A%7D)%0Apaddle.noSave()%0Apaddle.build()%0A>`__
 
 **Example**
 
@@ -102,7 +106,11 @@ Output:
 
    false
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22input%22%0A%0A%2F%2F%20No%20key%20is%20held%20when%20the%20program%20starts%0Aprint(isKeyPressed(KEY_SPACE))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22input%22%0A%0A%2F%2F%20No%20key%20is%20held%20when%20the%20program%20starts%0Aprint(isKeyPressed(KEY_SPACE))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22input%22%0A%0A%2F%2F%20No%20key%20is%20held%20when%20the%20program%20starts%0Aprint(isKeyPressed(KEY_SPACE))%0A>`__
 
 **Example** (it stops with an error)
 
@@ -113,7 +121,11 @@ Output:
    // A key is a KEY_ constant, a number from 0 to 512
    print(isKeyPressed(600))
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22input%22%0A%0A%2F%2F%20A%20key%20is%20a%20KEY_%20constant%2C%20a%20number%20from%200%20to%20512%0Aprint(isKeyPressed(600))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22input%22%0A%0A%2F%2F%20A%20key%20is%20a%20KEY_%20constant%2C%20a%20number%20from%200%20to%20512%0Aprint(isKeyPressed(600))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22input%22%0A%0A%2F%2F%20A%20key%20is%20a%20KEY_%20constant%2C%20a%20number%20from%200%20to%20512%0Aprint(isKeyPressed(600))%0A>`__
 
 .. _fn-input-iskeyreleased:
 
@@ -155,7 +167,11 @@ Check if a key was just released
    jumper.noSave()
    jumper.build()
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22input%22%0A%0A%2F%2F%20Jumps%20when%20space%20comes%20up%2C%20not%20while%20it%20is%20held%0Avar%20jumper%20%3D%20createSystem(%22Jumper%22)%0Ajumper.onDelta(fun()%0A%7B%0A%20%20%20%20if%20(isKeyReleased(KEY_SPACE))%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20print(%22jump%22)%0A%20%20%20%20%7D%0A%7D)%0Ajumper.noSave()%0Ajumper.build()%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ecs%22%0Aimport%20%22input%22%0A%0A%2F%2F%20Jumps%20when%20space%20comes%20up%2C%20not%20while%20it%20is%20held%0Avar%20jumper%20%3D%20createSystem(%22Jumper%22)%0Ajumper.onDelta(fun()%0A%7B%0A%20%20%20%20if%20(isKeyReleased(KEY_SPACE))%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20print(%22jump%22)%0A%20%20%20%20%7D%0A%7D)%0Ajumper.noSave()%0Ajumper.build()%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22input%22%0A%0A%2F%2F%20Jumps%20when%20space%20comes%20up%2C%20not%20while%20it%20is%20held%0Avar%20jumper%20%3D%20createSystem(%22Jumper%22)%0Ajumper.onDelta(fun()%0A%7B%0A%20%20%20%20if%20(isKeyReleased(KEY_SPACE))%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20print(%22jump%22)%0A%20%20%20%20%7D%0A%7D)%0Ajumper.noSave()%0Ajumper.build()%0A>`__
 
 .. _fn-input-iskeygrabbed:
 
@@ -208,7 +224,11 @@ Check if a key is grabbed (held down)
    cannon.noSave()
    cannon.build()
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22input%22%0Aimport%20%22string%22%0A%0A%2F%2F%20Charges%20a%20shot%20while%20space%20is%20held%2C%20fires%20it%20when%20space%20comes%20up%0Avar%20cannon%20%3D%20createSystem(%22Cannon%22)%0Acannon.onInit(fun()%0A%7B%0A%20%20%20%20sysData.power%20%3D%200.0%0A%7D)%0Acannon.onDelta(fun()%0A%7B%0A%20%20%20%20if%20(isKeyGrabbed(KEY_SPACE))%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20sysData.power%20%3D%20sysData.power%20%2B%20deltaTime%0A%20%20%20%20%7D%0A%0A%20%20%20%20if%20(isKeyReleased(KEY_SPACE))%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20print(%22shot%20with%20power%20%22%20%2B%20formatNumber(sysData.power%2C%202))%0A%20%20%20%20%20%20%20%20sysData.power%20%3D%200.0%0A%20%20%20%20%7D%0A%7D)%0Acannon.noSave()%0Acannon.build()%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ecs%22%0Aimport%20%22input%22%0Aimport%20%22string%22%0A%0A%2F%2F%20Charges%20a%20shot%20while%20space%20is%20held%2C%20fires%20it%20when%20space%20comes%20up%0Avar%20cannon%20%3D%20createSystem(%22Cannon%22)%0Acannon.onInit(fun()%0A%7B%0A%20%20%20%20sysData.power%20%3D%200.0%0A%7D)%0Acannon.onDelta(fun()%0A%7B%0A%20%20%20%20if%20(isKeyGrabbed(KEY_SPACE))%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20sysData.power%20%3D%20sysData.power%20%2B%20deltaTime%0A%20%20%20%20%7D%0A%0A%20%20%20%20if%20(isKeyReleased(KEY_SPACE))%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20print(%22shot%20with%20power%20%22%20%2B%20formatNumber(sysData.power%2C%202))%0A%20%20%20%20%20%20%20%20sysData.power%20%3D%200.0%0A%20%20%20%20%7D%0A%7D)%0Acannon.noSave()%0Acannon.build()%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22input%22%0Aimport%20%22string%22%0A%0A%2F%2F%20Charges%20a%20shot%20while%20space%20is%20held%2C%20fires%20it%20when%20space%20comes%20up%0Avar%20cannon%20%3D%20createSystem(%22Cannon%22)%0Acannon.onInit(fun()%0A%7B%0A%20%20%20%20sysData.power%20%3D%200.0%0A%7D)%0Acannon.onDelta(fun()%0A%7B%0A%20%20%20%20if%20(isKeyGrabbed(KEY_SPACE))%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20sysData.power%20%3D%20sysData.power%20%2B%20deltaTime%0A%20%20%20%20%7D%0A%0A%20%20%20%20if%20(isKeyReleased(KEY_SPACE))%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20print(%22shot%20with%20power%20%22%20%2B%20formatNumber(sysData.power%2C%202))%0A%20%20%20%20%20%20%20%20sysData.power%20%3D%200.0%0A%20%20%20%20%7D%0A%7D)%0Acannon.noSave()%0Acannon.build()%0A>`__
 
 .. _fn-input-mouseposition:
 
@@ -245,7 +265,11 @@ Where the mouse is, in window coordinates (origin top-left)
    clicks.noSave()
    clicks.build()
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22input%22%0Aimport%20%22string%22%0A%0A%2F%2F%20Where%20each%20click%20lands%2C%20in%20pixels%20from%20the%20top%20left%20of%20the%20window%0Avar%20clicks%20%3D%20createSystem(%22Clicks%22)%0Aclicks.onEvent(%22OnMouseClick%22%2C%20fun()%0A%7B%0A%20%20%20%20var%20mouse%20%3D%20mousePosition()%0A%20%20%20%20print(%22click%20at%20%22%20%2B%20formatNumber(mouse.x%2C%200)%20%2B%20%22%2C%20%22%20%2B%20formatNumber(mouse.y%2C%200))%0A%7D)%0Aclicks.noSave()%0Aclicks.build()%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ecs%22%0Aimport%20%22input%22%0Aimport%20%22string%22%0A%0A%2F%2F%20Where%20each%20click%20lands%2C%20in%20pixels%20from%20the%20top%20left%20of%20the%20window%0Avar%20clicks%20%3D%20createSystem(%22Clicks%22)%0Aclicks.onEvent(%22OnMouseClick%22%2C%20fun()%0A%7B%0A%20%20%20%20var%20mouse%20%3D%20mousePosition()%0A%20%20%20%20print(%22click%20at%20%22%20%2B%20formatNumber(mouse.x%2C%200)%20%2B%20%22%2C%20%22%20%2B%20formatNumber(mouse.y%2C%200))%0A%7D)%0Aclicks.noSave()%0Aclicks.build()%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22input%22%0Aimport%20%22string%22%0A%0A%2F%2F%20Where%20each%20click%20lands%2C%20in%20pixels%20from%20the%20top%20left%20of%20the%20window%0Avar%20clicks%20%3D%20createSystem(%22Clicks%22)%0Aclicks.onEvent(%22OnMouseClick%22%2C%20fun()%0A%7B%0A%20%20%20%20var%20mouse%20%3D%20mousePosition()%0A%20%20%20%20print(%22click%20at%20%22%20%2B%20formatNumber(mouse.x%2C%200)%20%2B%20%22%2C%20%22%20%2B%20formatNumber(mouse.y%2C%200))%0A%7D)%0Aclicks.noSave()%0Aclicks.build()%0A>`__
 
 .. _fn-input-ismousedown:
 
@@ -292,7 +316,11 @@ Whether a mouse button is held (pressed this frame or grabbed)
    button.noSave()
    button.build()
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22input%22%0A%0A%2F%2F%20A%20line%20each%20time%20the%20left%20button%20goes%20down%20or%20up%0Avar%20button%20%3D%20createSystem(%22Button%22)%0Abutton.onInit(fun()%0A%7B%0A%20%20%20%20sysData.down%20%3D%20false%0A%7D)%0Abutton.onDelta(fun()%0A%7B%0A%20%20%20%20var%20down%20%3D%20isMouseDown(MOUSE_LEFT)%0A%0A%20%20%20%20if%20(down%20!%3D%20sysData.down)%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20if%20(down)%20%7B%20print(%22button%20down%22)%20%7D%20else%20%7B%20print(%22button%20up%22)%20%7D%0A%20%20%20%20%20%20%20%20sysData.down%20%3D%20down%0A%20%20%20%20%7D%0A%7D)%0Abutton.noSave()%0Abutton.build()%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22ecs%22%0Aimport%20%22input%22%0A%0A%2F%2F%20A%20line%20each%20time%20the%20left%20button%20goes%20down%20or%20up%0Avar%20button%20%3D%20createSystem(%22Button%22)%0Abutton.onInit(fun()%0A%7B%0A%20%20%20%20sysData.down%20%3D%20false%0A%7D)%0Abutton.onDelta(fun()%0A%7B%0A%20%20%20%20var%20down%20%3D%20isMouseDown(MOUSE_LEFT)%0A%0A%20%20%20%20if%20(down%20!%3D%20sysData.down)%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20if%20(down)%20%7B%20print(%22button%20down%22)%20%7D%20else%20%7B%20print(%22button%20up%22)%20%7D%0A%20%20%20%20%20%20%20%20sysData.down%20%3D%20down%0A%20%20%20%20%7D%0A%7D)%0Abutton.noSave()%0Abutton.build()%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22ecs%22%0Aimport%20%22input%22%0A%0A%2F%2F%20A%20line%20each%20time%20the%20left%20button%20goes%20down%20or%20up%0Avar%20button%20%3D%20createSystem(%22Button%22)%0Abutton.onInit(fun()%0A%7B%0A%20%20%20%20sysData.down%20%3D%20false%0A%7D)%0Abutton.onDelta(fun()%0A%7B%0A%20%20%20%20var%20down%20%3D%20isMouseDown(MOUSE_LEFT)%0A%0A%20%20%20%20if%20(down%20!%3D%20sysData.down)%0A%20%20%20%20%7B%0A%20%20%20%20%20%20%20%20if%20(down)%20%7B%20print(%22button%20down%22)%20%7D%20else%20%7B%20print(%22button%20up%22)%20%7D%0A%20%20%20%20%20%20%20%20sysData.down%20%3D%20down%0A%20%20%20%20%7D%0A%7D)%0Abutton.noSave()%0Abutton.build()%0A>`__
 
 **Example** (it stops with an error)
 
@@ -303,7 +331,11 @@ Whether a mouse button is held (pressed this frame or grabbed)
    // A button is MOUSE_LEFT, MOUSE_MIDDLE, MOUSE_RIGHT or another number from 0 to 255
    print(isMouseDown(300))
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22input%22%0A%0A%2F%2F%20A%20button%20is%20MOUSE_LEFT%2C%20MOUSE_MIDDLE%2C%20MOUSE_RIGHT%20or%20another%20number%20from%200%20to%20255%0Aprint(isMouseDown(300))%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22input%22%0A%0A%2F%2F%20A%20button%20is%20MOUSE_LEFT%2C%20MOUSE_MIDDLE%2C%20MOUSE_RIGHT%20or%20another%20number%20from%200%20to%20255%0Aprint(isMouseDown(300))%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22input%22%0A%0A%2F%2F%20A%20button%20is%20MOUSE_LEFT%2C%20MOUSE_MIDDLE%2C%20MOUSE_RIGHT%20or%20another%20number%20from%200%20to%20255%0Aprint(isMouseDown(300))%0A>`__
 
 .. _fn-input-testinput:
 
@@ -332,5 +364,9 @@ Output:
 
    Input system is working!
 
-`Run it in the playground <https://columbaengine.org/playground#code=import%20%22input%22%0A%0Aprint(testInput())%0A>`__
+.. raw:: html
+
+   <button type="button" class="pg-try" data-code="import%20%22input%22%0A%0Aprint(testInput())%0A">Try it here</button>
+
+`Or open it in the playground <https://columbaengine.org/playground#code=import%20%22input%22%0A%0Aprint(testInput())%0A>`__
 
