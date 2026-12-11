@@ -3,7 +3,7 @@
 // Usage (from the repo root):
 //     release/PgCompilerBootstrap tools/script_docs/test/run.pg [group]
 //
-// Groups: components, scan, modules. Each check prints FAIL with what it got; the last line counts them,
+// Groups: components, scan, modules, cli. Each check prints FAIL with what it got; the last line counts them,
 // and the exit code is 1 when one failed.
 
 import "string"
@@ -17,6 +17,7 @@ import "../rst"
 import "../components_page"
 import "../cpp_scan"
 import "../modules_page"
+import "../cli_page"
 
 // Every page modulesPages gives, as one text: what most checks look in
 fun modulesPage(modules, registrations, globals, stray)
@@ -364,9 +365,35 @@ fun testModules()
     check("global description column", contains(docGlobalsPage, "     - Writes its arguments\n"))
 }
 
+fun testCli()
+{
+    var source = "namespace pg\n{\n    std::string runnerUsage()\n    {\n        // the help\n        return \"usage: columba [options] <main.pg>\\n\"\n               \"  --width W --height H   window size (default 1280x720)\\n\"\n               \"  -O0 -O1                level \\\"x\\\"\\n\"\n               \"An export takes no arguments.\\n\";\n    }\n}\n"
+    checkEq("usage text joined", usageText(source), "usage: columba [options] <main.pg>\n  --width W --height H   window size (default 1280x720)\n  -O0 -O1                level \"x\"\nAn export takes no arguments.\n")
+    checkEq("no usage function", typeOf(usageText("int main() {}")), "none")
+    var read = readUsage(usageText(source))
+    checkEq("usage line", read.usage, "columba [options] <main.pg>")
+    checkEq("options read", len(read.options), 2)
+    checkEq("option flags", read.options[0][0], "--width W --height H")
+    checkEq("option meaning", read.options[0][1], "window size (default 1280x720)")
+    checkEq("note read", read.notes[0], "An export takes no arguments.")
+
+    var header = "struct RunnerOptions\n{\n    /** @brief The words after the script */\n    std::vector<std::string> programArgs;\n};\n\n/**\n * @brief What it runs.\n *\n * A folder needs a main.pg.\n */\nbool resolveProgram(const std::string& given);\n"
+    var page = cliPage(source, header)
+    check("cli usage block", contains(page, ".. code-block:: text\n\n   columba [options] <main.pg>\n"))
+    check("cli option row", contains(page, "   * - ``--width W --height H``\n     - window size (default 1280x720)\n"))
+    check("cli note", contains(page, "An export takes no arguments.\n\n"))
+    check("cli program arguments", contains(page, "Program arguments\n") and contains(page, "The words after the script"))
+    checkEq("cli unread", typeOf(cliPage("", header)), "none")
+}
+
 if (wants("components"))
 {
     testComponents()
+}
+
+if (wants("cli"))
+{
+    testCli()
 }
 
 if (wants("modules"))

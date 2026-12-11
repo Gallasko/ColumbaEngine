@@ -6,7 +6,7 @@
 // Writes <out dir>/components_reference.rst, from the .pgcomp files of src/Engine/Components, and
 // <out dir>/modules_reference.rst with a page a module in <out dir>/modules/, from the C++ of src/Engine,
 // src/application.cpp and examples/Columba (the NativeModule classes, their registrations and the global
-// natives). Every rule comes from the
+// natives), and <out dir>/columba_cli.rst, from examples/Columba/runneroptions.cpp and .h (the usage text). Every rule comes from the
 // source the engine uses: tools/component_lib.pg for components, the NativeSpecs for modules. What the
 // scan cannot read is logged as a warning and shown on the page; only a missing folder fails the run.
 
@@ -22,6 +22,7 @@ import "script_docs/rst"
 import "script_docs/cpp_scan"
 import "script_docs/components_page"
 import "script_docs/modules_page"
+import "script_docs/cli_page"
 
 // Every file under root/rel (repo-relative paths, sorted) whose name ends with one of the extensions;
 // generated folders are skipped
@@ -205,6 +206,17 @@ fun main()
         writeFile(out + "/" + page.path, page.text)
         written[page.path] = true
         print("written: " + out + "/" + page.path)
+    }
+
+    var cli = cliPage(readFile(root + "/examples/Columba/runneroptions.cpp"), readFile(root + "/examples/Columba/runneroptions.h"))
+    if (typeOf(cli) == "none")
+    {
+        warn("examples/Columba/runneroptions.cpp: no runnerUsage() read, columba_cli.rst not written")
+    }
+    else
+    {
+        writeFile(out + "/columba_cli.rst", cli)
+        print("written: " + out + "/columba_cli.rst")
     }
 
     // A page of a module that is gone stays until removed by hand: the docs would still list it

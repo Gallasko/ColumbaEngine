@@ -228,12 +228,14 @@ namespace pg
         return "usage: columba [options] <main.pg | program folder> [program arguments]\n"
                "  --width W --height H   window size (default 1280x720)\n"
                "  -O0 -O1 -O2 -O3        script optimization level\n"
-               "  --no-watch             do not reload changed scripts\n"
+               "  --no-watch             do not reload changed scripts (not with an export)\n"
                "  --export OUT           write the program as a desktop folder OUT, natives compiled to C++\n"
                "  --export-web OUT       write the program as a web page into the folder OUT, natives compiled to wasm\n"
                "  --no-threads           with --export-web: a page without threads (any host, any frame)\n"
                "  --temp DIR             with --export or --export-web: keep the intermediate files in DIR\n"
                "  --verbose              with --export or --export-web: each step, its time and its command\n"
-               "  --quit-after S         close the window after S seconds\n";
+               "  --quit-after S         close the window after S seconds (not with an export)\n"
+               "A folder runs its main.pg with the project.sz beside it (either may be missing); a .pg file runs with the project.sz beside it.\n"
+               "--export and --export-web cannot be used together, and an export takes no program arguments.\n";
     }
 }
