@@ -1,0 +1,13 @@
+/* The "Try it here" button of the script reference's examples */
+.pg-try {
+  margin: 4px 12px 16px 0;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: #6366f1;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.pg-try:hover { background: #4f46e5; }
+.pg-try:disabled { background: #9ca3af; cursor: default; }

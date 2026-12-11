@@ -40,5 +40,10 @@ pygments_style = "sphinx"
 # Add the Read the Docs theme
 html_theme = "sphinx_rtd_theme"
 
+# The script reference's "Try it here" boxes (_static/try.js mounts the site's playground in the page)
+html_static_path = ['_static']
+html_js_files = ['try.js']
+html_css_files = ['try.css']
+
 # # -- Options for EPUB output
 # epub_show_urls = 'footnote'

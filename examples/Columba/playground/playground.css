@@ -272,3 +272,8 @@
   .pgp { grid-template-columns: minmax(0, 1fr); }
   .pgp-editor { height: 320px; }
 }
+
+/* A docs page's box: one column under the text, the editor as tall as a short example */
+.pgp.pgp-embed { grid-template-columns: minmax(0, 1fr); margin: 12px 0 24px; }
+.pgp-embed .pgp-editor { height: 280px; }
+.pgp-embed .pgp-select[hidden], .pgp-embed .pgp-book[hidden] { display: none; }

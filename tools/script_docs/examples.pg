@@ -220,10 +220,12 @@ fun exampleText(example, playable)
 
     if (playable and not hasFlag(example, "local"))
     {
-        var link = playgroundLink(example)
-        if (typeOf(link) != "none")
+        var encoded = percentEncoded(join(example.code, "\n") + "\n")
+        if (typeOf(encoded) != "none")
         {
-            out.push("`Run it in the playground <" + link + ">`__\n\n")
+            // The button mounts the playground in the page (docs/source/_static/try.js); the link opens the site's
+            out.push(".. raw:: html\n\n   <button type=\"button\" class=\"pg-try\" data-code=\"" + encoded + "\">Try it here</button>\n\n")
+            out.push("`Or open it in the playground <" + PLAYGROUND_URL + "#code=" + encoded + ">`__\n\n")
         }
     }
 

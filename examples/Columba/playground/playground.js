@@ -117,9 +117,13 @@ function writeStorage(text) {
   try { localStorage.setItem(STORAGE_KEY, text); } catch (e) { /* storage may be blocked */ }
 }
 
-export function mountPlayground(root, { base = './' } = {}) {
+// embed: a box of a docs page (its "Try it here"), started on `code`: no sample picker, no cheat sheet, one
+// column, and the visitor's own saved code is neither read nor written
+export function mountPlayground(root, { base = './', code = '', embed = false } = {}) {
   root.textContent = '';
   root.classList.add('pgp');
+  if (embed) root.classList.add('pgp-embed');
+  const save = embed ? () => {} : writeStorage;
 
   const bar = el('div', 'pgp-bar');
   const select = el('select', 'pgp-select');
@@ -146,6 +150,10 @@ export function mountPlayground(root, { base = './' } = {}) {
   book.setAttribute('aria-controls', 'pgp-sheet');
   book.appendChild(bookIcon());
   bar.append(book, select, run, hint);
+  if (embed) {
+    book.hidden = true;
+    select.hidden = true;
+  }
   const warn = el('p', 'pgp-warn', 'If your script never ends, reload the page: your code is kept.');
   warn.hidden = canIsolateFrames(navigator);
 
@@ -555,7 +563,7 @@ export function mountPlayground(root, { base = './' } = {}) {
         return;
       }
       area.value = text;
-      writeStorage(text);
+      save(text);
       refresh();
       syncSelect();
     }).catch(() => {
@@ -565,7 +573,7 @@ export function mountPlayground(root, { base = './' } = {}) {
     });
   });
 
-  area.addEventListener('input', () => { writeStorage(area.value); refresh(); syncSelect(); });
+  area.addEventListener('input', () => { save(area.value); refresh(); syncSelect(); });
   area.addEventListener('scroll', () => { gutter.scrollTop = area.scrollTop; });
   // Escape, then Tab, leaves the editor: Tab otherwise indents
   let escaped = false;
@@ -584,13 +592,22 @@ export function mountPlayground(root, { base = './' } = {}) {
         const b = area.selectionEnd;
         area.value = area.value.slice(0, a) + '    ' + area.value.slice(b);
         area.selectionStart = area.selectionEnd = a + 4;
-        writeStorage(area.value);
+        save(area.value);
         refresh();
         syncSelect();
       }
     }
   });
   run.addEventListener('click', runProgram);
+
+  if (embed) {
+    area.value = code;
+    refresh();
+    showTab('log', false);
+    log.note('Press Run to start the example. Your changes are not kept.');
+    renderLog();
+    return;
+  }
 
   const saved = readStorage();
   // known samples let a pick over untouched sample text go without a confirm
@@ -605,7 +622,7 @@ export function mountPlayground(root, { base = './' } = {}) {
     || confirm('Replace your code with the example from the docs?'));
   if (takeLinked) {
     area.value = linked;
-    writeStorage(linked);
+    save(linked);
     refresh();
     syncSelect();
     log.note('Loaded an example from the docs: press Run.');
