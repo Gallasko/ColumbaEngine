@@ -1,6 +1,6 @@
 // The examples of the random module's page: see tools/script_docs/examples.pg for the format.
 // Each runs in test/script_examples.cc and prints exactly its Output block; a draw differs from run to
-// run (and a seeded one from platform to platform), so the examples print what does not.
+// run, so the examples print what does not, or draw after randomSeed (the same draws on every platform).
 
 //// random | run
 import "random"
@@ -18,9 +18,9 @@ else
 //// randomRange
 import "random"
 
-// A falling leaf starts anywhere along a 640 pixels wide screen
+// A falling leaf starts anywhere along a 640 pixels wide screen (640 itself excluded)
 var x = randomRange(0, 640)
-print(x >= 0 and x <= 640)
+print(x >= 0 and x < 640)
 // Output:
 // true
 
@@ -42,10 +42,12 @@ randomInt(6, 1)
 //// randomSeed
 import "random"
 
-// The same seed gives the same draws again, on the same platform
+// The same seed gives the same draws again, on every platform
 randomSeed(2026)
 var first = randomInt(1, 100)
+print(first)
 randomSeed(2026)
 print(randomInt(1, 100) == first)
 // Output:
+// 52
 // true

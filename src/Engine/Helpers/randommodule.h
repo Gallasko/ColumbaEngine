@@ -31,7 +31,23 @@ namespace pg
         static inline const NativeSpec randomSeedSpec{"none", {Param("int|float").named("seed")}, Outside};
 
     private:
-        // Generate random float between 0.0 and 1.0
+        // A float to an int64_t as a cast would truncate it, kept defined where the cast is not:
+        // NaN gives 0, values past the ends give the ends (the same on every platform)
+        static int64_t truncatedInt(double value)
+        {
+            if (std::isnan(value))
+                return 0;
+
+            if (value >= 9223372036854775807.0)
+                return INT64_MAX;
+
+            if (value <= -9223372036854775808.0)
+                return INT64_MIN;
+
+            return static_cast<int64_t>(value);
+        }
+
+        // A random float from 0.0 included to 1.0 excluded
         // See also: randomRange, randomInt, randomSeed
         static Value nativeRandom(VM*, int argCount, Value*)
         {
@@ -40,15 +56,10 @@ namespace pg
                 throw std::runtime_error("random expects no arguments");
             }
 
-            auto& rng = RandomNumberGenerator::generator();
-            int randomInt = rng->generateNumber();
-
-            // Normalize to 0.0 - 1.0
-            double normalized = static_cast<double>(randomInt) / static_cast<double>(RAND_MAX);
-            return makeDoubleValue(normalized);
+            return makeDoubleValue(RandomNumberGenerator::generator()->nextDouble());
         }
 
-        // Generate random float between min and max
+        // A random float from min included to max excluded
         // Errors: an argument is not a number
         // See also: random, randomInt
         static Value nativeRandomRange(VM*, int argCount, Value* args)
@@ -75,17 +86,11 @@ namespace pg
             else
                 throw std::runtime_error("randomRange expects numbers");
 
-            auto& rng = RandomNumberGenerator::generator();
-            int randomInt = rng->generateNumber();
-
-            // Normalize and scale to range
-            double normalized = static_cast<double>(randomInt) / static_cast<double>(RAND_MAX);
-            double result = min + (normalized * (max - min));
-
-            return makeDoubleValue(result);
+            return makeDoubleValue(RandomNumberGenerator::generator()->nextRange(min, max));
         }
 
-        // Generate random integer between min and max (inclusive)
+        // A random integer from min to max, both included, each as likely as the others
+        // (a float argument is truncated toward zero)
         // Errors: an argument is not a number, or min is greater than max
         // See also: randomRange, randomSeed
         static Value nativeRandomInt(VM*, int argCount, Value* args)
@@ -101,14 +106,14 @@ namespace pg
             if (IS_INT(args[0]))
                 min = AS_INT(args[0]);
             else if (IS_DOUBLE(args[0]))
-                min = static_cast<int64_t>(AS_DOUBLE(args[0]));
+                min = truncatedInt(AS_DOUBLE(args[0]));
             else
                 throw std::runtime_error("randomInt expects numbers");
 
             if (IS_INT(args[1]))
                 max = AS_INT(args[1]);
             else if (IS_DOUBLE(args[1]))
-                max = static_cast<int64_t>(AS_DOUBLE(args[1]));
+                max = truncatedInt(AS_DOUBLE(args[1]));
             else
                 throw std::runtime_error("randomInt expects numbers");
 
@@ -117,17 +122,11 @@ namespace pg
                 throw std::runtime_error("randomInt: min must be less than or equal to max");
             }
 
-            auto& rng = RandomNumberGenerator::generator();
-            int randomInt = rng->generateNumber();
-
-            // Scale to range [min, max] inclusive
-            int64_t range = max - min + 1;
-            int64_t result = min + (randomInt % range);
-
-            return makeIntValue(result);
+            return makeIntValue(RandomNumberGenerator::generator()->nextInt(min, max));
         }
 
-        // Set random seed for reproducible results
+        // Set the seed: the draws that follow are the same for a given seed on every platform
+        // (without it a program draws differently on every run; a float seed is truncated toward zero)
         // Errors: the seed is not a number
         // See also: random, randomInt
         static Value nativeRandomSeed(VM*, int argCount, Value* args)
@@ -137,17 +136,16 @@ namespace pg
                 throw std::runtime_error("randomSeed expects exactly 1 argument");
             }
 
-            unsigned int seed = 0;
+            int64_t seed = 0;
 
             if (IS_INT(args[0]))
-                seed = static_cast<unsigned int>(AS_INT(args[0]));
+                seed = AS_INT(args[0]);
             else if (IS_DOUBLE(args[0]))
-                seed = static_cast<unsigned int>(AS_DOUBLE(args[0]));
+                seed = truncatedInt(AS_DOUBLE(args[0]));
             else
                 throw std::runtime_error("randomSeed expects a number");
 
-            auto& rng = RandomNumberGenerator::generator();
-            rng->setSeed(seed);
+            RandomNumberGenerator::generator()->setSeed(static_cast<uint64_t>(seed));
 
             return makeNoneValue();
         }
