@@ -79,6 +79,9 @@ namespace pg
             config.height = options.height;
             config.engineRoot = engineRoot;
 
+            // A columba program has no manifest.json: none is looked for (the default path warned on every run)
+            config.manifestPath = "";
+
             // An exported page: its saves in a folder of their own, apart from any other program of the site
             if (not options.saveName.empty())
                 config.saveSystemFile = options.saveName + "/system.sz";

@@ -348,7 +348,6 @@ namespace pg
         // glViewport(0, 0, width, height);
         // Todo set this or not
         // glEnable(GL_CULL_FACE);
-        printf("Enable cull face");
         // glDisable(GL_CULL_FACE);
         LOG_INFO(DOM, "Disable cull face");
             // printf("Enable cull face");
@@ -356,11 +355,9 @@ namespace pg
         // glEnable(GL_DEPTH_TEST);
 #endif
         LOG_INFO(DOM, "Enable depth testing");
-#ifndef PG_GLES
-        // Not in ES 3.0 (the alpha test is the fragment shader's job there)
-        glEnable(GL_ALPHA_TEST);
-#endif
-        LOG_INFO(DOM, "Enable alpha testing");
+        // No glEnable(GL_ALPHA_TEST): the fixed alpha test is gone from the 3.3 core context asked for above
+        // and from ES 3.0, so the call only raised GL_INVALID_ENUM (1280, logged at the first swap).
+        // The alpha test is the fragment shader's job.
         // Blend is now managed per-draw-call via OpenGLState (default: on, SrcAlpha/OneMinusSrcAlpha).
         // The initial GL state must match OpenGLState defaults so the first setState() diff is correct.
         glEnable(GL_BLEND);

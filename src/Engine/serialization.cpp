@@ -930,7 +930,9 @@ namespace pg
 
         std::lock_guard<std::mutex> lock(mutex);
 
-        if (autoSave)
+        // A serializer never given a file (SceneElementSystem's until a scene is saved) has nowhere to flush to:
+        // writing to "" only warned "Couldn't open file ''" at every quit. An explicit save() with no file still warns.
+        if (autoSave and not file.filepath.empty())
             registerToFile();
     }
 

@@ -482,6 +482,11 @@ namespace pg
             {
                 registry->removeEventListener<TickEvent>(this);
             }
+
+            // Done once, as System<>::removeFromRegistry does: the ECS's destructor calls this and then deletes
+            // the system, whose destructor calls it again. A second save found the save callback gone and
+            // warned "Cannot save system: <name> system is not registered for saving" on every clean quit.
+            registry = nullptr;
         }
     }
 

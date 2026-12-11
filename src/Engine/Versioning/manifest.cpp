@@ -31,6 +31,15 @@ namespace pg
 
     bool Manifest::loadFromFile(const std::string& filepath)
     {
+        // No path: the program has no manifest (a columba program), not a missing one
+        if (filepath.empty())
+        {
+            LOG_INFO(DOM, "No manifest for this program, using default version 1.0.0");
+            setDefaults();
+
+            return false;
+        }
+
         LOG_INFO(DOM, "Loading manifest from: " << filepath);
 
         if (not UniversalFileAccessor::exists(filepath))

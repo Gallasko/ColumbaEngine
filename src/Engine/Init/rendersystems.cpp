@@ -33,8 +33,8 @@ namespace pg
         ecs->createSystem<IconSystem>(masterRenderer);
         ecs->createSystem<ProgressBarComponentSystem>(masterRenderer);
 
-        ecs->succeed<MasterRenderer, PrefabSystem>();
-        ecs->succeed<MasterRenderer, PositionComponentSystem>();
+        // The renderer's order after the prefab and position systems is set in registerUiSystems:
+        // they do not exist yet here, and an order asked before both systems exist is refused.
 
         return masterRenderer;
     }
