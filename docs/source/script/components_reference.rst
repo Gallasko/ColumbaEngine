@@ -226,7 +226,7 @@ From a script: ``e["Simple2DObject"]`` on an entity table; attached with ``e.att
      - string
      - read / write
      - sends Simple2DObjectChangedEvent
-     - The shape drawn.
+     - The shape drawn in the box: Square fills it, Circle is the ellipse inscribed in it (a circle when width equals height).
    * - ``colors``
      - table {x, y, z, w}
      - read / write

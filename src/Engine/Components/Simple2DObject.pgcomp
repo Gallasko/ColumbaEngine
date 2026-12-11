@@ -12,7 +12,7 @@ enums:
 
 fields:
   - name: shape
-    doc: The shape drawn.
+    doc: The shape drawn in the box: Square fills it, Circle is the ellipse inscribed in it (a circle when width equals height).
     type: Shape2D
     default: Triangle
     setter: event

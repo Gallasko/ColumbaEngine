@@ -19,6 +19,7 @@ loadShader("HatchRect", __engineRoot + "shader/hatchrect.vs", __engineRoot + "sh
 loadShader("DottedLine", __engineRoot + "shader/dottedline.vs", __engineRoot + "shader/dottedline.fs")
 loadShader("StrokeRect", __engineRoot + "shader/strokerect.vs", __engineRoot + "shader/strokerect.fs")
 loadShader("Triangle", __engineRoot + "shader/triangle.vs", __engineRoot + "shader/triangle.fs")
+loadShader("Circle", __engineRoot + "shader/triangle.vs", __engineRoot + "shader/circle.fs")
 loadShader("voxel3d", __engineRoot + "shader/voxel3d.vs", __engineRoot + "shader/voxel3d.fs")
 loadShader("editorui", __engineRoot + "shader/editorui.vs", __engineRoot + "shader/editorui.fs")
 

@@ -47,6 +47,20 @@ namespace pg
         triangleMaterial.setSimpleMesh({3, 2, 1, 4});
 
         triangleMaterialId = masterRenderer->registerMaterial(triangleMaterial);
+
+        // Same instance layout as the square: the shader cuts the ellipse inscribed in the box
+        Material circleMaterial;
+
+        circleMaterial.shader = masterRenderer->getShader("Circle");
+
+        circleMaterial.nbTextures = 0;
+
+        circleMaterial.uniformMap.emplace("sWidth", "ScreenWidth");
+        circleMaterial.uniformMap.emplace("sHeight", "ScreenHeight");
+
+        circleMaterial.setSimpleMesh({3, 2, 1, 4});
+
+        circleMaterialId = masterRenderer->registerMaterial(circleMaterial);
     }
 
     RenderCall Simple2DObjectSystem::createRenderCall(CompRef<Simple2DObject> obj, CompRef<PositionComponent> ui, CompRef<ViewportComponent> vp)
@@ -68,7 +82,12 @@ namespace pg
 
         call.setRenderStage(renderStage);
 
-        call.setMaterial(obj->shape == Shape2D::Triangle ? triangleMaterialId : materialId);
+        switch (obj->shape)
+        {
+            case Shape2D::Triangle: call.setMaterial(triangleMaterialId); break;
+            case Shape2D::Circle:   call.setMaterial(circleMaterialId);   break;
+            default:                call.setMaterial(materialId);         break;
+        }
 
         call.setViewport(vp->viewport);
 

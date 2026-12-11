@@ -32,6 +32,7 @@ namespace pg
 
         uint64_t materialId = 0;
         uint64_t triangleMaterialId = 0;
+        uint64_t circleMaterialId = 0;
     };
 
     template <typename Type>
