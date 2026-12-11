@@ -22,7 +22,7 @@ Commands, the environment, time and folders, for the command-line tool and deskt
    * - Function
      - Description
    * - :ref:`call <fn-os-call>`
-     - Runs a command and waits for it: a string through /bin/sh, or a list (the program, then its arguments) run directly; gives {code, out, err}. Not on Windows yet
+     - Runs a command and waits for it: a string through /bin/sh (cmd.exe on Windows), or a list (the program, then its arguments) run directly; gives {code, out, err}
    * - :ref:`env <fn-os-env>`
      - The variable's value, none when it is not set
    * - :ref:`time <fn-os-time>`
@@ -45,30 +45,31 @@ Overview
 
    import "os" as os
    var r = os.call(["git", "log", "--oneline", "-5"])   // a list runs directly, no shell
-   var s = os.call("git log --oneline | wc -l")         // a string runs through /bin/sh -c
+   var s = os.call("git log --oneline | wc -l")         // a string runs through /bin/sh -c (cmd.exe /d /s /c on Windows)
    var a = os.call(["cat"], {input: "text", cwd: "/tmp"})
    // r.code, r.out, r.err
 
 A command that fails gives its code; one that cannot start gives 127 and the reason in err;
-one killed by a signal gives 128 + the signal. Only wrong arguments are script errors.
+one killed by a signal gives 128 + the signal. Only wrong arguments are script errors. On Windows a
+program's text output comes as it writes it, with CRLF line ends.
 
 .. _fn-os-call:
 
 ``call``
 --------
 
-Runs a command and waits for it: a string through /bin/sh, or a list (the program, then its arguments) run directly; gives {code, out, err}. Not on Windows yet
+Runs a command and waits for it: a string through /bin/sh (cmd.exe on Windows), or a list (the program, then its arguments) run directly; gives {code, out, err}
 
 .. code-block:: text
 
    call(command: string|[string]) -> {any}
    call(command: string|[string], options: {string}) -> {any}
 
-:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L28>`__
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L29>`__
 
 **Usage:** ``call(command) / call(command, {input, cwd})``
 
-**Errors:** a command that is neither a string nor a list of strings, or an empty list; options that are not a table, or with a key other than input and cwd, or a value that is not a string; any call on Windows. A command that fails or cannot start is not an error: it gives its code
+**Errors:** a command that is neither a string nor a list of strings, or an empty list; options that are not a table, or with a key other than input and cwd, or a value that is not a string. A command that fails or cannot start is not an error: it gives its code
 
 **Example**
 
@@ -161,7 +162,7 @@ The variable's value, none when it is not set
 
    env(name: string) -> string?
 
-:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L29>`__
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L30>`__
 
 **Usage:** ``env(name)``
 
@@ -197,7 +198,7 @@ Milliseconds since 1970-01-01 UTC
 
    time() -> int
 
-:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L30>`__
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L31>`__
 
 **Usage:** ``time()``
 
@@ -229,7 +230,7 @@ Milliseconds since 1970-01-01 UTC
 
    formatTime(ms: int|float, format: string) -> string
 
-:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L31>`__
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L32>`__
 
 **Usage:** ``formatTime(ms, format)``
 
@@ -273,7 +274,7 @@ The names in the folder, sorted
 
    listDir(path: string) -> [string]
 
-:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L32>`__
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L33>`__
 
 **Usage:** ``listDir(path)``
 
@@ -320,7 +321,7 @@ Whether it is a folder
 
    isDir(path: string) -> bool
 
-:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L33>`__
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L34>`__
 
 **Usage:** ``isDir(path)``
 
@@ -360,7 +361,7 @@ The folder and its missing parents
 
    makeDir(path: string) -> none
 
-:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L34>`__
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L35>`__
 
 **Usage:** ``makeDir(path)``
 
@@ -398,7 +399,7 @@ Ends the program at once
 
    exit(code: int) -> none
 
-:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L35>`__
+:abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)` | `source <https://github.com/Gallasko/ColumbaEngine/blob/main/src/Engine/Helpers/osmodule.h#L36>`__
 
 **Usage:** ``exit(code)``
 
