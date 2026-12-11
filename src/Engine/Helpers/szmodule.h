@@ -28,11 +28,16 @@ namespace pg
         // Deeper nesting than this is refused both ways (it also stops a table containing itself)
         static constexpr int MAX_DEPTH = 512;
 
+        // parse gives a new table, so it is not Pure, as copy and split are not
+        static inline const NativeSpec parseSpec{"{any}?", {Param("string")}};
+        static inline const NativeSpec checkSpec{"string?", {Param("string")}, Pure};
+        static inline const NativeSpec stringifySpec{"string", {Param("{any}")}, Pure};
+
         SzModule()
         {
-            addNativeFunction("parse", nativeParse);
-            addNativeFunction("stringify", nativeStringify);
-            addNativeFunction("check", nativeCheck);
+            addNativeFunction("parse", nativeParse, {parseSpec});
+            addNativeFunction("stringify", nativeStringify, {stringifySpec});
+            addNativeFunction("check", nativeCheck, {checkSpec});
         }
 
         // parse(text): the file table, none when the text is not .sz

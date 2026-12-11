@@ -43,7 +43,10 @@ namespace pg
                 ecs->sendEvent(LoadScene{path});
 
                 return makeNoneValue();
-            });
+            }, {loadSpec});
         }
+
+        // It replaces the scene's entities, through an event: RunsScripts (native_spec.h)
+        static inline const NativeSpec loadSpec{"none", {Param("string")}, RunsScripts};
     };
 }

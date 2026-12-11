@@ -62,7 +62,5 @@ The entity tables of every entity holding a component this system owns (ownCompo
 
 .. code-block:: text
 
-   getEntities(...)
-
-*Signature not declared yet.*
+   getEntities(string) -> [{any}]
 

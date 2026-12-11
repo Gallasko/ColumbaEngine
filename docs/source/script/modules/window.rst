@@ -44,7 +44,9 @@ any thread. size() is what the window last told, so it reads the new size once t
 
 Sets the window's title
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   setTitle(string) -> none
 
 **Usage:** ``setTitle(text)``
 
@@ -55,7 +57,9 @@ Sets the window's title
 
 Resizes the window, in pixels, at its next frame
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   setSize(int, int) -> none
 
 **Usage:** ``setSize(width, height)``
 
@@ -66,7 +70,9 @@ Resizes the window, in pixels, at its next frame
 
 The colour behind everything drawn, each channel 0..255
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   setClearColor(int|float, int|float, int|float) -> none
 
 **Usage:** ``setClearColor(r, g, b)``
 
@@ -77,7 +83,9 @@ The colour behind everything drawn, each channel 0..255
 
 Gives {width, height}
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   size() -> {int}
 
 **Usage:** ``size()``
 
@@ -88,7 +96,9 @@ Gives {width, height}
 
 Gives how the last second went: the window's frames, the new pictures, the ECS passes
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   timings() -> {float}
 
 **Usage:** ``timings()``
 
@@ -99,7 +109,9 @@ Gives how the last second went: the window's frames, the new pictures, the ECS p
 
 Gives a steady clock in milliseconds, for timing: only the difference of two reads means something
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   clockMs() -> float
 
 **Usage:** ``clockMs()``
 

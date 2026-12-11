@@ -52,9 +52,7 @@ Writes text to a file, replacing what it held; gives true, throws when it cannot
 
 .. code-block:: text
 
-   writeFile(...)
-
-*Signature not declared yet.*
+   writeFile(string, string) -> bool
 
 .. _fn-file-appendfile:
 
@@ -65,9 +63,7 @@ The text added at the end of the file, the file made when missing
 
 .. code-block:: text
 
-   appendFile(...)
-
-*Signature not declared yet.*
+   appendFile(string, string) -> bool
 
 .. _fn-file-readfileexact:
 
@@ -78,9 +74,7 @@ The file's bytes as they are (readFile drops a final newline)
 
 .. code-block:: text
 
-   readFileExact(...)
-
-*Signature not declared yet.*
+   readFileExact(string) -> string
 
 .. _fn-file-fileexists:
 
@@ -91,7 +85,5 @@ Whether a file exists
 
 .. code-block:: text
 
-   fileExists(...)
-
-*Signature not declared yet.*
+   fileExists(string) -> bool
 

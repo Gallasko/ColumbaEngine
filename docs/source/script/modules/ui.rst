@@ -37,7 +37,9 @@ Provides functions for creating UI elements like text, buttons, and panels
 
 Builds a widget tree from a table, as a UI .yaml file does
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   buildTree({any}) -> {any}
 
 **Usage:** ``buildTree(table)``
 
@@ -59,7 +61,9 @@ each bad node's path (tree.children[2]): nothing is built then.
 
 The named node anywhere in a tree built by buildTree (its leaf: the text of a Text, the prefab of a Button), or none
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   find({any}, string) -> {any}?
 
 **Usage:** ``find(root, name)``
 
@@ -70,7 +74,10 @@ The named node anywhere in a tree built by buildTree (its leaf: the text of a Te
 
 Registers a font with the text system, so createText(name, ...) and a TTFText of fontPath name draw with it
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   loadFont(string, string) -> none
+   loadFont(string, string, int) -> none
 
 **Usage:** ``loadFont(path, name, [size])``
 
@@ -89,7 +96,11 @@ Building the font prepares a texture: it loads only before the program runs (in 
 
 Creates a TTF text element
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   createText(string, string, int|float, int|float) -> {any}
+   createText(string, string, int|float, int|float, int|float) -> {any}
+   createText(string, string, int|float, int|float, int|float, int|float, int|float, int|float, int|float) -> {any}
 
 **Usage:** ``createText(fontPath, text, x, y, [scale], [r, g, b, a])``
 

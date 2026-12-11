@@ -41,6 +41,15 @@ namespace pg
     {
         StandardSystemImpl* systemImpl = nullptr;
 
+        // What each function takes and gives (native_spec.h), the same as the ecs module's of the same names
+        // (a name is answered by the first module exporting it). The entity tables hold proxies of the ECS's
+        // own components, so two tables of one entity share their fields: RunsScripts, not two new tables
+        static inline const NativeSpec getEntitiesSpec{"[{any}]", {Param("string")}, RunsScripts};
+        // Only the ids, read from the ECS: a new list of ints
+        static inline const NativeSpec ecsEntityIdsSpec{"[int]", {Param("string")}, Outside};
+        // An id no entity has gives a table holding only __entityId, never none
+        static inline const NativeSpec ecsEntityViewSpec{"{any}", {Param("int"), Param("string...")}, RunsScripts};
+
         SystemModule(StandardSystemImpl* systemImpl) : systemImpl(systemImpl)
         {
             LOG_THIS_MEMBER("Sys Module");
@@ -95,7 +104,7 @@ namespace pg
                          << vector->fields.size() << " entities with all their components");
 
                 return vectorValue;
-            });
+            }, {getEntitiesSpec});
 
             // Lazy entity iteration support (AST front-end entity-loop
             // lowering): __ecsEntityIds snapshots entity ids for a component,
@@ -140,7 +149,7 @@ namespace pg
                 }
 
                 return vectorValue;
-            });
+            }, {ecsEntityIdsSpec});
 
             addNativeFunction("__ecsEntityView", [systemImplCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 1 or !IS_INT(args[0]))
@@ -164,7 +173,7 @@ namespace pg
                 }
 
                 return serializeEntityViewToTable(vm, systemImplCopy->world(), entityId, componentNames);
-            });
+            }, {ecsEntityViewSpec});
         }
     };
 }

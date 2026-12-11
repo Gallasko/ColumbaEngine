@@ -70,7 +70,13 @@ namespace pg
                 auto tex = make2DTexture(ecsRefCopy, width, height, filePath);
 
                 return serializeEntityToTable(vm, ecsRefCopy, tex);
-            });
+            }, {createTextureSpec, createTextureWide, createTextureSized});
         }
+
+        // It creates an entity and gives its entity table, whose components are proxies of the ECS's own:
+        // RunsScripts (native_spec.h). The width and height are ints, a float raises
+        static inline const NativeSpec createTextureSpec{"{any}", {Param("string")}, RunsScripts};
+        static inline const NativeSpec createTextureWide{"{any}", {Param("string"), Param("int")}, RunsScripts};
+        static inline const NativeSpec createTextureSized{"{any}", {Param("string"), Param("int"), Param("int")}, RunsScripts};
     };
 }

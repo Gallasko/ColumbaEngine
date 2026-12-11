@@ -46,7 +46,7 @@ namespace pg
                 masterRenderer->registerShader(name, vm->asString(args[1]), vm->asString(args[2]));
 
                 return makeBoolValue(true);
-            });
+            }, {loadShaderSpec});
 
             // Todo add an argument to specify the type of texture loaded, e.g.: RGBA, RGB, ...
             // Registers a texture under a name from an image file; loaded by the next render pass
@@ -65,7 +65,7 @@ namespace pg
                 masterRenderer->queueRegisterTexture(vm->asString(args[0]), vm->asString(args[1]).c_str());
 
                 return makeBoolValue(true);
-            });
+            }, {loadTextureSpec});
 
             // Registers an atlas under a name from an image and the atlas file naming its frames
             addNativeFunction("loadAtlasTexture", [masterRenderer](VM* vm, int argCount, Value* args) -> Value {
@@ -82,7 +82,7 @@ namespace pg
                 masterRenderer->queueRegisterAtlasTexture(vm->asString(args[0]), vm->asString(args[1]).c_str(), vm->asString(args[2]).c_str());
 
                 return makeBoolValue(true);
-            });
+            }, {loadAtlasTextureSpec});
 
             // imageSize(path): {width, height} of an image file
             addNativeFunction("imageSize", [](VM* vm, int argCount, Value* args) -> Value {
@@ -100,7 +100,7 @@ namespace pg
                 vm->asInstance(table)->setField("height", makeIntValue(height), vm);
 
                 return table;
-            });
+            }, {imageSizeSpec});
 
             // loadGridAtlas(name, path, frameWidth, frameHeight): the image cut in frames "<name>.<i>", row by row;
             // gives {columns, rows, count}
@@ -132,7 +132,17 @@ namespace pg
                 vm->asInstance(table)->setField("count", makeIntValue(columns * rows), vm);
 
                 return table;
-            });
+            }, {loadGridAtlasSpec});
         }
+
+        // What each function takes and gives (native_spec.h). All read files or change the renderer's
+        // shaders and textures, outside their arguments, so a call is neither dropped nor moved; none keeps
+        // or writes a script value. The loads give true or raise; imageSize and loadGridAtlas give a new
+        // table of ints
+        static inline const NativeSpec loadShaderSpec{"bool", {Param("string"), Param("string"), Param("string")}, Outside};
+        static inline const NativeSpec loadTextureSpec{"bool", {Param("string"), Param("string")}, Outside};
+        static inline const NativeSpec loadAtlasTextureSpec{"bool", {Param("string"), Param("string"), Param("string")}, Outside};
+        static inline const NativeSpec imageSizeSpec{"{any}", {Param("string")}, Outside};
+        static inline const NativeSpec loadGridAtlasSpec{"{any}", {Param("string"), Param("string"), Param("int"), Param("int")}, Outside};
     };
 }

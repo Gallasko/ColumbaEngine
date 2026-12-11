@@ -31,6 +31,21 @@ namespace pg
         }
 
     public:
+        // What each function takes and gives (native_spec.h). Each creates entities, changes the text
+        // system or gives entity tables, whose components are proxies of the ECS's own (two tables of one
+        // entity share their fields): RunsScripts
+        // The tree is read into the engine's own nodes, nothing of it is kept
+        static inline const NativeSpec buildTreeSpec{"{any}", {Param("{any}")}, RunsScripts};
+        // none when the root has no Prefab or no node has the name
+        static inline const NativeSpec findSpec{"{any}?", {Param("{any}"), Param("string")}, RunsScripts};
+        // The size is an int above 0, a float raises
+        static inline const NativeSpec loadFontSpec{"none", {Param("string"), Param("string")}, RunsScripts};
+        static inline const NativeSpec loadFontSized{"none", {Param("string"), Param("string"), Param("int")}, RunsScripts};
+        // fontPath, text, x, y, then the scale, then r, g, b, a; a colour is read only when all four are given
+        static inline const NativeSpec createTextSpec{"{any}", {Param("string"), Param("string"), Param("int|float"), Param("int|float")}, RunsScripts};
+        static inline const NativeSpec createTextScaled{"{any}", {Param("string"), Param("string"), Param("int|float"), Param("int|float"), Param("int|float")}, RunsScripts};
+        static inline const NativeSpec createTextColoured{"{any}", {Param("string"), Param("string"), Param("int|float"), Param("int|float"), Param("int|float"), Param("int|float"), Param("int|float"), Param("int|float"), Param("int|float")}, RunsScripts};
+
         UIModule(EntitySystem* ecsRef)
         {
             auto ecsRefCopy = ecsRef;
@@ -87,7 +102,7 @@ namespace pg
                     throw std::runtime_error("ui.buildTree: the tree could not be built");
 
                 return serializeEntityToTable(vm, ecsRefCopy, root.operator->());
-            });
+            }, {buildTreeSpec});
 
             /**
              * find(root, name)
@@ -114,7 +129,7 @@ namespace pg
                     return makeNoneValue();
 
                 return serializeEntityToTable(vm, ecsRefCopy, found.operator->());
-            });
+            }, {findSpec});
 
             /**
              * loadFont(path, name, [size])
@@ -165,7 +180,7 @@ namespace pg
                     throw std::runtime_error("ui.loadFont: " + path + " is not a font");
 
                 return makeNoneValue();
-            });
+            }, {loadFontSpec, loadFontSized});
 
             /**
              * createText(fontPath, text, x, y, [scale], [r, g, b, a])
@@ -252,7 +267,7 @@ namespace pg
                 auto textEntity = makeTTFText(ecsRefCopy, x, y, z, fontPath, text, scale, colors);
 
                 return serializeEntityToTable(vm, ecsRefCopy, textEntity);
-            });
+            }, {createTextSpec, createTextScaled, createTextColoured});
 
             /**
              * updateText(textEntity, newText)

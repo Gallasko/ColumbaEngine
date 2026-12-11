@@ -165,9 +165,8 @@ Removes an entity, given by its id or its entity table; gives back what it was g
 
 .. code-block:: text
 
-   removeEntity(...)
-
-*Signature not declared yet.*
+   removeEntity(int) -> int
+   removeEntity({any}) -> {any}
 
 .. _fn-ecs-createentity:
 
@@ -178,9 +177,8 @@ Creates an entity, named when a name is given; gives its entity table
 
 .. code-block:: text
 
-   createEntity(...)
-
-*Signature not declared yet.*
+   createEntity() -> {any}
+   createEntity(string) -> {any}
 
 .. _fn-ecs-getentity:
 
@@ -191,9 +189,7 @@ The entity table of an entity id (its components by name); an unknown id throws
 
 .. code-block:: text
 
-   getEntity(...)
-
-*Signature not declared yet.*
+   getEntity(int) -> {any}
 
 .. _fn-ecs-sendevent:
 
@@ -204,9 +200,7 @@ Sends an event by name, its values as key, value pairs after it (int, float, str
 
 .. code-block:: text
 
-   sendEvent(...)
-
-*Signature not declared yet.*
+   sendEvent(string, int|float|string|bool...) -> none
 
 .. _fn-ecs-oncollision:
 
@@ -215,7 +209,9 @@ Sends an event by name, its values as key, value pairs after it (int, float, str
 
 The handler (a script path or a function) runs on each contact between an entity holding compA (ent1) and one holding compB (ent2)
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   onCollision(string, string, any) -> none
 
 **Usage:** ``onCollision(compA, compB, handler)``
 
@@ -228,9 +224,7 @@ Attaches a component by name to an entity (id or entity table), its fields as ke
 
 .. code-block:: text
 
-   attachComp(...)
-
-*Signature not declared yet.*
+   attachComp(int|{any}, string, any...) -> bool
 
 .. _fn-ecs-createsystem:
 
@@ -241,9 +235,7 @@ A builder for a system run by scripts: ownComponent, onInit, onExecute, onEvent.
 
 .. code-block:: text
 
-   createSystem(...)
-
-*Signature not declared yet.*
+   createSystem(string) -> {any}
 
 .. _fn-ecs-getentities:
 
@@ -254,7 +246,5 @@ The entity tables of every entity holding a component, as a list
 
 .. code-block:: text
 
-   getEntities(...)
-
-*Signature not declared yet.*
+   getEntities(string) -> [{any}]
 

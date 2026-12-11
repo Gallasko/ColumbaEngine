@@ -20,15 +20,20 @@ namespace pg
         {
             // Add utility functions
             addNativeFunction("readFile", nativeReadFile, {readFileSpec});
-            addNativeFunction("writeFile", nativeWriteFile);
-            addNativeFunction("appendFile", nativeAppendFile);
-            addNativeFunction("readFileExact", nativeReadFileExact);
-            addNativeFunction("fileExists", nativeFileExists);
+            addNativeFunction("writeFile", nativeWriteFile, {writeFileSpec});
+            addNativeFunction("appendFile", nativeAppendFile, {appendFileSpec});
+            addNativeFunction("readFileExact", nativeReadFileExact, {readFileExactSpec});
+            addNativeFunction("fileExists", nativeFileExists, {fileExistsSpec});
         }
 
-        // A file read is state outside its argument: never dropped nor moved (native_spec.h). The
-        // other functions declare nothing yet, an unknown call each
+        // A file read is state outside its argument: never dropped nor moved (native_spec.h). So is
+        // every other function here: each reads or writes the files and keeps no script value
         static inline const NativeSpec readFileSpec{"string", {Param("string")}, Outside};
+        // writeFile and appendFile give true or raise
+        static inline const NativeSpec writeFileSpec{"bool", {Param("string"), Param("string")}, Outside};
+        static inline const NativeSpec appendFileSpec{"bool", {Param("string"), Param("string")}, Outside};
+        static inline const NativeSpec readFileExactSpec{"string", {Param("string")}, Outside};
+        static inline const NativeSpec fileExistsSpec{"bool", {Param("string")}, Outside};
 
     private:
         // The text of a file (a final newline dropped); a missing file gives ""

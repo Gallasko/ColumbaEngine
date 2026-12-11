@@ -39,9 +39,7 @@ Prints its arguments, joined with nothing between, on the terminal after "[Scrip
 
 .. code-block:: text
 
-   log(...)
-
-*Signature not declared yet.*
+   log(bool|int|float|string...) -> bool
 
 .. _fn-log-addfilterscope:
 
@@ -52,9 +50,8 @@ Hides the engine logs of a scope, under a filter name; errors still show unless 
 
 .. code-block:: text
 
-   addFilterScope(...)
-
-*Signature not declared yet.*
+   addFilterScope(string, string) -> bool
+   addFilterScope(string, string, bool) -> bool
 
 .. _fn-log-addfilterlevel:
 
@@ -65,9 +62,7 @@ Hides the engine logs of a level ("log", "info", "mile", "test" or "error"), und
 
 .. code-block:: text
 
-   addFilterLevel(...)
-
-*Signature not declared yet.*
+   addFilterLevel(string, string) -> bool
 
 .. _fn-log-setverboselogs:
 
@@ -78,7 +73,5 @@ Turns the terminal's verbose log details on or off; gives false when the logs do
 
 .. code-block:: text
 
-   setVerboseLogs(...)
-
-*Signature not declared yet.*
+   setVerboseLogs(bool) -> bool
 

@@ -26,15 +26,29 @@ namespace pg
     public:
         OsModule()
         {
-            addNativeFunction("call", nativeCall);
-            addNativeFunction("env", nativeEnv);
-            addNativeFunction("time", nativeTime);
-            addNativeFunction("formatTime", nativeFormatTime);
-            addNativeFunction("listDir", nativeListDir);
-            addNativeFunction("isDir", nativeIsDir);
-            addNativeFunction("makeDir", nativeMakeDir);
-            addNativeFunction("exit", nativeExit);
+            addNativeFunction("call", nativeCall, {callSpec, callWithOptionsSpec});
+            addNativeFunction("env", nativeEnv, {envSpec});
+            addNativeFunction("time", nativeTime, {timeSpec});
+            addNativeFunction("formatTime", nativeFormatTime, {formatTimeSpec});
+            addNativeFunction("listDir", nativeListDir, {listDirSpec});
+            addNativeFunction("isDir", nativeIsDir, {isDirSpec});
+            addNativeFunction("makeDir", nativeMakeDir, {makeDirSpec});
+            addNativeFunction("exit", nativeExit, {exitSpec});
         }
+
+        // What each function takes and gives (native_spec.h). All read or change state outside their
+        // arguments (a process, the environment, the clock, the C locale strftime names months by, the
+        // folders), so a call is neither dropped nor moved; none keeps or writes a script value
+        static inline const NativeSpec callSpec{"{any}", {Param("string|[string]")}, Outside};
+        static inline const NativeSpec callWithOptionsSpec{"{any}", {Param("string|[string]"), Param("{string}")}, Outside};
+        static inline const NativeSpec envSpec{"string?", {Param("string")}, Outside};
+        static inline const NativeSpec timeSpec{"int", {}, Outside};
+        static inline const NativeSpec formatTimeSpec{"string", {Param("int|float"), Param("string")}, Outside};
+        static inline const NativeSpec listDirSpec{"[string]", {Param("string")}, Outside};
+        static inline const NativeSpec isDirSpec{"bool", {Param("string")}, Outside};
+        static inline const NativeSpec makeDirSpec{"none", {Param("string")}, Outside};
+        // Never returns: std::exit, after flushing stdout and stderr
+        static inline const NativeSpec exitSpec{"none", {Param("int")}, Outside};
 
         // call(command) / call(command, {input, cwd})
         // Runs a command and waits for it: a string through /bin/sh, or a list (the program, then its

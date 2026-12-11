@@ -31,7 +31,11 @@ Creates entities that show an image
 
 Creates an entity showing an image, its size the image's unless given; gives its entity table
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   createTexture(string) -> {any}
+   createTexture(string, int) -> {any}
+   createTexture(string, int, int) -> {any}
 
 **Usage:** ``createTexture(path) / createTexture(path, width) / createTexture(path, width, height)``
 

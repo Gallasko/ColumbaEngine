@@ -58,7 +58,10 @@ one killed by a signal gives 128 + the signal. Only wrong arguments are script e
 
 Runs a command and waits for it: a string through /bin/sh, or a list (the program, then its arguments) run directly; gives {code, out, err}. Not on Windows yet
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   call(string|[string]) -> {any}
+   call(string|[string], {string}) -> {any}
 
 **Usage:** ``call(command) / call(command, {input, cwd})``
 
@@ -69,7 +72,9 @@ Runs a command and waits for it: a string through /bin/sh, or a list (the progra
 
 The variable's value, none when it is not set
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   env(string) -> string?
 
 **Usage:** ``env(name)``
 
@@ -80,7 +85,9 @@ The variable's value, none when it is not set
 
 Milliseconds since 1970-01-01 UTC
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   time() -> int
 
 **Usage:** ``time()``
 
@@ -91,7 +98,9 @@ Milliseconds since 1970-01-01 UTC
 
 ``ms`` in UTC with strftime's conversions ("%Y-%m-%d")
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   formatTime(int|float, string) -> string
 
 **Usage:** ``formatTime(ms, format)``
 
@@ -102,7 +111,9 @@ Milliseconds since 1970-01-01 UTC
 
 The names in the folder, sorted
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   listDir(string) -> [string]
 
 **Usage:** ``listDir(path)``
 
@@ -113,7 +124,9 @@ The names in the folder, sorted
 
 Whether it is a folder
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   isDir(string) -> bool
 
 **Usage:** ``isDir(path)``
 
@@ -124,7 +137,9 @@ Whether it is a folder
 
 The folder and its missing parents
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   makeDir(string) -> none
 
 **Usage:** ``makeDir(path)``
 
@@ -135,7 +150,9 @@ The folder and its missing parents
 
 Ends the program at once
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   exit(int) -> none
 
 **Usage:** ``exit(code)``
 

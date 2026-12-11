@@ -133,6 +133,40 @@ namespace pg
     {
         EntitySystem *ecsRef = nullptr;
 
+        // What each function takes and gives (native_spec.h). Every one that changes the ECS (an entity,
+        // a component, a system, an event that runs handlers) is RunsScripts. So is every one that gives
+        // entity tables: their components are proxies of the ECS's own, so two tables of one entity share
+        // their fields, which no analysis may take for two separate new tables
+        static inline const NativeSpec removeEntityById{"int", {Param("int", Reads | Returned)}, RunsScripts};
+        static inline const NativeSpec removeEntityByTable{"{any}", {Param("{any}", Reads | Returned)}, RunsScripts};
+        static inline const NativeSpec createEntitySpec{"{any}", {}, RunsScripts};
+        static inline const NativeSpec createEntityNamed{"{any}", {Param("string")}, RunsScripts};
+        // An unknown id raises, it never gives none
+        static inline const NativeSpec getEntitySpec{"{any}", {Param("int")}, RunsScripts};
+        // Keys and values alternate: the keys are strings, the values ints, floats, strings or bools
+        static inline const NativeSpec sendEventSpec{"none", {Param("string"), Param("int|float|string|bool...")}, RunsScripts};
+        // The handler is a script path or a function; the function is compiled again from its source, not kept
+        static inline const NativeSpec onCollisionSpec{"none", {Param("string"), Param("string"), Param("any")}, RunsScripts};
+        // A component with an attach handler takes lists and tables too: the values are any
+        static inline const NativeSpec attachCompSpec{"bool", {Param("int|{any}"), Param("string"), Param("any...")}, RunsScripts};
+        // It reads the __StandardSysClass global, which a script may write
+        static inline const NativeSpec createSystemSpec{"{any}", {Param("string")}, RunsScripts};
+        static inline const NativeSpec getEntitiesSpec{"[{any}]", {Param("string")}, RunsScripts};
+        // Only the ids, read from the ECS: a new list of ints
+        static inline const NativeSpec ecsEntityIdsSpec{"[int]", {Param("string")}, Outside};
+        // An id no entity has gives a table holding only __entityId, never none
+        static inline const NativeSpec ecsEntityViewSpec{"{any}", {Param("int"), Param("string...")}, RunsScripts};
+
+        // The builder's methods, param 0 the receiver. Those that push into the lists the receiver holds
+        // (its components, defaults, event scripts, function hooks) write a script value no param names:
+        // RunsScripts. A hook is a script path or a function, read and not kept
+        static inline const NativeSpec ownComponentSpec{"{any}", {Param("{any}", Reads | Returned), Param("string"), Param("string|int|float|bool...", Reads | Keeps)}, RunsScripts};
+        static inline const NativeSpec setHookSpec{"{any}", {Param("{any}", Reads | WritesFields | AddsFields | Returned), Param("any")}, RunsScripts};
+        static inline const NativeSpec noSaveSpec{"{any}", {Param("{any}", Reads | WritesFields | AddsFields | Returned)}};
+        static inline const NativeSpec onEventSpec{"{any}", {Param("{any}", Reads | Returned), Param("string"), Param("any")}, RunsScripts};
+        // Registers the system and puts it in the receiver's __systemImpl; gives true or raises
+        static inline const NativeSpec buildSpec{"bool", {Param("{any}", Reads | WritesFields | AddsFields)}, RunsScripts};
+
         virtual void init(VM* vm) const override
         {
             LOG_MILE("EcsCompiledModule", "Initializing ECS module - creating __StandardSysClass");
@@ -226,7 +260,7 @@ namespace pg
 
                 // Return self for chaining
                 return vm->retainValue(args[0]);
-            });
+            }, {ownComponentSpec});
 
             // onInit(scriptPath) - sets the initialization script path
             vm->addNativeMethod(klass, "onInit", [](VM* vm, int argCount, Value* args) -> Value {
@@ -246,7 +280,7 @@ namespace pg
 
                 // Return self for chaining
                 return vm->retainValue(args[0]);
-            });
+            }, {setHookSpec});
 
             // onLoad(scriptPath) - runs after the init when saved data of the system was loaded
             vm->addNativeMethod(klass, "onLoad", [](VM* vm, int argCount, Value* args) -> Value {
@@ -262,7 +296,7 @@ namespace pg
                 self->setField("__loadScript", vm->createString(hook));
 
                 return vm->retainValue(args[0]);
-            });
+            }, {setHookSpec});
 
             // noSave() - the system's sysData is not saved nor loaded
             vm->addNativeMethod(klass, "noSave", [](VM* vm, int, Value* args) -> Value {
@@ -271,7 +305,7 @@ namespace pg
                 self->setField("__noSave", makeBoolValue(true));
 
                 return vm->retainValue(args[0]);
-            });
+            }, {noSaveSpec});
 
             // onExecute(scriptPath) - sets the execute script (runs every frame)
             vm->addNativeMethod(klass, "onExecute", [](VM* vm, int argCount, Value* args) -> Value {
@@ -291,7 +325,7 @@ namespace pg
 
                 // Return self for chaining
                 return vm->retainValue(args[0]);
-            });
+            }, {setHookSpec});
 
             // onDelta(scriptPath) - sets the delta script (runs every frame with deltaTime)
             vm->addNativeMethod(klass, "onDelta", [](VM* vm, int argCount, Value* args) -> Value {
@@ -311,7 +345,7 @@ namespace pg
 
                 // Return self for chaining
                 return vm->retainValue(args[0]);
-            });
+            }, {setHookSpec});
 
             // onEvent(eventName, scriptPath) - sets a script for a specific event
             vm->addNativeMethod(klass, "onEvent", [](VM* vm, int argCount, Value* args) -> Value {
@@ -346,7 +380,7 @@ namespace pg
 
                 // Return self for chaining
                 return vm->retainValue(args[0]);
-            });
+            }, {onEventSpec});
 
             // onProcessEvent(eventName, scriptPath) - sets a script for a specific event
             vm->addNativeMethod(klass, "onProcessEvent", [](VM* vm, int argCount, Value* args) -> Value {
@@ -381,7 +415,7 @@ namespace pg
 
                 // Return self for chaining
                 return vm->retainValue(args[0]);
-            });
+            }, {onEventSpec});
 
             // build() - finalizes and registers the system with the ECS
             vm->addNativeMethod(klass, "build", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
@@ -503,7 +537,7 @@ namespace pg
                          << componentNames.size() << " components");
 
                 return makeBoolValue(true);
-            });
+            }, {buildSpec});
 
             vm->defineGlobal("__StandardSysClass", vm->retainValue(klass));
 
@@ -553,7 +587,7 @@ namespace pg
                 }
 
                 throw std::runtime_error("removeEntity expects an integer id or an entity instance");
-            });
+            }, {removeEntityById, removeEntityByTable});
 
             // Creates an entity, named when a name is given; gives its entity table
             addNativeFunction("createEntity", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
@@ -584,7 +618,7 @@ namespace pg
 
                 // Return the serialized entity table (similar to getEntity)
                 return serializeEntityToTable(vm, ecsRefCopy, entityRef.entity);
-            });
+            }, {createEntitySpec, createEntityNamed});
 
             // The entity table of an entity id (its components by name); an unknown id throws
             addNativeFunction("getEntity", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
@@ -607,7 +641,7 @@ namespace pg
                 }
 
                 return serializeEntityToTable(vm, ecsRefCopy, entity);
-            });
+            }, {getEntitySpec});
 
             // Sends an event by name, its values as key, value pairs after it (int, float, string or bool);
             // queued while the ECS runs
@@ -668,7 +702,7 @@ namespace pg
                 ecsRefCopy->sendEvent(event);
 
                 return makeNoneValue();
-            });
+            }, {sendEventSpec});
 
             // onCollision(compA, compB, handler): the handler (a script path or a function) runs on each
             // contact between an entity holding compA (ent1) and one holding compB (ent2)
@@ -702,7 +736,7 @@ namespace pg
                     throw std::runtime_error("onCollision: " + error);
 
                 return makeNoneValue();
-            });
+            }, {onCollisionSpec});
 
             // Attaches a component by name to an entity (id or entity table), its fields as key, value pairs;
             // gives true
@@ -839,7 +873,7 @@ namespace pg
                 {
                     throw std::runtime_error("attachComponent: failed to attach component '" + componentName + "': " + e.what());
                 }
-            });
+            }, {attachCompSpec});
 
             // A builder for a system run by scripts: ownComponent, onInit, onExecute, onEvent... then build()
             addNativeFunction("createSystem", [](VM* vm, int argCount, Value* args) -> Value {
@@ -890,7 +924,7 @@ namespace pg
                 LOG_MILE("Ecs Compiled Module", "Created system builder for '" << systemName << "'");
 
                 return inst;
-            });
+            }, {createSystemSpec});
 
             // The entity tables of every entity holding a component, as a list
             addNativeFunction("getEntities", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
@@ -937,7 +971,7 @@ namespace pg
                          << vector->fields.size() << " entities");
 
                 return vectorValue;
-            });
+            }, {getEntitiesSpec});
 
             // Lazy entity iteration support (AST front-end entity-loop
             // lowering): __ecsEntityIds snapshots entity ids for a component,
@@ -975,7 +1009,7 @@ namespace pg
                 }
 
                 return vectorValue;
-            });
+            }, {ecsEntityIdsSpec});
 
             addNativeFunction("__ecsEntityView", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 1 or !IS_INT(args[0]))
@@ -999,7 +1033,7 @@ namespace pg
                 }
 
                 return serializeEntityViewToTable(vm, ecsRefCopy, entityId, componentNames);
-            });
+            }, {ecsEntityViewSpec});
         }
     };
 }

@@ -41,9 +41,7 @@ Registers a shader under a name from its vertex and fragment files; only before 
 
 .. code-block:: text
 
-   loadShader(...)
-
-*Signature not declared yet.*
+   loadShader(string, string, string) -> bool
 
 .. _fn-renderer-loadtexture:
 
@@ -54,9 +52,7 @@ Registers a texture under a name from an image file; loaded by the next render p
 
 .. code-block:: text
 
-   loadTexture(...)
-
-*Signature not declared yet.*
+   loadTexture(string, string) -> bool
 
 .. _fn-renderer-loadatlastexture:
 
@@ -67,9 +63,7 @@ Registers an atlas under a name from an image and the atlas file naming its fram
 
 .. code-block:: text
 
-   loadAtlasTexture(...)
-
-*Signature not declared yet.*
+   loadAtlasTexture(string, string, string) -> bool
 
 .. _fn-renderer-imagesize:
 
@@ -78,7 +72,9 @@ Registers an atlas under a name from an image and the atlas file naming its fram
 
 {width, height} of an image file
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   imageSize(string) -> {any}
 
 **Usage:** ``imageSize(path)``
 
@@ -89,7 +85,9 @@ Registers an atlas under a name from an image and the atlas file naming its fram
 
 The image cut in frames "<name>.<i>", row by row; gives {columns, rows, count}
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   loadGridAtlas(string, string, int, int) -> {any}
 
 **Usage:** ``loadGridAtlas(name, path, frameWidth, frameHeight)``
 

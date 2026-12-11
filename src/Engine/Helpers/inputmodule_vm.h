@@ -23,23 +23,23 @@ namespace pg
             // Add input checking functions
             addNativeFunction("isKeyPressed", [inputPtr](VM* vm, int argCount, Value* args) -> Value {
                 return nativeIsKeyPressed(vm, argCount, args, inputPtr);
-            });
+            }, {inputQuerySpec});
 
             addNativeFunction("isKeyReleased", [inputPtr](VM* vm, int argCount, Value* args) -> Value {
                 return nativeIsKeyReleased(vm, argCount, args, inputPtr);
-            });
+            }, {inputQuerySpec});
 
             addNativeFunction("isKeyGrabbed", [inputPtr](VM* vm, int argCount, Value* args) -> Value {
                 return nativeIsKeyGrabbed(vm, argCount, args, inputPtr);
-            });
+            }, {inputQuerySpec});
 
             addNativeFunction("mousePosition", [inputPtr](VM* vm, int argCount, Value* args) -> Value {
                 return nativeMousePosition(vm, argCount, args, inputPtr);
-            });
+            }, {mousePositionSpec});
 
             addNativeFunction("isMouseDown", [inputPtr](VM* vm, int argCount, Value* args) -> Value {
                 return nativeIsMouseDown(vm, argCount, args, inputPtr);
-            });
+            }, {inputQuerySpec});
 
             // Debug function to test if input module is working
             addNativeFunction("testInput", [inputPtr](VM* vm, int, Value*) -> Value {
@@ -49,7 +49,7 @@ namespace pg
                 }
 
                 return vm->createString("Input system is working!");
-            });
+            }, {testInputSpec});
 
             // Add scancode constants for easy key checking
             addNativeVariable("KEY_A", static_cast<int>(SDL_SCANCODE_A));
@@ -113,6 +113,15 @@ namespace pg
             addNativeVariable("KEY_LALT", static_cast<int>(SDL_SCANCODE_LALT));
             addNativeVariable("KEY_RALT", static_cast<int>(SDL_SCANCODE_RALT));
         }
+
+        // What each function takes and gives (native_spec.h). All read the input state, outside their
+        // arguments, so a call is neither dropped nor moved.
+        // isKeyPressed, isKeyReleased, isKeyGrabbed and isMouseDown: a key or button number, always a bool
+        static inline const NativeSpec inputQuerySpec{"bool", {Param("int")}, Outside};
+        // A new table: x and y, both floats
+        static inline const NativeSpec mousePositionSpec{"{float}", {}, Outside};
+        // Checks no argument; its text tells whether the module was given an input system
+        static inline const NativeSpec testInputSpec{"string", {Param("any...")}, Outside};
 
     private:
         /**

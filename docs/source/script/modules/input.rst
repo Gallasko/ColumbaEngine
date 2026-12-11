@@ -44,7 +44,9 @@ Variables: ``KEY_A``, ``KEY_B``, ``KEY_C``, ``KEY_D``, ``KEY_E``, ``KEY_F``, ``K
 
 Check if a key is currently pressed
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   isKeyPressed(int) -> bool
 
 **Usage:** ``isKeyPressed(KEY_K)``
 
@@ -57,7 +59,9 @@ Check if a key is currently pressed
 
 Check if a key was just released
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   isKeyReleased(int) -> bool
 
 **Usage:** ``isKeyReleased(KEY_K)``
 
@@ -70,7 +74,9 @@ Check if a key was just released
 
 Check if a key is grabbed (held down)
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   isKeyGrabbed(int) -> bool
 
 **Usage:** ``isKeyGrabbed(KEY_K)``
 
@@ -83,7 +89,9 @@ Check if a key is grabbed (held down)
 
 Where the mouse is, in window coordinates (origin top-left)
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   mousePosition() -> {float}
 
 **Usage:** ``var p = mousePosition()   // p.x, p.y``
 
@@ -94,7 +102,9 @@ Where the mouse is, in window coordinates (origin top-left)
 
 Whether a mouse button is held (pressed this frame or grabbed)
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   isMouseDown(int) -> bool
 
 **Usage:** ``isMouseDown(MOUSE_LEFT)``
 
@@ -107,7 +117,5 @@ Debug function to test if input module is working
 
 .. code-block:: text
 
-   testInput(...)
-
-*Signature not declared yet.*
+   testInput(any...) -> string
 

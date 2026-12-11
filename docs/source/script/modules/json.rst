@@ -44,7 +44,9 @@ exponent is an int when it fits one, every other number a double.
 
 The value a JSON text holds: an object as a table, an array as a list; text that is not JSON throws
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   parse(string) -> any
 
 **Usage:** ``parse(text)``
 
@@ -55,7 +57,10 @@ The value a JSON text holds: an object as a table, an array as a list; text that
 
 A value as JSON text, compact, or with ``indent`` spaces a level
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   stringify(any) -> string
+   stringify(any, int) -> string
 
 **Usage:** ``stringify(value) / stringify(value, indent)``
 
@@ -66,7 +71,9 @@ A value as JSON text, compact, or with ``indent`` spaces a level
 
 Why the text is not JSON (as parse would say), none when it is
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   check(string) -> string?
 
 **Usage:** ``check(text)``
 

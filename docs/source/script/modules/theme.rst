@@ -49,9 +49,7 @@ Switches the current theme, returns whether the theme id is known
 
 .. code-block:: text
 
-   setCurrentTheme(...)
-
-*Signature not declared yet.*
+   setCurrentTheme(string) -> bool
 
 .. _fn-theme-getcurrenttheme:
 
@@ -62,9 +60,7 @@ The id of the current theme
 
 .. code-block:: text
 
-   getCurrentTheme(...)
-
-*Signature not declared yet.*
+   getCurrentTheme() -> string
 
 .. _fn-theme-hastheme:
 
@@ -75,9 +71,7 @@ Whether a theme id is known
 
 .. code-block:: text
 
-   hasTheme(...)
-
-*Signature not declared yet.*
+   hasTheme(string) -> bool
 
 .. _fn-theme-loadtheme:
 
@@ -88,9 +82,7 @@ Loads a theme file, returns whether it parsed without errors
 
 .. code-block:: text
 
-   loadTheme(...)
-
-*Signature not declared yet.*
+   loadTheme(string) -> bool
 
 .. _fn-theme-getthemecolor:
 
@@ -101,9 +93,7 @@ A color token of the current theme as "#rrggbbaa"
 
 .. code-block:: text
 
-   getThemeColor(...)
-
-*Signature not declared yet.*
+   getThemeColor(string) -> string
 
 .. _fn-theme-getthemespacing:
 
@@ -114,9 +104,7 @@ A spacing token of the current theme ("space-3" gives 12)
 
 .. code-block:: text
 
-   getThemeSpacing(...)
-
-*Signature not declared yet.*
+   getThemeSpacing(string) -> float
 
 .. _fn-theme-getthemeborder:
 
@@ -127,9 +115,7 @@ A border width token of the current theme ("border-rule" gives 2)
 
 .. code-block:: text
 
-   getThemeBorder(...)
-
-*Signature not declared yet.*
+   getThemeBorder(string) -> float
 
 .. _fn-theme-getthemeradius:
 
@@ -140,9 +126,7 @@ A corner radius token of the current theme ("radius-none" gives 0)
 
 .. code-block:: text
 
-   getThemeRadius(...)
-
-*Signature not declared yet.*
+   getThemeRadius(string) -> float
 
 .. _fn-theme-getthemeopacity:
 
@@ -153,7 +137,5 @@ An opacity token of the current theme ("opacity-hatch" gives 0.4)
 
 .. code-block:: text
 
-   getThemeOpacity(...)
-
-*Signature not declared yet.*
+   getThemeOpacity(string) -> float
 

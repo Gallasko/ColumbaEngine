@@ -33,7 +33,7 @@ namespace pg
                 std::cout << "[Script]: " << output << std::endl;
 
                 return makeBoolValue(true);
-            });
+            }, {logSpec});
 
             // Hides the engine logs of a scope, under a filter name; errors still show unless the third
             // argument is false. Gives false when there is no log sink
@@ -70,7 +70,7 @@ namespace pg
                 sink->addFilter(vm->asString(args[0]), new Logger::LogSink::FilterScope(vm->asString(args[1]), true, bypassErrors));
 
                 return makeBoolValue(true);
-            });
+            }, {addFilterScopeSpec, addFilterScopeBypassSpec});
 
             // Hides the engine logs of a level ("log", "info", "mile", "test" or "error"), under a filter name;
             // gives false for an unknown level
@@ -114,7 +114,7 @@ namespace pg
                 sink->addFilter(vm->asString(args[0]), new Logger::LogSink::FilterLogLevel(it->second));
 
                 return makeBoolValue(true);
-            });
+            }, {addFilterLevelSpec});
 
             // Turns the terminal's verbose log details on or off; gives false when the logs do not go to a terminal
             addNativeFunction("setVerboseLogs", [sink](VM*, int argCount, Value* args) -> Value {
@@ -135,7 +135,17 @@ namespace pg
                 terminal->setVerboseInfo(AS_BOOL(args[0]));
 
                 return makeBoolValue(true);
-            });
+            }, {setVerboseLogsSpec});
         }
+
+        // What each function takes and gives (native_spec.h). All write outside their arguments (the
+        // terminal, the log sink's filters), so a call is neither dropped nor moved; none keeps or writes
+        // a script value. log turns each argument to text through VM::valueToElement, which raises on
+        // anything but a bool, a number or a string (none included)
+        static inline const NativeSpec logSpec{"bool", {Param("bool|int|float|string...")}, Outside};
+        static inline const NativeSpec addFilterScopeSpec{"bool", {Param("string"), Param("string")}, Outside};
+        static inline const NativeSpec addFilterScopeBypassSpec{"bool", {Param("string"), Param("string"), Param("bool")}, Outside};
+        static inline const NativeSpec addFilterLevelSpec{"bool", {Param("string"), Param("string")}, Outside};
+        static inline const NativeSpec setVerboseLogsSpec{"bool", {Param("bool")}, Outside};
     };
 }

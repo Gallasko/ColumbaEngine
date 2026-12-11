@@ -22,11 +22,17 @@ namespace pg
         // Deeper nesting than this is refused both ways (it also stops a table containing itself)
         static constexpr int MAX_DEPTH = 512;
 
+        // parse gives a value of its own (a new list or table), so it is not Pure, as copy and split are not
+        static inline const NativeSpec parseSpec{"any", {Param("string")}};
+        static inline const NativeSpec checkSpec{"string?", {Param("string")}, Pure};
+        static inline const NativeSpec stringifySpec{"string", {Param("any")}, Pure};
+        static inline const NativeSpec stringifyIndentedSpec{"string", {Param("any"), Param("int")}, Pure};
+
         JsonModule()
         {
-            addNativeFunction("parse", nativeParse);
-            addNativeFunction("stringify", nativeStringify);
-            addNativeFunction("check", nativeCheck);
+            addNativeFunction("parse", nativeParse, {parseSpec});
+            addNativeFunction("stringify", nativeStringify, {stringifySpec, stringifyIndentedSpec});
+            addNativeFunction("check", nativeCheck, {checkSpec});
         }
 
         // parse(text)

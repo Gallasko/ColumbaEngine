@@ -16,7 +16,9 @@
 #include "Interpreter/statement.h"
 #include "Helpers/algorithmmodule.h"
 #include "Helpers/base_native_specs.h"
+#include "Helpers/jsonmodule.h"
 #include "Helpers/randommodule.h"
+#include "Helpers/szmodule.h"
 
 #include "../fixtures/native_spec_check.h"
 
@@ -349,7 +351,7 @@ namespace pg
             const std::set<std::string> readOnlyGains = {
                 "copy", "deepCopy", "findBy", "pick", "indexBy", "log10", "formatNumber",
                 // Outside: a file and the random seed are no table of the program's
-                "readFile", "randomSeed",
+                "readFile", "randomSeed", "readFileExact", "writeFile", "appendFile", "fileExists",
             };
 
             // Their result is a number, a bool, a string or none, never a table
@@ -361,6 +363,8 @@ namespace pg
                 "contain",
                 // Outside, a number or none
                 "random", "randomRange", "randomInt", "randomSeed",
+                // Outside, a string or a bool
+                "readFileExact", "writeFile", "appendFile", "fileExists",
             };
 
             // A string's length is measured as a list's is
@@ -1798,7 +1802,8 @@ namespace pg
 
             // Those needing an engine context or doing I/O have their specs parsed only; readFile is
             // read on a file of the test's own
-            const std::set<std::string> skip = {"ecs", "file", "os", "sys", "texture", "ui", "scene", "input", "window", "renderer", "theme", "log"};
+            // json and sz parse only real text and sz writes only a file table: they have sets of their own
+            const std::set<std::string> skip = {"ecs", "file", "os", "sys", "texture", "ui", "scene", "input", "window", "renderer", "theme", "log", "json", "sz"};
 
             std::vector<std::string> notes;
             std::vector<std::string> lines = checkModules(vm, skip, &notes);
@@ -1826,6 +1831,82 @@ namespace pg
             const auto cut = checkNativeOn(vm, "substring", string.functions.at("substring"), string.declarations.at("substring"), std::move(between), &notes);
             lines.insert(lines.end(), cut.begin(), cut.end());
 
+            // json and sz, each native on texts it reads: parse and stringify on what they take, check on
+            // text good and bad
+            const auto onTexts = [&](const std::string& module, const std::string& name, const std::vector<std::string>& texts) {
+                const auto& data = vm.nativeModules.at(module);
+                std::vector<std::vector<Value>> sets;
+
+                for (const auto& text : texts)
+                    sets.push_back({vm.createString(text)});
+
+                const auto found = checkNativeOn(vm, name, data.functions.at(name), data.declarations.at(name), std::move(sets), &notes);
+                lines.insert(lines.end(), found.begin(), found.end());
+            };
+
+            const std::vector<std::string> jsonTexts = {"{\"a\": 1, \"b\": [1, 2.5, \"x\"]}", "[]", "null", "\"text\"", "{\"nested\": {\"deep\": true}}"};
+            // .sz texts as stringify writes them: a file of no object, then files of one object of a field each
+            std::vector<std::string> szTexts;
+
+            for (int i = 0; i < 5; ++i)
+            {
+                Value file = vm.createTable();
+                vm.asInstance(file)->setField("__version", vm.createString("1.0.0"), &vm, true);
+
+                if (i > 0)
+                {
+                    Value object = vm.createTable();
+                    vm.asInstance(object)->setField("__className", vm.createString("Object" + std::to_string(i)), &vm, true);
+                    vm.asInstance(object)->setField("value", makeIntValue(i), &vm, true);
+                    vm.asInstance(file)->setField("object", object, &vm, true);
+                }
+
+                szTexts.push_back(vm.asString(SzModule::nativeStringify(&vm, 1, &file)));
+            }
+
+            onTexts("json", "parse", jsonTexts);
+            onTexts("json", "check", {"{\"a\": 1}", "[1, 2", "not json", "true", ""});
+            onTexts("sz", "parse", szTexts);
+            onTexts("sz", "check", {szTexts[0], szTexts[1], "not sz {", "", "}"});
+
+            {
+                const auto& json = vm.nativeModules.at("json");
+                std::vector<std::vector<Value>> values;
+
+                for (const auto& text : jsonTexts)
+                {
+                    Value parsedText = vm.createString(text);
+                    values.push_back({JsonModule::nativeParse(&vm, 1, &parsedText)});
+                    vm.releaseAndDelete(parsedText);
+                }
+
+                // The same values with an indent: spec 1
+                for (size_t i = 0, n = values.size(); i < n; ++i)
+                {
+                    Value text = vm.createString(jsonTexts[i]);
+                    values.push_back({JsonModule::nativeParse(&vm, 1, &text), makeIntValue(static_cast<int64_t>(i))});
+                    vm.releaseAndDelete(text);
+                }
+
+                const auto found = checkNativeOn(vm, "stringify", json.functions.at("stringify"), json.declarations.at("stringify"), std::move(values), &notes);
+                lines.insert(lines.end(), found.begin(), found.end());
+            }
+
+            {
+                const auto& sz = vm.nativeModules.at("sz");
+                std::vector<std::vector<Value>> files;
+
+                for (const auto& text : szTexts)
+                {
+                    Value parsedText = vm.createString(text);
+                    files.push_back({SzModule::nativeParse(&vm, 1, &parsedText)});
+                    vm.releaseAndDelete(parsedText);
+                }
+
+                const auto found = checkNativeOn(vm, "stringify", sz.functions.at("stringify"), sz.declarations.at("stringify"), std::move(files), &notes);
+                lines.insert(lines.end(), found.begin(), found.end());
+            }
+
             std::filesystem::remove(path);
 
             EXPECT_TRUE(lines.empty()) << joined(lines);
@@ -1834,7 +1915,9 @@ namespace pg
             // The exceptions are checked on sets by hand instead, as many as said here: readFile, of the
             // skipped file module, and substring's (string, int, int)
             const std::regex ran(R"(^(\S+ spec \d+): ran (\d+) of (\d+) sets (made from its types|by hand), (\d+) threw, (\d+) counts unread$)");
-            const std::map<std::string, int> byHand = {{"readFile spec 0", 1}, {"substring spec 1", 5}};
+            // json and sz share parse, check and stringify: the number is the least either runs
+            const std::map<std::string, int> byHand = {{"readFile spec 0", 1}, {"substring spec 1", 5}, {"parse spec 0", 5}, {"check spec 0", 5},
+                                                       {"stringify spec 0", 5}, {"stringify spec 1", 5}};
             std::set<std::string> generated;
 
             for (const auto& note : notes)

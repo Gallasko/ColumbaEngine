@@ -50,7 +50,9 @@ was (a string with a newline, say) is an error naming its path, never a file tha
 
 The file table, none when the text is not .sz
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   parse(string) -> {any}?
 
 **Usage:** ``parse(text)``
 
@@ -61,7 +63,9 @@ The file table, none when the text is not .sz
 
 The text parse reads back
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   stringify({any}) -> string
 
 **Usage:** ``stringify(file)``
 
@@ -72,7 +76,9 @@ The text parse reads back
 
 Why the text is not .sz (as parse would find), none when it is
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   check(string) -> string?
 
 **Usage:** ``check(text)``
 

@@ -34,7 +34,9 @@ entity first), so loading the current scene again rebuilds it.
 
 Loads the scene scenes/<name>.sz in place of the current one; a missing file throws
 
-*Signature not declared yet.*
+.. code-block:: text
+
+   load(string) -> none
 
 **Usage:** ``load(name)``
 
