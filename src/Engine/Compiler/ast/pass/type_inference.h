@@ -2,17 +2,18 @@
 
 /**
  * @file type_inference.h
- * @brief AST pass: a `native fun` types fully, or the program does not compile (typed natives design,
- *        section 3).
+ * @brief AST pass: requires every `native fun` to be fully typed; otherwise compilation fails (typed
+ *        natives design, section 3).
  *
- * Each `native fun` of the file is typed with its parameters' specifiers (analysis/typer.h), and so is
- * every function it reaches. Anything the C++ could not be written for refuses the compile, saying
- * where and what to do: a value of more than one type or of none known ("give it a specifier"), a
- * closure, `this`, a call of a value, a call of what cannot be compiled, a native with no signature,
- * recursion without a return type, a write into a typed list of another type.
+ * Starting from each `native fun`'s parameter annotations, the pass infers types through its body and
+ * every function it calls (analysis/typer.h). It rejects anything the AOT emitter cannot translate to
+ * C++, with an error giving the location and a fix: ambiguous or unknown types ("give it a
+ * specifier"), closures, `this`, indirect calls, calls to functions that cannot be compiled, natives
+ * without a signature, recursion without a declared return type, and writes of the wrong element type
+ * into a typed list.
  *
- * It changes nothing in the program. A file without a `native fun` costs nothing: it is not read
- * further. A module is compiled with its own run of the passes, which checks its own.
+ * The pass only checks; it does not modify the AST. Files with no `native fun` are skipped right away.
+ * Imported modules run their own pass pipeline, so each module is checked separately.
  */
 
 #include "../ast_pass.h"

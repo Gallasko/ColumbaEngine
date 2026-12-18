@@ -2,47 +2,56 @@
 
 /**
  * @file effects.h
- * @brief What a program's code reads and writes, for passes that must know whether a value changes.
+ * @brief Whole-program read/write effects analysis, for passes that need to know whether a value can
+ *        change.
  *
- * Built on the SSA form of each body (analysis/ssa.h) and the summaries by access path
- * (analysis/summaries.h). A location names slots: `base[key] = v` writes `base.key`, and
- * "all that is reachable from l" is `l.*`.
+ * Built on the SSA form of each function body (analysis/ssa.h) and on per-function summaries keyed
+ * by access path (analysis/summaries.h). A location is an access path naming a slot: `base[key] = v`
+ * writes the location `base.key`, and `l.*` stands for everything reachable from l.
  *
- * - An edge says what a location may hold. The edges of the program are those of its top-level
- *   statements and a function's own: a host may call it by name, for what is not about a parameter.
- * - Edges are resolved over objects: a table made by a literal (a site), a global, a value not
- *   known. What a path names is found through what its prefix holds, so an edge holds at every
- *   object its location may be (`t.b.x` is also `u.x` once `t.b` holds `u`), and a path that names
- *   no object (a number's field, a table's field never given a table) goes no further.
- * - A table stored in one place only is named by that place, and a list's entries are one key: the
- *   200 rows of a table are the one object `g:rows.*`. A container is not gone through entry by
- *   entry. An object still rooted at a site is stored in several places, or in none.
- * - What a slot holds is not written with it, unless the location stands for all that is
- *   reachable (what a call not followed left): then it is, all the way down.
- * - The region of a global is the objects it may reach. A write touches a global when it writes
- *   into one of them.
- * - A global the program never defines is an input: what it holds is not known and changes from
- *   run to run. `?` is any object that escaped (`heap.escaped`): what a global may reach, what was
- *   handed to code not followed or stored in `?`, the inputs, all reachable from those. Code not
- *   followed reaches nothing else: a table only the program's own code holds keeps what it was given.
- *   Stored in `?`, a value may be in any of them.
- * - A none or a plain value is no object: its edges are kept apart (Summary::valueEdges), so the heap,
- *   the regions and the writes never hold one.
- * - A site knows what made it (analysis::SiteKind) and a class called its class; named by the one place
- *   it is stored in (`g:points.*`), it is still that site. kindsOf says what made the objects a value
- *   may be and whether it may be none, through the heap: the none and plain values a slot was given
- *   are looked at beside its objects.
- * - What is found of each expression (findMarks: the classes of what a field read reads or a field write
- *   writes into, an element read in range, the fields of the instances a call may write) is what
- *   ProgramConstsPass marks on the AST. A mark names classes, not objects: a write into Point objects is
- *   into no table made by a literal, nor into an instance of another class.
+ * - An edge records what a location may point to. The program's edges come from its top-level
+ *   statements and from each function body taken on its own, since the host may call any function
+ *   by name; for such a call, only the edges that do not depend on a parameter are used.
+ * - Edges are resolved to abstract objects: an allocation site (a table created by a literal), a
+ *   global, or an unknown value. A path is resolved through what its prefix points to, so an edge
+ *   applies to every object its location may resolve to (`t.b.x` is also `u.x` once `t.b` may point
+ *   to `u`). A path that resolves to no object (a field of a number, or a field of a table that was
+ *   never assigned a table) is not followed further.
+ * - A table stored in exactly one place is named after that place, and all elements of a list share
+ *   one key: the 200 rows of a table are the single object `g:rows.*`. Containers are not analyzed
+ *   element by element. An object still named by its allocation site is stored in several places,
+ *   or in none.
+ * - Writing a slot does not count as writing the object it points to, unless the location stands for
+ *   everything reachable (as left by a call the analysis does not follow); then the write covers
+ *   everything reachable from it, transitively.
+ * - A global's region is the set of objects it may reach. A write affects a global when it writes
+ *   into one of those objects.
+ * - A global the program never defines is an input: its value is unknown and may differ between
+ *   runs. `?` stands for any escaped object (`heap.escaped`): anything a global may reach, anything
+ *   passed to code the analysis does not follow or stored into `?`, the inputs, and everything
+ *   reachable from these. Unfollowed code is assumed to reach nothing else, so a table held only by
+ *   the program's own code keeps the values it was given. A value stored into `?` may end up in any
+ *   escaped object.
+ * - `none` and plain (non-object) values are not objects. Their edges are kept separately
+ *   (Summary::valueEdges), so they never appear in the heap, the regions, or the write sets.
+ * - Each allocation site records what created it (analysis::SiteKind) and, for an instance, which
+ *   class was called. It keeps that identity when it is named after the single place it is stored
+ *   (`g:points.*`). kindsOf returns, through the heap, what created each object a value may point to
+ *   and whether the value may be none; the none and plain values assigned to a slot are considered
+ *   alongside its objects.
+ * - The per-expression results (findMarks) are what ProgramConstsPass attaches to the AST as marks:
+ *   the classes of the object a field read reads from or a field write writes to, whether an element
+ *   read is in range, and the fields of instances a call may write. Marks name classes, not objects:
+ *   a write marked as into Point objects writes neither into a table created by a literal nor into an
+ *   instance of another class.
  *
- * What a top-level statement does (StatementEffects) is what it and every call it makes do: the
- * whole program runs from its top levels.
+ * The effects of a top-level statement (StatementEffects) include those of every call it makes,
+ * transitively, since the whole program runs from its top-level statements.
  *
- * A `constexpr` is what these say of it, as a proof: all it was made of, consts included, is the same
- * on every run, and all that may write what it reaches joins it. A const is taken at its word, a
- * constexpr is not: ProgramConstsPass refuses the program on what constexprProblems says.
+ * A `constexpr` is proved from these results: everything it is built from, consts included, must be
+ * the same on every run, and every statement that may write into what it reaches becomes part of its
+ * initialization. A `const` is trusted as declared; a `constexpr` is checked: ProgramConstsPass
+ * rejects the program with the errors constexprProblems reports.
  */
 
 #include "program_view.h"

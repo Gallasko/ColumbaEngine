@@ -2,26 +2,28 @@
 
 /**
  * @file run_once.h
- * @brief AST pass: top-level code a script would run the same on every run of a VM is run once.
+ * @brief AST pass: top-level code that would do the same work on every run of a script on a VM
+ *        runs only on the first run.
  *
- * A rule script runs whole at every call, and so do the modules it imports: its top-level `fun`
- * definitions made a new closure each time, and the fills of its `const` tables wrote the same
- * entries again. Like a `const`'s initializer (VariableStatement::isConst), they are made on the
- * script's first run on a VM and kept by the later ones (OP_Global_Missing; a script reloaded on
- * the VM makes them anew, VM::forgetKeptConsts):
+ * A rule script runs in full on every call, and so do the modules it imports. Without this pass,
+ * its top-level `fun` definitions created a new closure each time, and the code filling its `const`
+ * tables wrote the same entries again. Like a `const` initializer (VariableStatement::isConst), these
+ * now run on the script's first run on a VM and are kept for later runs (OP_Global_Missing;
+ * reloading the script on the VM runs them again, VM::forgetKeptConsts):
  *
- * - A top-level `fun` the whole program defines once and never writes (no assignment, variable
- *   or class of its name anywhere: ast::ProgramView) is marked FunctionStatement::keptOnce.
- * - The statements right after a top-level `const t = ...` that set an entry of it to a
- *   constant (`t["key"] = "value"`, `t.key = 3`) join its initializer
- *   (VariableStatement::keptFills): nothing runs between them, so nothing could see the table
- *   half filled. Function definitions and other consts made of constant data may stand between;
- *   any other statement ends the run of fills.
+ * - A top-level `fun` that is defined once in the whole program and never assigned (no assignment,
+ *   variable or class with its name anywhere: ast::ProgramView) is marked
+ *   FunctionStatement::keptOnce.
+ * - The statements right after a top-level `const t = ...` that set an entry of it to a constant
+ *   (`t["key"] = "value"`, `t.key = 3`) become part of its initializer
+ *   (VariableStatement::keptFills): nothing runs between them, so nothing could observe the table
+ *   half-filled. Function definitions and other consts built from constant data may appear in
+ *   between; any other statement ends the sequence of fills.
  *
- * The whole program is read for each outermost script compiled; a module compiled meanwhile
- * shares what was read (as FunctionInlining does). The walk of the consts is ast::walkConsts.
- * One walk decides the fills: with the whole-program analysis on, ProgramConstsPass walks them
- * first, with all it knows, and this pass is made with `fills` off, marking the functions only.
+ * The whole program is read once per outermost script compiled, and modules compiled during that
+ * time share the result (as in FunctionInlining). The consts are walked by ast::walkConsts. Only one
+ * walk decides the fills: when the whole-program analysis is on, ProgramConstsPass walks them first
+ * with everything it knows, and this pass is constructed with `fills` off so it only marks functions.
  */
 
 #include "../ast_pass.h"

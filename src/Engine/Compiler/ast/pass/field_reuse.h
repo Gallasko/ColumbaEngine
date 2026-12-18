@@ -2,8 +2,8 @@
 
 /**
  * @file field_reuse.h
- * @brief AST pass (O3): a field of a local read again in a block, with nothing between that could
- *        change it, is read once.
+ * @brief AST pass (O3): when a block reads the same field of a local more than once and nothing in
+ *        between can change it, the field is read once into a hidden local.
  *
  *     const dx = p2.x - @field0
  *     const dy = p2.y - @field1
@@ -19,27 +19,31 @@
  *     const x3 = @field2 - dy
  *     const y3 = @field3 + dx
  *
- * A block at a time, statement by statement, keeping the reads still good: `x.f` with x a local of the
- * function (a block's local at top level, not a global: a function could change it) that no function the
- * function defines assigns. `p.x.y` never starts one on purpose: only a field of a name.
+ * Blocks are processed one at a time, statement by statement, tracking which cached reads are still
+ * valid. A candidate is `x.f` where x is a local of the function (at top level, a block-local; never a
+ * global, since any function could change a global) and no nested function assigns x. Only fields of
+ * a plain name are candidates: `p.x.y` deliberately never starts one.
  *
- * - The first read is marked by the whole-program analysis surely an instance (of a class, or a table a
- *   literal made): a component's proxy may make a new table at each read, or run code on a write, and
- *   nothing tells it apart without the analysis. Below O3 nothing is marked and nothing changes.
- * - The first read is the first thing its statement evaluates, or comes after literals and names that
- *   cannot fail only (a local in sight, a global a top-level statement before defined; in a function no
- *   global: ast::firstOperand): the hidden declaration goes right before that statement, and a read that
- *   stops the script stops it at the same place. A read on the right of `and` / `or` is no first read:
- *   it may not run.
- * - A later read takes the hidden local, in a branch or a loop of a later statement too (the first ran
- *   before it), as long as no statement from the first on (that one too) could change the field: x
- *   assigned or declared, code the analysis does not follow (a dprint, a class, an import, `this` outside
- *   a method), a write that may reach field f of x, by class as FieldHoisting reads the marks. A write or a
- *   call with no mark may write anything: a write into what the analysis does not know (a component's proxy)
- *   runs a setter that may send an event handled at once, whose listeners write what they reach.
- * - Only two reads or more: a single one stays.
- * - A program that names a metamethod anywhere is left alone, as RowHoisting leaves it: a field read
- *   could run code.
+ * - The whole-program analysis has marked the first read as definitely on an instance (of a class, or
+ *   a table created by a literal). A component proxy may create a new table on every read or run code
+ *   on a write, and only the analysis can tell it apart. Below O3 nothing is marked and the pass does
+ *   nothing.
+ * - The first read is the first thing its statement evaluates, or is preceded only by literals and
+ *   names that cannot fail (a visible local, or at top level a global defined by an earlier top-level
+ *   statement; inside a function, no globals: ast::firstOperand). The hidden declaration goes right
+ *   before that statement, so a read that raises an error still raises it at the same point. A read
+ *   on the right side of `and` / `or` cannot be a first read, because it may not run.
+ * - Later reads use the hidden local, including reads inside a branch or loop of a later statement
+ *   (the first read has already run), as long as no statement from the first one onward (the first
+ *   included) could change the field. These invalidate it: an assignment or redeclaration of x; code
+ *   the analysis does not follow (a dprint, a class, an import, `this` outside a method); a write that
+ *   may reach field f of x, judged by class from the marks as in FieldHoisting. An unmarked write or
+ *   call may write anything: a write into an object the analysis knows nothing about (such as a
+ *   component proxy) runs a setter that may send an event handled immediately, and its listeners may
+ *   write anything they can reach.
+ * - Only fields read at least twice are rewritten; a single read is left as is.
+ * - A program that names a metamethod anywhere is skipped, as in RowHoisting, since a field read
+ *   could then run code.
  */
 
 #include "../ast_pass.h"

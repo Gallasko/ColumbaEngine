@@ -2,7 +2,8 @@
 
 /**
  * @file field_hoisting.h
- * @brief AST pass (O3): a field of an instance read over and over by a loop is read once, before it.
+ * @brief AST pass (O3): hoists repeated field reads on an instance out of a loop, so each field is
+ *        read once before the loop.
  *
  *     for (var j = 0; j < @len1; j++)
  *     {
@@ -22,30 +23,36 @@
  *         }
  *     }
  *
- * It rests on the marks the whole-program analysis left on the AST (ProgramConstsPass at O3): below
- * O3 there are none and it changes nothing. A loop at a time, the outermost first.
+ * It relies on the marks the whole-program analysis attaches to the AST (ProgramConstsPass at O3);
+ * below O3 there are no marks and the pass does nothing. Loops are processed one at a time, outermost
+ * first. A field read `x.f` is hoisted when all of the following hold:
  *
- * - `x.f` moves when its Get is marked surely an instance of some classes (instanceClasses): a field
- *   read on an instance cannot fail, a field not there reads none, before the loop as in it.
- * - x holds the same value all through the loop: a local the loop never assigns, nor a function
- *   the function defines (a closure called in the loop could). Or a local the loop declares once and
- *   never assigns, from `t[k]` (t and k such locals) or from such a local. `t[k]` then moves too: it
- *   is an entry the list holds (IndexGet::inRange) or an integer read of a list (RowHoisting's rule),
- *   which cannot fail either, and nothing in the loop writes an entry (an index write into a table
- *   or a list whose key may be an integer, a call that may write a table's entries).
- * - Nothing in the loop writes field f of those classes: a field or index write marked with a class
- *   of them (an index write with a key not a constant string writes every field), a call whose
- *   marked writes hold one. A write with no mark may write anything, and so may what the analysis
- *   did not follow (a dprint, a class below the top level, `this` outside a method): a loop holding
- *   one is left alone. A copy FunctionInlining made carries no mark: its reads stay, its writes
- *   count as anything.
- * - A program that names a metamethod anywhere is left alone, as RowHoisting leaves it.
- * - The declaration a row moved out of (`const p1 = @row0`, given a hidden local now) goes when nothing
- *   after it in its block reads or assigns its name, a function it defines included, and it has no type
- *   to convert to: reading a local cannot fail.
+ * - Its Get is marked as definitely reading from an instance of known classes (instanceClasses). A
+ *   field read on an instance cannot fail (a missing field reads as none), so reading it before the
+ *   loop behaves the same as reading it inside.
+ * - x holds the same value throughout the loop: it is a local that neither the loop nor any nested
+ *   function of the enclosing function assigns (a closure called in the loop could). Alternatively,
+ *   x is a local declared once in the loop and never assigned, initialized from `t[k]` (with t and k
+ *   locals of the first kind) or from another such local. `t[k]` is then hoisted too. That requires
+ *   the read to be safe: it is marked in range (IndexGet::inRange) or it is an integer-keyed read of a
+ *   list (RowHoisting's rule), neither of which can fail. It also requires that nothing in the loop
+ *   writes an element: no index write into a table or list with a possibly-integer key, and no call
+ *   that may write a table's elements.
+ * - Nothing in the loop writes field f on those classes. A blocking write is a field or index write
+ *   marked with one of those classes (an index write whose key is not a constant string counts as
+ *   writing every field), or a call whose marked writes include one. An unmarked write may write
+ *   anything, as may code the analysis does not follow (a dprint, a class defined below the top
+ *   level, `this` outside a method), so a loop containing either is skipped. Code copied in by
+ *   FunctionInlining carries no marks: its reads are not hoisted and its writes count as writing
+ *   anything.
+ * - The program does not name a metamethod anywhere (same rule as RowHoisting).
  *
- * The hidden declarations go right before the loop: into the block holding the hidden ones another
- * pass put there, or a block of their own.
+ * Once its row has been hoisted, the original declaration (now `const p1 = @row0`) is removed if
+ * nothing after it in its block reads or assigns the name, nested functions included, and it has no
+ * type annotation requiring a conversion. Removing it is safe because reading a local cannot fail.
+ *
+ * The hidden declarations are placed right before the loop: in the block another pass already
+ * created for its own hidden locals, or otherwise in a new block.
  */
 
 #include "../ast_pass.h"

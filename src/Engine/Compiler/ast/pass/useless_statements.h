@@ -2,27 +2,28 @@
 
 /**
  * @file useless_statements.h
- * @brief AST pass: a statement whose value is dropped and that can do nothing else is removed.
+ * @brief AST pass: removes statements whose value is discarded and that have no other effect.
  *
  *     a1 == a2;
  *     x;
  *     1;
  *
- * are gone. A statement kept would read its operands and drop what it made: removed, it cannot be
- * told apart, provided it runs no code. The language does not keep the error of a value nobody
- * reads: `a + 1;` may overflow, `-s;` refuse a string, and optimized they do not stop the script.
- * Only these are taken:
- * - literals, none included;
- * - a local in scope (a parameter, a `var` of an enclosing block or function, read before or as an
- *   upvalue);
- * - the operators: `==`, `!=`, `<` and the like, `+ - * / %`, negation and `not`;
- * - `and` / `or`, which only test what their operands are;
+ * are removed. Kept, such a statement would only evaluate its operands and discard the result; as
+ * long as it runs no code, removing it cannot be observed. The language does not preserve errors from
+ * a value nobody reads: `a + 1;` may overflow and `-s;` would reject a string, but once optimized
+ * they raise no error. Only statements built from these are removed:
+ * - literals, including none;
+ * - a local in scope (a parameter, or a `var` of an enclosing block or function, read directly or as
+ *   an upvalue);
+ * - the operators `==`, `!=`, `<` and the other comparisons, `+ - * / %`, negation and `not`;
+ * - `and` / `or`, which only test their operands;
  * - parentheses around any of these.
- * A global stays, alone or as an operand: an undefined one is most likely a misspelled name, an
- * error worth keeping. Calls, field and index reads (metamethods), assignments and steps stay.
+ * A global is kept, alone or as an operand: an undefined global is most likely a misspelled name, an
+ * error worth keeping. Calls, field and index reads (which may run metamethods), assignments and
+ * increments/decrements are kept.
  *
- * A body of an `if` or a loop that was such a statement becomes an empty block. Anonymous
- * functions are left as they are.
+ * If the body of an `if` or a loop was such a statement, it becomes an empty block. Anonymous
+ * functions are left unchanged.
  */
 
 #include "../ast_pass.h"

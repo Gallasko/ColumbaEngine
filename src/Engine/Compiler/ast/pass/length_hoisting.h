@@ -2,7 +2,7 @@
 
 /**
  * @file length_hoisting.h
- * @brief AST pass: `len(x)` read by a loop's condition is read once, before the loop.
+ * @brief AST pass: hoists `len(x)` out of a loop condition so it is evaluated once, before the loop.
  *
  *     for (var i = 0; i < len(rows); i++) { ... }
  *
@@ -13,36 +13,38 @@
  *         for (var i = 0; i < @len0; i++) { ... }
  *     }
  *
- * (and the body's own `len(rows)` reads the hidden local too).
+ * (Calls to `len(rows)` in the body use the hidden local too.)
  *
- * x may be a row too: `len(table[i])`, a chain of indexing by names and numbers.
+ * x may also be a row such as `len(table[i])`: a chain of index reads whose keys are names or numbers.
  *
- * Safety rules: nothing in the loop (initializer, condition, increment, body; not the bodies of
- * functions it only defines) can change how long x is.
- * - The names of x are never assigned or declared in the loop.
- * - The condition reads `len(x)` on its first evaluation (not only on the right of an `and` / `or`,
- *   where it may never have been evaluated: `x != none and i < len(x)`).
- * - Every call in the loop is to a native known not to change any table and not to call back into
- *   script (len, lookup, toFloat, the string and math functions, ...): no script function, no
- *   method, nothing else. The name must be no function, variable or class of the program (read
- *   whole, as FunctionInlining reads it) and no local where it is called.
- * - push / insert / pop / removeAt, index and field writes only on a local list other than x's that is
- *   made from a literal in the function and never leaves it (only pushed to, indexed, measured,
- *   iterated, compared or returned; never passed elsewhere, stored or captured), so that x cannot
- *   be the same list. A row of that list counts when the list holds all it holds alone: only given
- *   new tables and what is no table, no row read anywhere it could leave (Ownership::ownedDeep).
- *   A local only ever given rows of it counts as that list (Ownership::rowOfOwned).
- * - Or x is beyond them, and any list other than x's may be written: x is such a list itself,
- *   which nothing else can name, or a local that only ever holds what is no table (a string, which
- *   no write changes).
- * - A local only ever given `[...]` is no table, so no field write matters to it: a new field only
- *   lengthens a table, and one written on a list stops the script (FunctionScope::isList). A row
- *   may be a table, whatever its list is.
+ * Safety rules: nothing in the loop (initializer, condition, increment, or body, but not the bodies
+ * of functions it merely defines) can change the length of x.
+ * - No name in x is assigned or declared in the loop.
+ * - The condition always evaluates `len(x)` on its first evaluation, i.e. not only on the right side
+ *   of an `and` / `or`, where it may not run at all (`x != none and i < len(x)`).
+ * - Every call in the loop is to a native known not to modify any table nor call back into script
+ *   (len, lookup, toFloat, the string and math functions, ...): no script functions, no methods,
+ *   nothing else. The callee name must not be defined as a function, variable or class anywhere in
+ *   the program (read whole, as in FunctionInlining) and must not be shadowed by a local at the call
+ *   site.
+ * - push / insert / pop / removeAt and index or field writes only target a local list other than
+ *   x's, created from a literal in this function and never escaping it (only pushed to, indexed,
+ *   measured, iterated, compared or returned; never passed elsewhere, stored or captured), so it
+ *   cannot alias x. A write into a row of that list is also allowed when the list exclusively owns
+ *   its contents: it is only given fresh tables and non-table values, and none of its rows is read
+ *   anywhere it could escape (Ownership::ownedDeep). A local that is only ever assigned rows of such a
+ *   list counts as that list (Ownership::rowOfOwned).
+ * - Alternatively, x is out of reach of all writes, so any list other than x may be written: x is
+ *   itself such an owned list, which nothing else can reference, or a local that only ever holds
+ *   non-table values (such as a string, which no write can change).
+ * - A local only ever assigned list literals `[...]` is not a table, so field writes cannot affect
+ *   its length: adding a field only lengthens a table, and writing a field on a list is a runtime
+ *   error (FunctionScope::isList). A row, however, may be a table whatever list it comes from.
  *
- * Known (accepted) limits. As for LoopInvariantHoisting: field reads and writes on class instances
- * run __get / __set metamethods, which could change a list, and an operator metamethod could
- * return a table where a number is taken for granted. As ever here: a name read before the function
- * declares it is taken for the local.
+ * Known (accepted) limits, as for LoopInvariantHoisting: field reads and writes on class instances
+ * run __get / __set metamethods, which could change a list, and an operator metamethod could return
+ * a table where a number is assumed. As elsewhere in these passes, a name read before the function
+ * declares it is assumed to refer to the local.
  */
 
 #include "../ast_pass.h"

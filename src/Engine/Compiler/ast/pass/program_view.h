@@ -2,11 +2,12 @@
 
 /**
  * @file program_view.h
- * @brief What a whole program defines, for AST passes that must know every definition of a name.
+ * @brief Every definition in the whole program, for AST passes that need to know all definitions of
+ *        a name.
  *
- * The program is the script being compiled and every module it imports, found as the compiler
- * finds them (beside the script: VM::currentFileName). A module with a .pgc only cannot be read:
- * `complete` is then false and a pass relying on the view should change nothing.
+ * The program is the script being compiled plus every module it imports, resolved as the compiler
+ * resolves them (relative to the script: VM::currentFileName). A module available only as a .pgc
+ * cannot be read; `complete` is then false, and a pass relying on the view should change nothing.
  */
 
 #include "Interpreter/statement.h"

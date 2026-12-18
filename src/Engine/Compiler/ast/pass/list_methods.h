@@ -2,7 +2,8 @@
 
 /**
  * @file list_methods.h
- * @brief AST pass: a list's method call is the call of the function it runs, when nothing else can run.
+ * @brief AST pass: rewrites a list method call into a direct call of the underlying function, when
+ *        nothing else could be called.
  *
  *     rows.push(x)      becomes   __push(rows, x)
  *     rows.insert(i, x)           __insert(rows, i, x)
@@ -10,23 +11,26 @@
  *     rows.removeAt(i)            __removeAt(rows, i)
  *     rows.len()                  __len(rows)
  *
- * A list has these methods of itself (`len` is a table's and a string's too: VM's invoke), and the
- * VM gives the same functions as globals under these names, which no import is needed for. The
- * passes after it know them as they know `push` and `len`: what `push(rows, x)` is hoisted or owned
- * through, `rows.push(x)` is too. Left alone, a method call is the call of a value unknown to them.
+ * Lists have these methods built in (`len` also works on tables and strings; see the VM's invoke),
+ * and the VM also exposes the same functions as globals under these names, with no import needed.
+ * Later passes recognize these globals the same way they recognize `push` and `len`, so
+ * `rows.push(x)` gets the same hoisting and ownership treatment as `push(rows, x)`. Left as a method
+ * call, it would be an indirect call of an unknown value to them.
  *
- * Safety rules: under a name the call can run nothing but the list's method.
- * - No class of the program (any of its files, at any depth) has a method of that name: an
- *   instance's method is called first.
- * - No field of the program may have that name: no `.push = ...`, no `{push: ...}` key and no
- *   string "push" anywhere (a key `t["push"]`): a table's field is called first.
- * - The program is read whole (ProgramFiles): a module read as bytecode only could hold either.
- * - The call gives the method what it takes (`push` one argument, `pop` none, ...): one that does
- *   not stops the script either way, and stays as it is.
+ * Safety rules: the call must be unable to reach anything other than the list method.
+ * - No class in the program (in any file, at any nesting depth) has a method of that name, since an
+ *   instance's own method takes precedence.
+ * - No field in the program may have that name: no `.push = ...`, no `{push: ...}` key, and no
+ *   string "push" anywhere (it could be used as a key, `t["push"]`), since a table's field takes
+ *   precedence.
+ * - The whole program is read (ProgramFiles), because a module available only as bytecode could
+ *   contain either.
+ * - The call passes the expected number of arguments (`push` one, `pop` none, ...). A call with the
+ *   wrong count raises an error either way, so it is left unchanged.
  *
- * Known (accepted) limits, as for the classes the effects analysis follows: a key built while the
- * script runs (`"pu" + "sh"`), or a table a native makes, is not seen. The `__` names are the
- * engine's: a script defining `__push` is not looked for.
+ * Known (accepted) limits, the same as for the classes the effects analysis follows: a key built at
+ * runtime (`"pu" + "sh"`) or a table created by a native is not detected. The `__` names are
+ * reserved for the engine: a script that defines its own `__push` is not checked for.
  */
 
 #include "../ast_pass.h"

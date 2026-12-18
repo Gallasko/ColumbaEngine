@@ -2,33 +2,34 @@
 
 /**
  * @file function_inlining.h
- * @brief AST pass: a call to a function that is a single `return <expression>` becomes that
- * expression, its arguments in the place of its parameters.
+ * @brief AST pass: inlines calls to functions whose body is a single `return <expression>`,
+ *        substituting the arguments for the parameters.
  *
  *     fun statOf(character, stat) { return lookup(character, stat, 0) }
  *     ... statOf(character, req.stat) ...      ->      ... lookup(character, req.stat, 0) ...
  *
- * so the call costs no frame of its own. Inlined code is inlined again (a few levels deep), so
- * chains of wrappers fold down.
+ * This saves the call frame. Inlined code is itself inlined again (up to a few levels deep), so
+ * chains of wrapper functions collapse.
  *
  * Safety rules:
- * - The whole program is read for each outermost script compiled (the script, then every module it
- *   imports, as the compiler finds them; a module compiled meanwhile shares it): the function must be a top-level `fun` defined once in all of it, and
- *   never assigned, declared as a variable or a class of the same name anywhere. A module the
- *   pass cannot read as source (a .pgc only) disables the pass for the program.
- * - Its expression holds only operators, constants, variables, field and index reads, table
- *   literals and calls: no assignment, no write, no prefix/postfix operator, no `this`, no nested
- *   function. It does not call itself.
- * - Every argument is a constant or none, or (when the expression calls only natives, no script
- *   code that could write what it reads) a variable, or a chain of field reads on a variable whose
- *   parameter the expression uses exactly once. Nothing else: the count and the order of what the
- *   arguments evaluate cannot change.
- * - Neither the function's name nor any free name of its expression is a local or a parameter
- *   where it is called (it would bind to that instead of the global).
- * - The number of arguments is the number of parameters.
+ * - The whole program is read once per outermost script compiled: the script plus every module it
+ *   imports, resolved as the compiler resolves them (modules compiled during that time share the
+ *   result). The function must be a top-level `fun` defined exactly once in the whole program, never
+ *   assigned, and not shadowed by a variable or class of the same name anywhere. If any module is
+ *   not available as source (only a .pgc), the pass is disabled for the whole program.
+ * - Its expression contains only operators, constants, variables, field and index reads, table
+ *   literals and calls: no assignments or other writes, no prefix/postfix operators, no `this`, no
+ *   nested functions. It is not recursive.
+ * - Every argument is a constant or none. When the expression calls only natives (so no script code
+ *   could write what it reads), an argument may also be a variable, or a chain of field reads on a
+ *   variable if the matching parameter appears exactly once in the expression. Nothing else is
+ *   allowed, so the number and order of the arguments' evaluations cannot change.
+ * - Neither the function's name nor any free variable of its expression is shadowed by a local or
+ *   parameter at the call site (it would bind to that instead of the global).
+ * - The call passes exactly as many arguments as there are parameters.
  *
- * Runs right after entity-loop lowering (which wants the loops as written), before the other AST
- * passes: what it folds away leaves fewer calls for them to refuse.
+ * Runs right after entity-loop lowering (which needs the loops as written) and before the other AST
+ * passes: every call it removes is one fewer call blocking their optimizations.
  */
 
 #include "../ast_pass.h"

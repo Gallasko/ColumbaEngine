@@ -2,31 +2,35 @@
 
 /**
  * @file program_consts.h
- * @brief AST pass: what the whole program shows to be made once, read before any pass rewrites it.
+ * @brief AST pass: runs the whole-program analysis before any other pass rewrites the code, and
+ *        records which values are built once and what it learned about each expression.
  *
- * Runs first, at O3 only (VmOptimizationLevel), so that the analysis and what it decides see the
- * same statements. For the script compiled and every module it imports (ast::ProgramEffects):
+ * Runs first, so that the analysis and the decisions based on it see the same statements. At O3
+ * (VmOptimizationLevel) it always analyzes; below O3, see the constexpr paragraph at the end. For the
+ * script being compiled and every module it imports (ast::ProgramEffects):
  *
- * - A top-level `var` the program defines once, never rebinds and never writes into, made of what
- *   is the same on every run, is a const (VariableStatement::inferredConst).
- * - A statement in a run of consts (ast::walkConsts) that sets a constant entry of one, or reads
- *   only what is the same on every run and writes only into them, joins it
- *   (VariableStatement::keptFills): it is part of making it. The passes after this one do not see
- *   it: it runs once.
+ * - A top-level `var` that the program defines once, never reassigns, never writes into, and
+ *   initializes from values that are the same on every run is inferred to be a const
+ *   (VariableStatement::inferredConst).
+ * - A statement in a sequence of consts (ast::walkConsts) that sets a constant entry of one of them,
+ *   or that reads only values that are the same on every run and writes only into those consts,
+ *   becomes part of the const's initialization (VariableStatement::keptFills). Later passes do not
+ *   see it, since it runs only once.
  *
- * - At O3, what the analysis found of an expression is marked on it (ProgramEffects::Marks): a field
- *   read of what is surely an instance, an element read of a counted loop in range, the classes a field
- *   write may write into, the fields a call may write. The passes after read them; a mark not set means
- *   nothing is known.
+ * - At O3, what the analysis found about each expression is attached to it as marks
+ *   (ProgramEffects::Marks): a field read on something that is definitely an instance, an element
+ *   read in a counted loop that is in range, the classes a field write may write into, and the fields
+ *   a call may write. Later passes read these marks; a missing mark means nothing is known.
  *
- * A module is compiled from a parse of its own, of the same source as the one analyzed: what was
- * decided is applied by index, the marks by the order of a walk of the expressions. A file that does
- * not line up has nothing applied, nor marked.
+ * A module is compiled from its own parse of the same source that was analyzed. Decisions are applied
+ * by statement index, and marks by the order of an expression walk. If a file's statements do not
+ * line up, nothing is applied or marked for it.
  *
- * A `constexpr` is a promise the compiler checks, and what a program means rests on what joins it. So
- * the pass runs at every level: below O3 (`everything` off) it reads the program for a constexpr, and
- * only a program that has one is analyzed, then gets what O3 gets. One not proved does not compile
- * (ast::ConstexprProblem).
+ * A `constexpr` is a promise the compiler verifies, and the program's meaning depends on which
+ * statements become part of its initialization. So the pass runs at every optimization level: below
+ * O3 (`everything` off) it scans the program for a constexpr, and only a program containing one is
+ * analyzed, in which case it gets the same treatment as at O3. A constexpr that cannot be proven is
+ * a compile error (ast::ConstexprProblem).
  */
 
 #include "../ast_pass.h"

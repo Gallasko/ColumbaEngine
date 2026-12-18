@@ -2,7 +2,7 @@
 
 /**
  * @file settled_conditions.h
- * @brief AST pass: a test an `if` that leaves has already answered is not made again.
+ * @brief AST pass: removes condition tests already decided by an earlier `if` that exits.
  *
  *     if (table[i] == none)
  *     {
@@ -12,20 +12,22 @@
  *
  *     if (table[i] != none and table[i].dist > value.dist)
  *
- * The second `if` only runs when the first was false, so `table[i] != none` is true there: it becomes
+ * The second `if` only runs when the first condition was false, so `table[i] != none` is known to be
+ * true there, and the test becomes
  *
  *     if (table[i].dist > value.dist)
  *
- * What is learned: an `if` with no else whose body always leaves (return, break, continue, or an
- * if/else whose two branches do) and whose condition is false. Each of its `or` operands is false
- * then: `x == none` says x is not none, `x != none` that it is. Learned facts last while the
- * statements that follow are such `if`s whose conditions run no code; the first other statement ends
- * them. A test on the left of the next `if`'s condition (its first `and` operands) that a fact
- * answers true is taken out; an `if` whose whole condition is answered true becomes its then branch.
+ * Facts are learned from an `if` with no else whose body always exits (return, break, continue, or
+ * an if/else whose branches both exit): after it, its condition is false, and so is each of its `or`
+ * operands. `x == none` being false means x is not none; `x != none` being false means it is none.
+ * The facts stay valid as long as the following statements are such `if`s whose conditions run no
+ * code; any other statement discards them. In the next `if`'s condition, a leading `and` operand that
+ * a fact proves true is removed; an `if` whose whole condition is proven true is replaced by its then
+ * branch.
  *
- * x is a name or `a[b]` of names and literals, nested: nothing runs between the two reads, so they
- * read the same. A program that names a metamethod (or is not read whole) is left alone, as a read
- * may then run code.
+ * x is a name or a (possibly nested) index read `a[b]` of names and literals: nothing runs between
+ * the two reads, so they return the same value. A program that names a metamethod, or that cannot be
+ * read whole, is skipped, since a read could then run code.
  */
 
 #include "../ast_pass.h"

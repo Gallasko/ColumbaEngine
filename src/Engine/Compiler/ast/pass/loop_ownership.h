@@ -2,18 +2,19 @@
 
 /**
  * @file loop_ownership.h
- * @brief What passes that move a read out of a loop share: which lists a function holds alone, and
- *        whether a loop's region can reach what a path names.
+ * @brief Shared helpers for passes that hoist reads out of loops: which lists a function owns
+ *        exclusively, and whether a loop can reach the object a path names.
  *
- * All by names: a function's lists are told apart by how they are declared and used. A list made
- * from a literal that never leaves the function can be named by nothing else (Ownership::owned),
- * and with all it holds down to the last row (Ownership::ownedDeep). A local that only ever holds
- * rows of a list (`var row = table[i]`) is that list's: it does not take the rows out of it as long
- * as it stays in the function itself.
+ * The analysis works purely on names: a function's lists are distinguished by how they are declared
+ * and used. A list created from a literal that never escapes the function cannot be referenced by
+ * anything else (Ownership::owned); if the same holds for everything it contains, down to the last
+ * row, it is deeply owned (Ownership::ownedDeep). A local that only ever holds rows of a list
+ * (`var row = table[i]`) belongs to that list: it does not make the rows escape as long as the local
+ * itself stays in the function.
  *
  * Known (accepted) limits, as for LoopInvariantHoisting: field reads and writes on class instances
  * run __get / __set metamethods, and an operator metamethod could return a table where a number is
- * taken for granted. A name read before the function declares it is taken for the local.
+ * assumed. A name read before the function declares it is assumed to refer to the local.
  */
 
 #include "ast_analysis.h"

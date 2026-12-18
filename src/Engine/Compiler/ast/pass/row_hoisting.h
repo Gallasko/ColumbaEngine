@@ -2,7 +2,8 @@
 
 /**
  * @file row_hoisting.h
- * @brief AST pass: `t[k]` read over and over by a loop is read once, before it.
+ * @brief AST pass: hoists a repeatedly read row `t[k]` out of a loop so it is read once, before the
+ *        loop.
  *
  *     for (var j = 0; j < @len0; j++)
  *     {
@@ -20,28 +21,31 @@
  *         }
  *     }
  *
- * t is a name, k a name or a number: what is deeper is left to be read from the row. A read goes to
- * the outermost loop it holds for, so it runs after LoopInvariantHoisting has named what k may be
- * made of (`table[i + x]`).
+ * t is a name and k is a name or a number; deeper indexing is left to read from the hoisted row. A
+ * read is hoisted out of the outermost loop for which it is valid. The pass runs after
+ * LoopInvariantHoisting, which has already moved a computed key such as `i + x` in `table[i + x]`
+ * into a hidden local.
  *
- * Safety rules, in a function only (a function may reach any global). As with LengthHoisting, the
- * program is read whole for the natives.
- * - The names of the read are never assigned or declared in the loop.
- * - Nothing in the loop can put something else at `t[k]`: every call is to a native that changes no
- *   table and calls no script code, push / insert / pop / removeAt and index or field writes are on
- *   a list that cannot be t (Ownership). A write into a row of t is not one when t holds all it
- *   holds alone: only then can a row of t not be t.
- * - The loop may never read it, so the read must not fail, and only a read that cannot run code or
- *   stop the script moves. A program that names a metamethod anywhere is left alone: even a plain
- *   table runs `t.__get`, and one built while the script runs (`"__g" + "et"`) is an accepted limit.
- *   t is a list, a table or a string, where an integer reads none past the ends or for a key not
- *   there. t is known to be one when it is a local made from a literal, or a local that never
- *   changes which a `len` that has run measured (len stops the script on anything else). k is known
- *   to be an integer when it is a local only ever given integers.
- * - Or the hidden declaration right before the loop reads it anyway (`var @len0 = len(t[k])`).
+ * Safety rules. Only applied inside a function (a function may reach any global). As in
+ * LengthHoisting, the whole program is read to know which natives are safe.
+ * - No name in the read is assigned or declared in the loop.
+ * - Nothing in the loop can store a different value at `t[k]`: every call is to a native that
+ *   modifies no table and calls no script code, and push / insert / pop / removeAt and index or field
+ *   writes only target a list that cannot alias t (Ownership). A write into a row of t is allowed
+ *   only when t exclusively owns its contents, since only then is a row of t guaranteed not to be t.
+ * - The loop might never execute the read, so the hoisted read must not fail: only a read that
+ *   cannot run code or raise an error is moved. A program that names a metamethod anywhere is
+ *   skipped, since even a plain table runs `t.__get`; a metamethod name built at runtime
+ *   (`"__g" + "et"`) is an accepted limit. t must be a list, table or string, where an integer key
+ *   past the end or not present reads as none. t is known to be one of these when it is a local
+ *   created from a literal, or an unchanging local that a `len` call has already measured (len
+ *   raises an error on anything else). k is known to be an integer when it is a local only ever
+ *   assigned integers.
+ * - Alternatively, the hidden declaration right before the loop already reads it
+ *   (`var @len0 = len(t[k])`), so hoisting adds no new failure.
  *
- * A statement that writes back what it reads, `t[a][k] += 1`, reads `t[a]` once, loop or not: the
- * same names, read one right after the other.
+ * A compound assignment such as `t[a][k] += 1` reads `t[a]` only once, inside a loop or not, since
+ * both reads use the same names back to back.
  */
 
 #include "../ast_pass.h"
