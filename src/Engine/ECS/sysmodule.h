@@ -58,8 +58,8 @@ namespace pg
             // Capture systemImpl by value to avoid dangling pointer
             auto systemImplCopy = systemImpl;
 
-            // The entity tables of every entity holding a component this system owns (ownComponent), as a list
-            // Errors: the name is not a string, or this system does not own the component (one another system owns raises too)
+            // Returns the entity tables of every entity that has a component this system owns (ownComponent), as a list
+            // Errors: the name is not a string, or this system does not own the component (a component that another system owns also raises an error)
             // See also: ecs.getEntities
             addNativeFunction("getEntities", [systemImplCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1)

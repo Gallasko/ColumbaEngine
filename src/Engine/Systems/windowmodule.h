@@ -13,8 +13,9 @@ namespace pg
      * Window Module
      * Sets the window's title, size and clear colour, and reads its size, its timings and a clock
      *
-     * A change is a request the window applies at its next frame, on the main thread: a hook may ask from
-     * any thread. size() is what the window last told, so it reads the new size once the frame applied it.
+     * Each change is a request that the window applies at its next frame, on the main thread, so a hook may
+     * make it from any thread. size() returns the size the window last reported, so it returns a new size
+     * only after the frame that applies it.
      */
     class WindowModule : public NativeModule
     {
@@ -24,7 +25,7 @@ namespace pg
             WindowRequests* requests = requestsRef;
 
             /** setTitle(text): sets the window's title
-             * Errors: a title that is not a string
+             * Errors: the title is not a string
              */
             addNativeFunction("setTitle", [requests](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1 or not IS_STRING(args[0]))
@@ -36,7 +37,7 @@ namespace pg
             }, {setTitleSpec});
 
             /** setSize(width, height): resizes the window, in pixels, at its next frame
-             * Errors: a width or a height that is not a positive int
+             * Errors: the width or the height is not a positive int
              * See also: size
              */
             addNativeFunction("setSize", [requests](VM*, int argCount, Value* args) -> Value {
@@ -48,8 +49,8 @@ namespace pg
                 return makeNoneValue();
             }, {setSizeSpec});
 
-            /** setClearColor(r, g, b): the colour behind everything drawn, each channel 0..255
-             * Errors: an r, g or b that is not a number
+            /** setClearColor(r, g, b): sets the colour drawn behind everything, with each channel from 0 to 255
+             * Errors: r, g or b is not a number
              */
             addNativeFunction("setClearColor", [requests](VM*, int argCount, Value* args) -> Value {
                 if (argCount != 3)
@@ -72,7 +73,7 @@ namespace pg
                 return makeNoneValue();
             }, {setClearColorSpec});
 
-            /** size() gives {width, height}
+            /** size(): returns the window's size as a table {width, height}
              * See also: setSize
              */
             addNativeFunction("size", [requests](VM* vm, int argCount, Value*) -> Value {
@@ -90,7 +91,7 @@ namespace pg
                 return table;
             }, {sizeSpec});
 
-            /** timings() gives how the last second went: the window's frames, the new pictures, the ECS passes
+            /** timings(): returns the statistics of the last second: the frames the window drew, those that showed a new picture, and the ECS passes
              * See also: clockMs
              */
             addNativeFunction("timings", [requests](VM* vm, int argCount, Value*) -> Value {
@@ -112,7 +113,7 @@ namespace pg
                 return table;
             }, {timingsSpec});
 
-            /** clockMs() gives a steady clock in milliseconds, for timing: only the difference of two reads means something
+            /** clockMs(): returns the time of a steady clock in milliseconds, for timing; only the difference between two readings is meaningful
              * See also: timings
              */
             addNativeFunction("clockMs", [](VM*, int argCount, Value*) -> Value {

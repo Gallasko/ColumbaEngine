@@ -70,7 +70,7 @@ fields:
         return INT_VAL(0);"
 
   - name: overflow
-    doc: How the text treats its box width; Grow sizes the box to the text, Wrap breaks lines at the box width, Ellipsis cuts one line with an ellipsis.
+    doc: How the text handles the width of its box; Grow resizes the box to fit the text, Wrap breaks lines at the box width, and Ellipsis cuts a single line short with an ellipsis.
     type: TextOverflow
     default: Grow
     setter: event
@@ -82,7 +82,7 @@ fields:
     setter: event
 
   - name: maxLines
-    doc: With Wrap, the most lines shown, the last cut with an ellipsis; 0 means no limit.
+    doc: With Wrap, the maximum number of lines shown; the last of them is cut with an ellipsis when the text overflows. 0 means no limit.
     type: int
     default: 0
     setter: event

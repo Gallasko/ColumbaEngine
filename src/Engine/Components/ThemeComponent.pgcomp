@@ -1,5 +1,5 @@
 name: ThemeComponent
-doc: Gives the entity the colours and sizes of an element of the current theme.
+doc: Applies the colours and sizes of an element of the current theme to the entity.
 namespace: pg
 base_class: Component
 

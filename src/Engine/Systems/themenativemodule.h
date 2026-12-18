@@ -19,8 +19,10 @@ namespace pg
     public:
         ThemeNativeModule(ThemeSystem* theme)
         {
-            // Switches the current theme, returns whether the theme id is known
-            // Errors: an argument that is not a string
+            // Switches to the theme with the given id and returns whether that id is known
+            //
+            // An unknown id leaves the current theme unchanged.
+            // Errors: the argument is not a string
             // See also: getCurrentTheme, hasTheme, loadTheme
             addNativeFunction("setCurrentTheme", [theme](VM* vm, int argCount, Value* args) -> Value {
                 const auto name = getStringArg(vm, "setCurrentTheme", argCount, args);
@@ -33,7 +35,7 @@ namespace pg
                 return makeBoolValue(known);
             }, {setCurrentThemeSpec});
 
-            // The id of the current theme
+            // Returns the id of the current theme
             // See also: setCurrentTheme
             addNativeFunction("getCurrentTheme", [theme](VM* vm, int argCount, Value*) -> Value {
                 if (argCount != 0)
@@ -44,22 +46,22 @@ namespace pg
                 return vm->createString(theme->currentTheme());
             }, {getCurrentThemeSpec});
 
-            // Whether a theme id is known
-            // Errors: an argument that is not a string
+            // Returns whether a theme id is known
+            // Errors: the argument is not a string
             // See also: setCurrentTheme, loadTheme
             addNativeFunction("hasTheme", [theme](VM* vm, int argCount, Value* args) -> Value {
                 return makeBoolValue(theme->theme().hasThemeId(getStringArg(vm, "hasTheme", argCount, args)));
             }, {hasThemeSpec});
 
-            // Loads a theme file, returns whether it parsed without errors
-            // Errors: an argument that is not a string
+            // Loads a theme file and returns whether it parsed without errors
+            // Errors: the argument is not a string
             // See also: setCurrentTheme, getThemeColor
             addNativeFunction("loadTheme", [theme](VM* vm, int argCount, Value* args) -> Value {
                 return makeBoolValue(theme->loadTheme(getStringArg(vm, "loadTheme", argCount, args)));
             }, {loadThemeSpec});
 
-            // A color token of the current theme as "#rrggbbaa"
-            // Errors: an argument that is not a string
+            // Returns a color token of the current theme as a "#rrggbbaa" string
+            // Errors: the argument is not a string
             // See also: getThemeSpacing, getThemeOpacity, loadTheme
             addNativeFunction("getThemeColor", [theme](VM* vm, int argCount, Value* args) -> Value {
                 const auto color = theme->color(getStringArg(vm, "getThemeColor", argCount, args));
@@ -70,29 +72,29 @@ namespace pg
                 return vm->createString(std::string(text));
             }, {getThemeColorSpec});
 
-            // A spacing token of the current theme ("space-3" gives 12)
-            // Errors: an argument that is not a string
+            // Returns a spacing token of the current theme (for example, "space-3" returns 12)
+            // Errors: the argument is not a string
             // See also: getThemeBorder, getThemeRadius
             addNativeFunction("getThemeSpacing", [theme](VM* vm, int argCount, Value* args) -> Value {
                 return makeDoubleValue(theme->spacing(getStringArg(vm, "getThemeSpacing", argCount, args)));
             }, {themeTokenSpec});
 
-            // A border width token of the current theme ("border-rule" gives 2)
-            // Errors: an argument that is not a string
+            // Returns a border width token of the current theme (for example, "border-rule" returns 2)
+            // Errors: the argument is not a string
             // See also: getThemeRadius, getThemeSpacing
             addNativeFunction("getThemeBorder", [theme](VM* vm, int argCount, Value* args) -> Value {
                 return makeDoubleValue(theme->border(getStringArg(vm, "getThemeBorder", argCount, args)));
             }, {themeTokenSpec});
 
-            // A corner radius token of the current theme ("radius-none" gives 0)
-            // Errors: an argument that is not a string
+            // Returns a corner radius token of the current theme (for example, "radius-none" returns 0)
+            // Errors: the argument is not a string
             // See also: getThemeBorder, getThemeSpacing
             addNativeFunction("getThemeRadius", [theme](VM* vm, int argCount, Value* args) -> Value {
                 return makeDoubleValue(theme->radius(getStringArg(vm, "getThemeRadius", argCount, args)));
             }, {themeTokenSpec});
 
-            // An opacity token of the current theme ("opacity-hatch" gives 0.4)
-            // Errors: an argument that is not a string
+            // Returns an opacity token of the current theme (for example, "opacity-hatch" returns 0.4)
+            // Errors: the argument is not a string
             // See also: getThemeColor
             addNativeFunction("getThemeOpacity", [theme](VM* vm, int argCount, Value* args) -> Value {
                 return makeDoubleValue(theme->opacity(getStringArg(vm, "getThemeOpacity", argCount, args)));

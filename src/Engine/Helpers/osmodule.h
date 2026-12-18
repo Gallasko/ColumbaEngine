@@ -7,9 +7,9 @@ namespace pg
 {
     /**
      * Os Module
-     * Commands, the environment, time and folders, for the command-line tool and desktop Columba
-     * programs only: never registered by EntitySystem::setupVm, so a game, a mod or the web build
-     * cannot run a command.
+     * Runs commands and reads the environment, the time and folders; available only to the
+     * command-line tool and desktop Columba programs. EntitySystem::setupVm never registers it, so
+     * a game, a mod or the web build cannot run a command.
      *
      *   import "os" as os
      *   var r = os.call(["git", "log", "--oneline", "-5"])   // a list runs directly, no shell
@@ -17,9 +17,9 @@ namespace pg
      *   var a = os.call(["cat"], {input: "text", cwd: "/tmp"})
      *   // r.code, r.out, r.err
      *
-     * A command that fails gives its code; one that cannot start gives 127 and the reason in err;
-     * one killed by a signal gives 128 + the signal. Only wrong arguments are script errors. On Windows a
-     * program's text output comes as it writes it, with CRLF line ends.
+     * A command that fails returns its exit code; a command that cannot start returns 127 with the reason
+     * in err; a command killed by a signal returns 128 + the signal number. Only invalid arguments raise
+     * script errors. On Windows, a program's text output is returned as written, with CRLF line endings.
      */
     class OsModule : public NativeModule
     {
@@ -51,41 +51,41 @@ namespace pg
         static inline const NativeSpec exitSpec{"none", {Param("int").named("code")}, Outside};
 
         // call(command) / call(command, {input, cwd})
-        // Runs a command and waits for it: a string through /bin/sh (cmd.exe on Windows), or a list (the program,
-        // then its arguments) run directly; gives {code, out, err}
-        // Errors: a command that is neither a string nor a list of strings, or an empty list; options that are not a table, or with a key other than input and cwd, or a value that is not a string. A command that fails or cannot start is not an error: it gives its code
+        // Runs a command, waits for it to finish and returns {code, out, err}; a string runs through /bin/sh
+        // (cmd.exe on Windows), and a list (the program, then its arguments) runs directly
+        // Errors: the command is neither a string nor a list of strings, or is an empty list; the options are not a table, have a key other than input and cwd, or have a value that is not a string. A command that fails or cannot start is not an error; its exit code is returned
         static Value nativeCall(VM* vm, int argCount, Value* args);
 
-        // env(name): the variable's value, none when it is not set
-        // Errors: a name that is not a string
+        // env(name): returns the value of the environment variable, or none when it is not set
+        // Errors: the name is not a string
         static Value nativeEnv(VM* vm, int argCount, Value* args);
 
-        // time(): milliseconds since 1970-01-01 UTC
+        // time(): returns the number of milliseconds since 1970-01-01 UTC
         // See also: formatTime
         static Value nativeTime(VM* vm, int argCount, Value* args);
 
-        // formatTime(ms, format): `ms` in UTC with strftime's conversions ("%Y-%m-%d")
-        // Errors: a time that is not a number or a format that is not a string, a time the system calendar cannot hold, or a result longer than 255 characters (a non-empty format that writes nothing raises the same)
+        // formatTime(ms, format): formats the time `ms` in UTC with strftime's conversions ("%Y-%m-%d")
+        // Errors: the time is not a number or the format is not a string, the time is outside the range of the system calendar, or the result is longer than 255 characters (a non-empty format that produces no output raises the same error)
         // See also: time
         static Value nativeFormatTime(VM* vm, int argCount, Value* args);
 
-        // listDir(path): the names in the folder, sorted
-        // Errors: a path that is not a string, or that is not a folder
+        // listDir(path): returns the sorted names of the entries in the folder
+        // Errors: the path is not a string, or is not a folder
         // See also: isDir, makeDir
         static Value nativeListDir(VM* vm, int argCount, Value* args);
 
-        // isDir(path): whether it is a folder
-        // Errors: a path that is not a string
+        // isDir(path): returns whether the path is a folder
+        // Errors: the path is not a string
         // See also: listDir, makeDir
         static Value nativeIsDir(VM* vm, int argCount, Value* args);
 
-        // makeDir(path): the folder and its missing parents
-        // Errors: a path that is not a string, or a folder it cannot make (no right to, or a file already there)
+        // makeDir(path): creates the folder and any missing parent folders
+        // Errors: the path is not a string, or the folder cannot be created (no permission, or a file already exists there)
         // See also: isDir, listDir
         static Value nativeMakeDir(VM* vm, int argCount, Value* args);
 
-        // exit(code): ends the program at once
-        // Errors: a code that is not an int
+        // exit(code): ends the program immediately
+        // Errors: the code is not an int
         static Value nativeExit(VM* vm, int argCount, Value* args);
     };
 }

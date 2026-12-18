@@ -52,14 +52,14 @@ namespace pg
 
             /**
              * buildTree(table)
-             * Builds a widget tree from a table, as a UI .yaml file does:
+             * Builds a widget tree from a table, in the same format as a UI .yaml file:
              *   {kind: "Panel", name: "palette", x: 20, y: 30, children: [{kind: "Button", name: "save", text: "Save"}]}
              *
              * @param table - The root node: kind, name, props, children (a list of nodes), anchors, flow...
-             * @returns The root's entity table; ui.find(root, name) reaches a named node
+             * @returns The root's entity table; call ui.find(root, name) to get a named node
              *
-             * A malformed tree (no kind, an unknown kind, a child that is not a table...) is an error naming
-             * each bad node's path (tree.children[2]): nothing is built then.
+             * A malformed tree (a node with no kind or an unknown kind, a child that is not a table...) raises
+             * an error that gives the path of each invalid node (such as tree.children[2]); nothing is built.
              *
              * Errors: the argument is not a table, the tree is malformed, the host has no prefab factories, or it is called in onDelta or onExecute (call it in main.pg or an onEvent handler)
              * See also: find
@@ -109,10 +109,12 @@ namespace pg
 
             /**
              * find(root, name)
-             * The named node anywhere in a tree built by buildTree (its leaf: the text of a Text, the
-             * prefab of a Button), or none
+             * Returns the node with the given name anywhere in a tree built by buildTree, or none when no node has that name
              *
-             * Errors: the root is not a table holding an int __entityId, or the name is not a string
+             * The entity returned for a node is its innermost one: the text entity of a Text, the prefab
+             * entity of a Button.
+             *
+             * Errors: the root is not a table with an int __entityId field, or the name is not a string
              * See also: buildTree
              */
             addNativeFunction("find", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
@@ -139,13 +141,13 @@ namespace pg
 
             /**
              * loadFont(path, name, [size])
-             * Registers a font with the text system, so createText(name, ...) and a TTFText of fontPath name draw with it
+             * Registers a font with the text system under a name, so that createText(name, ...) and a TTFText whose fontPath is that name draw with it
              *
-             * Building the font prepares a texture: it loads only before the program runs (in main.pg), as a shader does.
+             * Building the font prepares a texture while the text system may be reading its fonts, so load it in main.pg or an onEvent handler, not in onDelta or onExecute.
              *
              * @param path - Path to the TTF font file
-             * @param name - The name texts give to use it
-             * @param size - (optional) Pixel size the glyphs are rasterised at, default 48
+             * @param name - The name that texts use to refer to the font
+             * @param size - (optional) The pixel size at which the glyphs are rasterised, default 48
              *
              * Errors: the path or the name is not a string, the size is not an int above 0, the host has no text system, it is called in onDelta or onExecute, or the file does not exist or is not a font
              * See also: createText
@@ -201,9 +203,9 @@ namespace pg
              * @param y - Y position
              * @param scale - (optional) Text scale, default 1.0
              * @param r,g,b,a - (optional) Color components 0-255, default white (255,255,255,255)
-             * @returns Entity table with text component
+             * @returns The entity table of the new text, with its text component
              *
-             * Errors: 6 to 8 or more than 9 arguments (the colour is the four r, g, b, a or none), the font or the text is not a string, or x, y, the scale or a colour component is not a number
+             * Errors: fewer than 4, 6 to 8, or more than 9 arguments (the colour must be given as all four of r, g, b, a, or not at all), the font or the text is not a string, or x, y, the scale or a colour component is not a number
              * See also: loadFont, buildTree
              */
             addNativeFunction("createText", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {

@@ -132,16 +132,16 @@ namespace pg
         }
 
         /**
-         * Check if a table contains a specific key, or a string a piece of text
+         * Check if a table contains a specific key, or if a string contains a piece of text
          * Usage: contain(table, "keyName") / contain(text, "piece")
-         * Returns: true if the key exists as a field in the table, false otherwise
+         * Returns: true if the key exists in the table (or the piece in the text), false otherwise
          *
          * This is useful for checking if a key exists before accessing it:
          *   if (not contain(sysData, "i")) {
          *       sysData["i"] = 0
          *   }
          *
-         * Errors: the first argument is not a table or a string, a table's key is not a string or an integer, or what is looked for in a string is not a string
+         * Errors: the first argument is not a table or a string, the key for a table is not a string or an integer, or the piece looked for in a string is not a string
          * See also: lookup, pick, contains, indexOf
          */
         static Value nativeContain(VM* vm, int argCount, Value* args)
@@ -189,11 +189,11 @@ namespace pg
         }
 
         /**
-         * The field of a table, or a fallback when it has none
+         * Return the value of a key in a table, or a fallback when the table does not have the key
          * Usage: lookup(table, "keyName", fallback)
          *
-         * What a script writes `if (contain(t, k)) return t[k]; return fallback` for, in one call:
-         * the key is looked up once, and no script function is called around the native one.
+         * Does what `if (contain(t, k)) return t[k]; return fallback` does, in a single call: the key
+         * is looked up only once, and no script function call is needed around the native call.
          *
          * Errors: the first argument is not a table, or the key is not a string or an integer
          * See also: pick, contain
@@ -224,14 +224,14 @@ namespace pg
         }
 
         /**
-         * A field read with a default
+         * Read a field with a default value
          * Usage: pick(table, key, fallback)
-         * Returns: table[key], or fallback when the table has no such field or it holds none
+         * Returns: table[key], or fallback when the table has no such field or the field holds none
          *
-         * What a script wrote as `var found = table[key]; if (typeOf(found) == "none") return fallback`:
-         * the commonest read of the rules. A list takes an integer index; a negative one counts from the
-         * end (-1 the last entry), and one out of range either way gives the fallback.
-         * A table's __get metamethod is not asked
+         * Replaces `var found = table[key]; if (typeOf(found) == "none") return fallback`, the most
+         * common read in the rules. A list takes an integer index; a negative index counts from the
+         * end (-1 is the last entry), and an index out of range in either direction returns the fallback.
+         * A table's __get metamethod is not called
          *
          * Errors: the first argument is not a table or a list, a table's key is not a string or an integer, or a list's index is not an integer
          * See also: lookup, contain
@@ -276,12 +276,12 @@ namespace pg
         }
 
         /**
-         * The first entry of a list whose field has a value
+         * Find the first entry of a list whose field has a given value
          * Usage: findBy(list, "id", id)
-         * Returns: the first table of the list whose field equals the value (as == compares), none when none does
+         * Returns: the first table of the list whose field equals the value (compared as == does), or none when no entry matches
          *
-         * The search a script wrote as a loop over the list. Entries that are not tables, or have
-         * no such field, are passed over
+         * Replaces a search loop over the list in the script. Entries that are not tables, or that
+         * do not have the field, are skipped
          *
          * Errors: the first argument is not a list, or the field name is not a string
          * See also: indexBy
@@ -312,12 +312,12 @@ namespace pg
         }
 
         /**
-         * A table of a list's entries by one of their fields
+         * Build a table of a list's entries, keyed by one of their fields
          * Usage: var byId = indexBy(list, "id")
-         * Returns: a table whose key is each entry's field (a string or an integer) and whose value is that entry
+         * Returns: a table that maps the value of each entry's field (a string or an integer) to that entry
          *
-         * The first entry of a key is the one kept, as a search would find it. Built once, a
-         * findBy over the same list is a field read
+         * When several entries have the same key, the first one is kept, as a search would find it.
+         * Once the table is built, a findBy over the same list becomes a single field read
          *
          * Errors: the first argument is not a list, or the field name is not a string
          * See also: findBy
@@ -366,13 +366,13 @@ namespace pg
         }
 
         /**
-         * A copy of a table or of a list, one level deep
+         * Make a shallow copy of a table or a list (one level deep)
          * Usage: var after = copy(character)
-         * Returns: a new table with the same keys (fields in the same order, integer keys) (or a new list with the same
-         * entries); the values are the same values, not copies of them
+         * Returns: a new table with the same keys (the fields in the same order, and the integer keys), or a new list
+         * with the same entries; the values themselves are shared, not copied
          *
-         * What a script wrote as `for (var k : t) { copy[k] = t[k] }`. A table copied keeps the
-         * layout of its fields, so it is filled at once. The copy of an instance is a table
+         * Replaces `for (var k : t) { copy[k] = t[k] }`. A copied table keeps the field layout of
+         * the original, so it is filled in one step. A copy of a class instance is a plain table
          *
          * Errors: the argument is not a table or a list
          * See also: deepCopy, merge
@@ -427,14 +427,14 @@ namespace pg
         }
 
         /**
-         * A table or a list and all it holds made anew
+         * Make a deep copy of a table or a list and everything it contains
          * Usage: deepCopy(value)
-         * Returns: a value sharing no table or list with `value`
+         * Returns: a value that shares no table or list with `value`
          *
-         * What a `constexpr` table's rows are written through: a `copy` shares what is below its first
-         * level, and the compiler refuses a write there
+         * Use it to write to the rows of a `constexpr` table: a `copy` shares everything below its
+         * first level, and the compiler rejects writes there
          *
-         * Errors: tables and lists nested more than 256 deep, or a table that holds itself
+         * Errors: tables and lists nested more than 256 levels deep, or a table that contains itself
          * See also: copy
          */
         static Value nativeDeepCopy(VM* vm, int argCount, Value* args)
@@ -499,11 +499,11 @@ namespace pg
         }
 
         /**
-         * One table's fields written into another
+         * Write the fields of one table into another
          * Usage: merge(into, from)
-         * Returns: into, with each key of from set on it, fields in from's order (a key it had takes from's value)
+         * Returns: into, with each key of from set on it, in from's field order (a key that into already has takes from's value)
          *
-         * What a script wrote as `for (var k : from) { into[k] = from[k] }`. A __set metamethod is not asked
+         * Replaces `for (var k : from) { into[k] = from[k] }`. A __set metamethod is not called
          *
          * Errors: either argument is not a table
          * See also: copy
@@ -559,12 +559,12 @@ namespace pg
         /**
          * Convert a value to an integer
          * Usage: toInt("42") / toInt(3.7) / toInt(true)
-         * Returns: the value as an int, a float cut toward zero, a bool as 1 or 0; a string that is not a whole number throws
+         * Returns: the value as an int (a float is truncated toward zero, a bool becomes 1 or 0); a string that is not a whole number raises an error
          *
-         * Spaces around a string's number are allowed, anything else after it is not: "12abc" and "2.5" throw
-         * (toInt(toFloat("2.5")) cuts the float instead).
+         * Spaces around the number in a string are allowed, but any other trailing character is not: "12abc" and "2.5"
+         * raise an error (toInt(toFloat("2.5")) truncates the float instead).
          *
-         * Errors: a string that is not a whole number, a string or a float past the int range, or a value that is not a number, a string or a bool (none, a list, a table)
+         * Errors: a string that is not a whole number, a string or a float outside the int range, or a value that is not a number, a string or a bool (none, a list, a table)
          * See also: toFloat, floor, toString
          */
         static Value nativeToInt(VM* vm, int argCount, Value* args)
@@ -633,7 +633,7 @@ namespace pg
         /**
          * Convert a value to a double
          * Usage: toFloat("12.5") / toFloat(3)
-         * Returns: the value as a double; a string that is not a number throws
+         * Returns: the value as a double; a string that is not a number raises an error
          * Errors: a string that is not a number, or a value that is not a number, a string or a bool
          * See also: toInt, toString
          */
@@ -686,8 +686,8 @@ namespace pg
          * Usage: typeOf(value)
          * Returns: "int", "double" (a float), "bool", "string", "array" (a list), "table" (a table or a class's instance), "class", "closure" (a script function or a lambda), "native_function" (a native such as print), "bound_method" (a method read off an instance, `a.m`) or "none"
          *
-         * The VM's inner values, which a script does not hold, give "function" (a function not yet made a
-         * closure), "upvalue" and "unknown".
+         * The VM's internal values, which a script never holds, return "function" (a function not yet
+         * wrapped in a closure), "upvalue" and "unknown".
          */
         static Value nativeTypeOf(VM* vm, int argCount, Value* args)
         {
@@ -890,12 +890,12 @@ namespace pg
          * Usage: sort(list), sort(list, before), sort(table), sort(table, before)
          * Returns: the list, sorted in place; for a table, a new list of its keys (the table is not changed)
          *
-         * Without `before`, ascending: numbers before strings. With it, before(a, b) is true when a
-         * goes before b; equal values keep their order:
+         * Without `before`, the order is ascending, with numbers before strings. With it, before(a, b)
+         * returns true when a goes before b; the sort is stable, so equal values keep their order:
          *   sort(words, fun(a, b) { return strlen(a) < strlen(b) })
          *   var names = sort(counts, fun(a, b) { return counts[a] > counts[b] })
          *
-         * Errors: the first argument is not a list or a table, the second is not a function, a list sorted without a function holds other than all numbers or all strings, the function raises, or it changes the list's length
+         * Errors: the first argument is not a list or a table, the second is not a function, a list sorted without a function does not hold only numbers or only strings, the function raises an error, or the function changes the list's length
          */
         static Value nativeSort(VM* vm, int argCount, Value* args)
         {
@@ -1004,10 +1004,10 @@ namespace pg
         }
 
         /**
-         * Insert a value into a list at an index, the entries from there moved one up
+         * Insert a value into a list at an index, shifting the following entries up by one
          * Usage: insert(list, index, value)
-         * Returns: the list; an index past its length throws
-         * Errors: the first argument is not a list, the index is not an integer, or it is below 0 or past the list's length
+         * Returns: the list; an index past its length raises an error
+         * Errors: the first argument is not a list, the index is not an integer, or the index is below 0 or greater than the list's length
          * See also: push, removeAt
          */
         static Value nativeInsert(VM* vm, int argCount, Value* args)
@@ -1045,7 +1045,7 @@ namespace pg
          * Remove an element at a specific index from an array
          * Usage: removeAt(array, index)
          * Returns: the removed value
-         * Errors: the first argument is not a list, the index is not an integer, or it is below 0 or not below the list's length
+         * Errors: the first argument is not a list, the index is not an integer, or the index is below 0 or not less than the list's length
          * See also: pop, insert
          */
         static Value nativeRemoveAt(VM* vm, int argCount, Value* args)

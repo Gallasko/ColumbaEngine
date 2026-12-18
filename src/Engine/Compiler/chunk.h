@@ -18,21 +18,21 @@ namespace pg
 {
     enum class OpCode : uint8_t
     {
-        OP_Return = 0,         // Pop the result, drop the frame (callee, args, locals) closing its upvalues, push the result for the caller
+        OP_Return = 0,         // Pop the return value, close the frame's upvalues, discard the frame (callee, arguments, locals) and push the return value for the caller
         OP_Constant,           // Push constants[<1-byte index>]
-        OP_LongConstant,       // Push constants[<3-byte index, high byte first>] (a chunk's constants past the 256th)
-        OP_Constant_String,  // Unused: nothing emits it and the VM registers no handler for it (kept so the numbering after it stays)
-        OP_Negate,             // Pop a value, push its negation (unary minus)
-        OP_Add,                // Pop b then a, push a + b (numbers, or two strings joined)
+        OP_LongConstant,       // Push constants[<3-byte index, high byte first>] (used for the constants at index 256 and above)
+        OP_Constant_String,  // Unused. The compiler never emits it and the VM registers no handler for it; it is kept so that the numbers of the following opcodes do not change
+        OP_Negate,             // Pop a value and push its negation (unary minus)
+        OP_Add,                // Pop b then a, push a + b (adds two numbers or concatenates two strings)
         OP_Subtract,           // Pop b then a, push a - b
         OP_Multiply,           // Pop b then a, push a * b
-        OP_Divide,             // Pop b then a, push a / b (two ints: integer division)
+        OP_Divide,             // Pop b then a, push a / b (integer division when both are ints)
         OP_Modulo,             // Pop b then a, push a % b
         OP_True,               // Push true
         OP_False,              // Push false
-        OP_Not,                // Pop a bool or none, push its logical negation (`not`); any other type is a runtime error
-        OP_And,                // Not emitted any more (`and` is a Long_Jump_If_False short-circuit); VM: pop b then a, push a and b, both evaluated
-        OP_Or,                 // Not emitted any more (`or` is a Long_Jump_If_False + Long_Jump short-circuit); VM: pop b then a, push a or b
+        OP_Not,                // Pop a bool or none and push its logical negation (`not`); any other type raises a runtime error
+        OP_And,                // No longer emitted (`and` compiles to a Long_Jump_If_False short-circuit). The VM still pops b then a and pushes a and b, with both operands evaluated
+        OP_Or,                 // No longer emitted (`or` compiles to a Long_Jump_If_False + Long_Jump short-circuit). The VM still pops b then a and pushes a or b
         OP_Equal,              // Pop b then a, push a == b
         OP_NotEqual,           // Pop b then a, push a != b
         OP_Greater,            // Pop b then a, push a > b
@@ -40,31 +40,31 @@ namespace pg
         OP_Less,               // Pop b then a, push a < b
         OP_LessEqual,          // Pop b then a, push a <= b
         OP_Pop,                // Pop the top value and release it
-        OP_Define_Global,      // Pop the global's name (a string constant), then the value under it, and define the global as that value
-        OP_Get_Global,         // Replace the global's name on top of the stack with that global's value (runtime error when undefined)
-        OP_Set_Global,         // Pop the global's name, assign the value now on top to that existing global; the value stays on the stack
+        OP_Define_Global,      // Pop the global's name (a string constant), then pop the value below it, and define the global with that value
+        OP_Get_Global,         // Replace the global's name on top of the stack with the global's value (a runtime error when the global is undefined)
+        OP_Set_Global,         // Pop the global's name and assign the value now on top of the stack to that existing global; the value stays on the stack
         OP_Get_Local,          // Push local <1-byte slot> of the current frame
         OP_Set_Local,          // Store the top of the stack in local <1-byte slot>; the value stays on the stack
-        OP_Jump_If_False,      // If the top of the stack is falsy, jump forward <2-byte offset> from the next instruction; it stays on the stack
-        OP_Long_Jump_If_False, // If the top of the stack is falsy, jump forward <4-byte offset>; it stays on the stack (`and`/`or` short-circuit)
+        OP_Jump_If_False,      // If the top of the stack is falsy, jump forward <2-byte offset> from the next instruction; the condition stays on the stack
+        OP_Long_Jump_If_False, // If the top of the stack is falsy, jump forward <4-byte offset>; the condition stays on the stack (used for the `and`/`or` short-circuit)
         OP_Jump,               // Jump forward <2-byte offset, high byte first> from the next instruction
         OP_Long_Jump,          // Jump forward <4-byte offset, high byte first> from the next instruction
         OP_Loop,               // Jump backward <2-byte offset, high byte first> from the next instruction (a loop's back edge)
         OP_Long_Loop,          // Jump backward <4-byte offset, high byte first> from the next instruction (a loop's back edge)
         OP_Debug_Print,        // Pop a value and append its text and a newline to the VM's testOutput buffer, not stdout (`__dprint(x)`)
 
-        OP_Post_Incr_Global,   // Pop a global's name and add 1 to that global, pushing nothing (`x++`: the old value was pushed before it)
+        OP_Post_Incr_Global,   // Pop a global's name and add 1 to that global without pushing a result (`x++`; the old value was pushed by an earlier instruction)
         OP_Incr_Global,        // Pop a global's name, add 1 to that global and push the new value (`++x`)
-        OP_Post_Incr_Local,    // Pop a local's slot (an int value) and add 1 to that local, pushing nothing (`i++`: old value pushed before it)
+        OP_Post_Incr_Local,    // Pop a local's slot (an int value) and add 1 to that local without pushing a result (`i++`; the old value was pushed by an earlier instruction)
         OP_Incr_Local,         // Pop a local's slot (an int value), add 1 to that local and push the new value (`++i`)
-        OP_Post_Decr_Global,   // Pop a global's name and subtract 1 from that global, pushing nothing (`x--`: the old value was pushed before it)
+        OP_Post_Decr_Global,   // Pop a global's name and subtract 1 from that global without pushing a result (`x--`; the old value was pushed by an earlier instruction)
         OP_Decr_Global,        // Pop a global's name, subtract 1 from that global and push the new value (`--x`)
-        OP_Post_Decr_Local,    // Pop a local's slot (an int value) and subtract 1 from that local, pushing nothing (`i--`: old value pushed first)
+        OP_Post_Decr_Local,    // Pop a local's slot (an int value) and subtract 1 from that local without pushing a result (`i--`; the old value was pushed by an earlier instruction)
         OP_Decr_Local,         // Pop a local's slot (an int value), subtract 1 from that local and push the new value (`--i`)
 
-        OP_Call,               // Call the value under <1-byte arg count> arguments (closure, native, class, bound method); the result replaces them
-        OP_Invoke,             // Call method <constantStrings index> with <arg count> args on the receiver under them; the result replaces them all
-        OP_Closure,            // Push a closure of function constants[<1-byte index>], followed by an <isLocal> <index> byte pair per upvalue
+        OP_Call,               // Call the value below the <1-byte arg count> arguments (a closure, native, class or bound method); the result replaces the callee and the arguments
+        OP_Invoke,             // Call method <constantStrings index> with <arg count> arguments on the receiver below them; the result replaces the receiver and the arguments
+        OP_Closure,            // Push a closure of the function constants[<1-byte index>]; the instruction is followed by an <isLocal> <index> byte pair per upvalue
 
         OP_Get_Upvalue,        // Push upvalue <1-byte index> of the running closure
         OP_Set_Upvalue,        // Store the top of the stack in upvalue <1-byte index> of the running closure; the value stays on the stack
@@ -73,81 +73,81 @@ namespace pg
 
         OP_Class,              // Push a new class named constants[<1-byte index>]
 
-        OP_Set_Property,       // Pop the value then the instance, set field <constantStrings index> (or call __set), push the value back
-        OP_Get_Property,       // Pop an instance, push its field <constantStrings index> (else __get's result, a bound method, or none)
+        OP_Set_Property,       // Pop the value, then the instance, set field <constantStrings index> (or call __set), and push the value back
+        OP_Get_Property,       // Pop an instance and push its field <constantStrings index>; without such a field, push the result of __get, else a bound method, else none
 
-        OP_Method,             // Pop a closure and make it method constants[<1-byte index>] of the class under it, which stays on the stack
+        OP_Method,             // Pop a closure and add it as method constants[<1-byte index>] of the class below it, which stays on the stack
 
-        OP_Short_Int,          // Push the int <1-byte operand> (0..255): SimplifyConstantToShort's form of a small OP_Constant
+        OP_Short_Int,          // Push the int <1-byte operand> (0..255); SimplifyConstantToShort emits it in place of an OP_Constant of a small int
 
         // Optimized opcodes can be added here
 
-        OP_PopN,               // Pop N values from the stack (operand is number of values to pop)
+        OP_PopN,               // Pop N values from the stack (the operand is the number of values to pop)
 
-        OP_Define_Constant_Global,    // Define global variable with constant operand
-        OP_Get_Constant_Global,       // Get global variable with constant operand
-        OP_Set_Constant_Global,       // Set global variable with constant operand
+        OP_Define_Constant_Global,    // Define the global named constants[<byte 2>] with the value constants[<byte 1>] (Constant, Constant and Define_Global fused)
+        OP_Get_Constant_Global,       // Push the value of the global named constants[<1-byte index>] (Constant and Get_Global fused)
+        OP_Set_Constant_Global,       // Assign constants[<byte 1>] to the existing global named constants[<byte 2>] and push the value (Constant, Constant and Set_Global fused)
 
-        OP_Define_Global_Non_Popping, // Pop the global's name, define it as the value under it, which stays (Define_Global + Get_Global fused)
+        OP_Define_Global_Non_Popping, // Pop the global's name and define the global with the value below it, which stays on the stack (Define_Global and Get_Global fused)
 
-        OP_AddLL,      // ADD optimized for two local variables
-        OP_SubtractLL, // SUBTRACT optimized for two local variables
+        OP_AddLL,      // Push the sum of two local variables (OP_Add specialized for two locals)
+        OP_SubtractLL, // Push the difference of two local variables (OP_Subtract specialized for two locals)
 
-        OP_SubtractLC, // SUBTRACT optimized for local and constant
-        OP_SubtractCL, // SUBTRACT optimized for constant and local
+        OP_SubtractLC, // Push a local variable minus a constant (OP_Subtract specialized for a local and a constant)
+        OP_SubtractCL, // Push a constant minus a local variable (OP_Subtract specialized for a constant and a local)
 
-        OP_LessEqualLL,// LessEqual optimized for two local variables (peephole)
-        OP_LessLL,     // Less       optimized for two local variables (peephole)
+        OP_LessEqualLL,// Compare two local variables with <= (OP_LessEqual specialized for two locals by the peephole pass)
+        OP_LessLL,     // Compare two local variables with < (OP_Less specialized for two locals by the peephole pass)
 
-        OP_Set_Local_Pop, // Set_Local + Pop fused (assignment statement peephole)
+        OP_Set_Local_Pop, // Set_Local and Pop fused (a peephole for an assignment statement)
 
         // Control flow
-        OP_Jump_If_False_Popping,      // Jump if false and pop the condition value (used for while loops, if statements)
-        OP_Long_Jump_If_False_Popping, // Long jump if false and pop the condition value (for long jumps in loops/ifs)
+        OP_Jump_If_False_Popping,      // Pop the condition and jump forward if it is false (used for while loops and if statements)
+        OP_Long_Jump_If_False_Popping, // Pop the condition and jump forward if it is false, with a 4-byte offset (for long jumps in loops and ifs)
 
         // Backward conditional branch used by the loop-rotation pass: pop the
         // condition and, if true, jump BACKWARD to the loop body (like OP_Loop).
         // Replaces the test-at-top guard + unconditional OP_Loop with a single
         // test-at-bottom branch.
-        OP_Jump_If_True_Popping,       // Backward jump if true and pop the condition value
-        OP_Long_Jump_If_True_Popping,  // Long backward jump if true and pop the condition value
+        OP_Jump_If_True_Popping,       // Pop the condition and jump backward if it is true
+        OP_Long_Jump_If_True_Popping,  // Pop the condition and jump backward if it is true, with a 4-byte offset
 
         // Table operations
-        OP_Build_Vector,  // Create vector instance from stack key-value pairs
-        OP_Build_Table,   // Create table instance from stack key-value pairs
-        OP_Get_Index,     // table[index] - get field by computed key
-        OP_Set_Index,     // table[index] = val - set field by computed key
+        OP_Build_Vector,  // Pop <pair count> value and index pairs and push a new list built from them
+        OP_Build_Table,   // Pop <pair count> value and key pairs and push a new table built from them
+        OP_Get_Index,     // Read the entry table[index], whose key is computed at run time
+        OP_Set_Index,     // Write val to the entry table[index] (table[index] = val), whose key is computed at run time
 
         // Iterator operations
-        OP_Get_Iterator,  // Get iterator for a table (pushes iterator state)
-        OP_Iterator_Next, // Advance iterator and push key (or false if done), updates iterator state
-        OP_Table_Size,    // Get the size of a table (number of fields)
-        OP_Table_At,      // Pop index then table, push the table's key at that position (a list: its element at that index)
+        OP_Get_Iterator,  // Push the initial iterator state above the table on top of the stack (a runtime error when it is not a table)
+        OP_Iterator_Next, // Advance the iterator state and push the next key, or push false when the iteration is done
+        OP_Table_Size,    // Pop a table or a list and push its size (its number of entries)
+        OP_Table_At,      // Pop an index, then a table, and push the table's key at that position (for a list, the element at that index)
 
         // Module operations
-        OP_Import,        // Not emitted any more (an import compiles to the module's own function); refused at run time: recompile the script
+        OP_Import,        // No longer emitted (an import compiles to the module's own function); the VM raises a runtime error that asks to recompile the script
 
         // Register-based opcodes (direct slot access, no push/pop)
-        OP_Load_Constant_R,  // Load constant to register: <dest_slot> <const_index>
-        OP_Move_R,           // Move between registers: <dest_slot> <src_slot>
-        OP_Add_RRR,          // Add registers: <dest_slot> <src1_slot> <src2_slot>
-        OP_Less_RR,          // Compare less: <src1_slot> <src2_slot> (result on stack for jump)
-        OP_Incr_R,           // Increment register: <slot>
-        OP_Less_RRR,         // Compare less to register: <dest_slot> <src1_slot> <src2_slot> (no push)
-        OP_Jump_If_False_R,  // Jump if register is false: <slot> <offset_high> <offset_low>
+        OP_Load_Constant_R,  // Load a constant into a register: <dest_slot> <const_index>
+        OP_Move_R,           // Copy a register into another: <dest_slot> <src_slot>
+        OP_Add_RRR,          // Add two registers into a third: <dest_slot> <src1_slot> <src2_slot>
+        OP_Less_RR,          // Compare two registers with <: <src1_slot> <src2_slot> (the result is pushed for a jump)
+        OP_Incr_R,           // Increment a register: <slot>
+        OP_Less_RRR,         // Compare two registers with < into a third: <dest_slot> <src1_slot> <src2_slot> (nothing is pushed)
+        OP_Jump_If_False_R,  // Jump if a register is false: <slot> <offset_high> <offset_low>
 
         // Appended after the existing opcodes so that already compiled .pgc files keep their numbering
         OP_None,             // Push the none value
-        OP_Get_Long_Constant_Global, // Get a global whose name is a long constant: <3-byte constant index> (ConstantVarAccess)
-        OP_Global_Missing,   // Pop a global's name, push true on the script's first run on this VM, false once kept (`const`, a kept `fun`)
-        OP_Has_Iter,         // Pop a value, push true when it is an instance whose class has a __iter method (for-in)
-        OP_Has_Next,         // Pop a value, push true when it is an instance whose class has a __next method (for-in)
-        OP_Peek,             // Push a copy of what stands <distance> below the top of the stack (`f()[0] += 1`)
-        OP_Drop_Under,       // Remove the <count> values below the top of the stack, the top staying (`f()[0]++`)
-        OP_Convert,          // Convert the top of the stack in place to a type: <constantStrings index of its text> (a specifier)
-        OP_Check_Distinct,   // Stop when the top of the stack and a local are the same list or table: <slot> <constantStrings index of the message>
-        OP_Native_Or_Closure, // [closure, name, hash] -> the C++ registered for (name, hash), else the closure: a native fun being defined (aot/registry.h)
-        OP_List_Push,        // Pop a value and append it to the list in local <slot> (a `v.push(x)` statement); otherwise call __push(v, x) and drop its result
+        OP_Get_Long_Constant_Global, // Push the value of a global whose name is a constant at index 256 or above: <3-byte constant index> (ConstantVarAccess)
+        OP_Global_Missing,   // Pop a global's name and push true on the script's first run on this VM, or false once the global is kept (used by `const` and a kept `fun`)
+        OP_Has_Iter,         // Pop a value and push true when it is an instance whose class has a __iter method (for-in)
+        OP_Has_Next,         // Pop a value and push true when it is an instance whose class has a __next method (for-in)
+        OP_Peek,             // Push a copy of the value <distance> positions below the top of the stack (`f()[0] += 1`)
+        OP_Drop_Under,       // Remove the <count> values below the top of the stack; the top value stays (`f()[0]++`)
+        OP_Convert,          // Convert the top of the stack in place to the type given by a type specifier: <constantStrings index of its text>
+        OP_Check_Distinct,   // Raise a runtime error when the top of the stack and a local are the same list or table: <slot> <constantStrings index of the message>
+        OP_Native_Or_Closure, // Pop the name and hash above a closure and replace the closure with the C++ function registered for (name, hash), if any; used when a native fun is defined (aot/registry.h)
+        OP_List_Push,        // Pop a value and append it to the list in local <slot> (a `v.push(x)` statement); when the local is not a list or __push is not the native push, call __push(v, x) instead and discard its result
 
         OP_Custom = 255, // Custom opcode for extensions (not used by core VM)
     };

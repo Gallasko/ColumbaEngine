@@ -17,55 +17,55 @@ namespace pg
 
     const char* assetKindName(AssetKind kind);
 
-    /** @brief One asset a project loads at start, under its name */
+    /** @brief An asset the project loads at startup and registers under its name */
     struct ProjectAsset
     {
-        /** @brief The name the program uses for it: a texture's, an atlas's or a font's */
+        /** @brief The name by which the program refers to the texture, atlas or font */
         std::string name;
-        /** @brief The file, relative to the project folder */
+        /** @brief The path of the asset file, relative to the project folder */
         std::string path;
-        /** @brief The atlas description, for the atlas kind only */
+        /** @brief The atlas description file; used only by the atlas kind */
         std::string atlas;
         // Kept as read: checkProjectFile names a kind it does not know (parseAssetKind gives the kind)
-        /** @brief What the asset is: texture, atlas or font */
+        /** @brief The kind of asset: texture, atlas or font */
         std::string kind = "texture";
-        /** @brief The glyphs' pixel size, for the font kind only */
+        /** @brief The pixel size of the glyphs; used only by the font kind */
         int size = 48;
     };
 
-    /** @brief A data component the project declares, with the defaults of its fields (int, double, string or bool) */
+    /** @brief A data component declared by the project, with default values for its fields (int, double, string or bool) */
     struct ProjectComponent
     {
-        /** @brief The name entities hold it by */
+        /** @brief The component's name, under which entities hold it */
         std::string name;
-        /** @brief Each field's default value, by the field's name */
+        /** @brief The default value of each field, keyed by the field's name */
         ElementMap fields;
     };
 
     /**
-     * @brief project.sz: what a project is made of, written by the editor and read by the runner
+     * @brief project.sz describes a project; the editor writes it and the runner reads it
      *
      * Every path is relative to the project folder.
      */
     struct ProjectFile
     {
-        /** @brief The project's name; the window's title when `title` is empty */
+        /** @brief The project's name, also used as the window title when `title` is empty */
         std::string name;
-        /** @brief The window's width in pixels, unless columba is given --width or --height */
+        /** @brief The window width in pixels; ignored when columba is given --width or --height */
         int width = 1280;
-        /** @brief The window's height in pixels, unless columba is given --width or --height */
+        /** @brief The window height in pixels; ignored when columba is given --width or --height */
         int height = 720;
-        /** @brief The window's title; empty: the name */
+        /** @brief The window title; when it is empty, the project's name is used */
         std::string title;
-        /** @brief The colour behind everything drawn, red, green and blue, each 0..255 (clearR, clearG, clearB in the file) */
+        /** @brief The background colour drawn behind everything, as red, green and blue values from 0 to 255 (clearR, clearG and clearB in the file) */
         std::array<int, 3> clear{0, 0, 0};
-        /** @brief A file in scenes/ without its .sz, loaded after the scripts ran; empty: no scene */
+        /** @brief The name of a file in scenes/, without its .sz extension, loaded after the scripts have run; when empty, no scene is loaded */
         std::string scene;
-        /** @brief Loaded before the program runs: textures and atlases on the renderer, fonts on the text system */
+        /** @brief Assets loaded before the program runs: textures and atlases are registered with the renderer, fonts with the text system */
         std::vector<ProjectAsset> assets;
-        /** @brief Data components with their fields' defaults, owned by one script system, "Project components" */
+        /** @brief Data components with the default values of their fields, all owned by a single script system named "Project components" */
         std::vector<ProjectComponent> components;
-        /** @brief Scripts run after main.pg, in order; the first that fails stops the program */
+        /** @brief Scripts run in order after main.pg; the first one that fails ends the program */
         std::vector<std::string> scripts;
 
         inline static std::string getType() { return "ProjectFile"; }

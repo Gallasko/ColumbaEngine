@@ -113,7 +113,7 @@ Example::
 Tables Built Once (constexpr)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-A script's top-level code runs at every run. A ``constexpr`` is built on the first run of a VM and kept::
+A script's top-level code executes on every run. A ``constexpr`` is built on the script's first run in a VM and kept for the later runs::
 
     constexpr squares = []
 
@@ -124,14 +124,14 @@ A script's top-level code runs at every run. A ``constexpr`` is built on the fir
 
     constexpr first = squares[0]
 
-The statements right after it that only build it are part of it. The compiler proves the rest, at every optimization level, and the script does not compile otherwise:
+The statements directly after the declaration that only build the value are part of the ``constexpr``. At every optimization level, the compiler must prove the following two properties, and compilation fails when it cannot:
 
-* All it is made of is the same on every run: no value the host gives the script, and no ``var`` that changes.
-* Nothing but what builds it writes it, through any other name, in any file of the program.
+* Everything the value is built from is the same on every run: it uses no value that the host passes to the script and no ``var`` that changes.
+* Only the statements that build the value write to it, under any name and in any file of the program.
 
-So it can only be proved when the whole program can be read: a class's ``__get``, ``__set``, ``__iter`` or ``__next``, a class defined inside a function, a field named like a method, a function handed around as a value in a program with classes, a ``return`` at a file's top level, an import below a file's top level or a module that exists only as a ``.pgc`` refuse it. Plain classes are fine: their methods are read like any function. It stands at the top level of a script, and needs the AST front-end.
+The proof therefore requires the compiler to read the whole program. A program that declares a ``constexpr`` fails to compile when it contains any of the following: a class's ``__get``, ``__set``, ``__iter`` or ``__next``; a class defined inside a function; a field named like a method; a function passed around as a value in a program with classes; a ``return`` at a file's top level; an import below a file's top level; or a module that exists only as a ``.pgc`` file. Plain classes are supported, because the compiler analyzes their methods like any other function. A ``constexpr`` must be declared at the top level of a script and requires the AST front end.
 
-To change a row, change a copy: ``deepCopy(table)`` shares nothing with the table. ``copy(table)`` shares what is below its first level, and a write there is refused.
+To modify a row, modify a copy instead. ``deepCopy(table)`` returns a copy that shares nothing with the table. ``copy(table)`` returns a shallow copy that shares everything below the first level, so a write to those nested values also makes compilation fail.
 
 Module System
 ~~~~~~~~~~~~~

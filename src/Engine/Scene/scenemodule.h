@@ -14,10 +14,10 @@ namespace pg
 {
     /**
      * Scene Module
-     * Loads a scene of the program's scenes/ folder: load("main") loads scenes/main.sz.
+     * Loads a scene from the program's scenes/ folder; for example, load("main") loads scenes/main.sz.
      *
-     * Loading replaces the scene entities that stand (the scene system removes every SceneElement
-     * entity first), so loading the current scene again rebuilds it.
+     * Loading a scene replaces the existing scene entities (the scene system first removes every
+     * SceneElement entity), so loading the current scene again rebuilds it.
      */
     class SceneModule : public NativeModule
     {
@@ -27,7 +27,7 @@ namespace pg
             EntitySystem* ecs = ecsRef;
 
             // load(name)
-            // Loads the scene scenes/<name>.sz in place of the current one; a missing file throws
+            // Loads the scene scenes/<name>.sz in place of the current one; a missing file raises an error
             // Errors: the name is not a string, the host has no scene system, or scenes/<name>.sz does not exist or is a folder
             addNativeFunction("load", [ecs](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1 or not IS_STRING(args[0]))

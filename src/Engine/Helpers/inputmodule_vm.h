@@ -9,8 +9,8 @@
 namespace pg
 {
     /**
-     * Input Module for VM Compiler
-     * Provides functions to check keyboard input state
+     * Input Module
+     * Provides functions to check the keyboard and mouse input state
      */
     class InputModuleVM : public NativeModule
     {
@@ -41,7 +41,7 @@ namespace pg
                 return nativeIsMouseDown(vm, argCount, args, inputPtr);
             }, {mouseButtonSpec});
 
-            // Debug function to test if input module is working
+            // Return a debug message that tells whether the input module was given an input system
             addNativeFunction("testInput", [inputPtr](VM* vm, int, Value*) -> Value {
                 if (not inputPtr)
                 {
@@ -127,7 +127,7 @@ namespace pg
 
     private:
         /**
-         * Where the mouse is, in window coordinates (origin top-left)
+         * Return the mouse position in window coordinates (origin at the top left)
          * Usage: var p = mousePosition()   // p.x, p.y
          * See also: isMouseDown
          */
@@ -155,9 +155,9 @@ namespace pg
         }
 
         /**
-         * Whether a mouse button is held (pressed this frame or grabbed)
+         * Check whether a mouse button is held down (pressed this frame or grabbed)
          * Usage: isMouseDown(MOUSE_LEFT)
-         * Errors: a button that is not an int from 0 to 255
+         * Errors: the button is not an int from 0 to 255
          * See also: mousePosition, isKeyPressed
          */
         static Value nativeIsMouseDown(VM*, int argCount, Value* args, Input* inputHandler)
@@ -186,7 +186,7 @@ namespace pg
          * Check if a key is currently pressed
          * Usage: isKeyPressed(KEY_K)
          * Returns: true if the key is pressed, false otherwise
-         * Errors: a key that is not an int from 0 to 512
+         * Errors: the key is not an int from 0 to 512
          * See also: isKeyReleased, isKeyGrabbed
          */
         static Value nativeIsKeyPressed(VM*, int argCount, Value* args, Input* inputHandler)
@@ -230,7 +230,7 @@ namespace pg
          * Check if a key was just released
          * Usage: isKeyReleased(KEY_K)
          * Returns: true if the key was just released, false otherwise
-         * Errors: a key that is not an int
+         * Errors: the key is not an int
          * See also: isKeyPressed
          */
         static Value nativeIsKeyReleased(VM*, int argCount, Value* args, Input* inputHandler)
@@ -260,7 +260,7 @@ namespace pg
          * Check if a key is grabbed (held down)
          * Usage: isKeyGrabbed(KEY_K)
          * Returns: true if the key is grabbed, false otherwise
-         * Errors: a key that is not an int
+         * Errors: the key is not an int
          * See also: isKeyPressed, isKeyReleased
          */
         static Value nativeIsKeyGrabbed(VM*, int argCount, Value* args, Input* inputHandler)

@@ -1,5 +1,5 @@
 name: PositionComponent
-doc: Where an entity is and how big it is; every drawn entity has one.
+doc: The position and size of an entity; every drawn entity has one.
 namespace: pg
 base_class: Component
 
@@ -50,7 +50,7 @@ fields:
     setter: event
 
   - name: observable
-    doc: Set by the engine; false when a layout culls the entity out of its visible area.
+    doc: Set by the engine; false when a layout culls the entity because it lies outside the layout's visible area.
     type: bool
     default: true
     setter: event

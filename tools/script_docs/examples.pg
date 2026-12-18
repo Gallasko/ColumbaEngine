@@ -208,7 +208,7 @@ fun exampleText(example, playable)
     var title = "**Example**\n\n"
     if (hasFlag(example, "error"))
     {
-        title = "**Example** (it stops with an error)\n\n"
+        title = "**Example** (raises an error)\n\n"
     }
 
     var out = [title, codeBlock(example.code)]

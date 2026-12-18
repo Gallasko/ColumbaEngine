@@ -228,14 +228,14 @@ namespace pg
         return "usage: columba [options] <main.pg | program folder> [program arguments]\n"
                "  --width W --height H   window size (default 1280x720)\n"
                "  -O0 -O1 -O2 -O3        script optimization level\n"
-               "  --no-watch             do not reload changed scripts (not with an export)\n"
-               "  --export OUT           write the program as a desktop folder OUT, natives compiled to C++\n"
-               "  --export-web OUT       write the program as a web page into the folder OUT, natives compiled to wasm\n"
-               "  --no-threads           with --export-web: a page without threads (any host, any frame)\n"
+               "  --no-watch             do not reload scripts when they change (cannot be used with an export)\n"
+               "  --export OUT           export the program as a desktop folder OUT, with its natives compiled to C++\n"
+               "  --export-web OUT       export the program as a web page in the folder OUT, with its natives compiled to wasm\n"
+               "  --no-threads           with --export-web: build a page without threads, which works on any host and in any frame\n"
                "  --temp DIR             with --export or --export-web: keep the intermediate files in DIR\n"
-               "  --verbose              with --export or --export-web: each step, its time and its command\n"
-               "  --quit-after S         close the window after S seconds (not with an export)\n"
-               "A folder runs its main.pg with the project.sz beside it (either may be missing); a .pg file runs with the project.sz beside it.\n"
+               "  --verbose              with --export or --export-web: print each step with its duration and the command it ran\n"
+               "  --quit-after S         close the window after S seconds (cannot be used with an export)\n"
+               "Given a folder, columba runs the main.pg in it with the project.sz in it; either file may be missing, but not both. Given a .pg file, columba runs it with the project.sz in the same folder, if there is one.\n"
                "--export and --export-web cannot be used together, and an export takes no program arguments.\n";
     }
 }

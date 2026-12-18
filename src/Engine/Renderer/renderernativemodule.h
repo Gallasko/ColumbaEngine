@@ -20,9 +20,10 @@ namespace pg
     public:
         RendererNativeModule(MasterRenderer *masterRenderer)
         {
-            // Registers a shader under a name from its vertex and fragment files; only before the program runs
-            // (in main.pg), not from a system
-            // Errors: an argument that is not a string, or a call while the program runs (from a system's hook)
+            // Registers a shader under a name, from its vertex and fragment shader files
+            //
+            // It must be called before the program runs (in main.pg), not from a system.
+            // Errors: an argument is not a string, or the function is called while the program runs (from a system's hook)
             // See also: loadTexture
             addNativeFunction("loadShader", [masterRenderer](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 3)
@@ -51,8 +52,8 @@ namespace pg
             }, {loadShaderSpec});
 
             // Todo add an argument to specify the type of texture loaded, e.g.: RGBA, RGB, ...
-            // Registers a texture under a name from an image file; loaded by the next render pass
-            // Errors: an argument that is not a string
+            // Registers a texture under a name from an image file; the next render pass loads it
+            // Errors: an argument is not a string
             // See also: loadAtlasTexture, loadGridAtlas, imageSize
             addNativeFunction("loadTexture", [masterRenderer](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 2)
@@ -71,8 +72,8 @@ namespace pg
                 return makeBoolValue(true);
             }, {loadTextureSpec});
 
-            // Registers an atlas under a name from an image and the atlas file naming its frames
-            // Errors: an argument that is not a string
+            // Registers an atlas under a name, from an image and the atlas file that names its frames
+            // Errors: an argument is not a string
             // See also: loadGridAtlas, loadTexture
             addNativeFunction("loadAtlasTexture", [masterRenderer](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 3)
@@ -90,8 +91,8 @@ namespace pg
                 return makeBoolValue(true);
             }, {loadAtlasTextureSpec});
 
-            // imageSize(path): {width, height} of an image file
-            // Errors: a path that is not a string, or a file that cannot be read as an image
+            // imageSize(path): returns the size of an image file as a table {width, height}
+            // Errors: the path is not a string, or the file cannot be read as an image
             // See also: loadGridAtlas, loadTexture
             addNativeFunction("imageSize", [](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1 or not IS_STRING(args[0]))
@@ -110,9 +111,9 @@ namespace pg
                 return table;
             }, {imageSizeSpec});
 
-            // loadGridAtlas(name, path, frameWidth, frameHeight): the image cut in frames "<name>.<i>", row by row;
-            // gives {columns, rows, count}
-            // Errors: a name or path that is not a string, a frame size that is not an int, a file that cannot be read as an image, or a frame that is not positive or larger than the image
+            // loadGridAtlas(name, path, frameWidth, frameHeight): registers the image as an atlas of frames
+            // named "<name>.<i>", cut row by row, and returns {columns, rows, count}
+            // Errors: the name or the path is not a string, a frame size is not an int, the file cannot be read as an image, or a frame size is not positive or is larger than the image
             // See also: imageSize, loadAtlasTexture
             addNativeFunction("loadGridAtlas", [masterRenderer](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 4 or not IS_STRING(args[0]) or not IS_STRING(args[1]) or not IS_INT(args[2]) or not IS_INT(args[3]))

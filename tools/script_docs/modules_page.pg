@@ -1012,17 +1012,17 @@ fun kindTags(specs)
     var tags = []
     if (contains(all, "Pure"))
     {
-        tags.push(":abbr:`pure (the same arguments give the same result, and it changes nothing)`")
+        tags.push(":abbr:`pure (returns the same result for the same arguments and has no side effects)`")
     }
 
     if (contains(all, "Outside"))
     {
-        tags.push(":abbr:`engine state (it reads or changes what is outside its arguments: files, the window, the clock, the engine's settings)`")
+        tags.push(":abbr:`engine state (reads or modifies state outside its arguments, such as files, the window, the clock or the engine's settings)`")
     }
 
     if (contains(all, "RunsScripts"))
     {
-        tags.push(":abbr:`changes the world (it changes entities, components, systems or sends events, and other scripts may run before it returns)`")
+        tags.push(":abbr:`changes the world (modifies entities, components or systems, or sends events; other scripts may run before it returns)`")
     }
 
     return tags
@@ -1203,22 +1203,24 @@ fun generatedNote()
 fun modulesPages(modules, registrations, globals, stray, examplesOf, report)
 {
     var out = [heading("Modules Reference", "="), generatedNote(),
-        "The native modules a script imports, one page each: a table of the module's functions, one line " +
-        "each, then each function with its description and its prototypes, from the specs the engine declares " +
-        "for it (a function may take several shapes, one line each). A function whose specs are not declared " +
-        "yet shows " + literal("name(...)") + ".\n\n",
+        "These pages document the native modules that a script can import, with one page per module. Each " +
+        "page starts with a table of the module's functions, one line per function, followed by an entry for " +
+        "each function with its description and its prototypes. The prototypes come from the specs that the " +
+        "engine declares for the function; a function can accept several signatures, each shown on its own " +
+        "line. A function whose specs are not declared yet is shown as " + literal("name(...)") + ".\n\n",
         anchor("type-notation"),
         heading("Type notation", "-"),
         "* " + literal("int") + ", " + literal("float") + ", " + literal("bool") + ", " + literal("string") +
-        ", " + literal("none") + ": the values of those types; " + literal("any") + ": any value.\n" +
-        "* " + literal("int|float") + ": either.\n" +
-        "* " + literal("[T]") + ": a list of " + literal("T") + "; " + literal("{T}") + ": a table of " +
-        literal("T") + ".\n" +
-        "* " + literal("T?") + ": a " + literal("T") + " or none.\n" +
-        "* " + literal("T...") + ": any number of " + literal("T") + ".\n" +
-        "* " + literal("(A,B)->R") + ": a function taking " + literal("A") + " and " + literal("B") + ".\n" +
-        "* " + literal("<T>") + " before a prototype: " + literal("T") +
-        " is the type the call is given, the same in each place it is written.\n\n"]
+        ", " + literal("none") + ": a value of that type. " + literal("any") + ": a value of any type.\n" +
+        "* " + literal("int|float") + ": a value of either type.\n" +
+        "* " + literal("[T]") + ": a list of " + literal("T") + " values. " + literal("{T}") + ": a table of " +
+        literal("T") + " values.\n" +
+        "* " + literal("T?") + ": a " + literal("T") + " value or none.\n" +
+        "* " + literal("T...") + ": any number of " + literal("T") + " arguments.\n" +
+        "* " + literal("(A,B)->R") + ": a function that takes an " + literal("A") + " and a " + literal("B") +
+        " and returns an " + literal("R") + ".\n" +
+        "* " + literal("<T>") + " before a prototype declares a type parameter: " + literal("T") +
+        " is bound by each call and denotes the same type everywhere it appears in that prototype.\n\n"]
 
     // The registrations of each module class, by import name
     var byClass = {}
@@ -1236,7 +1238,7 @@ fun modulesPages(modules, registrations, globals, stray, examplesOf, report)
         if (typeOf(byClass[registration.className]) == "none")
         {
             notRead.push(literal(registration.importName) + ": registered as " + literal(registration.className) +
-                " in " + literal(registration.path + ":" + toString(registration.line)) + ", a class the scan did not find")
+                " in " + literal(registration.path + ":" + toString(registration.line)) + ", but the scan did not find that class")
             continue
         }
 
@@ -1305,7 +1307,8 @@ fun modulesPages(modules, registrations, globals, stray, examplesOf, report)
     for (var importName : importNames)
     {
         var page = [anchor("module-" + importName), heading(importName, "="), generatedNote(),
-            "Prototypes use the :ref:`type notation <type-notation>` of the :doc:`modules index <../modules_reference>`.\n\n"]
+            "The prototypes on this page use the :ref:`type notation <type-notation>` described in the " +
+            ":doc:`modules index <../modules_reference>`.\n\n"]
         var descriptions = []
         var contexts = []
         for (var key : keysOf[importName])
@@ -1339,7 +1342,8 @@ fun modulesPages(modules, registrations, globals, stray, examplesOf, report)
     if (len(globals) > 0)
     {
         out.push(heading("Globals", "-"))
-        out.push("Functions a script calls without an import; " + literal("name(...)") + ": signature not declared.\n\n")
+        out.push("Functions that a script can call without an import. " + literal("name(...)") + " means that " +
+            "the signature is not declared.\n\n")
         var globalRows = []
         for (var global : globals)
         {
@@ -1373,7 +1377,7 @@ fun modulesPages(modules, registrations, globals, stray, examplesOf, report)
     if (len(unregistered) > 0)
     {
         out.push(heading("Not registered", "-"))
-        out.push("Module classes no scanned file registers: " + join(unregistered, ", ") + ".\n\n")
+        out.push("Module classes that no scanned file registers: " + join(unregistered, ", ") + ".\n\n")
     }
 
     for (var problem : stray)
@@ -1384,7 +1388,8 @@ fun modulesPages(modules, registrations, globals, stray, examplesOf, report)
     if (len(notRead) > 0)
     {
         out.push(heading("Not read", "-"))
-        out.push("What the scan found but could not read; the pages may miss these.\n\n")
+        out.push("The scan found the following items but could not parse them, so the pages may be missing " +
+            "them.\n\n")
         for (var line : notRead)
         {
             out.push("* " + line + "\n")
@@ -1447,7 +1452,7 @@ fun strayCalls(text, path)
         }
 
         stray.push(literal(path + ":" + toString(lineOf(stripped, at))) + ": " + literal(firstString(call[0][0])) +
-            " registered outside a NativeModule class, given to no module")
+            " is registered outside a NativeModule class, so it belongs to no module")
     }
 
     return stray

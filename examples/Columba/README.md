@@ -3,19 +3,21 @@
 `columba` runs a PgScript program in a window: `columba path/to/main.pg`. Write the program in PgScript, with no C++ and no CMake. It gets the engine's ECS, renderer and input.
 
 ```
-usage: columba [options] <main.pg> [program arguments]
+usage: columba [options] <main.pg | program folder> [program arguments]
   --width W --height H   window size (default 1280x720)
   -O0 -O1 -O2 -O3        script optimization level
-  --no-watch             do not reload changed scripts
-  --quit-after S         close the window after S seconds
-  --export OUT           write the program as a desktop folder OUT, natives compiled to C++
-  --export-web OUT       write the program as a web page into the folder OUT, natives compiled to wasm
-  --no-threads           with --export-web: a page without threads (any host, any frame)
+  --no-watch             do not reload scripts when they change (cannot be used with an export)
+  --export OUT           export the program as a desktop folder OUT, with its natives compiled to C++
+  --export-web OUT       export the program as a web page in the folder OUT, with its natives compiled to wasm
+  --no-threads           with --export-web: build a page without threads, which works on any host and in any frame
   --temp DIR             with --export or --export-web: keep the intermediate files in DIR
-  --verbose              with --export or --export-web: each step, its time and its command
+  --verbose              with --export or --export-web: print each step with its duration and the command it ran
+  --quit-after S         close the window after S seconds (cannot be used with an export)
+Given a folder, columba runs the main.pg in it with the project.sz in it; either file may be missing, but not both. Given a .pg file, columba runs it with the project.sz in the same folder, if there is one.
+--export and --export-web cannot be used together, and an export takes no program arguments.
 ```
 
-Options go before the program: what follows `main.pg` is the program's own arguments.
+Options go before the program. Everything after `main.pg` (or the program folder) is passed to the program as its arguments.
 
 `columba` exits with code 1 if:
 - the script cannot be opened,

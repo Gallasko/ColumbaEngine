@@ -29,10 +29,10 @@ namespace pg
         /** @brief --quit-after S: close the window after S seconds, 0 = never (for tests) */
         double quitAfter = 0.0;
 
-        /** @brief The words after the script: the program reads them as `args` */
+        /** @brief The words that follow the script on the command line; the program reads them as `args` */
         std::vector<std::string> programArgs;
 
-        /** @brief The folder columba was started from (main.pg's `launchFolder`): a relative path in `args` is relative to it */
+        /** @brief The folder columba was started from, which the program reads as `launchFolder`; a relative path in `args` is relative to this folder */
         std::string launchFolder;
 
         /** @brief An exported page's save folder, /save/<saveName>/; empty on the desktop (save/ beside the program) */

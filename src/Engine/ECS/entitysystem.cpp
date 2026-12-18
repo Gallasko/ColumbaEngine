@@ -932,7 +932,7 @@ namespace pg
             registerModule(vm);
         }
 
-        // Print function - outputs to stdout
+        // Prints its arguments to stdout, separated by spaces
         vm.registerNative("print", [](VM *vm, int argCount, Value* args) -> Value {
             std::ostringstream line;
             for (int i = 0; i < argCount; i++)

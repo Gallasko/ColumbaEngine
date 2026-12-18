@@ -25,8 +25,10 @@ namespace pg
             auto ecsRefCopy = ecsRef;
 
             // createTexture(texture) / createTexture(texture, width) / createTexture(texture, width, height)
-            // Creates an entity showing a texture registered with renderer.loadTexture (or an atlas frame, "atlas.3"); gives its entity table. Its size is 0 x 0 unless given: pass the width and the height to see it
-            // Errors: the first argument is not a string, or the width or the height is not an int (a float raises)
+            // Creates an entity that shows a texture registered with renderer.loadTexture (or an atlas frame, such as "atlas.3") and returns its entity table
+            //
+            // The entity's size is 0 x 0 unless it is given, so pass the width and the height to make it visible.
+            // Errors: the first argument is not a string, or the width or the height is not an int (a float also raises an error)
             // See also: renderer.loadTexture
             addNativeFunction("createTexture", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 1)

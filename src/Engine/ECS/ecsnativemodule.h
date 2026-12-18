@@ -262,7 +262,7 @@ namespace pg
                 return vm->retainValue(args[0]);
             }, {ownComponentSpec});
 
-            // onInit(scriptPath) - runs once, when the system is built; it has sysData but not the sys module
+            // onInit(scriptPath) - runs once, when the system is built; it can use sysData but not the sys module
             vm->addNativeMethod(klass, "onInit", [](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 2)
                 {
@@ -282,7 +282,7 @@ namespace pg
                 return vm->retainValue(args[0]);
             }, {setHookSpec});
 
-            // onLoad(scriptPath) - runs after onInit, when the system's saved sysData was loaded
+            // onLoad(scriptPath) - runs after onInit, only when the system's saved sysData has been loaded
             vm->addNativeMethod(klass, "onLoad", [](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 2)
                 {
@@ -327,7 +327,7 @@ namespace pg
                 return vm->retainValue(args[0]);
             }, {setHookSpec});
 
-            // onDelta(scriptPath) - runs every frame in which time passed, with deltaTime
+            // onDelta(scriptPath) - runs every frame in which time has passed, with deltaTime set
             vm->addNativeMethod(klass, "onDelta", [](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 2)
                 {
@@ -347,7 +347,8 @@ namespace pg
                 return vm->retainValue(args[0]);
             }, {setHookSpec});
 
-            // onEvent(eventName, scriptPath) - runs for each event of that name, when it is processed, with event
+            // onEvent(eventName, scriptPath) - runs for each event of that name when the event is processed, with
+            // the event in the event global
             vm->addNativeMethod(klass, "onEvent", [](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 3)
                 {
@@ -383,7 +384,7 @@ namespace pg
             }, {onEventSpec});
 
             // onProcessEvent(eventName, scriptPath) - runs for each event of that name at the system's next execute,
-            // once the frame's entity changes are made, with event
+            // after the frame's entity changes have been applied, with the event in the event global
             vm->addNativeMethod(klass, "onProcessEvent", [](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 3)
                 {
@@ -551,8 +552,8 @@ namespace pg
 
             // Capture ecsRef by value instead of capturing 'this' to avoid dangling pointer
             auto ecsRefCopy = ecsRef;
-            // Removes an entity, given by its id or its entity table; gives back what it was given
-            // Errors: the argument is neither an int nor an entity table, or the table has no int __entityId (an id no entity has does nothing)
+            // Removes an entity, given by its id or its entity table, and returns its argument
+            // Errors: the argument is neither an int nor an entity table, or the table has no int __entityId (an id that belongs to no entity is ignored)
             // See also: createEntity, getEntity
             addNativeFunction("removeEntity", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1)
@@ -594,11 +595,12 @@ namespace pg
                 throw std::runtime_error("removeEntity expects an integer id or an entity instance");
             }, {removeEntityById, removeEntityByTable});
 
-            // Creates an entity, named when a name is given; gives its entity table
+            // Creates an entity, with a name when one is given, and returns its entity table
             //
-            // The table lists the components the entity has when it is made: a component attached later is not in it
-            // (read the entity again with getEntity). A component of the components reference (a .pgcomp) or a script's own
-            // component is live in it: writing a field changes the entity; any other component is a copy
+            // The table lists the components the entity has when it is created; a component attached later is not in it
+            // (call getEntity to read the entity again). A component from the components reference (a .pgcomp) or a
+            // script's own component is live in the table, so writing a field changes the entity; any other component is
+            // a copy
             // Errors: the name is not a string
             // See also: attachComp, getEntity, removeEntity
             addNativeFunction("createEntity", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
@@ -631,11 +633,12 @@ namespace pg
                 return serializeEntityToTable(vm, ecsRefCopy, entityRef.entity);
             }, {createEntitySpec, createEntityNamed});
 
-            // The entity table of an entity id (its components by name); an unknown id throws
+            // Returns the entity table of an entity id (its components by name); an unknown id raises an error
             //
-            // The table lists the components the entity has now. A component of the components reference (a .pgcomp) or a
-            // script's own component is live in it: writing a field changes the entity; any other component is a copy
-            // Errors: the id is not an int, or no entity has it (never made, or removed)
+            // The table lists the components the entity has now. A component from the components reference (a .pgcomp) or
+            // a script's own component is live in the table, so writing a field changes the entity; any other component is
+            // a copy
+            // Errors: the id is not an int, or no entity has it (it was never created, or it was removed)
             // See also: getEntities, createEntity
             addNativeFunction("getEntity", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1)
@@ -659,8 +662,8 @@ namespace pg
                 return serializeEntityToTable(vm, ecsRefCopy, entity);
             }, {getEntitySpec});
 
-            // Sends an event by name, its values as key, value pairs after it (int, float, string or bool);
-            // queued while the ECS runs
+            // Sends an event by name, followed by its values as key, value pairs (int, float, string or bool); the
+            // event is queued while the ECS is running
             // Errors: the name or a key is not a string, the last key has no value, or a value is not an int, a float, a string or a bool
             // See also: createSystem
             addNativeFunction("sendEvent", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
@@ -722,9 +725,9 @@ namespace pg
                 return makeNoneValue();
             }, {sendEventSpec});
 
-            // onCollision(compA, compB, handler): the handler (a script path or a function) runs on each
-            // contact between an entity holding compA (ent1) and one holding compB (ent2)
-            // Errors: compA or compB is not a string, the host did not turn collisions on, no system owns compA or compB (ownComponent), or the handler is neither a script path nor a function, or is a function that uses a local around it or a variable of its file
+            // onCollision(compA, compB, handler): runs the handler (a script path or a function) on each contact
+            // between an entity holding compA (ent1) and an entity holding compB (ent2)
+            // Errors: compA or compB is not a string, the host has not enabled collisions, no system owns compA or compB (ownComponent), or the handler is neither a script path nor a function, or is a function that captures a local of its enclosing function or uses a variable of its file
             // See also: createSystem, attachComp
             addNativeFunction("onCollision", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 3 or not IS_STRING(args[0]) or not IS_STRING(args[1]))
@@ -758,8 +761,8 @@ namespace pg
                 return makeNoneValue();
             }, {onCollisionSpec});
 
-            // Attaches a component by name to an entity (id or entity table), its fields as key, value pairs;
-            // gives true
+            // Attaches a component by name to an entity (an id or an entity table), with its fields as key, value
+            // pairs, and returns true
             // Errors: the entity is neither an id nor an entity table, or no entity has the id; for a script component, no system owns it (ownComponent), a key is not a string, the last key has no value, or a value is not an int, a float, a string or a bool
             // See also: createEntity, createSystem
             addNativeFunction("attachComp", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
@@ -897,7 +900,8 @@ namespace pg
                 }
             }, {attachCompSpec});
 
-            // A builder for a system run by scripts: ownComponent, onInit, onExecute, onEvent... then build()
+            // Returns a builder for a system run by scripts, configured with ownComponent, onInit, onExecute,
+            // onEvent... and registered by build()
             // Errors: the name is not a string
             // See also: getEntities, sendEvent
             addNativeFunction("createSystem", [](VM* vm, int argCount, Value* args) -> Value {
@@ -950,8 +954,8 @@ namespace pg
                 return inst;
             }, {createSystemSpec});
 
-            // The entity tables of every entity holding a component, as a list
-            // Errors: the name is not a string, or no system owns the component (ownComponent): an engine component such as PositionComponent raises
+            // Returns the entity tables of every entity that has a component, as a list
+            // Errors: the name is not a string, or no system owns the component (ownComponent), so an engine component such as PositionComponent raises an error
             // See also: getEntity, createSystem
             addNativeFunction("getEntities", [ecsRefCopy](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount != 1)

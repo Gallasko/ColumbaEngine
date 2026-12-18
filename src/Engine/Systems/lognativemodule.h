@@ -21,8 +21,8 @@ namespace pg
     public:
         LogNativeModule(std::shared_ptr<Logger::LogSink> sink)
         {
-            // Prints its arguments, joined with nothing between, on the terminal after "[Script]: "
-            // Errors: an argument that is not a bool, a number or a string (none included)
+            // Prints its arguments on the terminal, concatenated without separators, after the prefix "[Script]: "
+            // Errors: an argument is not a bool, a number or a string (none also raises an error)
             addNativeFunction("log", [](VM* vm, int argCount, Value* args) -> Value {
                 std::string output;
 
@@ -36,9 +36,11 @@ namespace pg
                 return makeBoolValue(true);
             }, {logSpec});
 
-            // Hides the engine logs of a scope, under a filter name; errors still show unless the third
-            // argument is false. Gives false when there is no log sink
-            // Errors: a name or a scope that is not a string, or a third argument that is not a bool
+            // Hides the engine logs of a scope, under the given filter name
+            //
+            // Errors logged in that scope are still shown unless the third argument is false. Returns false
+            // when there is no log sink.
+            // Errors: the name or the scope is not a string, or the third argument is not a bool
             // See also: addFilterLevel
             addNativeFunction("addFilterScope", [sink](VM* vm, int argCount, Value* args) -> Value {
                 if (argCount < 2 or argCount > 3)
@@ -75,9 +77,9 @@ namespace pg
                 return makeBoolValue(true);
             }, {addFilterScopeSpec, addFilterScopeBypassSpec});
 
-            // Hides the engine logs of a level ("log", "info", "mile", "test" or "error"), under a filter name;
-            // gives false for an unknown level
-            // Errors: a name or a level that is not a string
+            // Hides the engine logs of a level ("log", "info", "mile", "test" or "error"), under the given filter
+            // name, and returns false for an unknown level
+            // Errors: the name or the level is not a string
             // See also: addFilterScope
             addNativeFunction("addFilterLevel", [sink](VM* vm, int argCount, Value* args) -> Value {
                 const static std::unordered_map<std::string, Logger::InfoLevel> stringToLevel = {
@@ -121,8 +123,8 @@ namespace pg
                 return makeBoolValue(true);
             }, {addFilterLevelSpec});
 
-            // Turns the terminal's verbose log details on or off; gives false when the logs do not go to a terminal
-            // Errors: an argument that is not a bool
+            // Turns the terminal's verbose log details on or off, and returns false when the logs do not go to a terminal
+            // Errors: the argument is not a bool
             // See also: log
             addNativeFunction("setVerboseLogs", [sink](VM*, int argCount, Value* args) -> Value {
                 if (argCount != 1 or not IS_BOOL(args[0]))

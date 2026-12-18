@@ -36,8 +36,8 @@ namespace pg
         static inline const NativeSpec fileExistsSpec{"bool", {Param("string").named("path")}, Outside};
 
     private:
-        // The text of a file (a final newline dropped); a missing file gives ""
-        // Errors: a path that is not a string (a missing or unreadable file is "", not an error)
+        // Return the text of a file without its final newline; a missing file returns ""
+        // Errors: the path is not a string (a missing or unreadable file returns "" and is not an error)
         // See also: readFileExact, fileExists, writeFile
         static Value nativeReadFile(VM* vm, int argCount, Value* args)
         {
@@ -58,8 +58,8 @@ namespace pg
             return vm->createString(file.data);
         }
 
-        // Writes text to a file, replacing what it held; gives true, throws when it cannot write
-        // Errors: an argument that is not a string, or a file it cannot write
+        // Write text to a file, replacing its contents; returns true, and raises an error when the write fails
+        // Errors: an argument is not a string, or the file cannot be written
         // See also: appendFile, readFile
         static Value nativeWriteFile(VM* vm, int argCount, Value* args)
         {
@@ -89,8 +89,8 @@ namespace pg
             return makeBoolValue(true);
         }
 
-        // The file's bytes as they are (readFile drops a final newline)
-        // Errors: a path that is not a string, or a file that is missing or cannot be read
+        // Return the bytes of a file unchanged (readFile drops a final newline)
+        // Errors: the path is not a string, or the file is missing or cannot be read
         // See also: readFile
         static Value nativeReadFileExact(VM* vm, int argCount, Value* args)
         {
@@ -109,8 +109,8 @@ namespace pg
             return vm->createString(*content);
         }
 
-        // The text added at the end of the file, the file made when missing
-        // Errors: an argument that is not a string, or a file it cannot write
+        // Append text to the end of a file, creating the file when it is missing
+        // Errors: an argument is not a string, or the file cannot be written
         // See also: writeFile, readFile
         static Value nativeAppendFile(VM* vm, int argCount, Value* args)
         {
@@ -135,8 +135,8 @@ namespace pg
             return makeBoolValue(true);
         }
 
-        // Whether a file exists
-        // Errors: a path that is not a string
+        // Check whether a file exists
+        // Errors: the path is not a string
         // See also: readFile
         static Value nativeFileExists(VM* vm, int argCount, Value* args)
         {

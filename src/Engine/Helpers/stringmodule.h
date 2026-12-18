@@ -63,9 +63,9 @@ namespace pg
         }
 
     private:
-        // A number with at most `decimals` digits after the point, its trailing zeros and a bare
-        // point removed ("2.5", "117", "0.33"); never "-0"
-        // Errors: a first argument that is not a number, or a count of decimals that is not an int
+        // Format a number with at most `decimals` digits after the decimal point, removing trailing
+        // zeros and a trailing decimal point ("2.5", "117", "0.33"); the result is never "-0"
+        // Errors: the first argument is not a number, or the count of decimals is not an int
         // See also: toString
         static Value nativeFormatNumber(VM* vm, int argCount, Value* args)
         {
@@ -90,8 +90,8 @@ namespace pg
             return vm->createString(text);
         }
 
-        // The value as text: an int in full, none as "none"
-        // Errors: a list, a table, a function or a class, which have no text here
+        // Convert a value to text; an int is written in full, and none as "none"
+        // Errors: the value is a list, a table, a function or a class, which have no text representation
         // See also: formatNumber, join
         static Value nativeToString(VM* vm, int argCount, Value* args)
         {
@@ -117,8 +117,8 @@ namespace pg
             return vm->createString(strRepr);
         }
 
-        // The length of a string, in bytes
-        // Errors: an argument that is not a string
+        // Return the length of a string in bytes
+        // Errors: the argument is not a string
         static Value nativeStrlen(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -137,8 +137,8 @@ namespace pg
             return makeIntValue(str.size());
         }
 
-        // The pieces of a string between each delimiter, in order; an empty delimiter throws
-        // Errors: an argument that is not a string, or an empty delimiter
+        // Split a string at each delimiter and return the pieces in order; an empty delimiter raises an error
+        // Errors: an argument is not a string, or the delimiter is empty
         // See also: join, splitLines
         static Value nativeSplit(VM* vm, int argCount, Value* args)
         {
@@ -187,8 +187,8 @@ namespace pg
             return vectorValue;
         }
 
-        // The lines of a string, at \n, \r\n or \r; a final line ending gives an empty last line
-        // Errors: an argument that is not a string
+        // Split a string into lines at \n, \r\n or \r; a line ending at the very end adds an empty last line
+        // Errors: the argument is not a string
         // See also: split
         static Value nativeSplitLines(VM* vm, int argCount, Value* args)
         {
@@ -249,8 +249,8 @@ namespace pg
             return vectorValue;
         }
 
-        // Whether a string starts with a prefix
-        // Errors: an argument that is not a string
+        // Check whether a string starts with a prefix
+        // Errors: an argument is not a string
         // See also: endsWith, contains
         static Value nativeStartsWith(VM* vm, int argCount, Value* args)
         {
@@ -274,8 +274,8 @@ namespace pg
             return makeBoolValue(result);
         }
 
-        // Whether a string ends with a suffix
-        // Errors: an argument that is not a string
+        // Check whether a string ends with a suffix
+        // Errors: an argument is not a string
         // See also: startsWith, contains
         static Value nativeEndsWith(VM* vm, int argCount, Value* args)
         {
@@ -299,8 +299,8 @@ namespace pg
             return makeBoolValue(result);
         }
 
-        // Whether a string holds a piece of text
-        // Errors: an argument that is not a string
+        // Check whether a string contains a piece of text
+        // Errors: an argument is not a string
         // See also: indexOf, startsWith, endsWith
         static Value nativeContains(VM* vm, int argCount, Value* args)
         {
@@ -323,8 +323,8 @@ namespace pg
             return makeBoolValue(result);
         }
 
-        // The character at an index, as a one-character string; an index out of the string throws
-        // Errors: a first argument that is not a string, an index that is not an int, or an index below 0 or past the last character
+        // Return the character at an index as a one-character string; an index outside the string raises an error
+        // Errors: the first argument is not a string, the index is not an int, or the index is below 0 or past the last character
         // See also: substring, strlen
         static Value nativeCharAt(VM* vm, int argCount, Value* args)
         {
@@ -356,9 +356,9 @@ namespace pg
             return vm->createString(result);
         }
 
-        // The part of a string from start to end (end excluded), or from start to its end; an index out
-        // of the string throws, it is not clamped
-        // Errors: a first argument that is not a string, a start or end that is not an int, a start below 0 or past the string's length, or an end below the start or past the length
+        // Return the part of a string from start to end (end excluded), or from start to the end of the
+        // string; an index outside the string raises an error instead of being clamped
+        // Errors: the first argument is not a string, the start or end is not an int, the start is below 0 or past the string's length, or the end is below the start or past the length
         // See also: charAt, indexOf, split
         static Value nativeSubstring(VM* vm, int argCount, Value* args)
         {
@@ -396,8 +396,8 @@ namespace pg
             return vm->createString(result);
         }
 
-        // A string with every occurrence of one piece replaced by another
-        // Errors: an argument that is not a string (an empty piece to replace is not one: the string comes back as it was)
+        // Return a string with every occurrence of one piece replaced by another
+        // Errors: an argument is not a string (an empty piece to replace is not an error: the string is returned unchanged)
         // See also: indexOf, split
         static Value nativeReplace(VM* vm, int argCount, Value* args)
         {
@@ -432,8 +432,8 @@ namespace pg
             return vm->createString(result);
         }
 
-        // The entries of a list as text, a separator between each; numbers, bools and none written out
-        // Errors: a first argument that is not a list, a separator that is not a string, or an entry that is a list, a table or a function
+        // Join the entries of a list into text, with a separator between each; numbers, bools and none are written out
+        // Errors: the first argument is not a list, the separator is not a string, or an entry is a list, a table or a function
         // See also: split, toString
         static Value nativeJoin(VM* vm, int argCount, Value* args)
         {
@@ -494,8 +494,8 @@ namespace pg
             return vm->createString(result);
         }
 
-        // A string with its first character made upper case
-        // Errors: an argument that is not a string
+        // Return a string with its first character converted to upper case
+        // Errors: the argument is not a string
         // See also: lowerize, toUpperCase
         static Value nativeCapitalize(VM* vm, int argCount, Value* args)
         {
@@ -522,8 +522,8 @@ namespace pg
             return vm->createString(result);
         }
 
-        // A string with its first character made lower case
-        // Errors: an argument that is not a string
+        // Return a string with its first character converted to lower case
+        // Errors: the argument is not a string
         // See also: capitalize, toLowerCase
         static Value nativeLowerize(VM* vm, int argCount, Value* args)
         {
@@ -550,8 +550,8 @@ namespace pg
             return vm->createString(result);
         }
 
-        // A string with every letter made lower case (ASCII)
-        // Errors: an argument that is not a string
+        // Return a string with every letter converted to lower case (ASCII)
+        // Errors: the argument is not a string
         // See also: toUpperCase, lowerize
         static Value nativeToLowerCase(VM* vm, int argCount, Value* args)
         {
@@ -574,8 +574,8 @@ namespace pg
             return vm->createString(result);
         }
 
-        // A string with every letter made upper case (ASCII)
-        // Errors: an argument that is not a string
+        // Return a string with every letter converted to upper case (ASCII)
+        // Errors: the argument is not a string
         // See also: toLowerCase, capitalize
         static Value nativeToUpperCase(VM* vm, int argCount, Value* args)
         {
@@ -598,8 +598,8 @@ namespace pg
             return vm->createString(result);
         }
 
-        // A string without the blanks at either end
-        // Errors: an argument that is not a string
+        // Return a string without the whitespace at either end
+        // Errors: the argument is not a string
         static Value nativeTrim(VM* vm, int argCount, Value* args)
         {
             if (argCount != 1)
@@ -632,8 +632,8 @@ namespace pg
             return vm->createString(result);
         }
 
-        // The index of the first occurrence of a piece in a string, -1 when it has none
-        // Errors: an argument that is not a string
+        // Return the index of the first occurrence of a piece in a string, or -1 when the string does not contain it
+        // Errors: an argument is not a string
         // See also: contains, substring
         static Value nativeIndexOf(VM* vm, int argCount, Value* args)
         {

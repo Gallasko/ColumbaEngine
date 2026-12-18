@@ -47,7 +47,7 @@ namespace pg
             return static_cast<int64_t>(value);
         }
 
-        // A random float from 0.0 included to 1.0 excluded
+        // Return a random float from 0.0 (inclusive) to 1.0 (exclusive)
         // See also: randomRange, randomInt, randomSeed
         static Value nativeRandom(VM*, int argCount, Value*)
         {
@@ -59,7 +59,7 @@ namespace pg
             return makeDoubleValue(RandomNumberGenerator::generator()->nextDouble());
         }
 
-        // A random float from min included to max excluded
+        // Return a random float from min (inclusive) to max (exclusive)
         // Errors: an argument is not a number
         // See also: random, randomInt
         static Value nativeRandomRange(VM*, int argCount, Value* args)
@@ -89,7 +89,7 @@ namespace pg
             return makeDoubleValue(RandomNumberGenerator::generator()->nextRange(min, max));
         }
 
-        // A random integer from min to max, both included, each as likely as the others
+        // Return a random integer from min to max, both inclusive, with every value equally likely
         // (a float argument is truncated toward zero)
         // Errors: an argument is not a number, or min is greater than max
         // See also: randomRange, randomSeed
@@ -125,8 +125,8 @@ namespace pg
             return makeIntValue(RandomNumberGenerator::generator()->nextInt(min, max));
         }
 
-        // Set the seed: the draws that follow are the same for a given seed on every platform
-        // (without it a program draws differently on every run; a float seed is truncated toward zero)
+        // Set the seed, so that the values drawn afterwards are the same for a given seed on every platform
+        // (without a seed, a program draws different values on every run; a float seed is truncated toward zero)
         // Errors: the seed is not a number
         // See also: random, randomInt
         static Value nativeRandomSeed(VM*, int argCount, Value* args)

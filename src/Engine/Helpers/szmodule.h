@@ -7,20 +7,21 @@ namespace pg
 {
     /**
      * Sz Module
-     * The engine's .sz text (serialization.h) to PgScript values and back:
+     * Converts the engine's .sz text (serialization.h) to PgScript values and back:
      *
      *   import "sz" as sz
      *   var file = sz.parse(readFile("natives/game.sz"))
      *   writeFile("out.sz", sz.stringify(file))
      *
-     * The file is a table: `__version` (its first line), then each top-level object by its name.
-     * An object is a table, its class in `__className` (as tableserialization.h names it), its named
-     * parts by name, its unnamed objects in order in `__items`. A `Vector` is a list. An attribute is
-     * a value by its type: int, size_t and the other integer types an int; float and double a float;
-     * bool a bool; string and any other type a string.
+     * A file is a table holding `__version` (the first line of the file), then each top-level object
+     * under its name. An object is a table with its class in `__className` (as tableserialization.h
+     * names it), its named parts under their names, and its unnamed objects, in order, in `__items`.
+     * A `Vector` is a list. An attribute is converted according to its type: int, size_t and the other
+     * integer types become an int; float and double a float; bool a bool; string and any other type a string.
      *
-     * stringify reads its text back before giving it: a value the format would not give back as it
-     * was (a string with a newline, say) is an error naming its path, never a file that reads different.
+     * stringify parses its output again before returning it: a value that the format cannot reproduce
+     * exactly (for example, a string with a newline) raises an error naming the value's path, so
+     * stringify never returns a file that reads back differently.
      */
     class SzModule : public NativeModule
     {
@@ -40,18 +41,18 @@ namespace pg
             addNativeFunction("check", nativeCheck, {checkSpec});
         }
 
-        // parse(text): the file table, none when the text is not .sz
-        // Errors: an argument that is not a string (text that is not .sz is none, not an error)
+        // parse(text): returns the file table, or none when the text is not valid .sz
+        // Errors: the argument is not a string (text that is not valid .sz returns none and is not an error)
         // See also: check, stringify
         static Value nativeParse(VM* vm, int argCount, Value* args);
 
-        // check(text): why the text is not .sz (as parse would find), none when it is
-        // Errors: an argument that is not a string
+        // check(text): returns the reason the text is not valid .sz (as parse would find it), or none when it is valid
+        // Errors: the argument is not a string
         // See also: parse
         static Value nativeCheck(VM* vm, int argCount, Value* args);
 
-        // stringify(file): the text parse reads back
-        // Errors: an argument that is not a table; a __version other than this engine's; an object table without __className, or an __items that is not a list; an int key; a key or class name with a character the format splits on; none, a float that is not finite, a function or a class in the value; nesting deeper than 512; a value that would read back different (a string with a newline, say)
+        // stringify(file): returns the .sz text, which parse reads back
+        // Errors: the argument is not a table; the __version is not this engine's; an object table has no __className, or its __items is not a list; a key is an int; a key or class name contains a character the format splits on; the value contains none, a non-finite float, a function or a class; the nesting is deeper than 512; a value would read back differently (for example, a string with a newline)
         // See also: parse
         static Value nativeStringify(VM* vm, int argCount, Value* args);
     };

@@ -48,7 +48,7 @@ namespace pg
         static inline const NativeSpec atan2Spec{"float", {Param("float").named("y"), Param("float").named("x")}, Pure | NoRaise};
 
     private:
-        // Base-10 logarithm, a float
+        // Base-10 logarithm, returned as a float
         // Errors: the argument is not a number
         // See also: pow, floor
         static Value nativeLog10(VM*, int argCount, Value* args)
@@ -84,7 +84,7 @@ namespace pg
         }
 
         // Absolute value
-        // Errors: the argument is not a number, or it is the smallest int (-70368744177664), whose opposite is past the int range
+        // Errors: the argument is not a number, or it is the smallest int (-70368744177664), whose negation is outside the int range
         // See also: sqrt
         static Value nativeAbs(VM*, int argCount, Value* args)
         {
@@ -136,7 +136,7 @@ namespace pg
         }
 
         // Floor
-        // Errors: the argument is not a number, or it is a float past the int range
+        // Errors: the argument is not a number, or it is a float outside the int range
         // See also: ceil, toInt
         static Value nativeFloor(VM*, int argCount, Value* args)
         {
@@ -163,7 +163,7 @@ namespace pg
         }
 
         // Ceiling
-        // Errors: the argument is not a number, or it is a float past the int range
+        // Errors: the argument is not a number, or it is a float outside the int range
         // See also: floor, toInt
         static Value nativeCeil(VM*, int argCount, Value* args)
         {
