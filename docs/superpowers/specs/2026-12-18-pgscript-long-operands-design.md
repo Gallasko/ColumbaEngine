@@ -120,7 +120,7 @@ front-ends:
 - One function reading, writing and invoking 300 distinct field names.
 - A typed parameter conversion after 300 distinct names.
 - A list literal and a table literal of 300 entries each, read back at both ends.
-- 257 locals in one function: the expected compile error.
+- 256 declared locals in one function: the expected compile error (255 still compile).
 - One long-form script saved as `.pgc` and loaded back.
 
 ## Left to the builder
