@@ -1777,8 +1777,9 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
         # The prebuilt web runner of a downloaded columba, which cannot compile nor link: webmain.cpp with
         # COLUMBA_PREBUILT_RUNNER, so that it reads the program's settings from /program/program.sz, linked as an
         # export is, the engine's files packed at /engine (columba.data). The page an export writes loads the program's
-        # own pack before main runs, with the file system and the run dependencies the runtime exports
-        add_executable(ColumbaPrebuiltWeb
+        # own pack before main runs, with the file system and the run dependencies the runtime exports. It is not
+        # part of a plain make: make ColumbaWebRunners builds it
+        add_executable(ColumbaPrebuiltWeb EXCLUDE_FROM_ALL
             examples/Columba/application.cpp
             examples/Columba/playground.cpp
             examples/Columba/runneroptions.cpp
@@ -1821,7 +1822,7 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
         set(COLUMBA_RUNNER_OUT "${COLUMBA_RUNNERS_DIR}/${COLUMBA_RUNNER_TARGET}")
 
         # make ColumbaWebRunners: runners/web/ (or web-nothreads/) made anew, the three files the page loads, the
-        # page's template and the runner's record, runner.sz
+        # page's template, the third-party notices an exported page carries and the runner's record, runner.sz
         add_custom_target(ColumbaWebRunners
             COMMAND ${CMAKE_COMMAND} -E remove_directory ${COLUMBA_RUNNER_OUT}
             COMMAND ${CMAKE_COMMAND} -E make_directory ${COLUMBA_RUNNER_OUT}
@@ -1830,6 +1831,7 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
                     $<TARGET_FILE_DIR:ColumbaPrebuiltWeb>/columba.wasm
                     $<TARGET_FILE_DIR:ColumbaPrebuiltWeb>/columba.data
                     ${CMAKE_SOURCE_DIR}/examples/Columba/web/index.html.in
+                    ${CMAKE_SOURCE_DIR}/examples/Columba/download/THIRD-PARTY.md
                     ${COLUMBA_RUNNER_OUT}
             COMMAND ${CMAKE_COMMAND} -DBUILD_ID_FILE=${COLUMBA_GENERATED_DIR}/columba_build_id.txt
                     -DTARGET=${COLUMBA_RUNNER_TARGET} -DTHREADS=${COLUMBA_WEB_THREADS} -DOUT=${COLUMBA_RUNNER_OUT}/runner.sz
@@ -2315,8 +2317,9 @@ ${COLUMBA_DESKTOP_ENGINE_FILES_SZ}
                 # The prebuilt desktop runner of a downloaded columba, which cannot compile nor link: the runner's
                 # sources with COLUMBA_PREBUILT_RUNNER, so that it reads the program's settings from program.sz and is
                 # linked with no program and no natives. It links as an export does: the record's inputs and flags in
-                # the record's order, not ColumbaEngine's own libraries (the system's shared libpng and zlib)
-                add_executable(ColumbaPrebuiltDesktop
+                # the record's order, not ColumbaEngine's own libraries (the system's shared libpng and zlib). It is
+                # not part of a plain make: make ColumbaRunners builds it
+                add_executable(ColumbaPrebuiltDesktop EXCLUDE_FROM_ALL
                     examples/Columba/application.cpp
                     examples/Columba/playground.cpp
                     examples/Columba/runneroptions.cpp
@@ -2375,12 +2378,13 @@ ${COLUMBA_DESKTOP_ENGINE_FILES_SZ}
                     endif()
                 endforeach()
 
-                # make ColumbaRunners: runners/linux/ (or windows/) made anew, the runner, its engine files and its
-                # record, runner.sz. The folder is the one an export copies
+                # make ColumbaRunners: runners/linux/ (or windows/) made anew, the runner, its engine files, the
+                # third-party notices and its record, runner.sz. The folder is the one an export copies
                 add_custom_target(ColumbaRunners
                     COMMAND ${CMAKE_COMMAND} -E remove_directory ${COLUMBA_RUNNER_OUT}
                     COMMAND ${CMAKE_COMMAND} -E make_directory ${COLUMBA_RUNNER_OUT}
-                    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:ColumbaPrebuiltDesktop> ${COLUMBA_RUNNER_OUT}
+                    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:ColumbaPrebuiltDesktop>
+                            ${CMAKE_SOURCE_DIR}/examples/Columba/download/THIRD-PARTY.md ${COLUMBA_RUNNER_OUT}
                     ${COLUMBA_RUNNER_COPIES}
                     COMMAND ${CMAKE_COMMAND} -DBUILD_ID_FILE=${COLUMBA_GENERATED_DIR}/columba_build_id.txt
                             -DTARGET=${COLUMBA_RUNNER_TARGET} -DTHREADS=true -DOUT=${COLUMBA_RUNNER_OUT}/runner.sz
@@ -2420,8 +2424,9 @@ ${COLUMBA_DESKTOP_ENGINE_FILES_SZ}
         )
 
         # make ColumbaDownload: download/columba/ made anew, the folder a release archives. It holds columba, its engine
-        # files, the download's README and the runners of COLUMBA_RUNNERS_DIR, whichever targets are there; the
-        # release job adds the runners of the other system and of the web before it archives the folder
+        # files, the download's README, the licence and third-party notices, and the runners of COLUMBA_RUNNERS_DIR,
+        # whichever targets are there; the release job adds the runners of the other system and of the web before it
+        # archives the folder
         set(COLUMBA_DOWNLOAD_OUT "${CMAKE_BINARY_DIR}/download/columba")
 
         add_custom_target(ColumbaDownload
@@ -2430,7 +2435,8 @@ ${COLUMBA_DESKTOP_ENGINE_FILES_SZ}
             COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:Columba> ${COLUMBA_DOWNLOAD_OUT}
             COMMAND ${CMAKE_COMMAND} -E copy_directory $<TARGET_FILE_DIR:Columba>/res ${COLUMBA_DOWNLOAD_OUT}/res
             COMMAND ${CMAKE_COMMAND} -E copy_directory $<TARGET_FILE_DIR:Columba>/shader ${COLUMBA_DOWNLOAD_OUT}/shader
-            COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/examples/Columba/download/README.md ${COLUMBA_DOWNLOAD_OUT}
+            COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/examples/Columba/download/README.md
+                    ${CMAKE_SOURCE_DIR}/LICENSE ${CMAKE_SOURCE_DIR}/examples/Columba/download/THIRD-PARTY.md ${COLUMBA_DOWNLOAD_OUT}
             # The runners folder is created first, so that a tree with no runner yet copies an empty folder
             COMMAND ${CMAKE_COMMAND} -E make_directory ${COLUMBA_RUNNERS_DIR}
             COMMAND ${CMAKE_COMMAND} -E copy_directory ${COLUMBA_RUNNERS_DIR} ${COLUMBA_DOWNLOAD_OUT}/runners

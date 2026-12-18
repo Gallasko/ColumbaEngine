@@ -81,32 +81,70 @@
     }
 
     // The program pack, unpacked under /program: "columba-pack 1", a "<path>\n<size>" pair per file, a blank
-    // line, then the files' bytes. FS.mkdirTree and FS.writeFile exist in both file systems
+    // line, then the files' bytes. It is read whole when it arrives, so that a damaged pack stops the page before
+    // the runtime starts; FS.mkdirTree and FS.writeFile, which exist in both file systems, write it later
     var packBytes = null;
+    var packFiles = null;
 
-    function unpackProgram(bytes) {
+    // The files of the pack as {path, begin, size}; throws an Error that names the problem when the pack is damaged
+    function readPack(bytes) {
       var end = 0;
 
       while (end + 1 < bytes.length && !(bytes[end] === 10 && bytes[end + 1] === 10))
         end++;
 
-      var lines = new TextDecoder().decode(bytes.subarray(0, end)).split('\n');
+      if (end + 1 >= bytes.length)
+        throw new Error('the program pack has no end of header');
+
+      var lines = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, end)).split('\n');
+
+      if (lines[0] !== 'columba-pack 1')
+        throw new Error('the program pack does not start with "columba-pack 1"');
+
+      if ((lines.length - 1) % 2 !== 0)
+        throw new Error('the program pack has a damaged header');
+
+      var files = [];
       var at = end + 2;
 
-      // lines[0] is the magic line
-      for (var i = 1; i + 1 < lines.length; i += 2) {
+      for (var i = 1; i < lines.length; i += 2) {
         var path = lines[i];
+
+        if (!/^[0-9]+$/.test(lines[i + 1]))
+          throw new Error('the program pack has a damaged size for "' + path + '"');
+
         var size = parseInt(lines[i + 1], 10);
-        var slash = path.lastIndexOf('/');
 
-        if (slash >= 0)
-          Module.FS.mkdirTree('/program/' + path.substring(0, slash));
-        else
-          Module.FS.mkdirTree('/program');
+        if (size > bytes.length - at)
+          throw new Error('the program pack is cut short in "' + path + '"');
 
-        Module.FS.writeFile('/program/' + path, bytes.subarray(at, at + size));
+        files.push({ path: path, begin: at, size: size });
         at += size;
       }
+
+      if (at !== bytes.length)
+        throw new Error('the program pack has bytes after its last file');
+
+      return files;
+    }
+
+    function unpackProgram(bytes, files) {
+      Module.FS.mkdirTree('/program');
+
+      for (var i = 0; i < files.length; i++) {
+        var file = files[i];
+        var slash = file.path.lastIndexOf('/');
+
+        if (slash >= 0)
+          Module.FS.mkdirTree('/program/' + file.path.substring(0, slash));
+
+        Module.FS.writeFile('/program/' + file.path, bytes.subarray(file.begin, file.begin + file.size));
+      }
+    }
+
+    function packDamaged(error) {
+      console.error(error);
+      stop(TITLE + ' stopped: the program pack is damaged');
     }
 
     var Module = {
@@ -129,8 +167,18 @@
           return response.arrayBuffer();
         }).then(function (buffer) {
           packBytes = new Uint8Array(buffer);
+
+          // A damaged pack keeps the run dependency: the runtime never starts
+          try {
+            packFiles = readPack(packBytes);
+          } catch (error) {
+            packDamaged(error);
+            return;
+          }
+
           Module.removeRunDependency('program');
-        }).catch(function () {
+        }).catch(function (error) {
+          console.error(error);
           stop(TITLE + ' stopped: cannot load the program');
         });
       }],
@@ -161,8 +209,14 @@
       },
 
       onRuntimeInitialized: function () {
-        if (packBytes !== null)
-          unpackProgram(packBytes);
+        if (packFiles !== null) {
+          try {
+            unpackProgram(packBytes, packFiles);
+          } catch (error) {
+            packDamaged(error);
+            return;
+          }
+        }
 
         say('');
         canvas.focus();
