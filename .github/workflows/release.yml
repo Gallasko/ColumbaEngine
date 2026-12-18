@@ -26,6 +26,7 @@ jobs:
   # or a newer one.
   linux:
     runs-on: ubuntu-22.04
+    timeout-minutes: 90
 
     env:
       CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
@@ -116,6 +117,7 @@ jobs:
   # columba.exe and the prebuilt Windows runner, both fully static with MinGW-w64.
   windows:
     runs-on: windows-latest
+    timeout-minutes: 90
 
     env:
       CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
@@ -226,6 +228,7 @@ jobs:
   # the tree's paths away in the wasm as it does in columba.
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
 
     strategy:
       matrix:
@@ -280,14 +283,15 @@ jobs:
         run: ccache -s || true
 
       # runners/web with threads, runners/web-nothreads without: the files the
-      # page loads, its template and the runner's record, and no path of the tree.
+      # page loads, its template, the third-party notices and the runner's record,
+      # and no path of the tree.
       - name: Check the runner
         env:
           THREADS: ${{ matrix.threads }}
         run: |
           if [ "$THREADS" = ON ]; then runner="$RUNNER_TEMP/runners/web"; else runner="$RUNNER_TEMP/runners/web-nothreads"; fi
           ls -l "$runner"
-          for file in columba.js columba.wasm columba.data index.html.in runner.sz; do
+          for file in columba.js columba.wasm columba.data index.html.in runner.sz THIRD-PARTY.md; do
             test -f "$runner/$file" || { echo "::error::$runner has no $file"; exit 1; }
           done
           cat "$runner/runner.sz"
@@ -313,6 +317,7 @@ jobs:
   package:
     needs: [linux, windows, web]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -467,6 +472,7 @@ jobs:
   windows-host:
     needs: package
     runs-on: windows-latest
+    timeout-minutes: 30
 
     steps:
       # The image's git turns LF into CRLF on checkout: off, so that the samples
@@ -582,6 +588,7 @@ jobs:
   windows-host-check:
     needs: windows-host
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -624,6 +631,7 @@ jobs:
     needs: [package, windows-host-check]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/columba-')
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     permissions:
       contents: write
