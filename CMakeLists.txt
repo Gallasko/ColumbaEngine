@@ -1371,25 +1371,15 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         set(${OUT} "${text}" PARENT_SCOPE)
     endfunction()
 
-    # The build identity of the bytecode: a header generated into the build tree. The script rewrites a file only
-    # when its content changes, so a rerun of the command never forces a recompile or a relink.
+    # The build identity of the bytecode and the commit: a header and a text file generated into the build tree. The
+    # target is always out of date so the commit is read at every build; the script rewrites a file only when its
+    # content changes, so an unchanged id and commit never force a recompile or a relink.
     set(COLUMBA_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
-    file(GLOB COLUMBA_GENERATED_INC "${CMAKE_SOURCE_DIR}/src/Engine/Compiler/generated/*.inc")
-    add_custom_command(
-        OUTPUT ${COLUMBA_GENERATED_DIR}/columba_build_id.h ${COLUMBA_GENERATED_DIR}/columba_build_id.txt
+    add_custom_target(ColumbaBuildId
         COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_SOURCE_DIR} -DOUT_DIR=${COLUMBA_GENERATED_DIR}
                 -P ${CMAKE_SOURCE_DIR}/cmake/ColumbaBuildId.cmake
-        DEPENDS ${CMAKE_SOURCE_DIR}/cmake/ColumbaBuildId.cmake
-                ${CMAKE_SOURCE_DIR}/src/Engine/Compiler/chunk.h
-                ${CMAKE_SOURCE_DIR}/src/Engine/Compiler/chunk_serializer.h
-                ${CMAKE_SOURCE_DIR}/src/Engine/Compiler/chunk_serializer.cpp
-                ${COLUMBA_GENERATED_INC}
-                ${CMAKE_SOURCE_DIR}/tools/vm_ops_def.pg
-                ${CMAKE_SOURCE_DIR}/src/Engine/Compiler/tableserialization.cpp
-                ${CMAKE_SOURCE_DIR}/src/Engine/Compiler/ecsserialization.cpp
+        BYPRODUCTS ${COLUMBA_GENERATED_DIR}/columba_build_id.h ${COLUMBA_GENERATED_DIR}/columba_build_id.txt
         COMMENT "Computing the columba build identity")
-    add_custom_target(ColumbaBuildId DEPENDS
-        ${COLUMBA_GENERATED_DIR}/columba_build_id.h ${COLUMBA_GENERATED_DIR}/columba_build_id.txt)
 
     # Where the prebuilt runners are laid out, one folder per target (runners/<target>/): a web tree puts its runner
     # into the desktop tree's columba, as COLUMBA_WEB_TREE defaults to the user's layout
