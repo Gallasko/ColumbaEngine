@@ -145,16 +145,20 @@ namespace pg
 
         OpCode opcode = static_cast<OpCode>(chunk.code[offset]);
 
-        // Handle variable-length OP_Closure instruction
-        if (opcode == OpCode::OP_Closure)
+        // Handle variable-length OP_Closure / OP_Long_Closure instruction
+        if (opcode == OpCode::OP_Closure or opcode == OpCode::OP_Long_Closure)
         {
-            // OP_Closure format: opcode + 1 byte constant index + 2 bytes per upvalue
-            size_t baseSize = 2; // opcode + constant index
+            // Format: opcode + constant index (1 byte, or 3 high first for the long form) + 2 bytes per upvalue
+            const bool longForm = opcode == OpCode::OP_Long_Closure;
+            size_t baseSize = longForm ? 4 : 2; // opcode + constant index
 
             // Get the function from the constant pool
-            if (offset + 1 < chunk.code.size())
+            if (offset + baseSize - 1 < chunk.code.size())
             {
-                uint8_t constantIndex = chunk.code[offset + 1];
+                const size_t constantIndex = longForm ? (static_cast<size_t>(chunk.code[offset + 1]) << 16) |
+                                                        (static_cast<size_t>(chunk.code[offset + 2]) << 8) |
+                                                         static_cast<size_t>(chunk.code[offset + 3])
+                                                      : chunk.code[offset + 1];
 
                 if (constantIndex < chunk.constants.size())
                 {

@@ -1004,8 +1004,8 @@ namespace pg
 
         // Emit OP_Class with constant index as operand (not OP_Constant before it)
         auto value = vm->createString(className.text); // Ensure string is created in VM
-        uint8_t nameConstant = Compiler::current->getCurrentChunk().addConstantIndex(value);
-        emitBytes(OpCode::OP_Class, nameConstant);
+        const size_t nameConstant = Compiler::current->getCurrentChunk().addConstantIndex(value);
+        writeIndexed(OpCode::OP_Class, OpCode::OP_Long_Class, nameConstant);
 
         // Compiler::current->beginScope();
 
@@ -1492,10 +1492,9 @@ namespace pg
 
         parseFunction(type);
 
-        writeByte(OpCode::OP_Method);
         auto value = vm->createString(methodName.text); // Ensure string is created in VM
-        uint8_t constantIndex = Compiler::current->getCurrentChunk().addConstantIndex(value);
-        writeByte(constantIndex);
+        const size_t constantIndex = Compiler::current->getCurrentChunk().addConstantIndex(value);
+        writeIndexed(OpCode::OP_Method, OpCode::OP_Long_Method, constantIndex);
     }
 
     ParseRule& CParser::getRule(const TokenType& type) const
@@ -1609,9 +1608,8 @@ namespace pg
 
                 // Emit bytecode to call the imported script immediately
                 // This will execute it in the same VM and populate globals
-                uint8_t constant = Compiler::current->getCurrentChunk().addConstantIndex(funcValue);
-                writeByte(OpCode::OP_Closure);
-                writeByte(constant);
+                const size_t constant = Compiler::current->getCurrentChunk().addConstantIndex(funcValue);
+                writeIndexed(OpCode::OP_Closure, OpCode::OP_Long_Closure, constant);
 
                 // No upvalues for scripts - upvalue count is 0
 
@@ -1726,9 +1724,8 @@ namespace pg
                 keepNativeImports(vm->asFunction(importedFunction)->chunk);
 
                 // Emit bytecode to call the imported script immediately (as below)
-                uint8_t constant = Compiler::current->getCurrentChunk().addConstantIndex(importedFunction);
-                writeByte(OpCode::OP_Closure);
-                writeByte(constant);
+                const size_t constant = Compiler::current->getCurrentChunk().addConstantIndex(importedFunction);
+                writeIndexed(OpCode::OP_Closure, OpCode::OP_Long_Closure, constant);
                 writeByte(OpCode::OP_Call);
                 writeByte(0);
                 writeByte(OpCode::OP_Pop);
@@ -1777,9 +1774,8 @@ namespace pg
 
             // Emit bytecode to call the imported script immediately
             // This will execute it in the same VM and populate globals
-            uint8_t constant = Compiler::current->getCurrentChunk().addConstantIndex(importedFunction);
-            writeByte(OpCode::OP_Closure);
-            writeByte(constant);
+            const size_t constant = Compiler::current->getCurrentChunk().addConstantIndex(importedFunction);
+            writeIndexed(OpCode::OP_Closure, OpCode::OP_Long_Closure, constant);
 
             // No upvalues for scripts - upvalue count is 0
 
@@ -1844,9 +1840,8 @@ namespace pg
 
         allocatedFunction.push_back(function);
 
-        writeByte(OpCode::OP_Closure);
-        uint8_t constantIndex = Compiler::current->getCurrentChunk().addConstantIndex(function);
-        writeByte(constantIndex);
+        const size_t constantIndex = Compiler::current->getCurrentChunk().addConstantIndex(function);
+        writeIndexed(OpCode::OP_Closure, OpCode::OP_Long_Closure, constantIndex);
 
         for (int i = 0; i < vm->asFunction(function)->upvalueCount; i++)
         {
@@ -1978,8 +1973,7 @@ namespace pg
         };
 
         auto pushInt = [&](int64_t value) {
-            writeByte(OpCode::OP_Constant);
-            writeByte(compiler.getCurrentChunk().addConstantIndex(makeIntValue(value)));
+            compiler.getCurrentChunk().addConstant(makeIntValue(value), previousToken.line);
         };
 
         // Stack: [iterable]
@@ -2125,6 +2119,21 @@ namespace pg
     void CParser::writeByte(uint8_t byte)
     {
         Compiler::current->getCurrentChunk().addCode(byte, previousToken.line);
+    }
+
+    void CParser::writeIndexed(OpCode shortOp, OpCode longOp, size_t index)
+    {
+        if (index <= 255)
+        {
+            writeByte(shortOp);
+            writeByte(static_cast<uint8_t>(index));
+            return;
+        }
+
+        writeByte(longOp);
+        writeByte(static_cast<uint8_t>((index >> 16) & 0xFF));
+        writeByte(static_cast<uint8_t>((index >> 8) & 0xFF));
+        writeByte(static_cast<uint8_t>(index & 0xFF));
     }
 
     void CParser::synchronize()

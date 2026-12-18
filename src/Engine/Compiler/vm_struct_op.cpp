@@ -1543,19 +1543,19 @@ namespace pg
 
     const DecodedInstruction* op_closure_decoded(VM* vm, const DecodedInstruction& instr)
     {
-        uint8_t constantIndex = instr.operands.byte;
+        // The whole index: the decoder stores it for the short and the long form (OP_Long_Closure)
+        const uint32_t constantIndex = instr.operands.dword;
 
         // Variable-length upvalue payload (2 bytes per upvalue) can't be
-        // pre-decoded — position ip past the opcode + constant byte so the
-        // per-upvalue *ip++ reads land on the right bytes. The bytecode
-        // offset is cold metadata, looked up via the owning chunk's
-        // parallel array (this op is rare; the lookup is off the hot path).
+        // pre-decoded - position ip past the opcode and its one or three
+        // index bytes so the per-upvalue *ip++ reads land on the right bytes.
+        // The bytecode offset is cold metadata, looked up via the owning
+        // chunk's parallel array (this op is rare; the lookup is off the hot path).
         const DecodedChunk* ownerDecoded = vm->currentFrame->closure->function->decodedChunk;
-        const size_t bytecodeOffset =
-            ownerDecoded->meta[&instr - ownerDecoded->instructions.data()].bytecodeOffset;
+        const DecodedInstructionMeta& meta = ownerDecoded->meta[&instr - ownerDecoded->instructions.data()];
 
         vm->currentFrame->ip = vm->currentFrame->closure->function->chunk.code.data()
-                             + bytecodeOffset + 2;
+                             + meta.bytecodeOffset + 1 + meta.operandBytes;
 
         auto functionValue = vm->currentFrame->closure->function->chunk.constants[constantIndex];
 
@@ -1604,7 +1604,7 @@ namespace pg
 
     const DecodedInstruction* op_class_decoded(VM* vm, const DecodedInstruction& instr)
     {
-        uint8_t constantIndex = instr.operands.byte;
+        const uint32_t constantIndex = instr.operands.dword;
         auto classNameValue = vm->currentFrame->closure->function->chunk.constants[constantIndex];
 
         ElementType classNameElem = vm->valueToElement(classNameValue);
@@ -1623,7 +1623,7 @@ namespace pg
 
     const DecodedInstruction* op_method_decoded(VM* vm, const DecodedInstruction& instr)
     {
-        uint8_t constantIndex = instr.operands.byte;
+        const uint32_t constantIndex = instr.operands.dword;
         auto methodNameValue = vm->currentFrame->closure->function->chunk.constants[constantIndex];
 
         ElementType methodNameElem = vm->valueToElement(methodNameValue);

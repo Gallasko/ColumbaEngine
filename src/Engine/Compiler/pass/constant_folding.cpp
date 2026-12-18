@@ -18,7 +18,8 @@ namespace pg
 
             auto res = op(value1, value2);
 
-            auto newConstIndex = chunk.addConstantIndex(res);
+            // The rule runs only while the chunk has fewer than 254 constants (constantLimitation), so the index fits a byte
+            auto newConstIndex = static_cast<uint8_t>(chunk.addConstantIndex(res));
 
             return newConstIndex;
         }
@@ -94,7 +95,7 @@ namespace pg
 
             auto res = vm->negateValue(value1);
 
-            auto newConstIndex = chunk.addConstantIndex(res);
+            auto newConstIndex = static_cast<uint8_t>(chunk.addConstantIndex(res));
 
             newBytecode.push_back(static_cast<uint8_t>(OpCode::OP_Constant));
             newBytecode.push_back(newConstIndex);

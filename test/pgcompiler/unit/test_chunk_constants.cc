@@ -31,12 +31,12 @@ namespace pg
             }
 
             // Adds the value and checks it lands where the scan says: on its first twin, or at the end
-            uint8_t addChecked(Chunk& chunk, Value value)
+            size_t addChecked(Chunk& chunk, Value value)
             {
                 const int64_t scanned = scannedIndex(chunk, value);
                 const size_t expected = scanned >= 0 ? static_cast<size_t>(scanned) : chunk.constants.size();
 
-                const uint8_t index = chunk.addConstantIndex(value);
+                const size_t index = chunk.addConstantIndex(value);
 
                 EXPECT_EQ(index, expected) << "value bits " << std::hex << value;
 

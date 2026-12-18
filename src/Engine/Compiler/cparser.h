@@ -196,6 +196,10 @@ namespace pg
         void writeByte(const OpCode& byte);
         void writeByte(uint8_t byte);
 
+        // Writes `shortOp` and the index in one byte when it is 255 or less, else `longOp` and the index in three
+        // bytes, high byte first. Operands that follow (an upvalue payload, an argument count) are written by the caller
+        void writeIndexed(OpCode shortOp, OpCode longOp, size_t index);
+
         // Error handling
         void synchronize();
 

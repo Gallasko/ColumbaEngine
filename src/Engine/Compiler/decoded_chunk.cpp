@@ -308,6 +308,36 @@ namespace pg
             for (size_t i = 0; i < operandBytes; ++i)
                 instr.operands.bytes[i] = chunk.code[offset + 1 + i];
 
+        // A long form is decoded as its short opcode with the full index, so the handlers, the inline caches
+        // and the fusions see one instruction. operandBytes keeps the real size: jump targets are bytecode offsets
+        const OpCode shortOp = shortFormOf(static_cast<OpCode>(opcode));
+        const bool longForm = shortOp != static_cast<OpCode>(opcode);
+
+        if (longForm)
+        {
+            opcode = static_cast<uint8_t>(shortOp);
+            meta.originalOpcode = opcode;
+            instr.decodedHandler = vm->operations[opcode].decodedHandler;
+        }
+
+        // The index or count of the instruction, from its first operand byte or its three bytes, high first
+        const uint32_t firstIndex = longForm ? (static_cast<uint32_t>(instr.operands.bytes[0]) << 16) |
+                                               (static_cast<uint32_t>(instr.operands.bytes[1]) << 8) |
+                                                static_cast<uint32_t>(instr.operands.bytes[2])
+                                             : instr.operands.bytes[0];
+
+        switch (shortOp)
+        {
+            // Their handlers read the index from the whole operand
+            case OpCode::OP_Closure:
+            case OpCode::OP_Class:
+            case OpCode::OP_Method:
+                instr.operands.dword = firstIndex;
+                break;
+            default:
+                break;
+        }
+
         // Pre-resolve property-name pointer for ops that index into
         // chunk.constantStrings, so handlers can dereference directly
         // instead of doing constantStrings[index] at runtime.
@@ -342,9 +372,9 @@ namespace pg
         // op_closure_decoded through the frame ip, not dispatched - skip it
         // here so its bytes aren't decoded as spurious instructions.
         if (static_cast<OpCode>(opcode) == OpCode::OP_Closure
-            and instr.operands.byte < chunk.constants.size())
+            and instr.operands.dword < chunk.constants.size())
         {
-            const Value& functionValue = chunk.constants[instr.operands.byte];
+            const Value& functionValue = chunk.constants[instr.operands.dword];
             if (IS_FUNC(functionValue))
             {
                 ObjFunction* function = vm->asFunction(functionValue);
@@ -1461,12 +1491,13 @@ namespace pg
                 if (isWindow(decoded.meta[k]) or static_cast<OpCode>(decoded.meta[k].originalOpcode) != OpCode::OP_Closure)
                     continue;
 
-                const uint8_t constantIndex = decoded.instructions[k].operands.byte;
+                const uint32_t constantIndex = decoded.instructions[k].operands.dword;
                 const bool readable = constantIndex < chunk.constants.size() and IS_FUNC(chunk.constants[constantIndex]);
                 ObjFunction* function = readable ? vm->asFunction(chunk.constants[constantIndex]) : nullptr;
-                const size_t offset = decoded.meta[k].bytecodeOffset;
+                // Where the upvalue payload starts: after the opcode and its one or three index bytes
+                const size_t offset = decoded.meta[k].bytecodeOffset + 1 + decoded.meta[k].operandBytes;
 
-                if (function == nullptr or offset + 2 + upvalueBytesOf(*function) > chunk.code.size())
+                if (function == nullptr or offset + upvalueBytesOf(*function) > chunk.code.size())
                 {
                     std::fill(captured.begin(), captured.end(), true);
                     break;
@@ -1474,7 +1505,7 @@ namespace pg
 
                 for (int u = 0; u < function->upvalueCount; ++u)
                 {
-                    const size_t at = offset + 2 + kUpvalueEntryBytes * u;
+                    const size_t at = offset + kUpvalueEntryBytes * u;
                     if (chunk.code[at] != 0)
                         captured[chunk.code[at + 1]] = true;
                 }

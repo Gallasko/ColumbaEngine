@@ -327,8 +327,7 @@ namespace pg
         root.parser.allocatedFunction.push_back(function);
 
         setLine(token);
-        root.parser.writeByte(OpCode::OP_Closure);
-        root.parser.writeByte(Compiler::current->getCurrentChunk().addConstantIndex(function));
+        root.parser.writeIndexed(OpCode::OP_Closure, OpCode::OP_Long_Closure, Compiler::current->getCurrentChunk().addConstantIndex(function));
 
         for (int i = 0; i < vm->asFunction(function)->upvalueCount; i++)
         {
@@ -1360,8 +1359,8 @@ namespace pg
         setLine(stmt->name);
 
         auto value = vm->createString(stmt->name.text);
-        uint8_t nameConstant = Compiler::current->getCurrentChunk().addConstantIndex(value);
-        root.parser.emitBytes(OpCode::OP_Class, nameConstant);
+        const size_t nameConstant = Compiler::current->getCurrentChunk().addConstantIndex(value);
+        root.parser.writeIndexed(OpCode::OP_Class, OpCode::OP_Long_Class, nameConstant);
 
         if (Compiler::current->scopeDepth > 0)
         {
@@ -1394,8 +1393,8 @@ namespace pg
             compileFunction(type, method->name.text, method->parameters, method->body, method->name, method->parameterTypes, method->returnType);
 
             setLine(method->name);
-            root.parser.writeByte(OpCode::OP_Method);
-            root.parser.writeByte(Compiler::current->getCurrentChunk().addConstantIndex(vm->createString(method->name.text)));
+            root.parser.writeIndexed(OpCode::OP_Method, OpCode::OP_Long_Method,
+                                     Compiler::current->getCurrentChunk().addConstantIndex(vm->createString(method->name.text)));
         }
 
         root.parser.writeByte(OpCode::OP_Pop);

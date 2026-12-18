@@ -149,8 +149,43 @@ namespace pg
         OP_Native_Or_Closure, // Pop the name and hash above a closure and replace the closure with the C++ function registered for (name, hash), if any; used when a native fun is defined (aot/registry.h)
         OP_List_Push,        // Pop a value and append it to the list in local <slot> (a `v.push(x)` statement); when the local is not a list or __push is not the native push, call __push(v, x) instead and discard its result
 
+        // Long forms: the same instruction as the short opcode named, with a 3-byte operand (high byte first) for an
+        // index or a count past 255. The decoder records each one as its short opcode
+        OP_Long_Closure,        // OP_Closure of the function constants[<3-byte index>]; the instruction is followed by an <isLocal> <index> byte pair per upvalue
+        OP_Long_Class,          // OP_Class named constants[<3-byte index>]
+        OP_Long_Method,         // OP_Method named constants[<3-byte index>]
+        OP_Long_Get_Property,   // OP_Get_Property of field <3-byte constantStrings index>
+        OP_Long_Set_Property,   // OP_Set_Property of field <3-byte constantStrings index>
+        OP_Long_Invoke,         // OP_Invoke of method <3-byte constantStrings index> with <arg count> arguments
+        OP_Long_Convert,        // OP_Convert to the type given by <3-byte constantStrings index of its text>
+        OP_Long_Check_Distinct, // OP_Check_Distinct of <slot> with the message <3-byte constantStrings index>
+        OP_Long_Build_Vector,   // OP_Build_Vector of <3-byte pair count> value and index pairs
+        OP_Long_Build_Table,    // OP_Build_Table of <3-byte pair count> value and key pairs
+
         OP_Custom = 255, // Custom opcode for extensions (not used by core VM)
     };
+
+    // The largest index or count a long operand holds: three bytes
+    constexpr size_t kMaxLongOperand = 0xFFFFFF;
+
+    // The opcode a long form stands for (OP_Long_Get_Property gives OP_Get_Property); any other opcode is returned as is
+    inline OpCode shortFormOf(OpCode op)
+    {
+        switch (op)
+        {
+            case OpCode::OP_Long_Closure: return OpCode::OP_Closure;
+            case OpCode::OP_Long_Class: return OpCode::OP_Class;
+            case OpCode::OP_Long_Method: return OpCode::OP_Method;
+            case OpCode::OP_Long_Get_Property: return OpCode::OP_Get_Property;
+            case OpCode::OP_Long_Set_Property: return OpCode::OP_Set_Property;
+            case OpCode::OP_Long_Invoke: return OpCode::OP_Invoke;
+            case OpCode::OP_Long_Convert: return OpCode::OP_Convert;
+            case OpCode::OP_Long_Check_Distinct: return OpCode::OP_Check_Distinct;
+            case OpCode::OP_Long_Build_Vector: return OpCode::OP_Build_Vector;
+            case OpCode::OP_Long_Build_Table: return OpCode::OP_Build_Table;
+            default: return op;
+        }
+    }
 
     struct Chunk
     {
@@ -328,30 +363,21 @@ namespace pg
             return code.size() - 1;
         }
 
-        // Add constant to array without emitting opcodes (for instructions like OP_Closure)
-        uint8_t addConstantIndex(const Value& value)
+        // Add constant to array without emitting opcodes (for instructions like OP_Closure). An index past 255 is
+        // written with the long form of the instruction (CParser::writeIndexed)
+        size_t addConstantIndex(const Value& value)
         {
             // Check if constant already exists
             if (auto existing = findConstant(value); existing >= 0)
-            {
-                if (existing > 255)
-                {
-                    throw std::runtime_error("Too many constants for single-byte index");
-                }
+                return static_cast<size_t>(existing);
 
-                return static_cast<uint8_t>(existing);
-            }
+            if (constants.size() > kMaxLongOperand)
+                throw std::runtime_error("Too many constants in one chunk (> 16 millions)");
 
             // Constant doesn't exist, add it
             constants.push_back(value);
-            auto cIndex = constants.size() - 1;
 
-            if (cIndex > 255)
-            {
-                throw std::runtime_error("Too many constants for single-byte index");
-            }
-
-            return static_cast<uint8_t>(cIndex);
+            return constants.size() - 1;
         }
 
         size_t addCode(const OpCode& op, int line)
@@ -495,6 +521,22 @@ namespace pg
             case OpCode::OP_Build_Vector:
             case OpCode::OP_Build_Table:
                 return 2; // opcode + 1 byte operand (pair count)
+
+            case OpCode::OP_Long_Closure:
+            case OpCode::OP_Long_Class:
+            case OpCode::OP_Long_Method:
+            case OpCode::OP_Long_Get_Property:
+            case OpCode::OP_Long_Set_Property:
+            case OpCode::OP_Long_Convert:
+            case OpCode::OP_Long_Build_Vector:
+            case OpCode::OP_Long_Build_Table:
+                return 4; // opcode + 3 byte operand (OP_Long_Closure's upvalue bytes are handled separately)
+
+            case OpCode::OP_Long_Invoke:
+                return 5; // opcode + 3 byte name index + arg count
+
+            case OpCode::OP_Long_Check_Distinct:
+                return 5; // opcode + slot + 3 byte message index
 
             case OpCode::OP_Get_Index:
             case OpCode::OP_Set_Index:

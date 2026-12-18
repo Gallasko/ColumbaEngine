@@ -2960,6 +2960,7 @@ ${COLUMBA_DESKTOP_ENGINE_FILES_SZ}
             test/pgcompiler/unit/test_bytecode_rewriter.cc
             test/pgcompiler/unit/test_none_value.cc
             test/pgcompiler/unit/test_closure.cc
+            test/pgcompiler/unit/test_long_operands.cc
             test/pgcompiler/unit/test_int_range.cc
             test/pgcompiler/unit/test_loop_shapes.cc
             test/pgcompiler/unit/test_chunk_constants.cc

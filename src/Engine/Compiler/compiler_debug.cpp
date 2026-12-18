@@ -206,6 +206,25 @@ namespace pg
             return offset + 4;
         }
 
+        // An instruction whose operand is a 3-byte constant index, high byte first (OP_Long_Class, OP_Long_Method)
+        int longIndexInstruction(VM *vm, const std::string& name, const Chunk& chunk, int offset)
+        {
+            const uint32_t cIndex = (static_cast<uint32_t>(chunk.code[offset + 1]) << 16) |
+                                    (static_cast<uint32_t>(chunk.code[offset + 2]) << 8) |
+                                    (static_cast<uint32_t>(chunk.code[offset + 3]));
+
+            std::cout << std::left << std::setw(16) << name << " " << cIndex << " '";
+
+            if (cIndex >= chunk.constants.size())
+                std::cout << "<invalid constant index>";
+            else
+                printValue(vm, chunk.constants[cIndex]);
+
+            std::cout << "'" << std::endl;
+
+            return offset + 4;
+        }
+
         int byteInstruction(const std::string& name, const Chunk& chunk, int offset)
         {
             uint8_t value = chunk.code[offset + 1];
@@ -437,10 +456,19 @@ namespace pg
                 return invokeInstruction("OP_Invoke", chunk, offset);
 
             case OpCode::OP_Closure:
+            case OpCode::OP_Long_Closure:
             {
+                const bool longForm = instruction == OpCode::OP_Long_Closure;
                 offset++;
-                uint8_t cIndex = chunk.code[offset++];
-                std::cout << std::left << std::setw(16) << "OP_Closure" << " " << static_cast<int>(cIndex) << " '";
+                size_t cIndex = chunk.code[offset++];
+
+                if (longForm)
+                {
+                    cIndex = (cIndex << 16) | (static_cast<size_t>(chunk.code[offset]) << 8) | chunk.code[offset + 1];
+                    offset += 2;
+                }
+
+                std::cout << std::left << std::setw(16) << (longForm ? "OP_Long_Closure" : "OP_Closure") << " " << cIndex << " '";
                 if (cIndex >= chunk.constants.size())
                 {
                     std::cout << "<invalid constant index>";
@@ -504,6 +532,12 @@ namespace pg
 
             case OpCode::OP_Method:
                 return constantInstruction(vm, "OP_Method", chunk, offset);
+
+            case OpCode::OP_Long_Class:
+                return longIndexInstruction(vm, "OP_Long_Class", chunk, offset);
+
+            case OpCode::OP_Long_Method:
+                return longIndexInstruction(vm, "OP_Long_Method", chunk, offset);
 
             case OpCode::OP_Short_Int:
                 return byteInstruction("OP_Short_Int", chunk, offset);
@@ -711,6 +745,16 @@ namespace pg
             case OpCode::OP_Check_Distinct: return "OP_Check_Distinct";
             case OpCode::OP_Native_Or_Closure: return "OP_Native_Or_Closure";
             case OpCode::OP_List_Push: return "OP_List_Push";
+            case OpCode::OP_Long_Closure: return "OP_Long_Closure";
+            case OpCode::OP_Long_Class: return "OP_Long_Class";
+            case OpCode::OP_Long_Method: return "OP_Long_Method";
+            case OpCode::OP_Long_Get_Property: return "OP_Long_Get_Property";
+            case OpCode::OP_Long_Set_Property: return "OP_Long_Set_Property";
+            case OpCode::OP_Long_Invoke: return "OP_Long_Invoke";
+            case OpCode::OP_Long_Convert: return "OP_Long_Convert";
+            case OpCode::OP_Long_Check_Distinct: return "OP_Long_Check_Distinct";
+            case OpCode::OP_Long_Build_Vector: return "OP_Long_Build_Vector";
+            case OpCode::OP_Long_Build_Table: return "OP_Long_Build_Table";
             case OpCode::OP_Set_Upvalue: return "OP_Set_Upvalue";
             case OpCode::OP_Close_Upvalue: return "OP_Close_Upvalue";
             case OpCode::OP_Class: return "OP_Class";
