@@ -80,6 +80,35 @@
       stopped = true;
     }
 
+    // The program pack, unpacked under /program: "columba-pack 1", a "<path>\n<size>" pair per file, a blank
+    // line, then the files' bytes. FS.mkdirTree and FS.writeFile exist in both file systems
+    var packBytes = null;
+
+    function unpackProgram(bytes) {
+      var end = 0;
+
+      while (end + 1 < bytes.length && !(bytes[end] === 10 && bytes[end + 1] === 10))
+        end++;
+
+      var lines = new TextDecoder().decode(bytes.subarray(0, end)).split('\n');
+      var at = end + 2;
+
+      // lines[0] is the magic line
+      for (var i = 1; i + 1 < lines.length; i += 2) {
+        var path = lines[i];
+        var size = parseInt(lines[i + 1], 10);
+        var slash = path.lastIndexOf('/');
+
+        if (slash >= 0)
+          Module.FS.mkdirTree('/program/' + path.substring(0, slash));
+        else
+          Module.FS.mkdirTree('/program');
+
+        Module.FS.writeFile('/program/' + path, bytes.subarray(at, at + size));
+        at += size;
+      }
+    }
+
     var Module = {
       canvas: canvas,
 
@@ -88,8 +117,8 @@
 
       mainScriptUrlOrBlob: GLUE,
 
-      // The program pack, unpacked under /program: "columba-pack 1", a "<path>\n<size>" pair per file, a
-      // blank line, then the files' bytes. FS.mkdirTree and FS.writeFile exist in both file systems
+      // The program pack is fetched here and unpacked in onRuntimeInitialized: the threaded build's WASMFS aborts
+      // on a file system call made before the runtime is initialized
       preRun: PROGRAM_PACK === '' ? [] : [function () {
         Module.addRunDependency('program');
 
@@ -99,30 +128,7 @@
 
           return response.arrayBuffer();
         }).then(function (buffer) {
-          var bytes = new Uint8Array(buffer);
-          var end = 0;
-
-          while (end + 1 < bytes.length && !(bytes[end] === 10 && bytes[end + 1] === 10))
-            end++;
-
-          var lines = new TextDecoder().decode(bytes.subarray(0, end)).split('\n');
-          var at = end + 2;
-
-          // lines[0] is the magic line
-          for (var i = 1; i + 1 < lines.length; i += 2) {
-            var path = lines[i];
-            var size = parseInt(lines[i + 1], 10);
-            var slash = path.lastIndexOf('/');
-
-            if (slash >= 0)
-              Module.FS.mkdirTree('/program/' + path.substring(0, slash));
-            else
-              Module.FS.mkdirTree('/program');
-
-            Module.FS.writeFile('/program/' + path, bytes.subarray(at, at + size));
-            at += size;
-          }
-
+          packBytes = new Uint8Array(buffer);
           Module.removeRunDependency('program');
         }).catch(function () {
           stop(TITLE + ' stopped: cannot load the program');
@@ -155,6 +161,9 @@
       },
 
       onRuntimeInitialized: function () {
+        if (packBytes !== null)
+          unpackProgram(packBytes);
+
         say('');
         canvas.focus();
       },

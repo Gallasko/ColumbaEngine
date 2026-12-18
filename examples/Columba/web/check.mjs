@@ -1,6 +1,9 @@
 // Checks two exports of the natives sample (columba --export-web) in headless Chrome:
 //
-//   node examples/Columba/web/check.mjs <threaded out> <no-threads out>
+//   node examples/Columba/web/check.mjs [--prebuilt] <threaded out> <no-threads out>
+//
+// With --prebuilt the exports come from `columba --export-web --prebuilt`: their runner has no compiled natives,
+// so the page never prints "native fun '<name>': C++" and the two natives are checked to run as bytecode.
 //
 // Run it from a folder where playwright-core is installed (npm install playwright-core): it is looked for
 // from the current folder. Each export is served on 127.0.0.1, the threaded one with the two cross-origin
@@ -14,10 +17,12 @@ import path from 'node:path';
 const require = createRequire(path.join(process.cwd(), 'noop.js'));
 const { chromium } = require('playwright-core');
 
-const [threadedOut, plainOut] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const prebuilt = args.includes('--prebuilt');
+const [threadedOut, plainOut] = args.filter((arg) => arg !== '--prebuilt');
 
 if (!threadedOut || !plainOut) {
-  console.error('usage: node check.mjs <threaded out> <no-threads out>');
+  console.error('usage: node check.mjs [--prebuilt] <threaded out> <no-threads out>');
   process.exit(2);
 }
 
@@ -126,8 +131,14 @@ async function checkExport(browser, label, out, isolated) {
   const text = lines.join('\n');
 
   check(`${label}: the canvas draws`, (await litShare(context, page)) > 0.05);
-  check(`${label}: shade runs as C++`, text.includes("native fun 'shade': C++"), text.slice(-400));
-  check(`${label}: pulse runs as C++`, text.includes("native fun 'pulse': C++"));
+  // A prebuilt runner has an empty registry: both natives run as bytecode and the page never names them
+  if (prebuilt) {
+    check(`${label}: shade is not C++`, !text.includes("native fun 'shade': C++"), text.slice(-400));
+    check(`${label}: pulse is not C++`, !text.includes("native fun 'pulse': C++"));
+  } else {
+    check(`${label}: shade runs as C++`, text.includes("native fun 'shade': C++"), text.slice(-400));
+    check(`${label}: pulse runs as C++`, text.includes("native fun 'pulse': C++"));
+  }
   // A native the C++ writer refuses is compiled as a plain function: the registry never sees it
   check(`${label}: named is not C++`, !text.includes("native fun 'named': C++"));
   check(`${label}: no native from another version`, !text.includes('another version of the script'));
