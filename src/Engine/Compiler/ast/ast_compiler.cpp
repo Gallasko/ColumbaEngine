@@ -597,18 +597,16 @@ namespace pg
     {
         // Mirror createTable/createTableBrace: for each entry push the value
         // then its key, then build. Braces or any explicit 'key:' entry make
-        // it a table, otherwise it is a vector.
+        // it a table, otherwise it is a vector. Past 255 entries the literal
+        // is built 255 entries at a time (CParser::writeLiteralBatch).
         setLine(expr->squareBracket);
 
         auto entries = expr->entries;
 
-        if (entries.size() > kMaxLongOperand)
-        {
-            error(expr->squareBracket, "Too many entries in a literal.");
-            return;
-        }
+        const bool buildTable = expr->braceForm or expr->hasExplicitKeys;
 
         size_t count = 0;
+        bool built = false;
 
         while (not entries.empty())
         {
@@ -642,14 +640,17 @@ namespace pg
             }
 
             count++;
+
+            if (count == kLiteralBatch)
+            {
+                root.parser.writeLiteralBatch(buildTable, built, count);
+                built = true;
+                count = 0;
+            }
         }
 
-        const bool buildTable = expr->braceForm or expr->hasExplicitKeys;
-
-        if (buildTable)
-            root.parser.writeIndexed(OpCode::OP_Build_Table, OpCode::OP_Long_Build_Table, count);
-        else
-            root.parser.writeIndexed(OpCode::OP_Build_Vector, OpCode::OP_Long_Build_Vector, count);
+        if (count > 0 or not built)
+            root.parser.writeLiteralBatch(buildTable, built, count);
     }
 
     void AstCompiler::visit(This* expr)

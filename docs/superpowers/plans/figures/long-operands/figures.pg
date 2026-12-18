@@ -69,18 +69,18 @@ draw("name-forms", {
     ]
 })
 
-// Task 3: a literal of 300 entries
+// Task 3: a list literal of 300 entries, built in batches (changed after the final review)
 draw("literal-forms", {
     direction: "right",
-    title: "A list literal of 300 entries",
+    title: "A list literal of 300 entries, 255 at a time",
     nodes: [
-        {id: "push", label: "300 value + key pairs", note: "pushed on the stack as today"},
-        {id: "long", label: "OP_Long_Build_Vector", note: "count 300 in 3 bytes: 0x00 0x01 0x2C (255 or fewer: OP_Build_Vector n)"},
-        {id: "handler", label: "op_build_vector_decoded", note: "reads the count from operands.dword, pops 600 values"}
+        {id: "first", label: "255 value + index pairs", note: "then OP_Build_Vector 255: the list is on the stack"},
+        {id: "rest", label: "45 more pairs", note: "pushed above the list"},
+        {id: "extend", label: "OP_Extend_Vector 45", note: "adds them to the list below; the stack never holds more than 510 values of one literal"}
     ],
     edges: [
-        {"from": "push", to: "long"},
-        {"from": "long", to: "handler"}
+        {"from": "first", to: "rest"},
+        {"from": "rest", to: "extend"}
     ]
 })
 

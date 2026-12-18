@@ -330,6 +330,36 @@ namespace pg
                          "600\n");
         }
 
+        // More entries than the VM's value stack holds at once (262144 values, two per entry): the literal
+        // is built 255 entries at a time
+        TEST(LongOperands, ListLiteralLargerThanTheStack)
+        {
+            expectPrints("import \"algorithm\"\n"
+                         "var v = [" + numbered("#, ", 1, 139999) + "140000]\n"
+                         "__dprint(len(v))\n"
+                         "__dprint(v[0] + v[139999])\n",
+                         "140000\n140001\n",
+                         {ScriptFrontEnd::Ast});
+        }
+
+        TEST(LongOperands, TableLiteralInBatches)
+        {
+            expectPrints("fun make() { return {" + numbered("k#: #, ", 1, 1000) + "z: 0} }\n"
+                         "var a = make()\n"
+                         "var b = make()\n"
+                         "__dprint(a.k1 + a.k255 + a.k256 + a.k1000 + b.k1000 + b.z)\n",
+                         "2512\n");
+        }
+
+        // A list whose first 255 entries are already built when an explicit key shows it is a table:
+        // the Pratt front-end reads a literal once, front to back
+        TEST(LongOperands, PrattKeyAfterTheFirstBatchIsRefused)
+        {
+            expectCompileError("var v = [" + numbered("#, ", 1, 300) + "k: 1]\n",
+                               "the keys of a literal of more than 255 entries must start before its 256th entry",
+                               {ScriptFrontEnd::Pratt});
+        }
+
         // A frame's slots start after the callee, so a function has 256 slots for its parameters and locals
         TEST(LongOperands, TwoHundredFiftySixLocalsFit)
         {
@@ -372,6 +402,28 @@ namespace pg
                                "}\n"
                                "__dprint(C().m())\n",
                                "Too many local variables in function.");
+        }
+
+        // The error belongs to the module's compile: a module that failed is not kept by the module cache
+        // for the next VM of the process
+        TEST(LongOperands, TooManyLocalsInAnImportedModuleFailsEveryTime)
+        {
+            const auto dir = freshFolder("pg_long_operands_module_locals");
+
+            writeText(dir / "mod.pg", "fun h() {\n" + numbered("  var l# = #\n", 1, 257) + "  return l257\n}\n");
+            writeText(dir / "main.pg", "import \"mod\"\n__dprint(h())\n");
+
+            for (int run = 0; run < 2; ++run)
+            {
+                MockLogger<ErrorCollector> logger;
+                loggedErrors.clear();
+
+                VM vm;
+
+                EXPECT_NE(vm.interpretFromFile((dir / "main.pg").string()), InterpretResult::OK) << "run " << run;
+                EXPECT_NE(loggedErrors.find("Too many local variables in function."), std::string::npos) << "run " << run << "\n" << loggedErrors;
+                EXPECT_EQ(vm.testOutput, "") << "run " << run;
+            }
         }
 
         TEST(LongOperands, ImportAfterTheConstantLimit)

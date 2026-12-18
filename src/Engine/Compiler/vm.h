@@ -246,6 +246,8 @@ namespace pg
     const DecodedInstruction* op_method_decoded(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_build_vector_decoded(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_build_table_decoded(VM* vm, const DecodedInstruction& instr);
+    const DecodedInstruction* op_extend_vector_decoded(VM* vm, const DecodedInstruction& instr);
+    const DecodedInstruction* op_extend_table_decoded(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_get_iterator_decoded(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_iterator_next_decoded(VM* vm, const DecodedInstruction& instr);
     const DecodedInstruction* op_table_size_decoded(VM* vm, const DecodedInstruction& instr);

@@ -150,7 +150,7 @@ namespace pg
         OP_List_Push,        // Pop a value and append it to the list in local <slot> (a `v.push(x)` statement); when the local is not a list or __push is not the native push, call __push(v, x) instead and discard its result
 
         // Long forms: the same instruction as the short opcode named, with a 3-byte operand (high byte first) for an
-        // index or a count past 255. The decoder records each one as its short opcode
+        // index past 255. The decoder records each one as its short opcode
         OP_Long_Closure,        // OP_Closure of the function constants[<3-byte index>]; the instruction is followed by an <isLocal> <index> byte pair per upvalue
         OP_Long_Class,          // OP_Class named constants[<3-byte index>]
         OP_Long_Method,         // OP_Method named constants[<3-byte index>]
@@ -159,14 +159,20 @@ namespace pg
         OP_Long_Invoke,         // OP_Invoke of method <3-byte constantStrings index> with <arg count> arguments
         OP_Long_Convert,        // OP_Convert to the type given by <3-byte constantStrings index of its text>
         OP_Long_Check_Distinct, // OP_Check_Distinct of <slot> with the message <3-byte constantStrings index>
-        OP_Long_Build_Vector,   // OP_Build_Vector of <3-byte pair count> value and index pairs
-        OP_Long_Build_Table,    // OP_Build_Table of <3-byte pair count> value and key pairs
+
+        // A literal of more than 255 entries is built 255 at a time, so the stack never holds more than one batch
+        OP_Extend_Vector,       // Pop <pair count> value and index pairs and add them to the list below them, which stays on the stack
+        OP_Extend_Table,        // Pop <pair count> value and key pairs and add them to the table below them, which stays on the stack
 
         OP_Custom = 255, // Custom opcode for extensions (not used by core VM)
     };
 
-    // The largest index or count a long operand holds: three bytes
+    // The largest index a long operand holds: three bytes
     constexpr size_t kMaxLongOperand = 0xFFFFFF;
+
+    // The entries a literal pushes before they are built (OP_Build_Vector / OP_Build_Table) or added (OP_Extend_Vector /
+    // OP_Extend_Table): the count fits a byte, and the stack holds no more than this many pairs for one literal
+    constexpr size_t kLiteralBatch = 255;
 
     // The opcode a long form stands for (OP_Long_Get_Property gives OP_Get_Property); any other opcode is returned as is
     inline OpCode shortFormOf(OpCode op)
@@ -181,8 +187,6 @@ namespace pg
             case OpCode::OP_Long_Invoke: return OpCode::OP_Invoke;
             case OpCode::OP_Long_Convert: return OpCode::OP_Convert;
             case OpCode::OP_Long_Check_Distinct: return OpCode::OP_Check_Distinct;
-            case OpCode::OP_Long_Build_Vector: return OpCode::OP_Build_Vector;
-            case OpCode::OP_Long_Build_Table: return OpCode::OP_Build_Table;
             default: return op;
         }
     }
@@ -520,6 +524,8 @@ namespace pg
 
             case OpCode::OP_Build_Vector:
             case OpCode::OP_Build_Table:
+            case OpCode::OP_Extend_Vector:
+            case OpCode::OP_Extend_Table:
                 return 2; // opcode + 1 byte operand (pair count)
 
             case OpCode::OP_Long_Closure:
@@ -528,8 +534,6 @@ namespace pg
             case OpCode::OP_Long_Get_Property:
             case OpCode::OP_Long_Set_Property:
             case OpCode::OP_Long_Convert:
-            case OpCode::OP_Long_Build_Vector:
-            case OpCode::OP_Long_Build_Table:
                 return 4; // opcode + 3 byte operand (OP_Long_Closure's upvalue bytes are handled separately)
 
             case OpCode::OP_Long_Invoke:

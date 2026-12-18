@@ -202,6 +202,8 @@ The typed syntax of the last two follows /test/pgcompiler/unit/test_typed_syntax
 
 ### Task 3: List and table literals past 255 entries
 
+> **Changed after the final review (2026-12-18):** the long build opcodes below became `OP_Extend_Vector` / `OP_Extend_Table`, and a literal is built 255 entries at a time, because a literal of about 131,000 entries overflowed the VM's value stack. See the spec's Design section.
+
 ![A list literal of 300 entries](figures/long-operands/literal-forms.svg)
 
 **How it's built**

@@ -200,6 +200,10 @@ namespace pg
         // bytes, high byte first. Operands that follow (an upvalue payload, an argument count) are written by the caller
         void writeIndexed(OpCode shortOp, OpCode longOp, size_t index);
 
+        // Builds a literal's first `count` pairs (OP_Build_Table or OP_Build_Vector), or adds them to the literal
+        // already `built` below them (OP_Extend_Table or OP_Extend_Vector). `count` is at most kLiteralBatch
+        void writeLiteralBatch(bool table, bool built, size_t count);
+
         // Error handling
         void synchronize();
 

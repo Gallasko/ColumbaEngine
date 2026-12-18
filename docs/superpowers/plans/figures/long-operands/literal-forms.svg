@@ -1,17 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1131.7 110" role="img" class="fig" style="max-width: 1131.7px">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1147.7 110" role="img" class="fig" style="max-width: 1147.7px">
 <style>:root{--bg-primary:#fff;--bg-card:#fff;--text-primary:#1a1a1a;--text-secondary:#6c757d;--text-muted:#adb5bd;--border:#e9ecef;--accent:#6366f1;--fig-1:#6366f1;--fig-2:#10b981;--fig-3:#f59e0b;--fig-4:#ef4444}body{font-family:sans-serif}svg.fig{display:block;width:100%;height:auto}.fig text{fill:var(--text-primary);font-size:13px}.fig .fig-label,.fig .fig-legend,.fig .fig-value,.fig .fig-note,.fig .fig-edge-label{fill:var(--text-secondary);font-size:11px}.fig .fig-heading{font-weight:600}.fig .fig-grid{stroke:var(--border)}.fig .fig-axis{stroke:var(--text-muted)}.fig .s1{fill:var(--fig-1)}.fig .s2{fill:var(--fig-2)}.fig .s3{fill:var(--fig-3)}.fig .s4{fill:var(--fig-4)}.fig .fig-line{fill:none;stroke-width:2}.fig .fig-line.s1{stroke:var(--fig-1)}.fig .fig-line.s2{stroke:var(--fig-2)}.fig .fig-line.s3{stroke:var(--fig-3)}.fig .fig-line.s4{stroke:var(--fig-4)}.fig .fig-node{fill:var(--bg-card);stroke:var(--accent);stroke-width:1.5}.fig .fig-edge{fill:none;stroke:var(--text-secondary);stroke-width:1.5}.fig .fig-arrowhead{fill:var(--text-secondary)}.fig .fig-edge-label-bg{fill:var(--bg-primary)}.fig .fig-ink{fill:var(--text-primary)}.fig .fig-ink-line{stroke:var(--text-primary)}.fig .fig-muted{fill:var(--text-secondary)}.fig .fig-accent{fill:var(--accent)}.fig .fig-paper{fill:var(--bg-primary)}.fig .fig-paper-line{stroke:var(--bg-primary)}</style>
-<title>A list literal of 300 entries</title>
-<text x="8" y="18" class="fig-heading" text-anchor="start">A list literal of 300 entries</text>
-<defs><marker id="fig-arrow-279577" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fig-arrowhead"/></marker></defs>
-<path d="M210.5 62 C240.5 62 240.5 62 270.5 62" class="fig-edge" marker-end="url(#fig-arrow-279577)"/>
-<path d="M719.3 62 C749.3 62 749.3 62 779.3 62" class="fig-edge" marker-end="url(#fig-arrow-279577)"/>
-<rect x="14" y="38" width="196.5" height="48" rx="6" class="fig-node"/>
-<text x="112.2" y="60" class="fig-node-text" text-anchor="middle">300 value + key pairs</text>
-<text x="112.2" y="74" class="fig-note" text-anchor="middle">pushed on the stack as today</text>
-<rect x="270.5" y="38" width="448.8" height="48" rx="6" class="fig-node"/>
-<text x="494.9" y="60" class="fig-node-text" text-anchor="middle">OP_Long_Build_Vector</text>
-<text x="494.9" y="74" class="fig-note" text-anchor="middle">count 300 in 3 bytes: 0x00 0x01 0x2C (255 or fewer: OP_Build_Vector n)</text>
-<rect x="779.3" y="38" width="338.4" height="48" rx="6" class="fig-node"/>
-<text x="948.5" y="60" class="fig-node-text" text-anchor="middle">op_build_vector_decoded</text>
-<text x="948.5" y="74" class="fig-note" text-anchor="middle">reads the count from operands.dword, pops 600 values</text>
+<title>A list literal of 300 entries, 255 at a time</title>
+<text x="8" y="18" class="fig-heading" text-anchor="start">A list literal of 300 entries, 255 at a time</text>
+<defs><marker id="fig-arrow-719975" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fig-arrowhead"/></marker></defs>
+<path d="M334.1 62 C364.1 62 364.1 62 394.1 62" class="fig-edge" marker-end="url(#fig-arrow-719975)"/>
+<path d="M541.8 62 C571.8 62 571.8 62 601.8 62" class="fig-edge" marker-end="url(#fig-arrow-719975)"/>
+<rect x="14" y="38" width="320.1" height="48" rx="6" class="fig-node"/>
+<text x="174.1" y="60" class="fig-node-text" text-anchor="middle">255 value + index pairs</text>
+<text x="174.1" y="74" class="fig-note" text-anchor="middle">then OP_Build_Vector 255: the list is on the stack</text>
+<rect x="394.1" y="38" width="147.6" height="48" rx="6" class="fig-node"/>
+<text x="467.9" y="60" class="fig-node-text" text-anchor="middle">45 more pairs</text>
+<text x="467.9" y="74" class="fig-note" text-anchor="middle">pushed above the list</text>
+<rect x="601.8" y="38" width="532" height="48" rx="6" class="fig-node"/>
+<text x="867.8" y="60" class="fig-node-text" text-anchor="middle">OP_Extend_Vector 45</text>
+<text x="867.8" y="74" class="fig-note" text-anchor="middle">adds them to the list below; the stack never holds more than 510 values of one literal</text>
 </svg>

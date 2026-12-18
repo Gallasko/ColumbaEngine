@@ -116,14 +116,15 @@ namespace pg
         // A slot past 255 would be written as its low byte and name another local
         if (localCount >= kMaxLocals)
         {
-            // Reported through the outermost compiler's parser: both front-ends decide the compile result
-            // from it, not from the parser of the function's own compiler
-            Compiler* outermost = this;
+            // Reported through the parser of the script being compiled (the nearest script compiler): both
+            // front-ends decide that script's compile result from it, not from the parser of the function's own
+            // compiler. An imported module is a script of its own, so its error stays its own
+            Compiler* script = this;
 
-            while (outermost->enclosing != nullptr)
-                outermost = outermost->enclosing;
+            while (script->currentType != FunctionType::TYPE_SCRIPT and script->enclosing != nullptr)
+                script = script->enclosing;
 
-            outermost->parser.errorAt(name, "Too many local variables in function.");
+            script->parser.errorAt(name, "Too many local variables in function.");
             return;
         }
 

@@ -47,7 +47,7 @@ namespace pg
 
         Compiler(VM *vm) : vm(vm), parser(vm) {}
 
-        // Local slots are one byte: slot 0 holds the function (or `this`), so a function declares at most 255
+        // Local slots are one byte, from the first parameter on: 256 parameters and locals (a method's slot 0 is `this`)
         static constexpr int kMaxLocals = 256;
 
         ~Compiler();

@@ -1659,6 +1659,117 @@ namespace pg
         return &instr + 1;
     }
 
+    // The `pairCount` value and key pairs of a table literal from stack[base] on, added to `table`. The keys are
+    // ints or strings (checked by the caller); the stack's references to the values become the table's, the keys
+    // stay on the stack for the caller to release
+    static void addLiteralPairs(VM* vm, ObjInstance* table, size_t base, size_t pairCount)
+    {
+        table->reserveFields(pairCount);
+
+        for (size_t i = 0; i < pairCount; i++)
+        {
+            const Value value = vm->stack[base + 2 * i];
+            const Value key = vm->stack[base + 2 * i + 1];
+
+            // The stack's reference to the value is the table's now: no retain, no release
+            if (IS_INT(key))
+            {
+                // An integer key written twice keeps the last value
+                if (Value* found = table->findInt(AS_INT(key)))
+                {
+                    vm->releaseAndDelete(*found);
+                    *found = value;
+                }
+                else
+                {
+                    table->addInt(AS_INT(key), value);
+                }
+
+                continue;
+            }
+
+            // A name written twice keeps both slots, found at the last (as before)
+            table->appendField(vm->asString(key), value);
+        }
+    }
+
+    // A literal's pairs above the list or table they are added to fail: they are released and the script stops
+    static const DecodedInstruction* refuseLiteralPairs(VM* vm, size_t base, const char* message)
+    {
+        for (size_t j = base; j < vm->stack.size(); j++)
+            vm->releaseAndDelete(vm->stack[j]);
+
+        vm->stack.truncateTo(base);
+        vm->runtimeError(message);
+        vm->vm_return(InterpretResult::RUNTIME_ERROR);
+        return nullptr;
+    }
+
+    const DecodedInstruction* op_extend_table_decoded(VM* vm, const DecodedInstruction& instr)
+    {
+        const size_t pairCount = instr.operands.byte;
+        const size_t base = vm->stack.size() - 2 * pairCount;
+
+        // The table the literal's first batch built (OP_Build_Table), below its next pairs
+        const Value tableVal = vm->stack[base - 1];
+
+        if (not IS_INSTANCE(tableVal))
+            return refuseLiteralPairs(vm, base, "Table literal entries added to a value that is not a table");
+
+        for (size_t i = 0; i < pairCount; i++)
+        {
+            const Value key = vm->stack[base + 2 * i + 1];
+
+            if (not IS_STRING(key) and not IS_INT(key))
+                return refuseLiteralPairs(vm, base, "Table key must be string or integer");
+        }
+
+        addLiteralPairs(vm, vm->asInstance(tableVal), base, pairCount);
+
+        for (size_t i = 0; i < pairCount; i++)
+            vm->releaseAndDelete(vm->stack[base + 2 * i + 1]);
+
+        vm->stack.truncateTo(base);
+        return &instr + 1;
+    }
+
+    const DecodedInstruction* op_extend_vector_decoded(VM* vm, const DecodedInstruction& instr)
+    {
+        const size_t pairCount = instr.operands.byte;
+        const size_t base = vm->stack.size() - 2 * pairCount;
+
+        // The list the literal's first batch built (OP_Build_Vector), below its next pairs
+        const Value vectorVal = vm->stack[base - 1];
+
+        if (not IS_VECTOR(vectorVal))
+            return refuseLiteralPairs(vm, base, "List literal entries added to a value that is not a list");
+
+        for (size_t i = 0; i < pairCount; i++)
+        {
+            const Value index = vm->stack[base + 2 * i + 1];
+
+            if (not IS_INT(index) or AS_INT(index) < 0)
+                return refuseLiteralPairs(vm, base, "Vector index must be an integer");
+        }
+
+        ObjVector* vector = vm->asVector(vectorVal);
+
+        for (size_t i = 0; i < pairCount; i++)
+        {
+            const size_t at = static_cast<size_t>(AS_INT(vm->stack[base + 2 * i + 1]));
+
+            // Padded with none so the value lands at its index; the stack's reference to it is the list's now
+            while (vector->fields.size() <= at)
+                vector->fields.push_back(makeNoneValue());
+
+            vm->releaseAndDelete(vector->fields[at]);
+            vector->fields[at] = vm->stack[base + 2 * i];
+        }
+
+        vm->stack.truncateTo(base);
+        return &instr + 1;
+    }
+
     const DecodedInstruction* op_build_table_decoded(VM* vm, const DecodedInstruction& instr)
     {
         // The whole count: the decoder stores it for the short and the long form
@@ -1730,33 +1841,7 @@ namespace pg
             }
         }
 
-        table->reserveFields(pairCount);
-
-        for (size_t i = 0; i < pairCount; i++)
-        {
-            const Value value = vm->stack[base + 2 * i];
-            const Value key = vm->stack[base + 2 * i + 1];
-
-            // The stack's reference to the value is the table's now: no retain, no release
-            if (IS_INT(key))
-            {
-                // An integer key written twice keeps the last value
-                if (Value* found = table->findInt(AS_INT(key)))
-                {
-                    vm->releaseAndDelete(*found);
-                    *found = value;
-                }
-                else
-                {
-                    table->addInt(AS_INT(key), value);
-                }
-
-                continue;
-            }
-
-            // A name written twice keeps both slots, found at the last (as before)
-            table->appendField(vm->asString(key), value);
-        }
+        addLiteralPairs(vm, table, base, pairCount);
 
         // Learned for the next time, when the table is on the shapes and every key is a string
         // whose meaning cannot change (an inline or interned string, a constant one): a string

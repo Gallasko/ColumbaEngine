@@ -66,8 +66,21 @@ change. Every index and count is 3 bytes, high byte first, like `OP_LongConstant
 | `OP_Long_Invoke` | `constantStrings` index, then a 1-byte argument count | `OP_Invoke` |
 | `OP_Long_Convert` | `constantStrings` index | `OP_Convert` |
 | `OP_Long_Check_Distinct` | 1-byte slot, then a `constantStrings` index | `OP_Check_Distinct` |
-| `OP_Long_Build_Vector` | pair count | `OP_Build_Vector` |
-| `OP_Long_Build_Table` | pair count | `OP_Build_Table` |
+
+Literals do not get long forms (changed after the final review, 2026-12-18). A literal pushes two values
+per entry before it is built, and the VM's value stack is a fixed 262,144 values that `push` checks only
+in debug builds; each call is promised 2048 free values (`FRAME_ROOM`). A literal of more than 255
+entries is therefore built 255 entries at a time, so one literal never holds more than 510 values on the
+stack, as before:
+
+| Opcode | Operands | What it does |
+|---|---|---|
+| `OP_Extend_Vector` | 1-byte pair count | Pops the pairs and adds them to the list below them, which stays on the stack |
+| `OP_Extend_Table` | 1-byte pair count | Pops the pairs and adds them to the table below them, which stays on the stack |
+
+The first batch is an ordinary `OP_Build_Vector` / `OP_Build_Table` (with its `LiteralCache`), each
+later batch an extend. The Pratt front-end reads a literal once, so a list whose first explicit key comes
+after its 255th entry is a compile error there; the AST front-end knows the kind before it emits.
 
 `OP_Long_Convert` and `OP_Long_Check_Distinct` are needed because lifting the name limit lets a
 type specifier's text land past index 255.
@@ -82,7 +95,8 @@ documentation page is generated from these comments.
   otherwise. Every emitter of the ten opcodes goes through it, in /src/Engine/Compiler/ast/ast_compiler.cpp
   and /src/Engine/Compiler/cparser.cpp.
 - The 256 cap in `AstCompiler::internString` and in the Pratt `internName` paths is lifted to 2^24.
-- The 255-entry check on list and table literals is lifted to 2^24.
+- The 255-entry check on list and table literals is lifted: a literal has no entry limit (built in
+  batches, above).
 - Declaring a 257th local in a function is a compile error, "Too many local variables in function.",
   in both front-ends. A frame's slots start after the callee, so a function has 256 slots for its
   parameters and locals; a method gives slot 0 to `this`. This covers the hidden locals the compiler adds itself (loop iterators and

@@ -637,6 +637,10 @@ namespace pg
 
         bool buildTable = false;
 
+        // Past 255 entries the literal is built 255 at a time (CParser::writeLiteralBatch)
+        size_t count = 0;
+        bool built = false;
+
         if (not parser.check(TokenType::CCLOSE))
         {
             do
@@ -650,6 +654,13 @@ namespace pg
 
                 if (parser.match(TokenType::DPOINT))
                 {
+                    // The literal is read once: its first batch already built as a list cannot become a table
+                    if (built and not buildTable)
+                    {
+                        parser.errorAt(first, "A list cannot become a table here: the keys of a literal of more than 255 entries must start before its 256th entry.");
+                        return;
+                    }
+
                     // Parse the value expression normally
                     parser.expression(); // value
                     writeTableKey(parser, first);
@@ -662,6 +673,14 @@ namespace pg
                 }
 
                 autoIndex++;
+                count++;
+
+                if (count == kLiteralBatch)
+                {
+                    parser.writeLiteralBatch(buildTable, built, count);
+                    built = true;
+                    count = 0;
+                }
 
                 parser.skipEOL();
             } while (parser.match(TokenType::COMMA));
@@ -670,17 +689,17 @@ namespace pg
         parser.skipEOL();
         parser.consume("Expect ']' after table values.", TokenType::CCLOSE);
 
-        if (autoIndex > kMaxLongOperand)
-            parser.error("Too many entries in a literal.");
-        else if (buildTable)
-            parser.writeIndexed(OpCode::OP_Build_Table, OpCode::OP_Long_Build_Table, autoIndex);
-        else
-            parser.writeIndexed(OpCode::OP_Build_Vector, OpCode::OP_Long_Build_Vector, autoIndex);
+        if (count > 0 or not built)
+            parser.writeLiteralBatch(buildTable, built, count);
     }
 
     void createTableBrace(CParser& parser, bool)
     {
         size_t autoIndex = 0;
+
+        // Past 255 entries the literal is built 255 at a time (CParser::writeLiteralBatch)
+        size_t count = 0;
+        bool built = false;
 
         if (not parser.check(TokenType::BCLOSE))
         {
@@ -706,6 +725,14 @@ namespace pg
                 }
 
                 autoIndex++;
+                count++;
+
+                if (count == kLiteralBatch)
+                {
+                    parser.writeLiteralBatch(true, built, count);
+                    built = true;
+                    count = 0;
+                }
 
                 parser.skipEOL();
             } while (parser.match(TokenType::COMMA));
@@ -714,10 +741,8 @@ namespace pg
         parser.skipEOL();
         parser.consume("Expect '}' after table values.", TokenType::BCLOSE);
 
-        if (autoIndex > kMaxLongOperand)
-            parser.error("Too many entries in a literal.");
-        else
-            parser.writeIndexed(OpCode::OP_Build_Table, OpCode::OP_Long_Build_Table, autoIndex);
+        if (count > 0 or not built)
+            parser.writeLiteralBatch(true, built, count);
     }
 
     void indexTable(CParser& parser, bool canAssign)
@@ -2120,6 +2145,16 @@ namespace pg
     void CParser::writeByte(uint8_t byte)
     {
         Compiler::current->getCurrentChunk().addCode(byte, previousToken.line);
+    }
+
+    void CParser::writeLiteralBatch(bool table, bool built, size_t count)
+    {
+        if (table)
+            writeByte(built ? OpCode::OP_Extend_Table : OpCode::OP_Build_Table);
+        else
+            writeByte(built ? OpCode::OP_Extend_Vector : OpCode::OP_Build_Vector);
+
+        writeByte(static_cast<uint8_t>(count));
     }
 
     void CParser::writeIndexed(OpCode shortOp, OpCode longOp, size_t index)

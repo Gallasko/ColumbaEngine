@@ -307,14 +307,6 @@ namespace pg
             return offset + 5;
         }
 
-        // OP_Long_Build_Vector, OP_Long_Build_Table: a 3-byte count
-        int longCountInstruction(const std::string& name, const Chunk& chunk, int offset)
-        {
-            std::cout << std::left << std::setw(16) << name << " '" << longIndexAt(chunk, offset + 1) << "'" << std::endl;
-
-            return offset + 4;
-        }
-
         // OP_Long_Check_Distinct: a slot, then a 3-byte message index
         int longCheckDistinctInstruction(const std::string& name, const Chunk& chunk, int offset)
         {
@@ -603,11 +595,11 @@ namespace pg
             case OpCode::OP_Long_Check_Distinct:
                 return longCheckDistinctInstruction("OP_Long_Check_Distinct", chunk, offset);
 
-            case OpCode::OP_Long_Build_Vector:
-                return longCountInstruction("OP_Long_Build_Vector", chunk, offset);
+            case OpCode::OP_Extend_Vector:
+                return byteInstruction("OP_Extend_Vector", chunk, offset);
 
-            case OpCode::OP_Long_Build_Table:
-                return longCountInstruction("OP_Long_Build_Table", chunk, offset);
+            case OpCode::OP_Extend_Table:
+                return byteInstruction("OP_Extend_Table", chunk, offset);
 
             case OpCode::OP_Short_Int:
                 return byteInstruction("OP_Short_Int", chunk, offset);
@@ -823,8 +815,8 @@ namespace pg
             case OpCode::OP_Long_Invoke: return "OP_Long_Invoke";
             case OpCode::OP_Long_Convert: return "OP_Long_Convert";
             case OpCode::OP_Long_Check_Distinct: return "OP_Long_Check_Distinct";
-            case OpCode::OP_Long_Build_Vector: return "OP_Long_Build_Vector";
-            case OpCode::OP_Long_Build_Table: return "OP_Long_Build_Table";
+            case OpCode::OP_Extend_Vector: return "OP_Extend_Vector";
+            case OpCode::OP_Extend_Table: return "OP_Extend_Table";
             case OpCode::OP_Set_Upvalue: return "OP_Set_Upvalue";
             case OpCode::OP_Close_Upvalue: return "OP_Close_Upvalue";
             case OpCode::OP_Class: return "OP_Class";
