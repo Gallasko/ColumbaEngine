@@ -52,6 +52,11 @@ export function codeFromHash(hash) {
   try { return decodeURIComponent(match[1]); } catch (e) { return null; }
 }
 
+// Whether a program can draw on the canvas: only the ecs module makes entities
+export function usesScene(text) {
+  return /^[ \t]*import[ \t]+"ecs"/m.test(text);
+}
+
 export function lineNumbers(text) {
   const count = text.split('\n').length;
   const out = [];
@@ -118,8 +123,10 @@ function writeStorage(text) {
 }
 
 // embed: a box of a docs page (its "Try it here"), started on `code`: no sample picker, no cheat sheet, one
-// column, and the visitor's own saved code is neither read nor written
+// column, and the visitor's own saved code is neither read nor written. An example that only prints gets its
+// canvas as a Scene tab, after the Log and the Bytecode
 export function mountPlayground(root, { base = './', code = '', embed = false } = {}) {
+  const sceneTab = embed && !usesScene(code);
   root.textContent = '';
   root.classList.add('pgp');
   if (embed) root.classList.add('pgp-embed');
@@ -202,6 +209,7 @@ export function mountPlayground(root, { base = './', code = '', embed = false } 
     { id: 'log', name: 'Log', panel: logPanel },
     { id: 'bytecode', name: 'Bytecode', panel: bcText },
   ];
+  if (sceneTab) tabs.push({ id: 'scene', name: 'Scene', panel: stage });
   for (const t of tabs) {
     t.button = el('button', 'pgp-tab');
     t.button.type = 'button';
@@ -239,7 +247,13 @@ export function mountPlayground(root, { base = './', code = '', embed = false } 
       const on = t.id === id;
       t.button.setAttribute('aria-selected', on ? 'true' : 'false');
       t.button.tabIndex = on ? 0 : -1;
-      t.panel.hidden = !on;
+      // A frame taken out of the layout never starts its program: the canvas is only shrunk to no height
+      if (t.panel === stage) {
+        stage.classList.toggle('pgp-tucked', !on);
+        stage.setAttribute('aria-hidden', on ? 'false' : 'true');
+      } else {
+        t.panel.hidden = !on;
+      }
       if (on && focus) t.button.focus();
     }
     const now = tabs.find((t) => t.id === id);
@@ -340,7 +354,8 @@ export function mountPlayground(root, { base = './', code = '', embed = false } 
   }
 
   const right = el('div', 'pgp-right');
-  right.append(stage, tabList, logPanel, bcText);
+  if (sceneTab) right.append(tabList, stage, logPanel, bcText);
+  else right.append(stage, tabList, logPanel, bcText);
 
   root.append(left, right, drawer);
 
@@ -462,6 +477,7 @@ export function mountPlayground(root, { base = './', code = '', embed = false } 
     clearTimeout(runTimer);
     source = area.value;
     log = createLog();
+    if (sceneTab && shown !== 'scene' && usesScene(source)) log.note('Your program uses the scene: the Scene tab shows it.');
     starting = true;
     renderLog();
     if (frame) {

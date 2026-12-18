@@ -378,6 +378,36 @@ try {
   hideSheet = false;
   await context.close();
 
+  // A docs example that only prints gets its canvas as a Scene tab, tucked away while another tab is shown; the
+  // tucked frame still runs its program, and drawing code written over it shows in the Scene tab
+  ({ context, page } = await fresh());
+  await page.evaluate(async (base) => {
+    const { mountPlayground } = await import(base + 'playground.js');
+    document.body.textContent = '';
+    const box = document.createElement('div');
+    document.body.appendChild(box);
+    mountPlayground(box, { base, code: 'print(1 + 2)\n', embed: true });
+  }, url);
+  const stageHeight = () => page.evaluate(() => Math.round(document.querySelector('.pgp-stage').getBoundingClientRect().height));
+  const tabNames = await page.evaluate(() => [...document.querySelectorAll('.pgp-tab')].map((t) => t.textContent));
+  check('a print-only docs example has Log, Bytecode and Scene tabs, its canvas tucked',
+        JSON.stringify(tabNames) === '["Log","Bytecode","Scene"]' && (await stageHeight()) === 0, JSON.stringify(tabNames));
+  await page.click('.pgp-run');
+  await page.waitForFunction(() => document.querySelector('.pgp-log').innerText.trim() === '3', null, { timeout: 10000 }).catch(() => {});
+  check('the print-only example runs with its canvas tucked', (await page.innerText('.pgp-log')).trim() === '3',
+        JSON.stringify(await page.innerText('.pgp-log')));
+  await setSource(page, sample('square'));
+  await page.click('.pgp-run');
+  log = await waitLog(page, (l) => l.some((e) => e.kind === 'print' && e.text === squarePrints[0]), 10000, true);
+  const pointed = log.some((e) => e.text.includes('Scene tab'));
+  await page.click('#pgp-tab-scene');
+  await wait(1000);
+  const sceneShown = (await stageHeight()) > 100 && await page.evaluate(() => document.querySelector('#pgp-panel-log').hidden);
+  check('drawing code is pointed to the Scene tab, which shows the canvas', pointed && sceneShown, JSON.stringify(log));
+  await page.click('#pgp-tab-log');
+  check('back on the Log tab the canvas is tucked again', (await stageHeight()) === 0);
+  await context.close();
+
   // An endless loop runs last: a frame on the page's thread would take the page with it
   ({ context, page } = await fresh());
   await setSource(page, 'while (true) {}');

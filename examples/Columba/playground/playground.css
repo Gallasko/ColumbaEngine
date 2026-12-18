@@ -111,6 +111,8 @@
   border-radius: var(--radius, 12px);
 }
 .pgp-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+/* The Scene tab, when it is not shown: still laid out, so that the program keeps running */
+.pgp-stage.pgp-tucked { height: 0; aspect-ratio: auto; border-width: 0; margin-bottom: -10px; }
 .pgp-stage-note {
   position: absolute;
   inset: 0;

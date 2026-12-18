@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCheatSheet, SAMPLES, lineNumbers, isFrameMessage, canIsolateFrames, isHung, STORAGE_KEY, codeFromHash } from './playground.js';
+import { parseCheatSheet, SAMPLES, lineNumbers, isFrameMessage, canIsolateFrames, isHung, STORAGE_KEY, codeFromHash, usesScene } from './playground.js';
 
 test('lineNumbers counts lines, at least one', () => {
   assert.equal(lineNumbers(''), '1');
@@ -66,4 +66,12 @@ test('codeFromHash reads a docs link', () => {
   assert.equal(codeFromHash(''), null);
   assert.equal(codeFromHash('#other=1'), null);
   assert.equal(codeFromHash('#code=%E0%A4%A'), null);
+});
+
+test('usesScene is true only for a program that imports ecs', () => {
+  assert.equal(usesScene('import "ecs"\nvar e = createEntity()'), true);
+  assert.equal(usesScene('import "string"\n  import "ecs"\n'), true);
+  assert.equal(usesScene('import "algorithm"\nprint(contain("ab", "a"))'), false);
+  assert.equal(usesScene('// import "ecs" comes later\nprint(1)'), false);
+  assert.equal(usesScene(''), false);
 });
