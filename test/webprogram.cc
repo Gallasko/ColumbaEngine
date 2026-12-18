@@ -149,5 +149,50 @@ namespace pg
             ASSERT_TRUE(project.has_value());
             EXPECT_EQ(mainPg, "");
         }
+
+        TEST(ProgramFacts, ProgramFactsRoundTrip)
+        {
+            Scratch scratch;
+            const auto path = (scratch.dir / "program.sz").string();
+            std::ofstream(path) << programFactsText({"main.pg", "", 3, 640, 480, ""});
+
+            ProgramFacts facts;
+            std::string error;
+            ASSERT_TRUE(readProgramFacts(path, facts, error)) << error;
+
+            EXPECT_EQ(facts.mainPg, "main.pg");
+            EXPECT_EQ(facts.projectFile, "");
+            EXPECT_EQ(facts.level, 3);
+            EXPECT_EQ(facts.width, 640);
+            EXPECT_EQ(facts.height, 480);
+            EXPECT_EQ(facts.saveName, "");
+        }
+
+        TEST(ProgramFacts, ProgramFactsOfAProjectAlone)
+        {
+            Scratch scratch;
+            const auto path = (scratch.dir / "program.sz").string();
+            std::ofstream(path) << programFactsText({"", "/program/project.sz", -1, 1280, 720, "game"});
+
+            ProgramFacts facts;
+            std::string error;
+            ASSERT_TRUE(readProgramFacts(path, facts, error)) << error;
+
+            EXPECT_EQ(facts.mainPg, "");
+            EXPECT_EQ(facts.projectFile, "/program/project.sz");
+            EXPECT_EQ(facts.level, -1);
+            EXPECT_EQ(facts.saveName, "game");
+        }
+
+        TEST(ProgramFacts, ProgramFactsRefusesAMissingFile)
+        {
+            Scratch scratch;
+
+            ProgramFacts facts;
+            std::string error;
+
+            EXPECT_FALSE(readProgramFacts((scratch.dir / "nothing.sz").string(), facts, error));
+            EXPECT_NE(error.find("no program facts"), std::string::npos);
+        }
     }
 }

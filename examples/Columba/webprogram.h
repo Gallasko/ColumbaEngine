@@ -49,4 +49,35 @@ namespace pg
      */
     bool prepareDesktopRun(const WebProgram& program, const std::string& exeDir, const std::string& cwd, const std::vector<std::string>& args,
                            RunnerOptions& options, std::string& mainPg, std::optional<ProjectFile>& project, std::string& error);
+
+    /**
+     * @brief What a prebuilt runner runs: the same facts as WebProgram, read from program/program.sz
+     *
+     * A runner that is not linked with the program's settings finds them in this file, which the export writes.
+     */
+    struct ProgramFacts
+    {
+        /** @brief "main.pg" (desktop) or "/program/main.pg" (web), "" for a project alone */
+        std::string mainPg;
+
+        /** @brief "project.sz" or "/program/project.sz", or "" */
+        std::string projectFile;
+
+        /** @brief A VmOptimizationLevel, or -1 for the runner's default */
+        int level = -1;
+
+        /** @brief The window before the program resizes it */
+        int width = 1280, height = 720;
+
+        /** @brief Web only: the program saves in /save/<saveName>/, "" on the desktop */
+        std::string saveName;
+
+        inline static std::string getType() { return "ProgramFacts"; }
+    };
+
+    /** @brief The text of the program.sz file for `facts`, the whole file */
+    std::string programFactsText(const ProgramFacts& facts);
+
+    /** @brief Read the facts from `path`. False, and "<path>: no program facts" in `error`, when the file is missing or holds none */
+    bool readProgramFacts(const std::string& path, ProgramFacts& out, std::string& error);
 }

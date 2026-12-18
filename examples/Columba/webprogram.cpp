@@ -2,8 +2,57 @@
 
 #include <vector>
 
+#include "serialization.h"
+
 namespace pg
 {
+    template <>
+    ProgramFacts deserialize(const UnserializedObject& serialized)
+    {
+        ProgramFacts data;
+
+        if (serialized.isNull())
+            return data;
+
+        defaultDeserialize(serialized, "mainPg", data.mainPg);
+        defaultDeserialize(serialized, "projectFile", data.projectFile);
+        defaultDeserialize(serialized, "level", data.level);
+        defaultDeserialize(serialized, "width", data.width);
+        defaultDeserialize(serialized, "height", data.height);
+        defaultDeserialize(serialized, "saveName", data.saveName);
+
+        return data;
+    }
+
+    std::string programFactsText(const ProgramFacts& facts)
+    {
+        // The layout of the other .sz records: the version, then one object whose attributes are typed
+        return "1.0.0\nfacts: ProgramFacts {\n"
+               "\tmainPg: __PGSA string {" + facts.mainPg + "},\n"
+               "\tprojectFile: __PGSA string {" + facts.projectFile + "},\n"
+               "\tlevel: __PGSA int {" + std::to_string(facts.level) + "},\n"
+               "\twidth: __PGSA int {" + std::to_string(facts.width) + "},\n"
+               "\theight: __PGSA int {" + std::to_string(facts.height) + "},\n"
+               "\tsaveName: __PGSA string {" + facts.saveName + "}\n"
+               "}\n";
+    }
+
+    bool readProgramFacts(const std::string& path, ProgramFacts& out, std::string& error)
+    {
+        // Read only: a serializer that saves would write the file back
+        Serializer serializer(false);
+        serializer.setFile(path);
+
+        if (serializer.getSerializedMap().count("facts") == 0)
+        {
+            error = path + ": no program facts";
+            return false;
+        }
+
+        out = serializer.deserializeObject<ProgramFacts>("facts");
+        return true;
+    }
+
     bool prepareWebRun(const WebProgram& program, RunnerOptions& options, std::string& mainPg, std::optional<ProjectFile>& project,
                        std::string& error)
     {
