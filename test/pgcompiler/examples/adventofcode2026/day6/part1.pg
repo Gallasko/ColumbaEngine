@@ -1,0 +1,345 @@
+import "file"
+import "string"
+import "algorithm"
+import "math"
+var path = "test/pgcompiler/examples/adventofcode2026/day6/"
+
+var files = ["t1", "full"]
+
+class Point
+{
+    init(val, connector)
+    {
+        this.val = val
+        this.connector = connector
+
+        this.edge = false
+        this.corner = false
+
+        if (len(connector) == 2)
+        {
+            this.isCorner = true
+            this.isEdge = true
+        }
+        else if(len(connector) == 3)
+        {
+            this.isEdge = true
+        }
+    }
+}
+
+fun printTable(table, tableSize)
+{
+    for (var i = 0; i < tableSize; i++)
+    {
+        var row = ""
+
+        for (var j = 0; j < tableSize; j++)
+        {
+            row += toString(table[i][j].val) + " "
+        }
+
+        print(row)
+    }
+}
+
+fun getIntersectingElem(arr1, arr2)
+{
+    var res = []
+    for (var e1 : arr1)
+    {
+        for (var e2 : arr2)
+        {
+            if (e1 == e2)
+                res.push(e1)
+        }
+    }
+
+    return res
+}
+
+for (var file : files)
+{
+    // Todo make the readFile function also look up the script dir
+    var data = readFile(path + file)
+
+    var lines = splitLines(data)
+
+    var points = {}
+
+    for (var line : lines)
+    {
+        var r = split(line, "-")
+
+        var p1 = toInt(r[0])
+
+        if (points[p1] == none)
+        {
+            points[p1] = []
+        }
+
+        var r2 = split(r[1], ",")
+
+        for (var t : r2)
+        {
+            var p2 = toInt(t)
+
+            points[p1].push(p2)
+
+            if (points[p2] == none)
+            {
+                points[p2] = []
+            }
+
+            points[p2].push(p1)
+        }
+    }
+
+    var pPoints = []
+    var pEdges = []
+    var pCorners = []
+    var allPoints = {}
+
+    for (var p : points)
+    {
+        var point = Point(p, points[p])
+
+        if (point.isCorner)
+        {
+            pCorners.push(point)
+        }
+        else if (point.isEdge)
+        {
+            pEdges.push(point)
+        }
+        else
+        {
+            pPoints.push(point)
+        }
+
+        allPoints[p] = point
+    }
+
+    // print(len(pPoints))
+    // print(len(pEdges))
+    // print(len(pCorners))
+
+    const tableSize: int = sqrt(len(points))
+
+    // print(tableSize)
+
+    var table = []
+
+    for (var i = 0; i < tableSize; i++)
+    {
+        var row = []
+
+        for (var j = 0; j < tableSize; j++)
+        {
+            row.push(Point(0, [0]))
+        }
+
+        table.push(row)
+    }
+
+    table[0][0] = pCorners[0]
+    table[1][0] = allPoints[pCorners[0].connector[0]]
+
+    var lastCorner = pCorners[0]
+
+    for (var i = 0; i < 4; i++)
+    {
+        var p
+        if (i == 0)
+        {
+            p = table[1][0]
+        }
+        else if (i == 1)
+        {
+            lastCorner = table[0][tableSize - 1]
+            p = table[0][tableSize - 2]
+        }
+        else if (i == 2)
+        {
+            lastCorner = table[tableSize - 1][tableSize - 1]
+            p = table[tableSize - 2][tableSize - 1]
+        }
+        else if (i == 3)
+        {
+            lastCorner = table[tableSize - 1][0]
+            p = table[tableSize - 1][1]
+        }
+
+        for (var j = 1; j < tableSize; j++)
+        {
+            var x;
+            var y;
+            var prev;
+            var anterior = none;
+
+            if (i == 0)
+            {
+                x = 0
+                y = j
+                prev = table[x][y - 1]
+
+                if (j > 1)
+                    anterior = table[x][y - 2]
+            }
+            else if (i == 1)
+            {
+                x = j
+                y = tableSize - 1
+                prev = table[x - 1][y]
+
+                if (j > 1)
+                    anterior = table[x - 2][y]
+            }
+            else if (i == 2)
+            {
+                x = tableSize - 1
+                y = tableSize - 1 -j
+                prev = table[x][y + 1]
+
+                if (j > 1)
+                    anterior = table[x][y + 2]
+            }
+            else if (i == 3)
+            {
+                x = tableSize - 1 - j
+                y = 0
+                prev = table[x + 1][y]
+
+                if (j > 1)
+                    anterior = table[x + 2][y]
+            }
+
+            if (x == 0 and y == 0)
+                continue
+
+            var conn = prev.connector
+
+            if (j == 1)
+            {
+                if (conn[0] == p.val)
+                    table[x][y] = allPoints[conn[1]]
+                else
+                    table[x][y] = allPoints[conn[0]]
+            }
+            else if (j == tableSize - 1)
+            {
+                for (var c : conn)
+                {
+                    if (c == prev.val or (anterior != none and c == anterior.val))
+                        continue
+                    else
+                    {
+                        if (c != lastCorner.val and allPoints[c].isEdge)
+                        {
+                            table[x][y] = allPoints[c]
+                            break
+                        }
+                    }
+                }
+            }
+            else
+            {
+                for (var c : conn)
+                {
+                    if (c == prev.val or (anterior != none and c == anterior.val))
+                        continue
+                    else
+                    {
+                        if (allPoints[c].isEdge)
+                        {
+                            table[x][y] = allPoints[c]
+                            break
+                        }
+                    }
+                }
+            }
+        }
+
+        // printTable(table, tableSize)
+        // print("--------------")
+    }
+
+    // print ("Filling in the middle")
+
+    for (var i = 1; i < tableSize - 1; i++)
+    {
+        for (var j = 1; j < tableSize - 1; j++)
+        {
+            var l1 = table[i - 1][j].connector
+            var l2 = table[i][j - 1].connector
+
+            var r = getIntersectingElem(l1, l2)
+
+            // print(len(r))
+
+            if (r == [])
+            {
+                var s1 = ""
+
+                for (var c : l1)
+                {
+                    s1 += toString(c) + ", "
+                }
+
+                var s2 = ""
+
+                for (var c : l2)
+                {
+                    s2 += toString(c) + ", "
+                }
+
+                // print("No intersecting element found for i: " + toString(i) + ", j: " + toString(j) + ", " + toString(table[i - 1][j].val) + " l1: " + toString(len(l1)) + " " + s1 + " " + ", " + toString(table[i][j - 1].val) + " l2: " + toString(len(l2)) + " " + s2)
+                continue
+            }
+            else
+            {
+                var e = r[0]
+
+                for (var a: r)
+                {
+                    if (a != table[i-1][j-1].val)
+                    {
+                        e = a
+                    }
+                }
+
+                // print ("i: " + toString(i) + ", j: " + toString(j) + ", l1: " + toString(len(l1)) + ", l2: " + toString(len(l2)) + ", e: " + toString(e))
+                table[i][j] = allPoints[e]
+            }
+        }
+    }
+
+    // printTable(table, tableSize)
+    // print("--------------")
+
+    // Todo this should work
+    // for (var i: int = 0; i < tableSize * tablesSize - 1; i++)
+    // for (var i = 0; i < tableSize * tableSize - 1; i++)
+    // {
+    //     var x = toInt(i / tableSize)
+    //     var y = toInt(i % tableSize)
+    //     table[x][y] = 1
+    // }
+
+    print(table[(tableSize - 1) / 2][(tableSize - 1) / 2].val)
+
+
+    // for (var p : points)
+    // {
+    //     // print(toString(p) + " => " + toString(points[p]))
+
+    //     var pList = ""
+
+    //     for (var p2 : points[p])
+    //     {
+    //         pList += toString(p2) + ", "
+    //     }
+
+    //     print(toString(p) + " => [ " + pList + "]")
+    // }
+}

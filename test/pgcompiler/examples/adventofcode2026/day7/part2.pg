@@ -1,0 +1,220 @@
+import "file"
+import "string"
+import "algorithm"
+import "math"
+var path = "test/pgcompiler/examples/adventofcode2026/day7/"
+
+var files = ["full"]
+
+class Point
+{
+    init(x, y, comingFrom, inBetween, name)
+    {
+        this.resolved = true
+
+        this.name = name
+
+        this.x = x
+        this.y = y
+
+        this.comingFrom = comingFrom
+        this.inBetween = inBetween
+
+        if (comingFrom != none)
+        {
+            this.resolved = false
+        }
+
+        if (inBetween)
+        {
+            this.resolved = false
+        }
+    }
+}
+
+fun convertStringToCoord(str)
+{
+    var r = split(str, ",")
+
+    var res = [toInt(r[0]), toInt(r[1])]
+
+    return res
+}
+
+fun walkCoord(str, table)
+{
+    var point = table[str]
+
+    print(point)
+    print(str)
+
+    if (point.resolved)
+    {
+        return [point.x, point.y]
+    }
+
+    if (point.comingFrom != none)
+    {
+        var comingFrom = walkCoord(point.comingFrom, table)
+
+        return [comingFrom[0] + point.x, comingFrom[1] + point.y]
+    }
+
+    if (point.inBetween)
+    {
+        var a = walkCoord(point.x, table)
+        var b = walkCoord(point.y, table)
+
+        return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+    }
+}
+
+for (var file : files)
+{
+    // Todo make the readFile function also look up the script dir
+    var data = readFile(path + file)
+
+    var lines = splitLines(data)
+
+    var points = {}
+
+    var unknowns = []
+
+    for (var line : lines)
+    {
+        var r = split(line, " ")
+
+        var name = r[0]
+
+        // print(name)
+
+        if (r[2] == "at")
+        {
+            var coord = convertStringToCoord(r[3])
+
+            var point = Point(coord[0], coord[1], none, 0, name)
+
+            points[name] = point
+        }
+        else if (r[2] == "between")
+        {
+            var point = Point(r[3], r[5], none, 1, name)
+            var p2 = Point(r[3], r[4], none, 2, r[5])
+            var p3 = Point(r[5], r[4], none, 2, r[3])
+
+            // points[name] = point
+
+            unknowns.push(point)
+            unknowns.push(p2)
+            unknowns.push(p3)
+        }
+        else
+        {
+            var coord = convertStringToCoord(r[2])
+
+            var point = Point(coord[0], coord[1], r[4], 0, name)
+
+            // points[name] = point
+
+            unknowns.push(point)
+
+            var p2 = Point(-coord[0], -coord[1], r[0], 0, name)
+
+            unknowns.push(p2)
+        }
+    }
+
+    print(len(unknowns))
+
+    var same = {}
+
+    for (var i = 0; i < len(unknowns); i++)
+    {
+        var u1 = unknowns[i]
+
+        if (u1.comingFrom == none)
+            continue
+
+        for (var j = i + 1; j < len(unknowns); j++)
+        {
+            var u2 = unknowns[j]
+
+            if (u2.comingFrom == none or u1.name == u2.name)
+                continue
+
+            if (u1.x == u2.x and u1.y == u2.y)
+            {
+                print("Same point: " + u1.name + " - " + u2.name)
+
+                same[u1.name] = u2.name
+            }
+        }
+    }
+
+    for (var i = 0; i < 1000; i++)
+    {
+        for (var j = 0; j < len(unknowns); )
+        {
+            var unknown = unknowns[j]
+
+            if (points[unknown.name] != none)
+            {
+                removeAt(unknowns, j)
+                continue
+            }
+
+            if (unknown.comingFrom != none)
+            {
+                if (points[unknown.comingFrom] != none and points[unknown.comingFrom].resolved)
+                {
+                    var res = points[unknown.comingFrom]
+
+                    points[unknown.name] = Point(res.x, res.y, none, 0, unknown.name)
+
+                    removeAt(unknowns, j)
+                    continue
+                }
+            }
+
+            if (unknown.inBetween == 1)
+            {
+                var a = points[unknown.x]
+                var b = points[unknown.y]
+
+                if (a != none and b != none and a.resolved and b.resolved)
+                {
+                    points[unknown.name] = Point((a.x + b.x) / 2, (a.y + b.y) / 2, none, 0, unknown.name)
+
+                    removeAt(unknowns, j)
+                    continue
+                }
+            }
+
+            if (unknown.inBetween == 2)
+            {
+                var a = points[unknown.x]
+                var b = points[unknown.y]
+
+                if (a != none and b != none and a.resolved and b.resolved)
+                {
+                    print(aligned)
+                }
+            }
+
+            j++
+        }
+    }
+
+    print(len(unknowns))
+
+    print(points["WWRCS"])
+    print(points["SHOVEL"])
+    print(points["X"])
+
+    print(unknowns[0].name)
+
+    // var res = walkCoord("X", points)
+
+    // print(toString(res[0]) + "," + toString(res[1]))
+
+}
