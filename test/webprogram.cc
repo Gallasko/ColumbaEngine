@@ -194,5 +194,48 @@ namespace pg
             EXPECT_FALSE(readProgramFacts((scratch.dir / "nothing.sz").string(), facts, error));
             EXPECT_NE(error.find("no program facts"), std::string::npos);
         }
+
+        TEST(ProgramFacts, ProgramFactsKeepsBracesAndSpacesInNames)
+        {
+            Scratch scratch;
+            const auto path = (scratch.dir / "program.sz").string();
+            std::ofstream(path) << programFactsText({"my {game} main.pg", "/program/a } b.sz", 2, 800, 600, "out {1} dir"});
+
+            ProgramFacts facts;
+            std::string error;
+            ASSERT_TRUE(readProgramFacts(path, facts, error)) << error;
+
+            EXPECT_EQ(facts.mainPg, "my {game} main.pg");
+            EXPECT_EQ(facts.projectFile, "/program/a } b.sz");
+            EXPECT_EQ(facts.saveName, "out {1} dir");
+            EXPECT_EQ(facts.level, 2);
+            EXPECT_EQ(facts.width, 800);
+        }
+
+        TEST(ProgramFacts, ProgramFactsRefusesAFileWithoutFacts)
+        {
+            Scratch scratch;
+            const auto path = (scratch.dir / "program.sz").string();
+            std::ofstream(path) << "1.0.0\nother: ProgramFacts {\n\tlevel: __PGSA int {1}\n}\n";
+
+            ProgramFacts facts;
+            std::string error;
+
+            EXPECT_FALSE(readProgramFacts(path, facts, error));
+            EXPECT_EQ(error, path + ": no program facts");
+        }
+
+        TEST(ProgramFacts, ProgramFactsRefusesDamagedFacts)
+        {
+            Scratch scratch;
+            const auto path = (scratch.dir / "program.sz").string();
+            std::ofstream(path) << "1.0.0\nfacts: ProgramFacts {\n\tlevel: __PGSA int {1}\n}\n";
+
+            ProgramFacts facts;
+            std::string error;
+
+            EXPECT_FALSE(readProgramFacts(path, facts, error));
+            EXPECT_EQ(error, path + ": damaged program facts");
+        }
     }
 }

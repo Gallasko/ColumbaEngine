@@ -50,6 +50,14 @@ namespace pg
         }
 
         out = serializer.deserializeObject<ProgramFacts>("facts");
+
+        // A program runs a script or a project: neither means the entry did not parse
+        if (out.mainPg.empty() and out.projectFile.empty())
+        {
+            error = path + ": damaged program facts";
+            return false;
+        }
+
         return true;
     }
 
