@@ -1,0 +1,100 @@
+// The figures of /docs/superpowers/plans/2026-12-18-pgscript-long-operands.md, drawn with the
+// Writer's flow diagrams. Run from the repo root:
+//   release/PgCompilerBootstrap docs/superpowers/plans/figures/long-operands/figures.pg
+
+import "string"
+import "algorithm"
+import "file"
+import "../../../../../tools/writer/lib/util"
+import "../../../../../tools/writer/lib/svg"
+import "../../../../../tools/writer/lib/charts"
+import "../../../../../tools/writer/lib/flow"
+import "../../../../../tools/writer/lib/figurefix"
+
+var HERE = "docs/superpowers/plans/figures/long-operands/"
+
+// The SVG with the Writer's figure styles inside, so it reads the same outside the site
+fun standalone(svg)
+{
+    var cut = indexOf(svg, "\n")
+    return substring(svg, 0, cut) + "\n<style>" + FIGURE_CSS + "</style>" + substring(svg, cut, len(svg))
+}
+
+fun draw(name, d)
+{
+    var problem = checkFlow(d)
+    if (problem != none)
+    {
+        print(name + ": " + problem)
+        return none
+    }
+    writeFile(HERE + name + ".svg", standalone(drawFlow(d)))
+    print("wrote " + HERE + name + ".svg")
+}
+
+// Task 1: the compiler picks the form by the index, the decoder makes both the same instruction
+draw("closure-forms", {
+    direction: "right",
+    title: "One function, two encodings, one decoded instruction",
+    nodes: [
+        {id: "index", label: "addConstantIndex", note: "the function's constant index: 253 for late(), 257 for get()"},
+        {id: "short", label: "short form", note: "index <= 255: OP_Closure 253, then 2 bytes per upvalue (unchanged bytes)"},
+        {id: "long", label: "long form", note: "index > 255: OP_Long_Closure 0x00 0x01 0x01, then 2 bytes per upvalue"},
+        {id: "decoded", label: "decoded OP_Closure", note: "originalOpcode OP_Closure, operands.dword = full index, operandBytes = 1 or 3"},
+        {id: "handler", label: "op_closure_decoded", note: "constants[dword]; upvalues read from offset + 1 + operandBytes"}
+    ],
+    edges: [
+        {"from": "index", to: "short"},
+        {"from": "index", to: "long"},
+        {"from": "short", to: "decoded"},
+        {"from": "long", to: "decoded"},
+        {"from": "decoded", to: "handler"}
+    ]
+})
+
+// Task 2: a name past 255 is resolved to the same pointer and cache as a short one
+draw("name-forms", {
+    direction: "right",
+    title: "A field name past 255 reaches the same cache",
+    nodes: [
+        {id: "intern", label: "internString", note: "t.k300: constantStrings index 300 (cap 2^24, was 256)"},
+        {id: "long", label: "OP_Long_Get_Property", note: "3 index bytes: 0x00 0x01 0x2C"},
+        {id: "decode", label: "decoder", note: "propertyNamePtr = &constantStrings[300], recorded as OP_Get_Property"},
+        {id: "cache", label: "PropertyCache", note: "attachInlineCaches and decode-time fusion see an ordinary OP_Get_Property"}
+    ],
+    edges: [
+        {"from": "intern", to: "long"},
+        {"from": "long", to: "decode"},
+        {"from": "decode", to: "cache"}
+    ]
+})
+
+// Task 3: a literal of 300 entries
+draw("literal-forms", {
+    direction: "right",
+    title: "A list literal of 300 entries",
+    nodes: [
+        {id: "push", label: "300 value + key pairs", note: "pushed on the stack as today"},
+        {id: "long", label: "OP_Long_Build_Vector", note: "count 300 in 3 bytes: 0x00 0x01 0x2C (255 or fewer: OP_Build_Vector n)"},
+        {id: "handler", label: "op_build_vector_decoded", note: "reads the count from operands.dword, pops 600 values"}
+    ],
+    edges: [
+        {"from": "push", to: "long"},
+        {"from": "long", to: "handler"}
+    ]
+})
+
+// Task 4: the 256th declared local is refused instead of wrapping
+draw("locals-limit", {
+    direction: "right",
+    title: "The 256th declared local: an error, not slot 0",
+    nodes: [
+        {id: "slots", label: "slots 0..255", note: "slot 0 is the function itself; 255 declared locals fit"},
+        {id: "today", label: "today", note: "var l257 gets slot 257, written as the byte 1: it reads l1"},
+        {id: "after", label: "after", note: "the 256th declaration (slot 256) is a compile error: Too many local variables in function."}
+    ],
+    edges: [
+        {"from": "slots", to: "today"},
+        {"from": "slots", to: "after"}
+    ]
+})
