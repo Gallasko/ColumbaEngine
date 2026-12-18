@@ -2026,11 +2026,33 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
 
         ###
 
+        # The build identity of the bytecode: a header generated into the build tree. The script rewrites a file only
+        # when its content changes, so a rerun of the command never forces a recompile or a relink.
+        set(COLUMBA_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
+        file(GLOB COLUMBA_GENERATED_INC "${CMAKE_SOURCE_DIR}/src/Engine/Compiler/generated/*.inc")
+        add_custom_command(
+            OUTPUT ${COLUMBA_GENERATED_DIR}/columba_build_id.h ${COLUMBA_GENERATED_DIR}/columba_build_id.txt
+            COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_SOURCE_DIR} -DOUT_DIR=${COLUMBA_GENERATED_DIR}
+                    -P ${CMAKE_SOURCE_DIR}/cmake/ColumbaBuildId.cmake
+            DEPENDS ${CMAKE_SOURCE_DIR}/cmake/ColumbaBuildId.cmake
+                    ${CMAKE_SOURCE_DIR}/src/Engine/Compiler/chunk.h
+                    ${CMAKE_SOURCE_DIR}/src/Engine/Compiler/chunk_serializer.h
+                    ${CMAKE_SOURCE_DIR}/src/Engine/Compiler/chunk_serializer.cpp
+                    ${COLUMBA_GENERATED_INC}
+                    ${CMAKE_SOURCE_DIR}/tools/vm_ops_def.pg
+                    ${CMAKE_SOURCE_DIR}/src/Engine/Compiler/tableserialization.cpp
+                    ${CMAKE_SOURCE_DIR}/src/Engine/Compiler/ecsserialization.cpp
+            COMMENT "Computing the columba build identity")
+        add_custom_target(ColumbaBuildId DEPENDS
+            ${COLUMBA_GENERATED_DIR}/columba_build_id.h ${COLUMBA_GENERATED_DIR}/columba_build_id.txt)
+
         add_executable(Columba examples/Columba/main.cpp)
         set_target_properties(Columba PROPERTIES
             OUTPUT_NAME columba
             RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/columba)
         target_include_directories(Columba PUBLIC examples/Columba)
+        target_include_directories(Columba PRIVATE ${COLUMBA_GENERATED_DIR})
+        add_dependencies(Columba ColumbaBuildId)
         target_sources(Columba PRIVATE
             examples/Columba/application.cpp
             examples/Columba/playground.cpp
@@ -2401,6 +2423,7 @@ ${COLUMBA_DESKTOP_ENGINE_FILES_SZ}
             test/webprogram.cc
             test/webtoolchain.cc
             test/programexport.cc
+            test/prebuilt.cc
             test/standardsystem.cc
             test/functionhook.cc
             test/playground.cc
@@ -2449,6 +2472,8 @@ ${COLUMBA_DESKTOP_ENGINE_FILES_SZ}
         )
 
         target_include_directories(t1 PRIVATE examples/Columba)
+        target_include_directories(t1 PRIVATE ${COLUMBA_GENERATED_DIR})
+        add_dependencies(t1 ColumbaBuildId)
         target_link_libraries(t1 PRIVATE gtest gtest_main ColumbaEngine)
         target_compile_definitions(t1 PRIVATE ${COLUMBA_EXPORT_DEFINITIONS})
         target_link_libraries(t1 PRIVATE ${COLUMBA_EXPORT_LIBRARIES})
