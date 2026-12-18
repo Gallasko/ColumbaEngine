@@ -17,9 +17,14 @@ list(APPEND ID_FILES ${GENERATED_INC}
     src/Engine/Compiler/tableserialization.cpp
     src/Engine/Compiler/ecsserialization.cpp)
 
+# Each file is hashed with its line endings made LF: a Windows checkout (core.autocrlf) has the same sources with CRLF,
+# and must get the same identity. The content stays in quoted variables, so CMake never splits it on ';' or reads it
+# as a list.
 set(ALL_HASHES "")
 foreach(F IN LISTS ID_FILES)
-    file(SHA256 "${SOURCE_DIR}/${F}" H)
+    file(READ "${SOURCE_DIR}/${F}" CONTENT)
+    string(REPLACE "\r\n" "\n" CONTENT "${CONTENT}")
+    string(SHA256 H "${CONTENT}")
     string(APPEND ALL_HASHES "${H}")
 endforeach()
 string(SHA256 TOTAL "${ALL_HASHES}")

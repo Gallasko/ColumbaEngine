@@ -121,6 +121,12 @@ jobs:
       CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
 
     steps:
+      # The image's git turns LF into CRLF on checkout: off, so that the Windows
+      # tree builds from the same bytes as the Linux one (the sources, shaders,
+      # scripts and README the archive ships).
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+
       - name: Checkout repository
         uses: actions/checkout@v5
 
@@ -463,6 +469,11 @@ jobs:
     runs-on: windows-latest
 
     steps:
+      # The image's git turns LF into CRLF on checkout: off, so that the samples
+      # this job exports are the same bytes as on Linux.
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+
       - name: Checkout repository
         uses: actions/checkout@v5
 
