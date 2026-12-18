@@ -83,9 +83,9 @@ documentation page is generated from these comments.
   and /src/Engine/Compiler/cparser.cpp.
 - The 256 cap in `AstCompiler::internString` and in the Pratt `internName` paths is lifted to 2^24.
 - The 255-entry check on list and table literals is lifted to 2^24.
-- Declaring a 256th local in a function is a compile error, "Too many local variables in function.",
-  in both front-ends. Slot 0 holds the function (or `this`), so 255 declared locals fit, parameters
-  included. This covers the hidden locals the compiler adds itself (loop iterators and
+- Declaring a 257th local in a function is a compile error, "Too many local variables in function.",
+  in both front-ends. A frame's slots start after the callee, so a function has 256 slots for its
+  parameters and locals; a method gives slot 0 to `this`. This covers the hidden locals the compiler adds itself (loop iterators and
   the like).
 
 ### Decoding and the VM
@@ -120,7 +120,7 @@ front-ends:
 - One function reading, writing and invoking 300 distinct field names.
 - A typed parameter conversion after 300 distinct names.
 - A list literal and a table literal of 300 entries each, read back at both ends.
-- 256 declared locals in one function: the expected compile error (255 still compile).
+- 257 locals in one function: the expected compile error (256 still compile).
 - One long-form script saved as `.pgc` and loaded back.
 
 ## Left to the builder

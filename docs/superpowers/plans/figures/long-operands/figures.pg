@@ -84,14 +84,14 @@ draw("literal-forms", {
     ]
 })
 
-// Task 4: the 256th declared local is refused instead of wrapping
+// Task 4: the 257th local is refused instead of wrapping
 draw("locals-limit", {
     direction: "right",
-    title: "The 256th declared local: an error, not slot 0",
+    title: "The 257th local: an error, not slot 1",
     nodes: [
-        {id: "slots", label: "slots 0..255", note: "slot 0 is the function itself; 255 declared locals fit"},
-        {id: "today", label: "today", note: "var l257 gets slot 257, written as the byte 1: it reads l1"},
-        {id: "after", label: "after", note: "the 256th declaration (slot 256) is a compile error: Too many local variables in function."}
+        {id: "slots", label: "slots 0..255", note: "after the callee: parameters and locals (a method gives slot 0 to this)"},
+        {id: "today", label: "today", note: "var l257 gets slot 256, written as the byte 0: it reads l1"},
+        {id: "after", label: "after", note: "the 257th local (slot 256) is a compile error: Too many local variables in function."}
     ],
     edges: [
         {"from": "slots", to: "today"},

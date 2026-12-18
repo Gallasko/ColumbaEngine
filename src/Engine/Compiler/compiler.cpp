@@ -113,6 +113,20 @@ namespace pg
 
     void Compiler::addLocal(const Token& name)
     {
+        // A slot past 255 would be written as its low byte and name another local
+        if (localCount >= kMaxLocals)
+        {
+            // Reported through the outermost compiler's parser: both front-ends decide the compile result
+            // from it, not from the parser of the function's own compiler
+            Compiler* outermost = this;
+
+            while (outermost->enclosing != nullptr)
+                outermost = outermost->enclosing;
+
+            outermost->parser.errorAt(name, "Too many local variables in function.");
+            return;
+        }
+
         locals.push_back(Local{name, -1});
         localCount++;
     }

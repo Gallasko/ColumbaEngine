@@ -234,35 +234,36 @@ The typed syntax of the last two follows /test/pgcompiler/unit/test_typed_syntax
 
 ---
 
-### Task 4: The 256th declared local is a compile error
+### Task 4: The 257th local is a compile error
 
-![The 256th declared local: an error, not slot 0](figures/long-operands/locals-limit.svg)
+![The 257th local: an error, not slot 1](figures/long-operands/locals-limit.svg)
 
-Slot 0 holds the function (or `this`), so a function has room for 255 declared locals, parameters included. Today the 256th gets slot 256, written as the byte 0, and every later one reads an earlier local.
+A frame's slots start after the callee (/src/Engine/Compiler/vm.h, `frames[0].slots = stack.data() + 1`), so a function has 256 slots for its parameters and locals, and a method gives slot 0 to `this`. Today the 257th local gets slot 256, written as the byte 0, and every later one reads an earlier local.
 
 **How it's built**
 
 | Piece | Where | What changes |
 |---|---|---|
-| Limit | /src/Engine/Compiler/compiler.h | `constexpr int kMaxLocals = 256;` |
-| Check | `Compiler::addLocal` (/src/Engine/Compiler/compiler.cpp ~114) | When `localCount == kMaxLocals`, report `Too many local variables in function.` at the token and do not add it. Report it the way `addUpvalue` does (~163) if that reaches the compile result; the test decides, since `Compiler::parser` is the compiler's own `CParser` |
+| Limit | /src/Engine/Compiler/compiler.h | `static constexpr int kMaxLocals = 256;` in `Compiler` (decoded_chunk.cpp already has a file-local `kMaxLocals`) |
+| Check | `Compiler::addLocal` (/src/Engine/Compiler/compiler.cpp ~114) | When `localCount == kMaxLocals`, report `Too many local variables in function.` at the token and do not add it. Report it through the outermost compiler's parser (walk `enclosing`): both front-ends decide the compile result from that parser, not from the function compiler's own |
 
 All nine callers (AST and Pratt) go through `addLocal`, so both front-ends get the error.
 
 **Interfaces**
 
 - Consumes: nothing from earlier tasks.
-- Produces: `kMaxLocals`.
+- Produces: `Compiler::kMaxLocals`.
 
 **Tests** (in `LongOperands`)
 
 | Test | Source | Expect |
 |---|---|---|
-| `TwoHundredFiftyFiveLocalsFit` | `fun h() {` + `numbered("  var l# = #\n", 1, 255)` + `return l1 + l255 }` / `__dprint(h())` | prints `256\n` |
-| `TheTwoHundredFiftySixthLocalIsRefused` | the same with 256 locals | `expectCompileError(..., "Too many local variables in function.")` |
-| `ParametersCountAsLocals` | `fun h(p) {` + 255 locals + `}` | the same compile error |
+| `TwoHundredFiftySixLocalsFit` | `fun h() {` + `numbered("  var l# = #\n", 1, 256)` + `return l1 + l256 }` / `__dprint(h())` | prints `257\n` |
+| `TheTwoHundredFiftySeventhLocalIsRefused` | the same with 257 locals | `expectCompileError(..., "Too many local variables in function.")` |
+| `ParametersCountAsLocals` | `fun h(p) {` + 256 locals + `}` | the same compile error |
+| `ThisCountsAsALocal` | a method with 256 locals | the same compile error |
 
-- [ ] Red: write the three tests; build; expect the second and third to compile and run (today's silent wrap).
+- [ ] Red: write the four tests; build; expect the last three to compile and run (today's silent wrap).
 - [ ] Green: build the check; run `LongOperands*`, then the whole `./test_compiler`.
 - [ ] Check by hand: run the four probes of the spec with `release/PgCompilerBootstrap` (300 functions, 300 field names, 300-entry list and table literals); each prints its result instead of an error.
-- [ ] Commit: `compiler: more than 255 locals in a function is a compile error (it wrapped to slot 0)`
+- [ ] Commit: `compiler: more than 256 locals in a function is a compile error (it wrapped to slot 0)`

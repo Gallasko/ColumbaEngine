@@ -47,6 +47,9 @@ namespace pg
 
         Compiler(VM *vm) : vm(vm), parser(vm) {}
 
+        // Local slots are one byte: slot 0 holds the function (or `this`), so a function declares at most 255
+        static constexpr int kMaxLocals = 256;
+
         ~Compiler();
 
         Value compile(std::queue<Token> tokens);

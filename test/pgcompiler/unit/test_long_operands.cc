@@ -330,6 +330,50 @@ namespace pg
                          "600\n");
         }
 
+        // A frame's slots start after the callee, so a function has 256 slots for its parameters and locals
+        TEST(LongOperands, TwoHundredFiftySixLocalsFit)
+        {
+            expectPrints("fun h() {\n" +
+                         numbered("  var l# = #\n", 1, 256) +
+                         "  return l1 + l256\n"
+                         "}\n"
+                         "__dprint(h())\n",
+                         "257\n");
+        }
+
+        TEST(LongOperands, TheTwoHundredFiftySeventhLocalIsRefused)
+        {
+            expectCompileError("fun h() {\n" +
+                               numbered("  var l# = #\n", 1, 257) +
+                               "  return l1 + l257\n"
+                               "}\n"
+                               "__dprint(h())\n",
+                               "Too many local variables in function.");
+        }
+
+        TEST(LongOperands, ParametersCountAsLocals)
+        {
+            expectCompileError("fun h(p) {\n" +
+                               numbered("  var l# = #\n", 1, 256) +
+                               "  return p + l256\n"
+                               "}\n"
+                               "__dprint(h(1))\n",
+                               "Too many local variables in function.");
+        }
+
+        // A method's slot 0 holds `this`
+        TEST(LongOperands, ThisCountsAsALocal)
+        {
+            expectCompileError("class C {\n"
+                               "  m() {\n" +
+                               numbered("    var l# = #\n", 1, 256) +
+                               "    return l256\n"
+                               "  }\n"
+                               "}\n"
+                               "__dprint(C().m())\n",
+                               "Too many local variables in function.");
+        }
+
         TEST(LongOperands, ImportAfterTheConstantLimit)
         {
             const auto dir = freshFolder("pg_long_operands_import");
