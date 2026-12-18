@@ -197,6 +197,44 @@ namespace pg
             }
         }
 
+        TEST(runner_options_test, ExportTargetOptions)
+        {
+            MockLogger logger;
+
+            RunnerOptions options;
+            std::string error;
+
+            ASSERT_TRUE(parse({"columba", "--export", "out", "--target", "windows", "main.pg"}, options, error)) << error;
+            EXPECT_EQ(options.exportDesktop, "out");
+            EXPECT_EQ(options.target, "windows");
+            EXPECT_FALSE(options.prebuilt);
+
+            RunnerOptions web;
+            ASSERT_TRUE(parse({"columba", "--export-web", "out", "--prebuilt", "main.pg"}, web, error)) << error;
+            EXPECT_TRUE(web.prebuilt);
+        }
+
+        TEST(runner_options_test, ExportTargetRefusals)
+        {
+            MockLogger logger;
+
+            const std::vector<std::pair<std::vector<std::string>, std::string>> refused = {
+                {{"columba", "--target", "windows", "main.pg"}, "--target needs --export"},
+                {{"columba", "--export", "out", "--target", "macos", "main.pg"}, "--target is linux or windows"},
+                {{"columba", "--export-web", "out", "--target", "linux", "main.pg"}, "--target needs --export"},
+                {{"columba", "--prebuilt", "main.pg"}, "--prebuilt needs --export or --export-web"},
+            };
+
+            for (const auto& [words, expected] : refused)
+            {
+                RunnerOptions options;
+                std::string error;
+
+                EXPECT_FALSE(parse(words, options, error)) << expected;
+                EXPECT_EQ(error, expected);
+            }
+        }
+
         TEST(runner_options_test, ExportWebRefusals)
         {
             MockLogger logger;

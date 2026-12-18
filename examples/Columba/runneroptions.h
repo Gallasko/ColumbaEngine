@@ -44,6 +44,12 @@ namespace pg
         /** @brief --export <out>: write the program as a desktop folder instead of running it */
         std::string exportDesktop;
 
+        /** @brief --target linux|windows, with --export: the system the program is for; empty means the system columba runs on */
+        std::string target;
+
+        /** @brief --prebuilt, with --export or --export-web: link nothing, use the runner found in runners/<target> */
+        bool prebuilt = false;
+
         /** @brief --no-threads: link with the web tree without threads (a page for any host and any frame) */
         bool noThreads = false;
 

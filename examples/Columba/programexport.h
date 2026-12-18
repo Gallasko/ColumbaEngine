@@ -38,6 +38,24 @@ namespace pg
 
         TargetFacts factsOf(Target target);
 
+        // The record runner.sz of a prebuilt runner: the system it is for, the build identity and commit of the
+        // columba it was built with, and whether it is the web runner with threads
+        struct RunnerRecord
+        {
+            std::string target, buildId, commit;
+            bool threads = false;
+
+            inline static std::string getType() { return "RunnerRecord"; }
+        };
+
+        // "linux" or "windows": the system this columba runs on
+        std::string hostTarget();
+
+        // The runner folder runnersDir/<target>, its record read and its build identity checked against `buildId`.
+        // "" or the refusal line, which names the target and what to do
+        std::string findRunner(const std::filesystem::path& runnersDir, const std::string& target, const std::string& buildId,
+                               RunnerRecord& out);
+
         // Every .pg under folder, recursively, relative to it and sorted; none under folder/save, `out` or `temp`
         // (either may be empty)
         std::vector<std::filesystem::path> programScripts(const std::filesystem::path& folder, const std::filesystem::path& out,

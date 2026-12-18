@@ -14,6 +14,9 @@
 #include <tuple>
 
 #include "logger.h"
+#include "serialization.h"
+
+#include "columba_build_id.h"
 
 #include "Compiler/aot/cxx_literal.h"
 #include "Compiler/aot/typed_sz.h"
@@ -30,6 +33,22 @@
 
 namespace pg
 {
+    template <>
+    programexport::RunnerRecord deserialize(const UnserializedObject& serialized)
+    {
+        programexport::RunnerRecord data;
+
+        if (serialized.isNull())
+            return data;
+
+        defaultDeserialize(serialized, "target", data.target);
+        defaultDeserialize(serialized, "buildId", data.buildId);
+        defaultDeserialize(serialized, "commit", data.commit);
+        defaultDeserialize(serialized, "threads", data.threads);
+
+        return data;
+    }
+
     namespace programexport
     {
         namespace fs = std::filesystem;
@@ -1080,6 +1099,46 @@ namespace pg
             printOutcomes(compiled.outcomes);
 
             return 0;
+        }
+
+        std::string hostTarget()
+        {
+#ifdef _WIN32
+            return "windows";
+#else
+            return "linux";
+#endif
+        }
+
+        std::string findRunner(const fs::path& runnersDir, const std::string& target, const std::string& buildId, RunnerRecord& out)
+        {
+            const std::string missing = "no " + target + " runner in " + runnersDir.string() +
+                                        ": download columba again, or run make ColumbaRunners (desktop) / make ColumbaWebRunners (web) in the tree";
+
+            const auto path = runnersDir / target / "runner.sz";
+            std::error_code fsError;
+
+            if (not fs::is_regular_file(path, fsError))
+                return missing;
+
+            // Read only: a serializer that saves would write the file back
+            Serializer serializer(false);
+            serializer.setFile(path.string());
+
+            if (serializer.getSerializedMap().count("runner") == 0)
+                return missing;
+
+            out = serializer.deserializeObject<RunnerRecord>("runner");
+
+            // A record that names another target or no build is damaged, as good as missing
+            if (out.buildId.empty() or out.target != target)
+                return missing;
+
+            if (out.buildId != buildId)
+                return "the " + target + " runner was built from " + out.commit + ", this columba from " + COLUMBA_BUILD_COMMIT +
+                       ": they do not read the same bytecode; download them together, or rebuild the runners";
+
+            return "";
         }
     }
 }

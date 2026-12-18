@@ -125,3 +125,52 @@ TEST(PageStamp, FilesStampIsTwelveHexDigitsAndFollowsTheBytes)
     EXPECT_NE(both, pg::programexport::filesStamp({folder.root / "b", folder.root / "a"}));
     EXPECT_NE(both, pg::programexport::filesStamp({folder.root / "a"}));
 }
+
+namespace
+{
+    // The record as Task 3's ColumbaRunnerRecord.cmake writes it
+    void putRecord(const fs::path& dir, const std::string& target, const std::string& buildId)
+    {
+        putFile(dir / "runner.sz",
+                "1.0.0\nrunner: RunnerRecord {\n\ttarget: __PGSA string {" + target + "},\n\tbuildId: __PGSA string {" + buildId +
+                    "},\n\tcommit: __PGSA string {02fb0ffecc88},\n\tthreads: __PGSA bool {true}\n}\n");
+    }
+}
+
+TEST(FindRunner, FindRunnerReadsItsRecord)
+{
+    PackFolder folder;
+    putRecord(folder.root / "linux", "linux", "0123456789abcdef");
+
+    pg::programexport::RunnerRecord record;
+    EXPECT_EQ(pg::programexport::findRunner(folder.root, "linux", "0123456789abcdef", record), "");
+    EXPECT_EQ(record.target, "linux");
+    EXPECT_EQ(record.buildId, "0123456789abcdef");
+    EXPECT_EQ(record.commit, "02fb0ffecc88");
+    EXPECT_TRUE(record.threads);
+}
+
+TEST(FindRunner, FindRunnerRefusesAMissingTarget)
+{
+    PackFolder folder;
+    putRecord(folder.root / "linux", "linux", "0123456789abcdef");
+
+    pg::programexport::RunnerRecord record;
+    const auto line = pg::programexport::findRunner(folder.root, "windows", "0123456789abcdef", record);
+    EXPECT_EQ(line.rfind("no windows runner in", 0), 0u) << line;
+
+    // A record of another target in the folder is damaged
+    putRecord(folder.root / "windows", "linux", "0123456789abcdef");
+    EXPECT_EQ(pg::programexport::findRunner(folder.root, "windows", "0123456789abcdef", record).rfind("no windows runner in", 0), 0u);
+}
+
+TEST(FindRunner, FindRunnerRefusesAnotherBuild)
+{
+    PackFolder folder;
+    putRecord(folder.root / "linux", "linux", "fedcba9876543210");
+
+    pg::programexport::RunnerRecord record;
+    const auto line = pg::programexport::findRunner(folder.root, "linux", "0123456789abcdef", record);
+    EXPECT_NE(line.find("do not read the same bytecode"), std::string::npos) << line;
+    EXPECT_NE(line.find("the linux runner was built from 02fb0ffecc88"), std::string::npos) << line;
+}

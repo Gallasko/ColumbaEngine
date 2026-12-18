@@ -110,6 +110,13 @@ namespace pg
                 if (not value(out.exportDesktop))
                     return false;
             }
+            else if (word == "--target")
+            {
+                if (not value(out.target))
+                    return false;
+            }
+            else if (word == "--prebuilt")
+                out.prebuilt = true;
             else if (word == "--temp")
             {
                 if (not value(out.tempDir))
@@ -153,10 +160,16 @@ namespace pg
             error = "--export and --export-web cannot be used together";
         else if (desktop and out.noThreads)
             error = "--no-threads is an option of --export-web";
+        else if (not out.target.empty() and not desktop)
+            error = "--target needs --export";
+        else if (not out.target.empty() and out.target != "linux" and out.target != "windows")
+            error = "--target is linux or windows";
         else if (not web and not desktop)
         {
             if (out.noThreads)
                 error = "--no-threads needs --export-web";
+            else if (out.prebuilt)
+                error = "--prebuilt needs --export or --export-web";
             else if (not out.tempDir.empty())
                 error = "--temp needs --export or --export-web";
             else if (out.verbose)
@@ -231,6 +244,8 @@ namespace pg
                "  --no-watch             do not reload scripts when they change (cannot be used with an export)\n"
                "  --export OUT           export the program as a desktop folder OUT, with its natives compiled to C++\n"
                "  --export-web OUT       export the program as a web page in the folder OUT, with its natives compiled to wasm\n"
+               "  --target T             with --export: the system of the folder, linux or windows (default: this system)\n"
+               "  --prebuilt             with --export or --export-web: use the prebuilt runner of runners/<target>, no C++ toolchain\n"
                "  --no-threads           with --export-web: build a page without threads, which works on any host and in any frame\n"
                "  --temp DIR             with --export or --export-web: keep the intermediate files in DIR\n"
                "  --verbose              with --export or --export-web: print each step with its duration and the command it ran\n"
