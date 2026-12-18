@@ -55,6 +55,10 @@
     var GLUE = 'columba.js' + STAMP;
     var TITLE = document.title;
 
+    // A prebuilt runner has no program linked in: columba wrote it as this file, which is unpacked under
+    // /program before the runtime starts. '' for a page with the program inside its .data
+    var PROGRAM_PACK = @PROGRAM_PACK@;
+
     var statusBox = document.getElementById('status');   // Not 'status': that name is the window's own
     var line = document.getElementById('line');
     var ownTab = document.getElementById('own-tab');
@@ -83,6 +87,47 @@
       arguments: /[?&]info(=|&|$)/.test(location.search) ? ['--info'] : [],
 
       mainScriptUrlOrBlob: GLUE,
+
+      // The program pack, unpacked under /program: "columba-pack 1", a "<path>\n<size>" pair per file, a
+      // blank line, then the files' bytes. FS.mkdirTree and FS.writeFile exist in both file systems
+      preRun: PROGRAM_PACK === '' ? [] : [function () {
+        Module.addRunDependency('program');
+
+        fetch(PROGRAM_PACK + STAMP).then(function (response) {
+          if (!response.ok)
+            throw new Error('status ' + response.status);
+
+          return response.arrayBuffer();
+        }).then(function (buffer) {
+          var bytes = new Uint8Array(buffer);
+          var end = 0;
+
+          while (end + 1 < bytes.length && !(bytes[end] === 10 && bytes[end + 1] === 10))
+            end++;
+
+          var lines = new TextDecoder().decode(bytes.subarray(0, end)).split('\n');
+          var at = end + 2;
+
+          // lines[0] is the magic line
+          for (var i = 1; i + 1 < lines.length; i += 2) {
+            var path = lines[i];
+            var size = parseInt(lines[i + 1], 10);
+            var slash = path.lastIndexOf('/');
+
+            if (slash >= 0)
+              Module.FS.mkdirTree('/program/' + path.substring(0, slash));
+            else
+              Module.FS.mkdirTree('/program');
+
+            Module.FS.writeFile('/program/' + path, bytes.subarray(at, at + size));
+            at += size;
+          }
+
+          Module.removeRunDependency('program');
+        }).catch(function () {
+          stop(TITLE + ' stopped: cannot load the program');
+        });
+      }],
 
       // The .wasm and the .data, beside the script
       locateFile: function (path, folder) {

@@ -103,8 +103,21 @@ namespace pg
         // 12 hex digits of aot::hashOf over the three files' bytes, in order: a new .wasm never meets an old .js
         std::string pageStamp(const std::filesystem::path& js, const std::filesystem::path& wasm, const std::filesystem::path& data);
 
-        // The page template with @TITLE@ (as text), @STAMP@ and @NEEDS_THREADS@ (true/false) filled
-        std::string pageSource(const std::string& pageTemplate, const std::string& title, const std::string& stamp, bool threads);
+        // The stamp over any number of files, in order (pageStamp's three-file form calls it)
+        std::string filesStamp(const std::vector<std::filesystem::path>& files);
+
+        // The shipped folder as one file the page unpacks under /program: "columba-pack 1\n", then one
+        // "<relative path>\n<size>\n" per file (sorted, '/' separators), then "\n", then every file's bytes in that order.
+        // "" or what failed; a path holding '\n' is refused
+        std::string writeProgramPack(const std::filesystem::path& shipped, const std::filesystem::path& pack);
+
+        // The reverse, into `out`: (relative path, bytes) per file. "" or what is wrong with the file
+        std::string readProgramPack(const std::filesystem::path& pack, std::vector<std::pair<std::string, std::string>>& out);
+
+        // The page template with @TITLE@ (as text), @STAMP@, @NEEDS_THREADS@ (true/false) and @PROGRAM_PACK@ (the
+        // quoted file name of the pack, '' for a linked page) filled. `programPack` is "" or "program.pack"
+        std::string pageSource(const std::string& pageTemplate, const std::string& title, const std::string& stamp, bool threads,
+                               const std::string& programPack = "");
 
         // The whole export with the trees this columba was configured with: 0 written, 1 not (what failed printed)
         int run(const RunnerOptions& options);

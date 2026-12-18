@@ -476,12 +476,126 @@ namespace pg
             return "";
         }
 
-        std::string pageStamp(const fs::path& js, const fs::path& wasm, const fs::path& data)
+        std::string filesStamp(const std::vector<fs::path>& files)
         {
-            return aot::hashOf(readText(js) + readText(wasm) + readText(data)).substr(0, 12);
+            std::string bytes;
+
+            for (const auto& file : files)
+                bytes += readText(file);
+
+            return aot::hashOf(bytes).substr(0, 12);
         }
 
-        std::string pageSource(const std::string& pageTemplate, const std::string& title, const std::string& stamp, bool threads)
+        std::string pageStamp(const fs::path& js, const fs::path& wasm, const fs::path& data)
+        {
+            return filesStamp({js, wasm, data});
+        }
+
+        std::string writeProgramPack(const fs::path& shipped, const fs::path& pack)
+        {
+            std::error_code error;
+            std::vector<std::string> names;
+
+            for (fs::recursive_directory_iterator it(shipped, error), end; not error and it != end; it.increment(error))
+            {
+                if (not it->is_regular_file(error))
+                    continue;
+
+                const std::string name = it->path().lexically_relative(shipped).generic_string();
+
+                if (name.find('\n') != std::string::npos)
+                    return "cannot pack '" + name + "': a file name holds a line break";
+
+                names.push_back(name);
+            }
+
+            if (error)
+                return "cannot read " + shipped.string() + ": " + error.message();
+
+            std::sort(names.begin(), names.end());
+
+            // The sizes are those of the bytes read, which are the ones written
+            std::string header = "columba-pack 1\n";
+            std::string body;
+
+            for (const auto& name : names)
+            {
+                const std::string bytes = readText(shipped / fs::u8path(name));
+
+                header += name + "\n" + std::to_string(bytes.size()) + "\n";
+                body += bytes;
+            }
+
+            std::ofstream out(pack, std::ios::binary);
+            out << header << "\n" << body;
+            out.close();
+
+            if (not out)
+                return "cannot write " + pack.string();
+
+            return "";
+        }
+
+        std::string readProgramPack(const fs::path& pack, std::vector<std::pair<std::string, std::string>>& out)
+        {
+            out.clear();
+
+            std::ifstream in(pack, std::ios::binary);
+
+            if (not in)
+                return "cannot read " + pack.string();
+
+            const std::string all((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            const std::string magic = "columba-pack 1\n";
+
+            if (all.compare(0, magic.size(), magic) != 0)
+                return pack.string() + " is not a columba pack";
+
+            const auto end = all.find("\n\n", magic.size() - 1);
+
+            if (end == std::string::npos)
+                return pack.string() + " has no end of header";
+
+            // The header lines between the magic line and the blank line, a name then a size
+            std::vector<std::string> lines;
+            std::size_t at = magic.size();
+
+            while (at <= end and at < end + 1)
+            {
+                const auto stop = all.find('\n', at);
+                lines.push_back(all.substr(at, stop - at));
+                at = stop + 1;
+            }
+
+            if (lines.size() % 2 != 0)
+                return pack.string() + " has a damaged header";
+
+            std::size_t position = end + 2;
+
+            for (std::size_t i = 0; i < lines.size(); i += 2)
+            {
+                std::size_t size = 0;
+
+                if (lines[i + 1].empty() or lines[i + 1].find_first_not_of("0123456789") != std::string::npos)
+                    return pack.string() + " has a damaged size for '" + lines[i] + "'";
+
+                size = static_cast<std::size_t>(std::stoull(lines[i + 1]));
+
+                if (size > all.size() - position)
+                    return pack.string() + " is cut short in '" + lines[i] + "'";
+
+                out.emplace_back(lines[i], all.substr(position, size));
+                position += size;
+            }
+
+            if (position != all.size())
+                return pack.string() + " has bytes after its last file";
+
+            return "";
+        }
+
+        std::string pageSource(const std::string& pageTemplate, const std::string& title, const std::string& stamp, bool threads,
+                               const std::string& programPack)
         {
             std::string text;
 
@@ -507,6 +621,7 @@ namespace pg
             fill("@TITLE@", text);
             fill("@STAMP@", stamp);
             fill("@NEEDS_THREADS@", threads ? "true" : "false");
+            fill("@PROGRAM_PACK@", "'" + programPack + "'");
 
             return page;
         }

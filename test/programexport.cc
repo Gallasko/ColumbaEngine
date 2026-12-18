@@ -756,7 +756,7 @@ namespace pg
 
             ASSERT_FALSE(page.empty());
 
-            for (const char* expected : {"@TITLE@", "@STAMP@", "@NEEDS_THREADS@", "crossOriginIsolated", "Cross-Origin-Embedder-Policy: require-corp",
+            for (const char* expected : {"@TITLE@", "@STAMP@", "@NEEDS_THREADS@", "@PROGRAM_PACK@", "crossOriginIsolated", "Cross-Origin-Embedder-Policy: require-corp",
                                          "--info", "failed to run"})
                 EXPECT_NE(page.find(expected), std::string::npos) << expected;
 
