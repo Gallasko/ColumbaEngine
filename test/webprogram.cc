@@ -154,7 +154,7 @@ namespace pg
         {
             Scratch scratch;
             const auto path = (scratch.dir / "program.sz").string();
-            std::ofstream(path) << programFactsText({"main.pg", "", 3, 640, 480, ""});
+            std::ofstream(path, std::ios::binary) << programFactsText({"main.pg", "", 3, 640, 480, ""});
 
             ProgramFacts facts;
             std::string error;
@@ -172,7 +172,7 @@ namespace pg
         {
             Scratch scratch;
             const auto path = (scratch.dir / "program.sz").string();
-            std::ofstream(path) << programFactsText({"", "/program/project.sz", -1, 1280, 720, "game"});
+            std::ofstream(path, std::ios::binary) << programFactsText({"", "/program/project.sz", -1, 1280, 720, "game"});
 
             ProgramFacts facts;
             std::string error;
@@ -199,7 +199,7 @@ namespace pg
         {
             Scratch scratch;
             const auto path = (scratch.dir / "program.sz").string();
-            std::ofstream(path) << programFactsText({"my {game} main.pg", "/program/a } b.sz", 2, 800, 600, "out {1} dir"});
+            std::ofstream(path, std::ios::binary) << programFactsText({"my {game} main.pg", "/program/a } b.sz", 2, 800, 600, "out {1} dir"});
 
             ProgramFacts facts;
             std::string error;
@@ -216,7 +216,7 @@ namespace pg
         {
             Scratch scratch;
             const auto path = (scratch.dir / "program.sz").string();
-            std::ofstream(path) << "1.0.0\nother: ProgramFacts {\n\tlevel: __PGSA int {1}\n}\n";
+            std::ofstream(path, std::ios::binary) << "1.0.0\nother: ProgramFacts {\n\tlevel: __PGSA int {1}\n}\n";
 
             ProgramFacts facts;
             std::string error;
@@ -229,7 +229,7 @@ namespace pg
         {
             Scratch scratch;
             const auto path = (scratch.dir / "program.sz").string();
-            std::ofstream(path) << "1.0.0\nfacts: ProgramFacts {\n\tlevel: __PGSA int {1}\n}\n";
+            std::ofstream(path, std::ios::binary) << "1.0.0\nfacts: ProgramFacts {\n\tlevel: __PGSA int {1}\n}\n";
 
             ProgramFacts facts;
             std::string error;

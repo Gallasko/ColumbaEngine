@@ -98,6 +98,22 @@ namespace pg
                     or endsWith(".pg_export_tmp") or endsWith(".pg_export_old");
             }
 
+            // Whether path is <out>.tar.gz, the archive of a Linux export made on Windows
+            bool isTarGzOf(const fs::path& path, const fs::path& out)
+            {
+                if (out.empty())
+                    return false;
+
+                fs::path archive = out;
+                archive += ".tar.gz";
+
+                std::error_code pathError, archiveError;
+                const auto a = fs::weakly_canonical(path, pathError);
+                const auto b = fs::weakly_canonical(archive, archiveError);
+
+                return not pathError and not archiveError and a == b;
+            }
+
             std::string readText(const fs::path& path)
             {
                 std::ifstream in(path, std::ios::binary);
@@ -366,6 +382,10 @@ namespace pg
 
                 // Nor a hidden file (.env, .gitignore): what a page holds is public
                 if (not it->is_regular_file() or path.extension() == ".pg" or path.extension() == ".pgc" or path.filename().string()[0] == '.')
+                    continue;
+
+                // Nor the archive an export to <out>.tar.gz wrote earlier into the program's folder
+                if (isTarGzOf(path, out))
                     continue;
 
                 const auto target = shipped / fs::relative(path, folder);
@@ -714,6 +734,8 @@ namespace pg
 
                 if (readToolchainRecord(tree, factsOf(web ? Target::Web : Target::Desktop).record, toolchain, error))
                     return web ? run(options, COLUMBA_WEB_TREE, COLUMBA_WEB_NOTHREADS_TREE) : runDesktop(options, COLUMBA_DESKTOP_TREE);
+
+                std::cout << "no toolchain record in " << tree << ": exporting with the prebuilt runner (natives as bytecode)" << std::endl;
             }
 #endif
 
@@ -878,10 +900,13 @@ namespace pg
                 }
 
                 // What the runner runs. A page finds the program at /program and saves in /save/<out's name>/; a
-                // desktop program is beside its executable, its saves in program/save/
-                ProgramFacts facts(bool web, int width, int height) const
+                // desktop program is beside its executable, its saves in program/save/. The names are UTF-8 when
+                // `utf8`, as the web and Linux runners compare them; the Windows runner opens narrow (ANSI) paths
+                ProgramFacts facts(bool web, bool utf8, int width, int height) const
                 {
-                    const std::string mainName = mainPg.empty() ? "" : fs::path(mainPg).filename().string();
+                    auto nameOf = [utf8](const fs::path& path) { return utf8 ? path.filename().u8string() : path.filename().string(); };
+
+                    const std::string mainName = mainPg.empty() ? "" : nameOf(fs::path(mainPg));
 
                     ProgramFacts facts;
                     facts.mainPg = mainName.empty() ? "" : (web ? "/program/" : "") + mainName;
@@ -889,7 +914,7 @@ namespace pg
                     facts.level = static_cast<int>(level);
                     facts.width = width;
                     facts.height = height;
-                    facts.saveName = web ? out.filename().string() : "";
+                    facts.saveName = web ? nameOf(out) : "";
 
                     return facts;
                 }
@@ -900,8 +925,8 @@ namespace pg
                     return executableName(mainPg.empty() and not projectName.empty() ? projectName : folder.filename().string(), windows);
                 }
 
-                // A page's title: the project's, or the program folder's name
-                std::string title() const { return projectName.empty() ? folder.filename().string() : projectName; }
+                // A page's title, in UTF-8: the project's, or the program folder's name
+                std::string title() const { return projectName.empty() ? folder.filename().u8string() : projectName; }
             };
 
             // What both exports share up to the program to ship: the program found, out and --temp checked, the
@@ -1083,6 +1108,12 @@ namespace pg
                     if (not error)
                         fs::copy_file(runner / name, page / name, fs::copy_options::overwrite_existing, error);
 
+                // The runner's third-party notices go with the page, as they go with a desktop folder
+                std::error_code absent;
+
+                if (not error and fs::is_regular_file(runner / "THIRD-PARTY.md", absent))
+                    fs::copy_file(runner / "THIRD-PARTY.md", page / "THIRD-PARTY.md", fs::copy_options::overwrite_existing, error);
+
                 if (error)
                     return "cannot gather the page in " + page.string() + ": " + error.message();
 
@@ -1166,7 +1197,7 @@ namespace pg
             std::vector<fs::path> sources = {dir / "program.cpp"};
 
             {
-                const auto program = staged.facts(web, options.width, options.height);
+                const auto program = staged.facts(web, web or hostTarget() != "windows", options.width, options.height);
 
                 std::ofstream file(dir / "program.cpp", std::ios::trunc);
                 file << programSource({program.mainPg.c_str(), program.projectFile.c_str(), program.level, program.width, program.height,
@@ -1347,8 +1378,10 @@ namespace pg
             }
 
             {
-                std::ofstream file(shipped / "program.sz", std::ios::trunc);
-                file << programFactsText(staged.facts(web, options.width, options.height));
+                // Binary: written on Windows in text mode, the facts would have CRLF line ends, which the Linux and
+                // web runners do not read
+                std::ofstream file(shipped / "program.sz", std::ios::binary | std::ios::trunc);
+                file << programFactsText(staged.facts(web, target != "windows", options.width, options.height));
 
                 if (not file)
                     return staged.failed("cannot write " + (shipped / "program.sz").string());
@@ -1411,8 +1444,11 @@ namespace pg
 
         std::string findRunner(const fs::path& runnersDir, const std::string& target, const std::string& buildId, RunnerRecord& out)
         {
+            // The windows runner cannot be built on Linux: the hint names where it comes from
             const std::string missing = "no " + target + " runner in " + runnersDir.string() +
-                                        ": download columba again, or run make ColumbaRunners (desktop) / make ColumbaWebRunners (web) in the tree";
+                                        (target == "windows"
+                                             ? ": the windows runner is built on Windows (make ColumbaRunners in a MinGW tree), or comes with the downloaded columba"
+                                             : ": download columba again, or run make ColumbaRunners (desktop) / make ColumbaWebRunners (web) in the tree");
 
             const auto path = runnersDir / target / "runner.sz";
             std::error_code fsError;

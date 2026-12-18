@@ -55,7 +55,8 @@ TEST(ProgramPack, ProgramPackRoundTrip)
         all += static_cast<char>(i);
 
     putFile(folder.root / "shipped" / "main.pgc", all);
-    putFile(folder.root / "shipped" / "a b" / "\xc3\xa9.png", "abc");
+    // The names are built from UTF-8, so that they are the same on Windows, whose narrow paths are ANSI
+    putFile(folder.root / "shipped" / "a b" / fs::u8path("\xc3\xa9.png"), "abc");
     putFile(folder.root / "shipped" / "empty.txt", "");
 
     ASSERT_EQ(pg::programexport::writeProgramPack(folder.root / "shipped", folder.root / "program.pack"), "");
@@ -71,6 +72,10 @@ TEST(ProgramPack, ProgramPackRoundTrip)
 
 TEST(ProgramPack, ProgramPackRefusesANewlineInAName)
 {
+#ifdef _WIN32
+    GTEST_SKIP() << "a Windows file name cannot hold a newline";
+#endif
+
     PackFolder folder;
 
     putFile(folder.root / "shipped" / "bad\nname", "x");
@@ -95,6 +100,9 @@ TEST(ProgramPack, ProgramPackIsReadBackAsDamagedWhenCut)
 
 TEST(ProgramPack, ProgramPackRefusesAFileItCannotRead)
 {
+#ifdef _WIN32
+    GTEST_SKIP() << "Windows permissions cannot keep the owner from reading a file";
+#else
     if (geteuid() == 0)
         GTEST_SKIP() << "root reads every file";
 
@@ -106,6 +114,7 @@ TEST(ProgramPack, ProgramPackRefusesAFileItCannotRead)
     const auto problem = pg::programexport::writeProgramPack(folder.root / "shipped", folder.root / "program.pack");
 
     EXPECT_NE(problem.find("locked.bin"), std::string::npos) << problem;
+#endif
 }
 
 TEST(PageSource, PageSourceFillsTheProgramPack)
@@ -163,6 +172,14 @@ TEST(FindRunner, FindRunnerRefusesAMissingTarget)
     const auto line = pg::programexport::findRunner(folder.root, "windows", "0123456789abcdef", record);
     EXPECT_EQ(line.rfind("no windows runner in", 0), 0u) << line;
 
+    // The windows runner cannot be built on Linux: its hint says where it comes from
+    EXPECT_NE(line.find("the windows runner is built on Windows (make ColumbaRunners in a MinGW tree), or comes with the downloaded columba"),
+              std::string::npos) << line;
+
+    const auto web = pg::programexport::findRunner(folder.root, "web", "0123456789abcdef", record);
+    EXPECT_NE(web.find("download columba again, or run make ColumbaRunners (desktop) / make ColumbaWebRunners (web) in the tree"),
+              std::string::npos) << web;
+
     // A record of another target in the folder is damaged
     putRecord(folder.root / "windows", "linux", "0123456789abcdef");
     EXPECT_EQ(pg::programexport::findRunner(folder.root, "windows", "0123456789abcdef", record).rfind("no windows runner in", 0), 0u);
@@ -199,6 +216,7 @@ namespace
                 putFile(dir / (std::string(desktop) == "windows" ? "columba-runner.exe" : "columba-runner"), "runner");
                 putFile(dir / "res" / "logManager.pg", "print(1)");
                 putFile(dir / "shader" / "a.vs", "shader");
+                putFile(dir / "THIRD-PARTY.md", "notices");
                 putRecord(dir, desktop, COLUMBA_BUILD_ID);
             }
 
@@ -206,6 +224,7 @@ namespace
             putFile(web / "columba.js", "js");
             putFile(web / "columba.wasm", "wasm");
             putFile(web / "columba.data", "data");
+            putFile(web / "THIRD-PARTY.md", "notices");
             putFile(web / "index.html.in", "<title>@TITLE@</title> stamp=@STAMP@ threads=@NEEDS_THREADS@ pack=@PROGRAM_PACK@");
             putRecord(web, "web", COLUMBA_BUILD_ID);
 
@@ -265,23 +284,32 @@ namespace
     }
 }
 
-TEST(RunPrebuilt, RunPrebuiltLaysOutALinuxFolder)
+// The folder of the system the tests run on: a Linux export made on Windows is an archive instead
+TEST(RunPrebuilt, RunPrebuiltLaysOutAFolderForTheHost)
 {
     PrebuiltScratch scratch;
 
-    const auto [code, text] = scratch.run(scratch.desktop(), "linux");
+    const std::string target = pg::programexport::hostTarget();
+    const bool windows = target == "windows";
+
+    const auto [code, text] = scratch.run(scratch.desktop(), target);
     ASSERT_EQ(code, 0) << text;
 
     const auto out = scratch.out();
     const auto files = filesIn(out);
 
-    for (const char* expected : {"natives", "res/logManager.pg", "shader/a.vs", "program/program.sz", "program/main.pgc", "program/sprite.png", ".columba_export"})
+    for (const char* expected : {windows ? "natives.exe" : "natives", "res/logManager.pg", "shader/a.vs", "THIRD-PARTY.md", "program/program.sz",
+                                 "program/main.pgc", "program/sprite.png", ".columba_export"})
         EXPECT_NE(std::find(files.begin(), files.end(), expected), files.end()) << expected << " missing from " << out;
 
     EXPECT_EQ(std::find(files.begin(), files.end(), "runner.sz"), files.end());
-    EXPECT_EQ(std::find(files.begin(), files.end(), "columba-runner"), files.end());
+    EXPECT_EQ(std::find(files.begin(), files.end(), windows ? "columba-runner.exe" : "columba-runner"), files.end());
     EXPECT_EQ(std::find(files.begin(), files.end(), "program/main.pg"), files.end());
-    EXPECT_NE(fs::status(out / "natives").permissions() & fs::perms::owner_exec, fs::perms::none);
+
+    if (target == "linux")
+    {
+        EXPECT_NE(fs::status(out / "natives").permissions() & fs::perms::owner_exec, fs::perms::none);
+    }
 
     pg::ProgramFacts facts;
     std::string error;
@@ -290,7 +318,7 @@ TEST(RunPrebuilt, RunPrebuiltLaysOutALinuxFolder)
     EXPECT_EQ(facts.projectFile, "");
     EXPECT_EQ(facts.saveName, "");
 
-    EXPECT_NE(text.find("Exported " + out.string() + " (linux, prebuilt runner)"), std::string::npos) << text;
+    EXPECT_NE(text.find("Exported " + out.string() + " (" + target + ", prebuilt runner)"), std::string::npos) << text;
 }
 
 TEST(RunPrebuilt, RunPrebuiltNamesAWindowsExecutable)
@@ -316,7 +344,8 @@ TEST(RunPrebuilt, RunPrebuiltWritesAPage)
 
     const auto out = scratch.out();
 
-    EXPECT_EQ(filesIn(out), (std::vector<std::string>{".columba_web", "columba.data", "columba.js", "columba.wasm", "index.html", "program.pack"}));
+    EXPECT_EQ(filesIn(out), (std::vector<std::string>{".columba_web", "THIRD-PARTY.md", "columba.data", "columba.js", "columba.wasm", "index.html",
+                                                       "program.pack"}));
 
     const auto stamp = pg::programexport::filesStamp({out / "columba.js", out / "columba.wasm", out / "columba.data", out / "program.pack"});
     EXPECT_EQ(readFile(out / "index.html"), "<title>natives</title> stamp=" + stamp + " threads=true pack='program.pack'");
@@ -348,7 +377,7 @@ TEST(RunPrebuilt, RunPrebuiltWritesTheFactsOfAProjectAlone)
     fs::remove(scratch.program() / "main.pg");
     putFile(scratch.program() / "project.sz", "1.0.0\nproject: ProjectFile {\n\tname: __PGSA string {Alone}\n}\n");
 
-    const auto [code, text] = scratch.run(scratch.desktop(), "linux");
+    const auto [code, text] = scratch.run(scratch.desktop(), pg::programexport::hostTarget());
     ASSERT_EQ(code, 0) << text;
 
     pg::ProgramFacts facts;
@@ -399,15 +428,77 @@ TEST(RunPrebuilt, RunPrebuiltKeepsSavesOverACompiledExport)
     PrebuiltScratch scratch;
 
     // What a compiled export of the same program left, with a save
+    const std::string target = pg::programexport::hostTarget();
+    const std::string executable = target == "windows" ? "natives.exe" : "natives";
+
     putFile(scratch.out() / ".columba_export", "");
-    putFile(scratch.out() / "natives", "linked");
+    putFile(scratch.out() / executable, "linked");
     putFile(scratch.out() / "program" / "save" / "a.sz", "progress");
+
+    const auto [code, text] = scratch.run(scratch.desktop(), target);
+    ASSERT_EQ(code, 0) << text;
+
+    EXPECT_EQ(readFile(scratch.out() / "program" / "save" / "a.sz"), "progress");
+    EXPECT_EQ(readFile(scratch.out() / executable), "runner");
+}
+
+#ifdef _WIN32
+TEST(RunPrebuilt, RunPrebuiltWritesALinuxExportAsATarGzOnWindows)
+{
+    PrebuiltScratch scratch;
 
     const auto [code, text] = scratch.run(scratch.desktop(), "linux");
     ASSERT_EQ(code, 0) << text;
 
-    EXPECT_EQ(readFile(scratch.out() / "program" / "save" / "a.sz"), "progress");
-    EXPECT_EQ(readFile(scratch.out() / "natives"), "runner");
+    fs::path archive = scratch.out();
+    archive += ".tar.gz";
+
+    EXPECT_TRUE(fs::is_regular_file(archive));
+    EXPECT_FALSE(fs::exists(scratch.out()));
+    EXPECT_NE(text.find("Exported " + archive.string() + " (linux, prebuilt runner): unpack it on Linux"), std::string::npos) << text;
+}
+#endif
+
+// The page's title and save folder are UTF-8 on every system, as the web runner reads them
+TEST(RunPrebuilt, RunPrebuiltNamesAPageInUtf8)
+{
+    PrebuiltScratch scratch;
+
+    const auto program = scratch.root / fs::u8path("jeu-\xc3\xa9");
+    const auto out = scratch.root / fs::u8path("page-\xc3\xa9");
+    fs::copy(scratch.program(), program, fs::copy_options::recursive);
+
+    pg::RunnerOptions options;
+    options.script = program.string();
+    options.exportWeb = out.string();
+
+    const auto [code, text] = scratch.run(options, "web");
+    ASSERT_EQ(code, 0) << text;
+
+    EXPECT_NE(readFile(out / "index.html").find("<title>jeu-\xc3\xa9</title>"), std::string::npos) << readFile(out / "index.html");
+
+    std::vector<std::pair<std::string, std::string>> packed;
+    ASSERT_EQ(pg::programexport::readProgramPack(out / "program.pack", packed), "");
+
+    const auto facts = std::find_if(packed.begin(), packed.end(), [](const auto& file) { return file.first == "program.sz"; });
+    ASSERT_NE(facts, packed.end());
+    EXPECT_NE(facts->second.find("saveName: __PGSA string {page-\xc3\xa9}"), std::string::npos) << facts->second;
+}
+
+TEST(ShippedProgram, ShippedProgramLeavesOutAnEarlierArchiveOfTheExport)
+{
+    PackFolder folder;
+
+    const auto program = folder.root / "game";
+    putFile(program / "sprite.png", "png");
+    putFile(program / "out.tar.gz", "an earlier export");
+
+    const pg::programexport::CompiledProgram compiled;
+    const auto dir = folder.root / "dir";
+    ASSERT_EQ(pg::programexport::writeShippedProgram(program, program / "out", dir, compiled, dir), "");
+
+    EXPECT_TRUE(fs::is_regular_file(dir / "program" / "sprite.png"));
+    EXPECT_FALSE(fs::exists(dir / "program" / "out.tar.gz"));
 }
 
 TEST(RunPrebuilt, RunPrebuiltNamesItsNatives)
@@ -444,6 +535,7 @@ TEST(TarGz, ExportsAsTarGzOnlyFromWindowsToLinux)
     EXPECT_FALSE(exportsAsTarGz("linux", "windows"));
 }
 
+#ifndef _WIN32
 namespace
 {
     std::string runCommand(const std::string& command)
@@ -463,6 +555,7 @@ namespace
         return text;
     }
 }
+#endif
 
 TEST(TarGz, TarGzKeepsTheExecutableBit)
 {
@@ -476,7 +569,7 @@ TEST(TarGz, TarGzKeepsTheExecutableBit)
     putFile(root / "folder" / "program" / "main.pgc", std::string(1000, 'x'));
     putFile(root / "folder" / "res" / "a b.txt", "spaced");
     putFile(root / "folder" / longName, "long");
-    putFile(root / "folder" / "res" / "\xc3\xa9.txt", "accent");
+    putFile(root / "folder" / "res" / fs::u8path("\xc3\xa9.txt"), "accent");
 
     const auto archive = root / "out.tar.gz";
     ASSERT_EQ(pg::writeTarGz(root / "folder", "natives", archive, "game"), "");
