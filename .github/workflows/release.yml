@@ -385,7 +385,9 @@ jobs:
             for target in linux windows web web-nothreads; do
               record="$download/runners/$target/runner.sz"
               test -f "$record" || { echo "::error::$download has no $target runner"; exit 1; }
-              grep -q "target: __PGSA string {$target}," "$record" || { echo "::error::$record is not the record of a $target runner"; exit 1; }
+              # columba's Serializer reads LF line endings only: a CRLF record is a runner no export can find
+              if grep -q $'\r' "$record"; then echo "::error::$record has CRLF line endings"; exit 1; fi
+              grep -q "^[[:space:]]*target: __PGSA string {$target},$" "$record" || { echo "::error::$record is not the record of a $target runner"; exit 1; }
               records+=("$record")
             done
           done

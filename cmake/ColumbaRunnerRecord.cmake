@@ -39,4 +39,7 @@ runner: RunnerRecord {
 
 get_filename_component(OUT_DIR "${OUT}" DIRECTORY)
 file(MAKE_DIRECTORY "${OUT_DIR}")
-file(WRITE "${OUT}" "${CONTENT}")
+
+# The record is read by columba on any system, and the engine's Serializer only reads LF line endings. file(WRITE)
+# writes CRLF on Windows, so the record is written with Unix line endings on every system
+file(CONFIGURE OUTPUT "${OUT}" CONTENT "${CONTENT}" @ONLY NEWLINE_STYLE UNIX)
