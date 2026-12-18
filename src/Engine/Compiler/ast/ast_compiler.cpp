@@ -602,13 +602,13 @@ namespace pg
 
         auto entries = expr->entries;
 
-        if (entries.size() > 255)
+        if (entries.size() > kMaxLongOperand)
         {
-            error(expr->squareBracket, "Too many entries in a list literal (max 255).");
+            error(expr->squareBracket, "Too many entries in a literal.");
             return;
         }
 
-        uint8_t count = 0;
+        size_t count = 0;
 
         while (not entries.empty())
         {
@@ -646,8 +646,10 @@ namespace pg
 
         const bool buildTable = expr->braceForm or expr->hasExplicitKeys;
 
-        root.parser.writeByte(buildTable ? OpCode::OP_Build_Table : OpCode::OP_Build_Vector);
-        root.parser.writeByte(count);
+        if (buildTable)
+            root.parser.writeIndexed(OpCode::OP_Build_Table, OpCode::OP_Long_Build_Table, count);
+        else
+            root.parser.writeIndexed(OpCode::OP_Build_Vector, OpCode::OP_Long_Build_Vector, count);
     }
 
     void AstCompiler::visit(This* expr)

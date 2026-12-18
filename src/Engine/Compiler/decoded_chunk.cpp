@@ -332,6 +332,8 @@ namespace pg
             case OpCode::OP_Closure:
             case OpCode::OP_Class:
             case OpCode::OP_Method:
+            case OpCode::OP_Build_Vector:
+            case OpCode::OP_Build_Table:
                 instr.operands.dword = firstIndex;
                 break;
             default:

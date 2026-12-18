@@ -307,6 +307,14 @@ namespace pg
             return offset + 5;
         }
 
+        // OP_Long_Build_Vector, OP_Long_Build_Table: a 3-byte count
+        int longCountInstruction(const std::string& name, const Chunk& chunk, int offset)
+        {
+            std::cout << std::left << std::setw(16) << name << " '" << longIndexAt(chunk, offset + 1) << "'" << std::endl;
+
+            return offset + 4;
+        }
+
         // OP_Long_Check_Distinct: a slot, then a 3-byte message index
         int longCheckDistinctInstruction(const std::string& name, const Chunk& chunk, int offset)
         {
@@ -594,6 +602,12 @@ namespace pg
 
             case OpCode::OP_Long_Check_Distinct:
                 return longCheckDistinctInstruction("OP_Long_Check_Distinct", chunk, offset);
+
+            case OpCode::OP_Long_Build_Vector:
+                return longCountInstruction("OP_Long_Build_Vector", chunk, offset);
+
+            case OpCode::OP_Long_Build_Table:
+                return longCountInstruction("OP_Long_Build_Table", chunk, offset);
 
             case OpCode::OP_Short_Int:
                 return byteInstruction("OP_Short_Int", chunk, offset);

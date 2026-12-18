@@ -1661,7 +1661,8 @@ namespace pg
 
     const DecodedInstruction* op_build_table_decoded(VM* vm, const DecodedInstruction& instr)
     {
-        uint8_t pairCount = instr.operands.byte;
+        // The whole count: the decoder stores it for the short and the long form
+        const uint32_t pairCount = instr.operands.dword;
 
         // The class by its slot, found once (not a name looked up for every table)
         Value tableClassVal = vm->tableClassValue();
@@ -1793,7 +1794,8 @@ namespace pg
 
     const DecodedInstruction* op_build_vector_decoded(VM* vm, const DecodedInstruction& instr)
     {
-        uint8_t pairCount = instr.operands.byte;
+        // The whole count: the decoder stores it for the short and the long form
+        const uint32_t pairCount = instr.operands.dword;
 
         Value vectorVal = vm->createVector();
         ObjVector* vector = vm->asVector(vectorVal);
@@ -1827,7 +1829,7 @@ namespace pg
         std::vector<std::pair<int64_t, Value>> pairs;
         pairs.reserve(pairCount);
 
-        for (int i = 0; i < pairCount; i++)
+        for (size_t i = 0; i < pairCount; i++)
         {
             Value index = vm->pop();
             Value value = vm->pop();

@@ -633,7 +633,7 @@ namespace pg
 
     void createTable(CParser& parser, bool)
     {
-        uint8_t autoIndex = 0;
+        size_t autoIndex = 0;
 
         bool buildTable = false;
 
@@ -658,7 +658,7 @@ namespace pg
                 else
                 {
                     parser.parsePrecedenceFromPrev(Precedence::ASSIGNMENT);
-                    parser.writeConstant(autoIndex); // Implicit key
+                    parser.writeConstant(static_cast<int>(autoIndex)); // Implicit key
                 }
 
                 autoIndex++;
@@ -670,16 +670,17 @@ namespace pg
         parser.skipEOL();
         parser.consume("Expect ']' after table values.", TokenType::CCLOSE);
 
-        if (buildTable)
-            parser.writeByte(OpCode::OP_Build_Table);
+        if (autoIndex > kMaxLongOperand)
+            parser.error("Too many entries in a literal.");
+        else if (buildTable)
+            parser.writeIndexed(OpCode::OP_Build_Table, OpCode::OP_Long_Build_Table, autoIndex);
         else
-            parser.writeByte(OpCode::OP_Build_Vector);
-        parser.writeByte(autoIndex);
+            parser.writeIndexed(OpCode::OP_Build_Vector, OpCode::OP_Long_Build_Vector, autoIndex);
     }
 
     void createTableBrace(CParser& parser, bool)
     {
-        uint8_t autoIndex = 0;
+        size_t autoIndex = 0;
 
         if (not parser.check(TokenType::BCLOSE))
         {
@@ -701,7 +702,7 @@ namespace pg
                 else
                 {
                     parser.parsePrecedenceFromPrev(Precedence::ASSIGNMENT);
-                    parser.writeConstant(autoIndex); // Implicit key
+                    parser.writeConstant(static_cast<int>(autoIndex)); // Implicit key
                 }
 
                 autoIndex++;
@@ -713,8 +714,10 @@ namespace pg
         parser.skipEOL();
         parser.consume("Expect '}' after table values.", TokenType::BCLOSE);
 
-        parser.writeByte(OpCode::OP_Build_Table);
-        parser.writeByte(autoIndex);
+        if (autoIndex > kMaxLongOperand)
+            parser.error("Too many entries in a literal.");
+        else
+            parser.writeIndexed(OpCode::OP_Build_Table, OpCode::OP_Long_Build_Table, autoIndex);
     }
 
     void indexTable(CParser& parser, bool canAssign)

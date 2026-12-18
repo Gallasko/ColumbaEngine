@@ -303,6 +303,33 @@ namespace pg
             }
         }
 
+        TEST(LongOperands, ListLiteralPastTheLimit)
+        {
+            // len comes from the algorithm module, which the Pratt front-end only knows through the import
+            expectPrints("import \"algorithm\"\n"
+                         "var v = [" + numbered("#, ", 1, 300) + "301]\n"
+                         "__dprint(len(v))\n"
+                         "__dprint(v[0] + v[299])\n",
+                         "301\n301\n");
+        }
+
+        TEST(LongOperands, TableLiteralPastTheLimit)
+        {
+            expectPrints("var t = {" + numbered("k#: #, ", 1, 300) + "z: 0}\n"
+                         "__dprint(t.k1 + t.k300)\n",
+                         "301\n");
+        }
+
+        TEST(LongOperands, TableLiteralPastTheLimitTwice)
+        {
+            // The second build of the literal goes through what the first one learned (its LiteralCache)
+            expectPrints("fun make() { return {" + numbered("k#: #, ", 1, 300) + "z: 0} }\n"
+                         "var a = make()\n"
+                         "var b = make()\n"
+                         "__dprint(a.k300 + b.k300)\n",
+                         "600\n");
+        }
+
         TEST(LongOperands, ImportAfterTheConstantLimit)
         {
             const auto dir = freshFolder("pg_long_operands_import");
