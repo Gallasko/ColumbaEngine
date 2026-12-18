@@ -345,22 +345,38 @@ namespace pg
         {
             case OpCode::OP_Get_Property:
             case OpCode::OP_Set_Property:
-                if (instr.operands.byte < chunk.constantStrings.size())
-                    instr.propertyNamePtr = &chunk.constantStrings[instr.operands.byte];
+                if (firstIndex < chunk.constantStrings.size())
+                    instr.propertyNamePtr = &chunk.constantStrings[firstIndex];
                 break;
             case OpCode::OP_Invoke:
-                if (instr.operands.indexed.byte1 < chunk.constantStrings.size())
-                    instr.propertyNamePtr = &chunk.constantStrings[instr.operands.indexed.byte1];
+                if (firstIndex < chunk.constantStrings.size())
+                    instr.propertyNamePtr = &chunk.constantStrings[firstIndex];
+
+                // The argument count goes where the handler and the stack effects read it, after a one-byte name
+                if (longForm)
+                {
+                    const uint8_t argCount = instr.operands.bytes[3];
+                    instr.operands.dword = 0;
+                    instr.operands.indexed.byte2 = argCount;
+                }
                 break;
             case OpCode::OP_Convert:
-                instr.convertType = instr.operands.byte < chunk.constantStrings.size()
-                                        ? internType(chunk.constantStrings[instr.operands.byte])
+                instr.convertType = firstIndex < chunk.constantStrings.size()
+                                        ? internType(chunk.constantStrings[firstIndex])
                                         : nullptr;
                 break;
             case OpCode::OP_Check_Distinct:
-                if (instr.operands.indexed.byte2 < chunk.constantStrings.size())
-                    instr.propertyNamePtr = &chunk.constantStrings[instr.operands.indexed.byte2];
+            {
+                // The slot comes first (byte1, read by the handler), then the message's index
+                const uint32_t messageIndex = longForm ? (static_cast<uint32_t>(instr.operands.bytes[1]) << 16) |
+                                                         (static_cast<uint32_t>(instr.operands.bytes[2]) << 8) |
+                                                          static_cast<uint32_t>(instr.operands.bytes[3])
+                                                       : instr.operands.indexed.byte2;
+
+                if (messageIndex < chunk.constantStrings.size())
+                    instr.propertyNamePtr = &chunk.constantStrings[messageIndex];
                 break;
+            }
             default:
                 break;
         }

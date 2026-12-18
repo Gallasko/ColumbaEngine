@@ -245,7 +245,7 @@ namespace pg
         }
 
         // A property or method name: an index into the chunk's constantStrings, not its constants
-        void printName(const Chunk& chunk, uint8_t index)
+        void printName(const Chunk& chunk, size_t index)
         {
             if (index >= chunk.constantStrings.size())
                 std::cout << "<invalid name index>";
@@ -275,6 +275,47 @@ namespace pg
             std::cout << "'" << std::endl;
 
             return offset + 3;
+        }
+
+        // Three operand bytes at `at`, high first: the index of a long form
+        size_t longIndexAt(const Chunk& chunk, int at)
+        {
+            return (static_cast<size_t>(chunk.code[at]) << 16) | (static_cast<size_t>(chunk.code[at + 1]) << 8) | chunk.code[at + 2];
+        }
+
+        // OP_Long_Get_Property, OP_Long_Set_Property, OP_Long_Convert: a 3-byte name index
+        int longNameInstruction(const std::string& name, const Chunk& chunk, int offset)
+        {
+            const size_t index = longIndexAt(chunk, offset + 1);
+
+            std::cout << std::left << std::setw(16) << name << " " << index << " '";
+            printName(chunk, index);
+            std::cout << "'" << std::endl;
+
+            return offset + 4;
+        }
+
+        int longInvokeInstruction(const std::string& name, const Chunk& chunk, int offset)
+        {
+            const size_t index = longIndexAt(chunk, offset + 1);
+            const uint8_t argCount = chunk.code[offset + 4];
+
+            std::cout << std::left << std::setw(16) << name << " (" << static_cast<int>(argCount) << " args) " << index << " '";
+            printName(chunk, index);
+            std::cout << "'" << std::endl;
+
+            return offset + 5;
+        }
+
+        // OP_Long_Check_Distinct: a slot, then a 3-byte message index
+        int longCheckDistinctInstruction(const std::string& name, const Chunk& chunk, int offset)
+        {
+            const uint8_t slot = chunk.code[offset + 1];
+            const size_t index = longIndexAt(chunk, offset + 2);
+
+            std::cout << std::left << std::setw(16) << name << " '" << static_cast<int>(slot) << "' '" << index << "'" << std::endl;
+
+            return offset + 5;
         }
 
         int jumpInstruction(const std::string& name, const Chunk& chunk, int offset, int sign = 1)
@@ -538,6 +579,21 @@ namespace pg
 
             case OpCode::OP_Long_Method:
                 return longIndexInstruction(vm, "OP_Long_Method", chunk, offset);
+
+            case OpCode::OP_Long_Get_Property:
+                return longNameInstruction("OP_Long_Get_Property", chunk, offset);
+
+            case OpCode::OP_Long_Set_Property:
+                return longNameInstruction("OP_Long_Set_Property", chunk, offset);
+
+            case OpCode::OP_Long_Invoke:
+                return longInvokeInstruction("OP_Long_Invoke", chunk, offset);
+
+            case OpCode::OP_Long_Convert:
+                return longNameInstruction("OP_Long_Convert", chunk, offset);
+
+            case OpCode::OP_Long_Check_Distinct:
+                return longCheckDistinctInstruction("OP_Long_Check_Distinct", chunk, offset);
 
             case OpCode::OP_Short_Int:
                 return byteInstruction("OP_Short_Int", chunk, offset);

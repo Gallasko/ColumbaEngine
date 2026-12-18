@@ -180,7 +180,7 @@ namespace pg
                 return static_cast<int>(i);
         }
 
-        if (chunk.constantStrings.size() >= 256)
+        if (chunk.constantStrings.size() > kMaxLongOperand)
         {
             error(token, "Too many constant strings in chunk.");
             return -1;
@@ -758,7 +758,7 @@ namespace pg
                 return;
 
             setLine(expr->paren);
-            root.parser.emitBytes(OpCode::OP_Invoke, static_cast<uint8_t>(stringIndex));
+            root.parser.writeIndexed(OpCode::OP_Invoke, OpCode::OP_Long_Invoke, static_cast<size_t>(stringIndex));
             root.parser.writeByte(static_cast<uint8_t>(argCount));
         }
         else
@@ -786,8 +786,7 @@ namespace pg
         if (stringIndex < 0)
             return;
 
-        root.parser.writeByte(OpCode::OP_Get_Property);
-        root.parser.writeByte(static_cast<uint8_t>(stringIndex));
+        root.parser.writeIndexed(OpCode::OP_Get_Property, OpCode::OP_Long_Get_Property, static_cast<size_t>(stringIndex));
     }
 
     void AstCompiler::visit(Set* expr)
@@ -819,8 +818,7 @@ namespace pg
 
             root.parser.writeByte(OpCode::OP_Peek);
             root.parser.writeByte(0);
-            root.parser.writeByte(OpCode::OP_Get_Property);
-            root.parser.writeByte(static_cast<uint8_t>(stringIndex));
+            root.parser.writeIndexed(OpCode::OP_Get_Property, OpCode::OP_Long_Get_Property, static_cast<size_t>(stringIndex));
 
             value->rightExpr->accept(this);
             writeBinaryOperator(value->op);
@@ -829,8 +827,7 @@ namespace pg
             expr->value->accept(this);
 
         setLine(expr->name);
-        root.parser.writeByte(OpCode::OP_Set_Property);
-        root.parser.writeByte(static_cast<uint8_t>(stringIndex));
+        root.parser.writeIndexed(OpCode::OP_Set_Property, OpCode::OP_Long_Set_Property, static_cast<size_t>(stringIndex));
     }
 
     // `t.n++`: the field read stays under the write, which is dropped
@@ -851,8 +848,7 @@ namespace pg
         if (twice)
         {
             // [read] [object] [read] -> [read] [written]
-            root.parser.writeByte(OpCode::OP_Get_Property);
-            root.parser.writeByte(static_cast<uint8_t>(stringIndex));
+            root.parser.writeIndexed(OpCode::OP_Get_Property, OpCode::OP_Long_Get_Property, static_cast<size_t>(stringIndex));
 
             expr->object->accept(this);
 
@@ -864,8 +860,7 @@ namespace pg
             // [object] [read] [object] [read] -> [object] [read] [written]
             root.parser.writeByte(OpCode::OP_Peek);
             root.parser.writeByte(0);
-            root.parser.writeByte(OpCode::OP_Get_Property);
-            root.parser.writeByte(static_cast<uint8_t>(stringIndex));
+            root.parser.writeIndexed(OpCode::OP_Get_Property, OpCode::OP_Long_Get_Property, static_cast<size_t>(stringIndex));
 
             root.parser.writeByte(OpCode::OP_Peek);
             root.parser.writeByte(1);
@@ -877,8 +872,7 @@ namespace pg
         writeBinaryOperator(value->op);
 
         setLine(expr->name);
-        root.parser.writeByte(OpCode::OP_Set_Property);
-        root.parser.writeByte(static_cast<uint8_t>(stringIndex));
+        root.parser.writeIndexed(OpCode::OP_Set_Property, OpCode::OP_Long_Set_Property, static_cast<size_t>(stringIndex));
         root.parser.writeByte(OpCode::OP_Pop);
 
         if (not twice)
@@ -1591,8 +1585,7 @@ namespace pg
             return;
 
         setLine(at);
-        root.parser.writeByte(OpCode::OP_Convert);
-        root.parser.writeByte(static_cast<uint8_t>(text));
+        root.parser.writeIndexed(OpCode::OP_Convert, OpCode::OP_Long_Convert, static_cast<size_t>(text));
     }
 
     void AstCompiler::emitDistinctChecks(const TypeSpecPtr& type, const std::string& name, int exceptSlot, const Token& at)
@@ -1620,9 +1613,21 @@ namespace pg
                 return;
 
             setLine(at);
-            root.parser.writeByte(OpCode::OP_Check_Distinct);
-            root.parser.writeByte(static_cast<uint8_t>(slot));
-            root.parser.writeByte(static_cast<uint8_t>(text));
+            // The slot, then the message's index: one byte, or three (high first) in the long form
+            if (text <= 255)
+            {
+                root.parser.writeByte(OpCode::OP_Check_Distinct);
+                root.parser.writeByte(static_cast<uint8_t>(slot));
+                root.parser.writeByte(static_cast<uint8_t>(text));
+            }
+            else
+            {
+                root.parser.writeByte(OpCode::OP_Long_Check_Distinct);
+                root.parser.writeByte(static_cast<uint8_t>(slot));
+                root.parser.writeByte(static_cast<uint8_t>((text >> 16) & 0xFF));
+                root.parser.writeByte(static_cast<uint8_t>((text >> 8) & 0xFF));
+                root.parser.writeByte(static_cast<uint8_t>(text & 0xFF));
+            }
         }
     }
 

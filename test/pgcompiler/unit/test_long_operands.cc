@@ -217,6 +217,92 @@ namespace pg
             EXPECT_EQ(vm.testOutput, "8\n");
         }
 
+        TEST(LongOperands, FieldNamesPastTheLimit)
+        {
+            expectPrints("fun g() {\n"
+                         "  var t = {}\n" +
+                         numbered("  t.k# = #\n", 1, 300) +
+                         "  return t.k1 + t.k300\n"
+                         "}\n"
+                         "__dprint(g())\n",
+                         "301\n");
+        }
+
+        TEST(LongOperands, LongInvokeKeepsItsArguments)
+        {
+            expectPrints("class Calc {\n" +
+                         numbered("  m#() { return # }\n", 1, 260) +
+                         "  add(a, b) { return a + b }\n"
+                         "}\n"
+                         "fun g() {\n"
+                         "  var t = {}\n" +
+                         numbered("  t.f# = #\n", 1, 260) +
+                         "  var c = Calc()\n"
+                         "  return c.add(2, 3) + c.m260()\n"
+                         "}\n"
+                         "__dprint(g())\n",
+                         "265\n");
+        }
+
+        TEST(LongOperands, LongPropertyInsideALoop)
+        {
+            expectPrints("fun g() {\n"
+                         "  var t = {}\n" +
+                         numbered("  t.k# = #\n", 1, 260) +
+                         "  var s = 0\n"
+                         "  var i = 0\n"
+                         "  while (i < 10) {\n"
+                         "    s = s + t.k260\n"
+                         "    i = i + 1\n"
+                         "  }\n"
+                         "  return s\n"
+                         "}\n"
+                         "__dprint(g())\n",
+                         "2600\n");
+        }
+
+        TEST(LongOperands, TypedConversionPastTheNameLimit)
+        {
+            // What a float of 3 prints, from a script under the limit
+            InterpretResult result = InterpretResult::RUNTIME_ERROR;
+            const std::string three = runAt("var x: float = 3\n__dprint(x)\n", ScriptFrontEnd::Ast, VmOptimizationLevel::O0, result);
+            ASSERT_EQ(result, InterpretResult::OK);
+
+            const std::string source = "fun g() {\n"
+                                       "  var t = {}\n" +
+                                       numbered("  t.k# = #\n", 1, 300) +
+                                       "  var x: float = 3\n"
+                                       "  __dprint(x)\n"
+                                       "}\n"
+                                       "g()\n";
+
+            expectPrints(source, three, {ScriptFrontEnd::Ast});
+
+            const std::string bytecode = bytecodeOf(source);
+            EXPECT_NE(bytecode.find("OP_Long_Convert"), std::string::npos) << bytecode;
+        }
+
+        TEST(LongOperands, DistinctCheckPastTheNameLimit)
+        {
+            const std::string source = "fun h(a: [int], ys) {\n"
+                                       "  var t = {}\n" +
+                                       numbered("  t.k# = #\n", 1, 300) +
+                                       "  var b: [float] = ys\n"
+                                       "  return 1\n"
+                                       "}\n"
+                                       "var v = [1]\n"
+                                       "__dprint(h(v, v))\n";
+
+            for (auto level : {VmOptimizationLevel::O0, VmOptimizationLevel::O3})
+            {
+                InterpretResult result = InterpretResult::OK;
+                runAt(source, ScriptFrontEnd::Ast, level, result);
+
+                EXPECT_EQ(result, InterpretResult::RUNTIME_ERROR) << levelName(level) << "\n" << loggedErrors;
+                EXPECT_NE(loggedErrors.find("the same list is 'a: [int]' and 'b: [float]'"), std::string::npos) << levelName(level) << "\n" << loggedErrors;
+            }
+        }
+
         TEST(LongOperands, ImportAfterTheConstantLimit)
         {
             const auto dir = freshFolder("pg_long_operands_import");

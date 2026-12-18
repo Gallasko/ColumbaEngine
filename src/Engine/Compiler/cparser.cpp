@@ -555,13 +555,13 @@ namespace pg
 
         // Add to current chunk's constantStrings
         auto& chunk = Compiler::current->getCurrentChunk();
-        uint8_t stringIndex;
+        size_t stringIndex = 0;
         bool found = false;
         for (size_t i = 0; i < chunk.constantStrings.size(); i++)
         {
             if (chunk.constantStrings[i] == propertyName)
             {
-                stringIndex = static_cast<uint8_t>(i);
+                stringIndex = i;
                 found = true;
                 break;
             }
@@ -569,33 +569,31 @@ namespace pg
 
         if (not found)
         {
-            if (chunk.constantStrings.size() >= 256)
+            if (chunk.constantStrings.size() > kMaxLongOperand)
             {
                 parser.errorAt(parser.previousToken, "Too many constant strings in chunk.");
                 return;
             }
 
-            stringIndex = static_cast<uint8_t>(chunk.constantStrings.size());
+            stringIndex = chunk.constantStrings.size();
             chunk.constantStrings.push_back(propertyName);
         }
 
         if (canAssign and parser.match(TokenType::EQUAL))
         {
             parser.expression();
-            parser.writeByte(OpCode::OP_Set_Property);
-            parser.writeByte(stringIndex);
+            parser.writeIndexed(OpCode::OP_Set_Property, OpCode::OP_Long_Set_Property, stringIndex);
         }
         else if (parser.match(TokenType::PENTER))
         {
             // Method call - use interned string index
             auto argCount = argumentList(parser);
-            parser.emitBytes(OpCode::OP_Invoke, stringIndex);
+            parser.writeIndexed(OpCode::OP_Invoke, OpCode::OP_Long_Invoke, stringIndex);
             parser.writeByte(argCount);
         }
         else
         {
-            parser.writeByte(OpCode::OP_Get_Property);
-            parser.writeByte(stringIndex);
+            parser.writeIndexed(OpCode::OP_Get_Property, OpCode::OP_Long_Get_Property, stringIndex);
         }
         // TODO: Add support for obj.prop += expr and obj.prop += expr
         // This requires either a DUP opcode or re-evaluating the left side
@@ -1950,21 +1948,21 @@ namespace pg
             return static_cast<uint8_t>(compiler.localCount - 1);
         };
 
-        auto internName = [&](const std::string& name) -> uint8_t {
+        auto internName = [&](const std::string& name) -> size_t {
             auto& strings = compiler.getCurrentChunk().constantStrings;
 
             for (size_t i = 0; i < strings.size(); i++)
                 if (strings[i] == name)
-                    return static_cast<uint8_t>(i);
+                    return i;
 
-            if (strings.size() >= 256)
+            if (strings.size() > kMaxLongOperand)
             {
                 errorAt(varName, "Too many constant strings in chunk.");
                 return 0;
             }
 
             strings.push_back(name);
-            return static_cast<uint8_t>(strings.size() - 1);
+            return strings.size() - 1;
         };
 
         auto getLocal = [&](uint8_t slot) {
@@ -1985,7 +1983,7 @@ namespace pg
         int notIterable = emitJump(OpCode::OP_Long_Jump_If_False);
         writeByte(OpCode::OP_Pop);
         getLocal(tableSlot);
-        emitBytes(OpCode::OP_Invoke, internName("__iter"));
+        writeIndexed(OpCode::OP_Invoke, OpCode::OP_Long_Invoke, internName("__iter"));
         writeByte(static_cast<uint8_t>(0));
         writeByte(OpCode::OP_Set_Local);
         writeByte(tableSlot);
@@ -2031,7 +2029,7 @@ namespace pg
 
         // An iterator: __i = __table.__next(), none ends the loop
         getLocal(tableSlot);
-        emitBytes(OpCode::OP_Invoke, internName("__next"));
+        writeIndexed(OpCode::OP_Invoke, OpCode::OP_Long_Invoke, internName("__next"));
         writeByte(static_cast<uint8_t>(0));
         writeByte(OpCode::OP_Set_Local);
         writeByte(counterSlot);
