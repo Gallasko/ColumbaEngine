@@ -1,0 +1,634 @@
+name: Release
+
+# The download of columba (examples/Columba/download/README.md): columba and the
+# prebuilt runners of the four targets, as one archive for Linux and one for
+# Windows. A pushed columba-* tag makes a draft Release with the two archives,
+# which the user reads and publishes. A run started by hand only uploads the
+# archives as workflow artifacts, to try them before tagging.
+on:
+  push:
+    tags: ['columba-*']
+  workflow_dispatch:
+
+# Every job only reads the repository; the publish job alone may write a Release.
+permissions:
+  contents: read
+
+# Bash on every system: on Windows it is Git's bash, and the scripts run with
+# -e and pipefail there as on Linux.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # columba and the prebuilt Linux runner. Ubuntu 22.04 has the oldest glibc of
+  # GitHub's Ubuntu images, and the executables run on any Linux with that glibc
+  # or a newer one.
+  linux:
+    runs-on: ubuntu-22.04
+
+    env:
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      # The static libpng/zlib the release links, and xvfb + mesa's software GL to
+      # open the window on a runner with no screen.
+      - name: Install prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1-mesa-dev libglu1-mesa-dev libgl1-mesa-dri \
+            libx11-dev libxrandr-dev libxi-dev libxinerama-dev libxcursor-dev libxss-dev libxxf86vm-dev \
+            libpng-dev zlib1g-dev xvfb
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ runner.os }}-release-linux
+          max-size: 1G
+          evict-old-files: job
+
+      # Without the FT_DISABLE_* options freetype may find bzip2, brotli or
+      # harfbuzz on the runner, and the runner's record is refused. The record
+      # is written only when the prebuilt runner can be built.
+      - name: Configure with CMake
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCOLUMBA_RELEASE=ON -DPG_UNITY_BUILD=ON \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+            -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_HARFBUZZ=ON
+          test -f build/export/columba_desktop_toolchain.sz
+
+      # ColumbaDownload builds ColumbaRunners first. Naming both targets would lay
+      # out the runner twice, as the Makefile generator builds each goal on its own.
+      - name: Build the download
+        run: cmake --build build --target ColumbaDownload -- -j"$(nproc)"
+
+      - name: Compiler cache hits
+        if: always()
+        run: ccache -s || true
+
+      # Only glibc, GL (GLVND) and X11 from the system, and no path of the
+      # machine that built them.
+      - name: Check the executables
+        run: |
+          download=build/download/columba
+          test -f "$download/runners/linux/runner.sz"
+          for exe in "$download/columba" "$download/runners/linux/columba-runner"; do
+            echo "== $exe"
+            ldd "$exe"
+            if ldd "$exe" | grep -E "libstdc\+\+|libgcc_s|libpng|libz\.|libSDL|libfreetype|libGLEW"; then
+              echo "::error::$exe links a library it should hold"; exit 1
+            fi
+            paths=$(grep -a -o -F "$GITHUB_WORKSPACE" "$exe" || true)
+            if [ -n "$paths" ]; then
+              echo "$paths" | sort | uniq -c
+              echo "::error::$exe holds the path of the build machine's tree"; exit 1
+            fi
+          done
+
+      # Every sample runs 3 s then closes: exit 0 when it compiled, ran and closed.
+      - name: Run the samples
+        run: |
+          failed=""
+          for sample in examples/Columba/samples/*/; do
+            echo "::group::$sample"
+            xvfb-run -a -s "-screen 0 1280x720x24" build/download/columba/columba --quit-after 3 "$sample" || failed="$failed $sample"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "::error::samples failed:$failed"; exit 1; fi
+
+      # An artifact does not keep the files' modes: the folder travels as a
+      # .tar.gz, so that columba and the runner stay executable.
+      - name: Pack the download
+        run: tar -czf "$RUNNER_TEMP/linux-download.tar.gz" -C build/download columba
+
+      - name: Upload the download
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-download
+          path: ${{ runner.temp }}/linux-download.tar.gz
+          retention-days: 7
+          if-no-files-found: error
+
+  # columba.exe and the prebuilt Windows runner, both fully static with MinGW-w64.
+  windows:
+    runs-on: windows-latest
+
+    env:
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      # The image ships MinGW-w64 in C:\mingw64; Chocolatey's download (minutes) is
+      # only the fallback for an image without it.
+      - name: Find MinGW-w64
+        shell: pwsh
+        run: |
+          if (Test-Path 'C:\mingw64\bin\g++.exe') { $bin = 'C:\mingw64\bin' }
+          else { choco install -y mingw; $bin = 'C:\ProgramData\mingw64\mingw64\bin' }
+          & "$bin\g++.exe" --version
+          Add-Content -Path $Env:GITHUB_PATH -Value $bin
+          Add-Content -Path $Env:GITHUB_ENV -Value "MINGW_BIN=$($bin -replace '\\','/')"
+
+      # Defender scans every object file and archive the build writes.
+      - name: Turn off real-time scanning
+        shell: pwsh
+        run: Set-MpPreference -DisableRealtimeMonitoring $true
+
+      # The prebuilt runner links libpng and zlib statically, and MinGW-w64 has
+      # neither. MSYS2 (C:\msys64 on the image) has them for the C runtime the
+      # compiler uses (UCRT or MSVCRT, read from its headers). The libraries and
+      # their headers are copied into a folder of their own, so that CMake finds
+      # them and nothing else of MSYS2.
+      - name: Get the static libpng and zlib
+        shell: pwsh
+        run: |
+          $ucrt = '#include <stdio.h>' | & "$Env:MINGW_BIN/gcc.exe" -dM -E -x c - | Select-String -Pattern '^#define _UCRT(\s|$)'
+          if ($ucrt) { $system = 'ucrt64'; $package = 'mingw-w64-ucrt-x86_64' }
+          else { $system = 'mingw64'; $package = 'mingw-w64-x86_64' }
+          Write-Output "MinGW-w64 runtime: $system"
+          C:\msys64\usr\bin\bash.exe -lc "pacman --noconfirm --needed -Sy $package-libpng $package-zlib"
+          if ($LASTEXITCODE -ne 0) { throw "pacman could not install $package-libpng and $package-zlib" }
+          $prefix = "$Env:RUNNER_TEMP\pngz"
+          New-Item -ItemType Directory -Force -Path "$prefix\lib", "$prefix\include" | Out-Null
+          Copy-Item "C:\msys64\$system\lib\libpng16.a", "C:\msys64\$system\lib\libz.a" "$prefix\lib"
+          foreach ($header in 'png.h', 'pngconf.h', 'pnglibconf.h', 'zlib.h', 'zconf.h') {
+            Copy-Item "C:\msys64\$system\include\$header" "$prefix\include"
+          }
+          Get-ChildItem -Recurse $prefix | Select-Object FullName, Length
+          Add-Content -Path $Env:GITHUB_ENV -Value "PNGZ_PREFIX=$($prefix -replace '\\','/')"
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ runner.os }}-release-mingw64
+          max-size: 1G
+          evict-old-files: job
+
+      - name: Configure with CMake
+        run: |
+          cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DCOLUMBA_RELEASE=ON -DPG_UNITY_BUILD=ON \
+            -DCMAKE_C_COMPILER="$MINGW_BIN/gcc.exe" -DCMAKE_CXX_COMPILER="$MINGW_BIN/g++.exe" \
+            -DCMAKE_PREFIX_PATH="$PNGZ_PREFIX" \
+            -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_HARFBUZZ=ON
+          test -f build/export/columba_desktop_toolchain.sz
+
+      - name: Build the download
+        run: cmake --build build --target ColumbaDownload -- -j"$(nproc)"
+
+      - name: Compiler cache hits
+        if: always()
+        run: ccache -s || true
+
+      # No DLL beyond Windows' own, and no path of the build machine's tree. The
+      # workspace is searched in both spellings, D:/a/... (what CMake gives the
+      # compiler) and D:\a\..., ignoring case.
+      - name: Check the executables
+        run: |
+          download=build/download/columba
+          test -f "$download/runners/windows/runner.sz"
+          workspace_back="$GITHUB_WORKSPACE"
+          workspace_forward="${GITHUB_WORKSPACE//\\//}"
+          for exe in "$download/columba.exe" "$download/runners/windows/columba-runner.exe"; do
+            echo "== $exe"
+            dlls=$(objdump -p "$exe" | grep "DLL Name")
+            echo "$dlls"
+            if echo "$dlls" | grep -i -E "libstdc\+\+|libgcc|libwinpthread|sdl|png|zlib|libz|freetype|glew"; then
+              echo "::error::$exe needs a DLL it should hold"; exit 1
+            fi
+            paths=$(grep -a -i -o -F -e "$workspace_forward" -e "$workspace_back" "$exe" || true)
+            if [ -n "$paths" ]; then
+              echo "$paths" | sort | uniq -c
+              echo "::error::$exe holds the path of the build machine's tree"; exit 1
+            fi
+          done
+
+      - name: Upload the download
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-download
+          path: build/download/columba
+          retention-days: 7
+          if-no-files-found: error
+
+  # The two prebuilt web runners, with threads and without. COLUMBA_RELEASE maps
+  # the tree's paths away in the wasm as it does in columba.
+  web:
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        threads: ['ON', 'OFF']
+
+    env:
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+      EMSDK_VERSION: 5.0.2
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1-mesa-dev libglu1-mesa-dev \
+            libx11-dev libxrandr-dev libxi-dev libxinerama-dev libxcursor-dev libxss-dev libxxf86vm-dev
+
+      - name: Set up emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: ${{ env.EMSDK_VERSION }}
+          actions-cache-folder: emsdk-cache
+
+      # The SDL ports first, alone. Built on demand inside the threaded build, SDL2_net's
+      # compile asks for the plain SDL2 under the cache lock its parent holds, and emcc
+      # stops ("attempt to lock the cache while a parent process is holding the lock")
+      - name: Build the emscripten ports
+        run: embuilder build sdl2 sdl2-mt zlib ogg vorbis
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ runner.os }}-release-web-${{ matrix.threads }}
+          max-size: 2G
+          evict-old-files: job
+
+      - name: Configure with CMake
+        env:
+          THREADS: ${{ matrix.threads }}
+        run: |
+          emcmake cmake -S . -B em -DCMAKE_BUILD_TYPE=Release -DCOLUMBA_RELEASE=ON -DPG_UNITY_BUILD=ON \
+            -DWEB_THREADS="$THREADS" -DCOLUMBA_RUNNERS_DIR="$RUNNER_TEMP/runners"
+
+      - name: Build the runner
+        run: cmake --build em --target ColumbaWebRunners -- -j"$(nproc)"
+
+      - name: Compiler cache hits
+        if: always()
+        run: ccache -s || true
+
+      # runners/web with threads, runners/web-nothreads without: the files the
+      # page loads, its template and the runner's record, and no path of the tree.
+      - name: Check the runner
+        env:
+          THREADS: ${{ matrix.threads }}
+        run: |
+          if [ "$THREADS" = ON ]; then runner="$RUNNER_TEMP/runners/web"; else runner="$RUNNER_TEMP/runners/web-nothreads"; fi
+          ls -l "$runner"
+          for file in columba.js columba.wasm columba.data index.html.in runner.sz; do
+            test -f "$runner/$file" || { echo "::error::$runner has no $file"; exit 1; }
+          done
+          cat "$runner/runner.sz"
+          paths=$(grep -a -o -F "$GITHUB_WORKSPACE" "$runner/columba.wasm" "$runner/columba.js" || true)
+          if [ -n "$paths" ]; then
+            echo "$paths" | sort | uniq -c
+            echo "::error::the web runner holds the path of the build machine's tree"; exit 1
+          fi
+
+      # The artifact holds the runner's folder (web/ or web-nothreads/), so the
+      # package job merges the two artifacts into one runners/ folder.
+      - name: Upload the runner
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-runner-${{ matrix.threads }}
+          path: ${{ runner.temp }}/runners
+          retention-days: 7
+          if-no-files-found: error
+
+  # The two archives: each download gets the runners of the other system and of
+  # the web. The Linux archive's columba then exports samples/natives to the
+  # four targets, runs the Linux export and checks the two pages.
+  package:
+    needs: [linux, windows, web]
+    runs-on: ubuntu-latest
+
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1-mesa-dev libglu1-mesa-dev libgl1-mesa-dri \
+            libx11-dev libxrandr-dev libxi-dev libxinerama-dev libxcursor-dev libxss-dev libxxf86vm-dev \
+            libpng-dev zlib1g-dev xvfb
+
+      - name: Download the Linux download
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-download
+          path: ${{ runner.temp }}/linux-download
+
+      - name: Download the Windows download
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-download
+          path: ${{ runner.temp }}/windows/columba
+
+      - name: Download the web runners
+        uses: actions/download-artifact@v4
+        with:
+          pattern: web-runner-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/web-runners
+
+      # The tag without its columba- prefix (columba-0.1 gives 0.1); a run started
+      # by hand is named after its commit, as the runners' records name it.
+      - name: Name the version
+        id: version
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then
+            version="${GITHUB_REF_NAME#columba-}"
+          else
+            version="dev-${GITHUB_SHA:0:12}"
+          fi
+          echo "Version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Both downloads hold the four runners, each record names the folder it is
+      # in, and all of them come from one build identity: columba refuses runners
+      # of another build, so a mixed archive would export nothing.
+      - name: Gather the runners
+        run: |
+          linux="$RUNNER_TEMP/linux/columba"
+          windows="$RUNNER_TEMP/windows/columba"
+          mkdir -p "$RUNNER_TEMP/linux"
+          tar -xzf "$RUNNER_TEMP/linux-download/linux-download.tar.gz" -C "$RUNNER_TEMP/linux"
+          cp -R "$windows/runners/windows" "$linux/runners/"
+          cp -R "$linux/runners/linux" "$windows/runners/"
+          for download in "$linux" "$windows"; do
+            cp -R "$RUNNER_TEMP/web-runners/web" "$RUNNER_TEMP/web-runners/web-nothreads" "$download/runners/"
+          done
+          records=()
+          for download in "$linux" "$windows"; do
+            for target in linux windows web web-nothreads; do
+              record="$download/runners/$target/runner.sz"
+              test -f "$record" || { echo "::error::$download has no $target runner"; exit 1; }
+              grep -q "target: __PGSA string {$target}," "$record" || { echo "::error::$record is not the record of a $target runner"; exit 1; }
+              records+=("$record")
+            done
+          done
+          grep -H "buildId:" "${records[@]}"
+          ids=$(grep -h "buildId:" "${records[@]}" | sort -u | wc -l)
+          if [ "$ids" -ne 1 ]; then echo "::error::the runners come from $ids build identities"; exit 1; fi
+
+      # tar keeps the executable modes of columba and the Linux runner; the
+      # listing shows them.
+      - name: Make the archives
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/archives"
+          tarball="$RUNNER_TEMP/archives/columba-$VERSION-linux-x86_64.tar.gz"
+          zipfile="$RUNNER_TEMP/archives/columba-$VERSION-windows-x86_64.zip"
+          tar -czf "$tarball" -C "$RUNNER_TEMP/linux" columba
+          (cd "$RUNNER_TEMP/windows" && zip -q -r "$zipfile" columba)
+          listing=$(tar -tvzf "$tarball")
+          for exe in columba/columba columba/runners/linux/columba-runner; do
+            echo "$listing" | grep -E " $exe\$"
+            echo "$listing" | grep -qE "^-rwx.* $exe\$" || { echo "::error::$exe is not executable in the archive"; exit 1; }
+          done
+          ls -l "$RUNNER_TEMP/archives"
+
+      # Every export comes from the archive as a user unpacks it, with the
+      # runners it holds (a prebuilt runner on every line).
+      - name: Export samples/natives to the four targets
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/unpacked" "$RUNNER_TEMP/exports"
+          tar -xzf "$RUNNER_TEMP/archives/columba-$VERSION-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/unpacked"
+          columba="$RUNNER_TEMP/unpacked/columba/columba"
+          exports="$RUNNER_TEMP/exports"
+          export_to() {
+            local name=$1 kind=$2
+            shift 2
+            "$columba" "$@" examples/Columba/samples/natives 2>&1 | tee "$exports/$name.log"
+            grep -F "$name" "$exports/$name.log" | grep -qF "($kind, prebuilt runner)" \
+              || { echo "::error::the $kind export did not take the prebuilt runner"; exit 1; }
+          }
+          export_to natives-linux linux --export "$exports/natives-linux"
+          export_to natives-windows windows --export "$exports/natives-windows" --target windows
+          export_to natives-web web --export-web "$exports/natives-web"
+          export_to natives-web-nt web-nothreads --export-web "$exports/natives-web-nt" --no-threads
+          test -x "$exports/natives-linux/natives"
+          test -f "$exports/natives-windows/natives.exe"
+
+      - name: Run the Linux export
+        run: |
+          app="$RUNNER_TEMP/exports/natives-linux/natives"
+          COLUMBA_QUIT_AFTER=3 xvfb-run -a -s "-screen 0 1280x720x24" "$app" 2>&1 | tee "$RUNNER_TEMP/natives-linux.run.log"
+
+      # The runner image has Google Chrome, which check.mjs launches.
+      - name: Check both pages in headless Chrome
+        run: |
+          mkdir -p "$RUNNER_TEMP/check"
+          cd "$RUNNER_TEMP/check"
+          npm install --no-save --no-audit --no-fund playwright-core@1.49.1
+          node "$GITHUB_WORKSPACE/examples/Columba/web/check.mjs" --prebuilt "$RUNNER_TEMP/exports/natives-web" "$RUNNER_TEMP/exports/natives-web-nt"
+
+      - name: Upload the archives
+        uses: actions/upload-artifact@v4
+        with:
+          name: archives
+          path: ${{ runner.temp }}/archives
+          retention-days: 30
+          if-no-files-found: error
+
+      # The Windows export made here, for the windows-host job to run.
+      - name: Upload the exports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-host-exports
+          path: ${{ runner.temp }}/exports
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # The Windows archive's columba.exe exports samples/natives to the four targets.
+  # The Windows exports run here (the one made here and the one made on Linux);
+  # the Linux .tar.gz and the two pages go to windows-host-check.
+  windows-host:
+    needs: package
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      # Only for objdump, which checks the DLLs of the Windows exports.
+      - name: Find MinGW-w64
+        shell: pwsh
+        run: |
+          if (Test-Path 'C:\mingw64\bin\g++.exe') { $bin = 'C:\mingw64\bin' }
+          else { choco install -y mingw; $bin = 'C:\ProgramData\mingw64\mingw64\bin' }
+          & "$bin\g++.exe" --version
+          Add-Content -Path $Env:GITHUB_PATH -Value $bin
+          Add-Content -Path $Env:GITHUB_ENV -Value "MINGW_BIN=$($bin -replace '\\','/')"
+
+      - name: Download the archives
+        uses: actions/download-artifact@v4
+        with:
+          name: archives
+          path: ${{ runner.temp }}/archives
+
+      - name: Download the exports made on Linux
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-host-exports
+          path: ${{ runner.temp }}/linux-host-exports
+
+      - name: Unpack the Windows archive
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          Expand-Archive -Path "$Env:RUNNER_TEMP\archives\columba-$Env:VERSION-windows-x86_64.zip" -DestinationPath "$Env:RUNNER_TEMP\unpacked"
+          Get-ChildItem "$Env:RUNNER_TEMP\unpacked\columba", "$Env:RUNNER_TEMP\unpacked\columba\runners"
+
+      # On Windows the Linux export is written as natives-linux.tar.gz, whose
+      # root folder is natives-linux.
+      - name: Export samples/natives to the four targets
+        run: |
+          temp=$(cygpath -m "$RUNNER_TEMP")
+          columba="$temp/unpacked/columba/columba.exe"
+          exports="$temp/exports"
+          mkdir -p "$exports"
+          export_to() {
+            local name=$1 kind=$2
+            shift 2
+            "$columba" "$@" examples/Columba/samples/natives 2>&1 | tee "$exports/$name.log"
+            grep -F "$name" "$exports/$name.log" | grep -qF "($kind, prebuilt runner)" \
+              || { echo "::error::the $kind export did not take the prebuilt runner"; exit 1; }
+          }
+          export_to natives-linux linux --export "$exports/natives-linux" --target linux
+          export_to natives-windows windows --export "$exports/natives-windows"
+          export_to natives-web web --export-web "$exports/natives-web"
+          export_to natives-web-nt web-nothreads --export-web "$exports/natives-web-nt" --no-threads
+          test -f "$exports/natives-linux.tar.gz"
+          test ! -e "$exports/natives-linux" || { echo "::error::the Linux export is a folder, not a .tar.gz"; exit 1; }
+          (cd "$exports" && tar -tvzf natives-linux.tar.gz)
+
+      # Each Windows export runs 3 s if the session can open a window with an
+      # OpenGL 3.3 context. The image may have no such context (no GPU, and
+      # Windows' own OpenGL is 1.1): the runner then reads program/program.sz,
+      # starts the engine and stops at the window with "Failed to initialize the
+      # window on desktop". That case is a warning that says what was checked;
+      # any other failure fails the job.
+      - name: Run the Windows exports
+        run: |
+          temp=$(cygpath -m "$RUNNER_TEMP")
+          run_export() {
+            local folder=$1
+            local log="$folder.run.log"
+            echo "== $folder"
+            for file in natives.exe program/program.sz res shader; do
+              test -e "$folder/$file" || { echo "::error::$folder has no $file"; exit 1; }
+            done
+            dlls=$(objdump -p "$folder/natives.exe" | grep "DLL Name")
+            echo "$dlls"
+            if echo "$dlls" | grep -i -E "libstdc\+\+|libgcc|libwinpthread|sdl|png|zlib|libz|freetype|glew"; then
+              echo "::error::$folder/natives.exe needs a DLL it should hold"; exit 1
+            fi
+            code=0
+            COLUMBA_QUIT_AFTER=3 timeout 120 "$folder/natives.exe" > "$log" 2>&1 || code=$?
+            cat "$log"
+            if [ "$code" -eq 0 ]; then
+              echo "$folder/natives.exe ran 3 s and closed"
+            elif grep -qF "Failed to initialize the window on desktop" "$log"; then
+              echo "::warning::$folder/natives.exe could not open an OpenGL 3.3 window on this runner (exit $code): only the export's files, its DLLs and the runner's start up to the window were checked, not a run"
+            else
+              echo "::error::$folder/natives.exe failed (exit $code)"; exit 1
+            fi
+          }
+          run_export "$temp/exports/natives-windows"
+          run_export "$temp/linux-host-exports/natives-windows"
+
+      - name: Upload the exports for Linux
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-host-exports
+          path: |
+            ${{ runner.temp }}/exports/natives-linux.tar.gz
+            ${{ runner.temp }}/exports/natives-web
+            ${{ runner.temp }}/exports/natives-web-nt
+          retention-days: 7
+          if-no-files-found: error
+
+  # The exports columba.exe made for Linux and the web, run where they run: the
+  # .tar.gz unpacked with its executable mode, the program 3 s under xvfb, and
+  # the two pages in headless Chrome.
+  windows-host-check:
+    needs: windows-host
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1-mesa-dev libglu1-mesa-dev libgl1-mesa-dri \
+            libx11-dev libxrandr-dev libxi-dev libxinerama-dev libxcursor-dev libxss-dev libxxf86vm-dev \
+            libpng-dev zlib1g-dev xvfb
+
+      - name: Download the exports made on Windows
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-host-exports
+          path: ${{ runner.temp }}/from-windows
+
+      - name: Run the Linux export
+        run: |
+          mkdir -p "$RUNNER_TEMP/unpacked"
+          tar -xzf "$RUNNER_TEMP/from-windows/natives-linux.tar.gz" -C "$RUNNER_TEMP/unpacked"
+          app="$RUNNER_TEMP/unpacked/natives-linux/natives"
+          ls -l "$app"
+          test -x "$app" || { echo "::error::the export's executable lost its mode"; exit 1; }
+          COLUMBA_QUIT_AFTER=3 xvfb-run -a -s "-screen 0 1280x720x24" "$app" 2>&1 | tee "$RUNNER_TEMP/natives-linux.run.log"
+
+      - name: Check both pages in headless Chrome
+        run: |
+          mkdir -p "$RUNNER_TEMP/check"
+          cd "$RUNNER_TEMP/check"
+          npm install --no-save --no-audit --no-fund playwright-core@1.49.1
+          node "$GITHUB_WORKSPACE/examples/Columba/web/check.mjs" --prebuilt "$RUNNER_TEMP/from-windows/natives-web" "$RUNNER_TEMP/from-windows/natives-web-nt"
+
+  # A pushed tag only: a draft Release named after the tag with the two archives.
+  # The user reads the draft and publishes it. --verify-tag stops the command if
+  # the tag is not on the remote, so it never creates one.
+  publish:
+    needs: [package, windows-host-check]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/columba-')
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download the archives
+        uses: actions/download-artifact@v4
+        with:
+          name: archives
+          path: ${{ runner.temp }}/archives
+
+      - name: Make the draft Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$GITHUB_REF_NAME" \
+            "$RUNNER_TEMP/archives/columba-$VERSION-linux-x86_64.tar.gz" \
+            "$RUNNER_TEMP/archives/columba-$VERSION-windows-x86_64.zip"
