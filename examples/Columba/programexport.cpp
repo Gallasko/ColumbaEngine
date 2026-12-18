@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include "programexport.h"
+#include "targz.h"
 
 #include <algorithm>
 #include <cctype>
@@ -984,19 +985,37 @@ namespace pg
 
             // The gathered folder installed at out, the temp folder removed (kept with --temp), then the lines every
             // export ends with but its natives': `kind` names the export in the first. 0 or 1 (what failed printed)
-            int installExport(const StagedExport& staged, const fs::path& built, exporter::Steps& steps, const std::string& kind)
+            // With `tarGzOf` (the name of the runner in it) the folder is written as <out>.tar.gz instead
+            int installExport(const StagedExport& staged, const fs::path& built, exporter::Steps& steps, const std::string& kind,
+                              const std::string& tarGzOf = "")
             {
-                if (const auto failure = exporter::installFolder(built, staged.out); not failure.empty())
-                    return staged.failed(failure);
+                const fs::path archive = staged.out.string() + ".tar.gz";
 
-                steps.done("installed " + staged.out.string());
+                if (not tarGzOf.empty())
+                {
+                    std::error_code ignored;
+                    fs::remove(archive, ignored);
+
+                    if (const auto failure = writeTarGz(built, staged.out.filename().string(), archive, tarGzOf); not failure.empty())
+                        return staged.failed(failure);
+
+                    steps.done("wrote " + archive.string());
+                }
+                else if (const auto failure = exporter::installFolder(built, staged.out); not failure.empty())
+                    return staged.failed(failure);
+                else
+                    steps.done("installed " + staged.out.string());
 
                 std::error_code ignored;
 
                 if (not staged.keepDir)
                     fs::remove_all(staged.dir, ignored);
 
-                std::cout << "Exported " << staged.out.string() << " (" << kind << ")" << std::endl;
+                if (tarGzOf.empty())
+                    std::cout << "Exported " << staged.out.string() << " (" << kind << ")" << std::endl;
+                else
+                    std::cout << "Exported " << archive.string() << " (" << kind << "): unpack it on Linux" << std::endl;
+
                 std::cout << staged.compiled.files.size() << " scripts and " << staged.compiled.handlers.size() << " handler programs compiled" << std::endl;
 
                 if (staged.keepDir)
@@ -1333,6 +1352,7 @@ namespace pg
             steps.done("wrote the program's facts into " + (shipped / "program.sz").string());
 
             fs::path built;
+            std::string tarGzOf;
 
             if (web)
             {
@@ -1350,14 +1370,17 @@ namespace pg
 
                 built = staged.dir / "folder";
 
+                // A Linux folder made on Windows is an archive: there is no folder to keep saves from
+                if (exportsAsTarGz(hostTarget(), target))
+                    tarGzOf = name;
                 // The saves of the same program go on in the new folder, whichever runner wrote the old one
-                if (const auto failure = keepSaves(staged.out, name, built); not failure.empty())
+                else if (const auto failure = keepSaves(staged.out, name, built); not failure.empty())
                     return staged.failed(failure);
             }
 
             steps.done("gathered " + built.string());
 
-            if (installExport(staged, built, steps, target + ", prebuilt runner") != 0)
+            if (installExport(staged, built, steps, target + ", prebuilt runner", tarGzOf) != 0)
                 return 1;
 
             // Last, where they are seen: no native was compiled, each runs as bytecode
@@ -1374,6 +1397,11 @@ namespace pg
 #else
             return "linux";
 #endif
+        }
+
+        bool exportsAsTarGz(const std::string& host, const std::string& target)
+        {
+            return host == "windows" and target == "linux";
         }
 
         std::string findRunner(const fs::path& runnersDir, const std::string& target, const std::string& buildId, RunnerRecord& out)

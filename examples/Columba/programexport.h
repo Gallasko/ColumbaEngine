@@ -51,6 +51,10 @@ namespace pg
         // "linux" or "windows": the system this columba runs on
         std::string hostTarget();
 
+        // Whether an export made on `host` for `target` is a .tar.gz: a Linux folder made on Windows, as NTFS cannot
+        // keep the executable bit of its runner
+        bool exportsAsTarGz(const std::string& host, const std::string& target);
+
         // The runner folder runnersDir/<target>, its record read and its build identity checked against `buildId`.
         // "" or the refusal line, which names the target and what to do
         std::string findRunner(const std::filesystem::path& runnersDir, const std::string& target, const std::string& buildId,

@@ -2125,6 +2125,7 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
             examples/Columba/webprogram.cpp
             examples/Columba/webtoolchain.cpp
             examples/Columba/programexport.cpp
+            examples/Columba/targz.cpp
             src/Engine/Helpers/osmodule.cpp
             src/Engine/Helpers/process.cpp
         )
@@ -2580,6 +2581,7 @@ ${COLUMBA_DESKTOP_ENGINE_FILES_SZ}
             examples/Columba/webprogram.cpp
             examples/Columba/webtoolchain.cpp
             examples/Columba/programexport.cpp
+            examples/Columba/targz.cpp
             test/ecssystem.cc
             test/filemanager.cc
             test/framelimiter.cc

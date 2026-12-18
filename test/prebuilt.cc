@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "programexport.h"
+#include "targz.h"
 
 #include "columba_build_id.h"
 
@@ -431,4 +432,94 @@ TEST(RunPrebuilt, RunPrebuiltRefusesATemplateWithoutThePack)
     EXPECT_EQ(code, 1);
     EXPECT_NE(text.find("does not load program.pack: rebuild the web runners"), std::string::npos) << text;
     EXPECT_FALSE(fs::exists(scratch.out()));
+}
+
+TEST(TarGz, ExportsAsTarGzOnlyFromWindowsToLinux)
+{
+    using pg::programexport::exportsAsTarGz;
+
+    EXPECT_TRUE(exportsAsTarGz("windows", "linux"));
+    EXPECT_FALSE(exportsAsTarGz("windows", "windows"));
+    EXPECT_FALSE(exportsAsTarGz("linux", "linux"));
+    EXPECT_FALSE(exportsAsTarGz("linux", "windows"));
+}
+
+namespace
+{
+    std::string runCommand(const std::string& command)
+    {
+        std::string text;
+
+        if (FILE* pipe = popen((command + " 2>&1").c_str(), "r"))
+        {
+            char buffer[512];
+
+            while (fgets(buffer, sizeof(buffer), pipe) != nullptr)
+                text += buffer;
+
+            pclose(pipe);
+        }
+
+        return text;
+    }
+}
+
+TEST(TarGz, TarGzKeepsTheExecutableBit)
+{
+    const auto root = fs::temp_directory_path() / ("pg_targz_" + std::to_string(getpid()));
+    fs::remove_all(root);
+
+    const std::string longDir(60, 'd');
+    const std::string longName = longDir + "/" + longDir + "/" + std::string(40, 'f') + ".txt";
+
+    putFile(root / "folder" / "game", "runner bytes");
+    putFile(root / "folder" / "program" / "main.pgc", std::string(1000, 'x'));
+    putFile(root / "folder" / "res" / "a b.txt", "spaced");
+    putFile(root / "folder" / longName, "long");
+
+    const auto archive = root / "out.tar.gz";
+    ASSERT_EQ(pg::writeTarGz(root / "folder", "natives", archive, "game"), "");
+
+#ifdef _WIN32
+    GTEST_SKIP() << "needs tar";
+#else
+    const auto listing = runCommand("tar -tvzf '" + archive.string() + "'");
+
+    auto lineOf = [&](const std::string& name) {
+        const auto at = listing.find(name);
+        const auto begin = listing.rfind('\n', at);
+        return at == std::string::npos ? std::string() : listing.substr(begin == std::string::npos ? 0 : begin + 1, listing.find('\n', at) - begin);
+    };
+
+    EXPECT_NE(lineOf("natives/game").find("-rwxr-xr-x"), std::string::npos) << listing;
+    EXPECT_NE(lineOf("natives/program/main.pgc").find("-rw-r--r--"), std::string::npos) << listing;
+    EXPECT_NE(lineOf("natives/res/a b.txt").find("-rw-r--r--"), std::string::npos) << listing;
+    EXPECT_NE(lineOf("natives/program/").find("drwxr-xr-x"), std::string::npos) << listing;
+
+    const auto unpacked = root / "unpacked";
+    fs::create_directories(unpacked);
+    EXPECT_EQ(runCommand("tar -xzf '" + archive.string() + "' -C '" + unpacked.string() + "'"), "");
+
+    EXPECT_EQ(readFile(unpacked / "natives" / "game"), "runner bytes");
+    EXPECT_EQ(readFile(unpacked / "natives" / "program" / "main.pgc"), std::string(1000, 'x'));
+    EXPECT_EQ(readFile(unpacked / "natives" / "res" / "a b.txt"), "spaced");
+    EXPECT_EQ(readFile(unpacked / "natives" / longName), "long");
+#endif
+
+    fs::remove_all(root);
+}
+
+TEST(TarGz, TarGzRefusesAPathThatCannotBeSplit)
+{
+    const auto root = fs::temp_directory_path() / ("pg_targz_long_" + std::to_string(getpid()));
+    fs::remove_all(root);
+
+    putFile(root / "folder" / "game", "runner");
+    putFile(root / "folder" / (std::string(120, 'n') + ".txt"), "x");
+
+    const auto archive = root / "out.tar.gz";
+    EXPECT_NE(pg::writeTarGz(root / "folder", "natives", archive, "game"), "");
+    EXPECT_FALSE(fs::exists(archive));
+
+    fs::remove_all(root);
 }
