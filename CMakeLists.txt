@@ -1371,6 +1371,35 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         set(${OUT} "${text}" PARENT_SCOPE)
     endfunction()
 
+    # The build identity of the bytecode: a header generated into the build tree. The script rewrites a file only
+    # when its content changes, so a rerun of the command never forces a recompile or a relink.
+    set(COLUMBA_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
+    file(GLOB COLUMBA_GENERATED_INC "${CMAKE_SOURCE_DIR}/src/Engine/Compiler/generated/*.inc")
+    add_custom_command(
+        OUTPUT ${COLUMBA_GENERATED_DIR}/columba_build_id.h ${COLUMBA_GENERATED_DIR}/columba_build_id.txt
+        COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_SOURCE_DIR} -DOUT_DIR=${COLUMBA_GENERATED_DIR}
+                -P ${CMAKE_SOURCE_DIR}/cmake/ColumbaBuildId.cmake
+        DEPENDS ${CMAKE_SOURCE_DIR}/cmake/ColumbaBuildId.cmake
+                ${CMAKE_SOURCE_DIR}/src/Engine/Compiler/chunk.h
+                ${CMAKE_SOURCE_DIR}/src/Engine/Compiler/chunk_serializer.h
+                ${CMAKE_SOURCE_DIR}/src/Engine/Compiler/chunk_serializer.cpp
+                ${COLUMBA_GENERATED_INC}
+                ${CMAKE_SOURCE_DIR}/tools/vm_ops_def.pg
+                ${CMAKE_SOURCE_DIR}/src/Engine/Compiler/tableserialization.cpp
+                ${CMAKE_SOURCE_DIR}/src/Engine/Compiler/ecsserialization.cpp
+        COMMENT "Computing the columba build identity")
+    add_custom_target(ColumbaBuildId DEPENDS
+        ${COLUMBA_GENERATED_DIR}/columba_build_id.h ${COLUMBA_GENERATED_DIR}/columba_build_id.txt)
+
+    # Where the prebuilt runners are laid out, one folder per target (runners/<target>/): a web tree puts its runner
+    # into the desktop tree's columba, as COLUMBA_WEB_TREE defaults to the user's layout
+    if(${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
+        set(COLUMBA_RUNNERS_DEFAULT "${CMAKE_SOURCE_DIR}/release/columba/runners")
+    else()
+        set(COLUMBA_RUNNERS_DEFAULT "${CMAKE_BINARY_DIR}/columba/runners")
+    endif()
+    set(COLUMBA_RUNNERS_DIR "${COLUMBA_RUNNERS_DEFAULT}" CACHE PATH "The folder make ColumbaRunners and make ColumbaWebRunners lay the prebuilt runners out in")
+
     if (${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
         add_executable(GMTK2025 examples/GMTK2025/main.cpp)
 
@@ -1698,11 +1727,12 @@ if(NOT BUILD_STATIC_LIB AND BUILD_EXAMPLES)
         columba_sz_strings(COLUMBA_WEB_LINK_FLAGS_SZ ${COLUMBA_WEB_LINK_FLAGS})
 
         # The engine's files, packed under /engine where the web main looks for them
-        columba_sz_strings(COLUMBA_WEB_ENGINE_FILES_SZ
+        set(COLUMBA_WEB_ENGINE_FILES
             "${CMAKE_SOURCE_DIR}/examples/Columba/engine/res@/engine/res"
             "${CMAKE_SOURCE_DIR}/res/None.png@/engine/res/None.png"
             "${CMAKE_SOURCE_DIR}/res/font/Inter/static/Inter_24pt-Regular.ttf@/engine/res/font/Inter_24pt-Regular.ttf"
             "${CMAKE_SOURCE_DIR}/shader@/engine/shader")
+        columba_sz_strings(COLUMBA_WEB_ENGINE_FILES_SZ ${COLUMBA_WEB_ENGINE_FILES})
 
         if(WEB_THREADS)
             set(COLUMBA_WEB_THREADS true)
@@ -1731,6 +1761,71 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
 \tthreads: __PGSA bool {${COLUMBA_WEB_THREADS}}
 }
 ")
+
+        # The prebuilt web runner of a downloaded columba, which cannot compile nor link: webmain.cpp with
+        # COLUMBA_PREBUILT_RUNNER, so that it reads the program's settings from /program/program.sz, linked as an
+        # export is, the engine's files packed at /engine (columba.data). The page an export writes loads the program's
+        # own pack before main runs, with the file system and the run dependencies the runtime exports
+        add_executable(ColumbaPrebuiltWeb
+            examples/Columba/application.cpp
+            examples/Columba/playground.cpp
+            examples/Columba/runneroptions.cpp
+            examples/Columba/webprogram.cpp
+            examples/Columba/webmain.cpp
+        )
+        target_include_directories(ColumbaPrebuiltWeb PRIVATE examples/Columba)
+        target_compile_definitions(ColumbaPrebuiltWeb PRIVATE COLUMBA_PREBUILT_RUNNER)
+        target_link_libraries(ColumbaPrebuiltWeb PRIVATE ColumbaEngine)
+
+        # columba.js, columba.wasm and columba.data, in a folder of their own: the playground has the same names
+        set_target_properties(ColumbaPrebuiltWeb PROPERTIES
+            OUTPUT_NAME columba
+            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/prebuilt)
+
+        # As one string: link options would fold the "-s" of each "-s NAME=1" pair
+        string(REPLACE ";" " " COLUMBA_PREBUILT_WEB_LINK_FLAGS "${COLUMBA_WEB_LINK_FLAGS}")
+        set_target_properties(ColumbaPrebuiltWeb PROPERTIES LINK_FLAGS
+            "${COLUMBA_PREBUILT_WEB_LINK_FLAGS} -sEXPORTED_RUNTIME_METHODS=FS,addRunDependency,removeRunDependency")
+
+        foreach(COLUMBA_ENGINE_FILE ${COLUMBA_WEB_ENGINE_FILES})
+            target_link_options(ColumbaPrebuiltWeb PRIVATE "--preload-file=${COLUMBA_ENGINE_FILE}")
+        endforeach()
+
+        # The pack is made at link time: link again when one of the engine's files changes
+        file(GLOB_RECURSE COLUMBA_PREBUILT_WEB_DEPENDS
+            ${CMAKE_SOURCE_DIR}/examples/Columba/engine/res/*
+            ${CMAKE_SOURCE_DIR}/shader/*)
+        list(APPEND COLUMBA_PREBUILT_WEB_DEPENDS
+            ${CMAKE_SOURCE_DIR}/res/None.png
+            ${CMAKE_SOURCE_DIR}/res/font/Inter/static/Inter_24pt-Regular.ttf)
+        set_property(TARGET ColumbaPrebuiltWeb APPEND PROPERTY LINK_DEPENDS ${COLUMBA_PREBUILT_WEB_DEPENDS})
+
+        if(WEB_THREADS)
+            set(COLUMBA_RUNNER_TARGET web)
+        else()
+            set(COLUMBA_RUNNER_TARGET web-nothreads)
+        endif()
+
+        set(COLUMBA_RUNNER_OUT "${COLUMBA_RUNNERS_DIR}/${COLUMBA_RUNNER_TARGET}")
+
+        # make ColumbaWebRunners: runners/web/ (or web-nothreads/) made anew, the three files the page loads, the
+        # page's template and the runner's record, runner.sz
+        add_custom_target(ColumbaWebRunners
+            COMMAND ${CMAKE_COMMAND} -E remove_directory ${COLUMBA_RUNNER_OUT}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${COLUMBA_RUNNER_OUT}
+            COMMAND ${CMAKE_COMMAND} -E copy
+                    $<TARGET_FILE_DIR:ColumbaPrebuiltWeb>/columba.js
+                    $<TARGET_FILE_DIR:ColumbaPrebuiltWeb>/columba.wasm
+                    $<TARGET_FILE_DIR:ColumbaPrebuiltWeb>/columba.data
+                    ${CMAKE_SOURCE_DIR}/examples/Columba/web/index.html.in
+                    ${COLUMBA_RUNNER_OUT}
+            COMMAND ${CMAKE_COMMAND} -DBUILD_ID_FILE=${COLUMBA_GENERATED_DIR}/columba_build_id.txt
+                    -DTARGET=${COLUMBA_RUNNER_TARGET} -DTHREADS=${COLUMBA_WEB_THREADS} -DOUT=${COLUMBA_RUNNER_OUT}/runner.sz
+                    -P ${CMAKE_SOURCE_DIR}/cmake/ColumbaRunnerRecord.cmake
+            COMMENT "Laying out the prebuilt web runner in ${COLUMBA_RUNNER_OUT}"
+            VERBATIM
+        )
+        add_dependencies(ColumbaWebRunners ColumbaPrebuiltWeb ColumbaBuildId)
 
         # The script playground's runner: the export's link and engine pack, a fixed program, no ECS threads (its
         # frame is sandboxed, with no cross-origin isolation). It does not link ColumbaWebRunnerLibrary: that holds
@@ -2026,26 +2121,6 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
 
         ###
 
-        # The build identity of the bytecode: a header generated into the build tree. The script rewrites a file only
-        # when its content changes, so a rerun of the command never forces a recompile or a relink.
-        set(COLUMBA_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
-        file(GLOB COLUMBA_GENERATED_INC "${CMAKE_SOURCE_DIR}/src/Engine/Compiler/generated/*.inc")
-        add_custom_command(
-            OUTPUT ${COLUMBA_GENERATED_DIR}/columba_build_id.h ${COLUMBA_GENERATED_DIR}/columba_build_id.txt
-            COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_SOURCE_DIR} -DOUT_DIR=${COLUMBA_GENERATED_DIR}
-                    -P ${CMAKE_SOURCE_DIR}/cmake/ColumbaBuildId.cmake
-            DEPENDS ${CMAKE_SOURCE_DIR}/cmake/ColumbaBuildId.cmake
-                    ${CMAKE_SOURCE_DIR}/src/Engine/Compiler/chunk.h
-                    ${CMAKE_SOURCE_DIR}/src/Engine/Compiler/chunk_serializer.h
-                    ${CMAKE_SOURCE_DIR}/src/Engine/Compiler/chunk_serializer.cpp
-                    ${COLUMBA_GENERATED_INC}
-                    ${CMAKE_SOURCE_DIR}/tools/vm_ops_def.pg
-                    ${CMAKE_SOURCE_DIR}/src/Engine/Compiler/tableserialization.cpp
-                    ${CMAKE_SOURCE_DIR}/src/Engine/Compiler/ecsserialization.cpp
-            COMMENT "Computing the columba build identity")
-        add_custom_target(ColumbaBuildId DEPENDS
-            ${COLUMBA_GENERATED_DIR}/columba_build_id.h ${COLUMBA_GENERATED_DIR}/columba_build_id.txt)
-
         add_executable(Columba examples/Columba/main.cpp)
         set_target_properties(Columba PROPERTIES
             OUTPUT_NAME columba
@@ -2133,7 +2208,7 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
             endif()
 
             if(COLUMBA_DESKTOP_BLOCKER)
-                message(WARNING "columba --export: ${COLUMBA_DESKTOP_BLOCKER}. No desktop record written")
+                message(WARNING "columba --export: ${COLUMBA_DESKTOP_BLOCKER}. No desktop record written, and no prebuilt desktop runner (make ColumbaRunners)")
 
                 # A record of an earlier configure would pass for this one's
                 file(REMOVE ${CMAKE_BINARY_DIR}/export/columba_desktop_toolchain.sz)
@@ -2178,7 +2253,7 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
                     # dialogs'), and SDL2main's WinMain, which calls the runner's main (SDL_main once SDL.h renamed it:
                     # asked for from the start, as the runner's library comes before SDL2main). Stripped (-s) as this tree's
                     # executables are; -static: winpthread linked in
-                    columba_sz_strings(COLUMBA_DESKTOP_LINK_FLAGS_SZ
+                    set(COLUMBA_DESKTOP_LINK_FLAGS
                         -Wl,--undefined=WinMain -Wl,--undefined=SDL_main ${PG_MINGW_STACK_FLAG} -s -static -pthread -static-libstdc++ -static-libgcc
                         -lm -lkernel32 -luser32 -lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -luuid -ladvapi32
                         -lsetupapi -lshell32 -ldinput8 -lws2_32 -liphlpapi -lopengl32 -lwinspool -lcomdlg32)
@@ -2188,18 +2263,20 @@ ${COLUMBA_WEB_ENGINE_FILES_SZ}
                         "${X11_X11_LIB}"
                         "${OPENGL_glx_LIBRARY}"
                         "${OPENGL_opengl_LIBRARY}")
-                    columba_sz_strings(COLUMBA_DESKTOP_LINK_FLAGS_SZ -pthread -lm -ldl -static-libstdc++ -static-libgcc)
+                    set(COLUMBA_DESKTOP_LINK_FLAGS -pthread -lm -ldl -static-libstdc++ -static-libgcc)
                 endif()
 
+                columba_sz_strings(COLUMBA_DESKTOP_LINK_FLAGS_SZ ${COLUMBA_DESKTOP_LINK_FLAGS})
                 columba_sz_strings(COLUMBA_DESKTOP_INPUTS_SZ ${COLUMBA_DESKTOP_INPUTS})
 
                 # The engine's files, copied beside the executable: "source@destination in <out>"
-                columba_sz_strings(COLUMBA_DESKTOP_ENGINE_FILES_SZ
+                set(COLUMBA_DESKTOP_ENGINE_FILES
                     "${CMAKE_SOURCE_DIR}/examples/Columba/engine/res@res"
                     "${CMAKE_SOURCE_DIR}/res/None.png@res/None.png"
                     "${CMAKE_SOURCE_DIR}/res/font/Inter/static/Inter_24pt-Regular.ttf@res/font/Inter_24pt-Regular.ttf"
                     "${CMAKE_SOURCE_DIR}/res/font/Inter/OFL.txt@res/font/OFL.txt"
                     "${CMAKE_SOURCE_DIR}/shader@shader")
+                columba_sz_strings(COLUMBA_DESKTOP_ENGINE_FILES_SZ ${COLUMBA_DESKTOP_ENGINE_FILES})
 
                 file(GENERATE OUTPUT ${CMAKE_BINARY_DIR}/export/columba_desktop_toolchain.sz CONTENT
 "1.0.0
@@ -2221,6 +2298,84 @@ ${COLUMBA_DESKTOP_ENGINE_FILES_SZ}
 \tthreads: __PGSA bool {true}
 }
 ")
+
+                # The prebuilt desktop runner of a downloaded columba, which cannot compile nor link: the runner's
+                # sources with COLUMBA_PREBUILT_RUNNER, so that it reads the program's settings from program.sz and is
+                # linked with no program and no natives. It links as an export does: the record's inputs and flags in
+                # the record's order, not ColumbaEngine's own libraries (the system's shared libpng and zlib)
+                add_executable(ColumbaPrebuiltDesktop
+                    examples/Columba/application.cpp
+                    examples/Columba/playground.cpp
+                    examples/Columba/runneroptions.cpp
+                    examples/Columba/webprogram.cpp
+                    examples/Columba/desktopmain.cpp
+                    src/Engine/Helpers/osmodule.cpp
+                    src/Engine/Helpers/process.cpp
+                )
+                set_target_properties(ColumbaPrebuiltDesktop PROPERTIES
+                    OUTPUT_NAME columba-runner
+                    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/prebuilt)
+
+                # The engine's usage requirements (its headers, SDL's, glm's...) without its link line
+                target_include_directories(ColumbaPrebuiltDesktop PRIVATE
+                    examples/Columba
+                    $<TARGET_PROPERTY:ColumbaEngine,INTERFACE_INCLUDE_DIRECTORIES>)
+                target_compile_definitions(ColumbaPrebuiltDesktop PRIVATE
+                    COLUMBA_PREBUILT_RUNNER
+                    $<TARGET_PROPERTY:ColumbaEngine,INTERFACE_COMPILE_DEFINITIONS>)
+                target_compile_options(ColumbaPrebuiltDesktop PRIVATE
+                    $<TARGET_PROPERTY:ColumbaEngine,INTERFACE_COMPILE_OPTIONS>)
+
+                # The record's inputs without the runner's library, whose main is the compiled program's
+                set(COLUMBA_PREBUILT_INPUTS ${COLUMBA_DESKTOP_INPUTS})
+                list(REMOVE_AT COLUMBA_PREBUILT_INPUTS 0)
+                target_link_libraries(ColumbaPrebuiltDesktop PRIVATE ${COLUMBA_PREBUILT_INPUTS} ${COLUMBA_DESKTOP_LINK_FLAGS})
+
+                # The inputs are files, not targets: the libraries that make them are built first
+                add_dependencies(ColumbaPrebuiltDesktop ColumbaEngine)
+
+                if(WIN32)
+                    set(COLUMBA_RUNNER_TARGET windows)
+                else()
+                    set(COLUMBA_RUNNER_TARGET linux)
+                endif()
+
+                set(COLUMBA_RUNNER_OUT "${COLUMBA_RUNNERS_DIR}/${COLUMBA_RUNNER_TARGET}")
+
+                # The engine's files as the record copies them beside an exported executable
+                set(COLUMBA_RUNNER_COPIES "")
+
+                foreach(COLUMBA_ENGINE_FILE ${COLUMBA_DESKTOP_ENGINE_FILES})
+                    string(FIND "${COLUMBA_ENGINE_FILE}" "@" COLUMBA_AT REVERSE)
+                    string(SUBSTRING "${COLUMBA_ENGINE_FILE}" 0 ${COLUMBA_AT} COLUMBA_FROM)
+                    math(EXPR COLUMBA_AT "${COLUMBA_AT} + 1")
+                    string(SUBSTRING "${COLUMBA_ENGINE_FILE}" ${COLUMBA_AT} -1 COLUMBA_TO)
+
+                    if(IS_DIRECTORY "${COLUMBA_FROM}")
+                        list(APPEND COLUMBA_RUNNER_COPIES
+                            COMMAND ${CMAKE_COMMAND} -E copy_directory ${COLUMBA_FROM} ${COLUMBA_RUNNER_OUT}/${COLUMBA_TO})
+                    else()
+                        get_filename_component(COLUMBA_TO_DIR "${COLUMBA_RUNNER_OUT}/${COLUMBA_TO}" DIRECTORY)
+                        list(APPEND COLUMBA_RUNNER_COPIES
+                            COMMAND ${CMAKE_COMMAND} -E make_directory ${COLUMBA_TO_DIR}
+                            COMMAND ${CMAKE_COMMAND} -E copy ${COLUMBA_FROM} ${COLUMBA_RUNNER_OUT}/${COLUMBA_TO})
+                    endif()
+                endforeach()
+
+                # make ColumbaRunners: runners/linux/ (or windows/) made anew, the runner, its engine files and its
+                # record, runner.sz. The folder is the one an export copies
+                add_custom_target(ColumbaRunners
+                    COMMAND ${CMAKE_COMMAND} -E remove_directory ${COLUMBA_RUNNER_OUT}
+                    COMMAND ${CMAKE_COMMAND} -E make_directory ${COLUMBA_RUNNER_OUT}
+                    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:ColumbaPrebuiltDesktop> ${COLUMBA_RUNNER_OUT}
+                    ${COLUMBA_RUNNER_COPIES}
+                    COMMAND ${CMAKE_COMMAND} -DBUILD_ID_FILE=${COLUMBA_GENERATED_DIR}/columba_build_id.txt
+                            -DTARGET=${COLUMBA_RUNNER_TARGET} -DTHREADS=true -DOUT=${COLUMBA_RUNNER_OUT}/runner.sz
+                            -P ${CMAKE_SOURCE_DIR}/cmake/ColumbaRunnerRecord.cmake
+                    COMMENT "Laying out the prebuilt runner in ${COLUMBA_RUNNER_OUT}"
+                    VERBATIM
+                )
+                add_dependencies(ColumbaRunners ColumbaPrebuiltDesktop ColumbaBuildId)
             endif()
         endif()
 

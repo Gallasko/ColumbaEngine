@@ -11,8 +11,9 @@
 
 #include "Files/enginepaths.h"
 
-// An exported desktop program's main (columba --export): the program is the one program.cpp names. Everything is
-// beside the executable: the engine's files (res/, shader/) and the program (program/, its saves in program/save/).
+// An exported desktop program's main (columba --export): the program is the one program.cpp names, or in a prebuilt
+// runner (COLUMBA_PREBUILT_RUNNER) the one program/program.sz describes. Everything is beside the executable: the
+// engine's files (res/, shader/) and the program (program/, its saves in program/save/).
 // The command line's words are the program's `args`
 int main(int argc, char** argv)
 {
@@ -36,7 +37,24 @@ int main(int argc, char** argv)
     std::string mainPg, error;
     std::optional<pg::ProjectFile> project;
 
-    if (not pg::prepareDesktopRun(pg::columbaWebProgram, exeDir, cwd, args, options, mainPg, project, error))
+#ifdef COLUMBA_PREBUILT_RUNNER
+    // A prebuilt runner is not linked with the program's settings: the export wrote them into program/program.sz.
+    // The program's pointers point into `facts`, which lives as long as main.
+    pg::ProgramFacts facts;
+
+    if (not pg::readProgramFacts(exeDir + "/program/program.sz", facts, error))
+    {
+        std::cerr << "columba: " << error << std::endl;
+        return 1;
+    }
+
+    const pg::WebProgram program = {facts.mainPg.c_str(), facts.projectFile.c_str(), facts.level, facts.width, facts.height,
+                                    facts.saveName.c_str()};
+#else
+    const pg::WebProgram& program = pg::columbaWebProgram;
+#endif
+
+    if (not pg::prepareDesktopRun(program, exeDir, cwd, args, options, mainPg, project, error))
     {
         std::cerr << error << std::endl;
         return 1;
