@@ -138,7 +138,12 @@ namespace pg
         // Sorted by the name, so a directory is before what it holds
         std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) { return a.name < b.name; });
 
+#ifdef _WIN32
+        // The narrow path would be read in the ANSI code page, so a non-ASCII folder name would fail
+        gzFile file = gzopen_w(archive.c_str(), "wb9");
+#else
         gzFile file = gzopen(archive.string().c_str(), "wb9");
+#endif
 
         if (file == nullptr)
             return "cannot write " + archive.string();

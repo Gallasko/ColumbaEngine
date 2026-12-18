@@ -476,6 +476,7 @@ TEST(TarGz, TarGzKeepsTheExecutableBit)
     putFile(root / "folder" / "program" / "main.pgc", std::string(1000, 'x'));
     putFile(root / "folder" / "res" / "a b.txt", "spaced");
     putFile(root / "folder" / longName, "long");
+    putFile(root / "folder" / "res" / "\xc3\xa9.txt", "accent");
 
     const auto archive = root / "out.tar.gz";
     ASSERT_EQ(pg::writeTarGz(root / "folder", "natives", archive, "game"), "");
@@ -494,6 +495,7 @@ TEST(TarGz, TarGzKeepsTheExecutableBit)
     EXPECT_NE(lineOf("natives/game").find("-rwxr-xr-x"), std::string::npos) << listing;
     EXPECT_NE(lineOf("natives/program/main.pgc").find("-rw-r--r--"), std::string::npos) << listing;
     EXPECT_NE(lineOf("natives/res/a b.txt").find("-rw-r--r--"), std::string::npos) << listing;
+    EXPECT_NE(lineOf("natives/res/\xc3\xa9.txt").find("-rw-r--r--"), std::string::npos) << listing;
     EXPECT_NE(lineOf("natives/program/").find("drwxr-xr-x"), std::string::npos) << listing;
 
     const auto unpacked = root / "unpacked";
@@ -504,6 +506,7 @@ TEST(TarGz, TarGzKeepsTheExecutableBit)
     EXPECT_EQ(readFile(unpacked / "natives" / "program" / "main.pgc"), std::string(1000, 'x'));
     EXPECT_EQ(readFile(unpacked / "natives" / "res" / "a b.txt"), "spaced");
     EXPECT_EQ(readFile(unpacked / "natives" / longName), "long");
+    EXPECT_EQ(readFile(unpacked / "natives" / "res" / "\xc3\xa9.txt"), "accent");
 #endif
 
     fs::remove_all(root);

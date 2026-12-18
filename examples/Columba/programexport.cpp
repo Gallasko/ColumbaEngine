@@ -996,7 +996,7 @@ namespace pg
                     std::error_code ignored;
                     fs::remove(archive, ignored);
 
-                    if (const auto failure = writeTarGz(built, staged.out.filename().string(), archive, tarGzOf); not failure.empty())
+                    if (const auto failure = writeTarGz(built, staged.out.filename().generic_u8string(), archive, tarGzOf); not failure.empty())
                         return staged.failed(failure);
 
                     steps.done("wrote " + archive.string());
