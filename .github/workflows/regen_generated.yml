@@ -47,6 +47,12 @@ on:
       - '.github/workflows/regen_generated.yml'
   workflow_dispatch:  # Allow manual trigger
 
+# A newer push replaces a run still in progress on the same branch, so an older run never pushes
+# files generated from older inputs after a newer run.
+concurrency:
+  group: regen-generated-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   regenerate:
     runs-on: ubuntu-latest
@@ -125,4 +131,12 @@ jobs:
           git config --local user.name "github-actions[bot]"
           git add src/Engine/Components/generated src/Engine/Compiler/generated docs/source/script/components_reference.rst docs/source/script/modules_reference.rst docs/source/script/modules docs/source/script/columba_cli.rst docs/source/script/project_file.rst docs/source/script/opcodes_reference.rst docs/source/script/script_context.rst
           git commit -m "chore: Regenerate component and VM op seeds, script reference pages [skip ci]" || exit 0
+          # Another workflow (generate_docs.yml) may push to the same branch while this one runs.
+          # It writes other files, so a rebase onto the remote branch is clean; a real conflict
+          # fails the step.
+          for attempt in 1 2 3; do
+            git push && exit 0
+            echo "The remote branch moved; rebasing onto it (attempt $attempt)"
+            git pull --rebase origin "$GITHUB_REF_NAME"
+          done
           git push

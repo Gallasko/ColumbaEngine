@@ -18,6 +18,12 @@ on:
       - 'scripts/generate_pass_docs.py'
   workflow_dispatch:  # Allow manual trigger
 
+# A newer push replaces a run still in progress on the same branch, so an older run never pushes
+# pages generated from older sources after a newer run.
+concurrency:
+  group: generate-docs-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   generate-docs:
     runs-on: ubuntu-latest
@@ -81,6 +87,14 @@ jobs:
         git add docs/source/script/ast_passes_reference.rst
         git add docs/source/index.rst
         git commit -m "docs: Auto-generate pass documentation [skip ci]" || exit 0
+        # Another workflow (regen_generated.yml) may push to the same branch while this one runs.
+        # It writes other files, so a rebase onto the remote branch is clean; a real conflict
+        # fails the step.
+        for attempt in 1 2 3; do
+          git push && exit 0
+          echo "The remote branch moved; rebasing onto it (attempt $attempt)"
+          git pull --rebase origin "$GITHUB_REF_NAME"
+        done
         git push
 
     - name: Create Pull Request (for PRs)
