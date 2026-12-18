@@ -501,7 +501,7 @@ namespace pg
                 if (not it->is_regular_file(error))
                     continue;
 
-                const std::string name = it->path().lexically_relative(shipped).generic_string();
+                const std::string name = it->path().lexically_relative(shipped).generic_u8string();
 
                 if (name.find('\n') != std::string::npos)
                     return "cannot pack '" + name + "': a file name holds a line break";
@@ -520,7 +520,12 @@ namespace pg
 
             for (const auto& name : names)
             {
-                const std::string bytes = readText(shipped / fs::u8path(name));
+                const fs::path file = shipped / fs::u8path(name);
+                const std::string bytes = readText(file);
+
+                // readText gives "" for a file it cannot open, which must not pass as an empty file
+                if (bytes.size() != fs::file_size(file, error) or error)
+                    return "cannot read " + file.string();
 
                 header += name + "\n" + std::to_string(bytes.size()) + "\n";
                 body += bytes;

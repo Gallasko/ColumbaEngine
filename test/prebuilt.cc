@@ -89,6 +89,21 @@ TEST(ProgramPack, ProgramPackIsReadBackAsDamagedWhenCut)
     EXPECT_NE(pg::programexport::readProgramPack(folder.root / "program.pack", files), "");
 }
 
+TEST(ProgramPack, ProgramPackRefusesAFileItCannotRead)
+{
+    if (geteuid() == 0)
+        GTEST_SKIP() << "root reads every file";
+
+    PackFolder folder;
+
+    putFile(folder.root / "shipped" / "locked.bin", "secret");
+    fs::permissions(folder.root / "shipped" / "locked.bin", fs::perms::none);
+
+    const auto problem = pg::programexport::writeProgramPack(folder.root / "shipped", folder.root / "program.pack");
+
+    EXPECT_NE(problem.find("locked.bin"), std::string::npos) << problem;
+}
+
 TEST(PageSource, PageSourceFillsTheProgramPack)
 {
     const std::string page = "var P = @PROGRAM_PACK@;";
