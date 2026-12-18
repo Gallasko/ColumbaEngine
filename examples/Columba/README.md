@@ -9,6 +9,8 @@ usage: columba [options] <main.pg | program folder> [program arguments]
   --no-watch             do not reload scripts when they change (cannot be used with an export)
   --export OUT           export the program as a desktop folder OUT, with its natives compiled to C++
   --export-web OUT       export the program as a web page in the folder OUT, with its natives compiled to wasm
+  --target T             with --export: the system of the folder, linux or windows (default: this system)
+  --prebuilt             with --export or --export-web: use the prebuilt runner of runners/<target>, no C++ toolchain
   --no-threads           with --export-web: build a page without threads, which works on any host and in any frame
   --temp DIR             with --export or --export-web: keep the intermediate files in DIR
   --verbose              with --export or --export-web: print each step with its duration and the command it ran
@@ -206,7 +208,7 @@ An `onDelta` hook runs in a pass only when time has passed since its last run, s
 
 ## Desktop
 
-`columba --export <out> path/to/main.pg` writes the program as a folder that runs it on Linux or Windows (the system `columba` was built on), with no `columba` beside it:
+`columba --export <out> path/to/main.pg` writes the program as a folder that runs it on Linux or Windows, with no `columba` beside it. The folder is for the system `columba` runs on; `--target linux` or `--target windows` picks the other one:
 
 ```
 <out>/
@@ -215,7 +217,7 @@ An `onDelta` hook runs in a pass only when time has passed since its last run, s
   program/      the program's bytecode and its other files, no source; its saves in program/save/
 ```
 
-- **Natives as C++.** Each `native fun` the C++ writer handles is compiled and linked into the executable; the others run as bytecode, and the export's last lines name them. Its console says what became of each (`native fun 'flockStep': C++`).
+- **Natives as C++.** Each `native fun` the C++ writer handles is compiled and linked into the executable; the others run as bytecode, and the export's last lines name them. Its console says what became of each (`native fun 'flockStep': C++`). An export with a prebuilt runner (below) runs every `native fun` as bytecode.
 - **Bytecode, no source,** as on the web: every script and the hook program of every function that can be a handler are compiled by the export. Unlike a page, a desktop program may import `os`.
 - **Runs from anywhere:** `<out>/<name>`, or double-clicked. Its command line is the program's `args`; `launchFolder` is the folder it was started from.
 - **Runs on any recent Linux** of the same architecture: the C++ runtime, SDL, freetype, GLEW, libpng and zlib are inside the executable. It takes from the system only glibc, OpenGL (GLVND) and X11, and needs a glibc as new as the build machine's or newer.
@@ -223,7 +225,9 @@ An `onDelta` hook runs in a pass only when time has passed since its last run, s
 - **Saves survive a re-export:** exporting the same program over `<out>` keeps `program/save/`. Another program's saves go with the old folder.
 - **Built with this tree's toolchain:** `make Columba` builds what an export links (`ColumbaDesktopRunner`) and its record. An export after an engine change is refused until `make ColumbaDesktopRunner` (or `make Columba`) runs again. `libpng16.a` and `libz.a` must be installed (`apt install libpng-dev zlib1g-dev`); on Windows MinGW's static `libpng.a` and `libz.a` (MSYS2: `pacman -S mingw-w64-x86_64-libpng mingw-w64-x86_64-zlib`). An MSVC build writes no record.
 - **Closing it from a script:** `COLUMBA_QUIT_AFTER=S` in the environment closes its window after S seconds, as `--quit-after` does for `columba`, saves written.
-- **Linux and Windows only for now:** a `columba` built on another system refuses `--export`. Each system exports for itself: a Windows folder is made on Windows.
+- **Prebuilt runners.** Without this tree's toolchain for the target (a Windows folder from Linux, a Linux folder from Windows, a downloaded `columba`), or with `--prebuilt`, the export copies the finished runner of `runners/linux/` or `runners/windows/` beside `columba` and puts the program's bytecode and `program/program.sz` with it: nothing is compiled. `make ColumbaRunners` lays out this system's runner in `columba/runners/` (the cache setting `COLUMBA_RUNNERS_DIR`); the other system's comes from a build on that system. An export refuses runners of another build identity (the sources of the bytecode), or a missing one, and says how to get the right ones.
+- **A Linux export made on Windows** is written as `<out>.tar.gz` holding the folder, since NTFS and `.zip` do not keep the executable bit: unpack it on Linux with `tar xzf`.
+- **Linux and Windows only for now:** a `columba` built on another system refuses `--export`.
 
 ## Web
 
@@ -233,6 +237,7 @@ An `onDelta` hook runs in a pass only when time has passed since its last run, s
 - **Bytecode, no source.** The export compiles every `.pg` of the program's folder, and the hook program of every function that can be a handler. The page holds that bytecode and the folder's other files: no `.pg` and no `.pgc` of the folder (the export makes its own), no `save/`, no hidden file or folder (`.git`, `.env`), no other export. The page compiles nothing when it starts. A handler function whose hook program does not compile stops the export; `--verbose` names each function that cannot be a handler (it uses a variable of its file).
 - **Threads by default.** A threaded page needs a server that sends `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, and it cannot run inside another site's frame: put it on a page of its own (on the site, under `/demos/`). It says so, with an "Open in its own tab" link, when it is framed. For an article's `<iframe>`, export with `--no-threads`: that page runs on any static host and in any frame.
 - **Build the web trees first.** The export compiles and links with what `/em` (threads) and `/em-nothreads` built: run `make ColumbaWebRunner` in the one you need (`cmake .` first after a change of `CMakeLists.txt`). An export after an engine change is refused until it is built again, and so is one from a `columba` built before the change (`make Columba`). The trees are the cache settings `COLUMBA_WEB_TREE` and `COLUMBA_WEB_NOTHREADS_TREE` of the tree `columba` was built in.
+- **Prebuilt runners.** Without a web tree's record (a downloaded `columba`, or a tree that never built `ColumbaWebRunner`), or with `--prebuilt`, the export copies `columba.js`, `columba.wasm` and `columba.data` (the engine's files) from `runners/web/` (or `runners/web-nothreads/`) beside `columba`, and writes the program into `program.pack`, which the page loads before it starts: no emscripten is needed, and every `native fun` runs as bytecode. `make ColumbaWebRunners` in `/em` and `/em-nothreads` lays them out in `/release/columba/runners/` (the cache setting `COLUMBA_RUNNERS_DIR`).
 - **Saves.** Each exported program saves in `/save/<out's name>/` of the site's storage, apart from the other programs of the site. The threaded page keeps them in the browser's OPFS, the page without threads in IndexedDB. The engine saves when the page is hidden or closed. In IndexedDB, a save made while the page closes may be lost.
 - **Not on the web:** the `os` module (an import of it is refused at export), an import from outside the program's folder (refused), hot reload, and `args` (empty; `launchFolder` is `/program`).
 - **`?info`** at the end of the page's address prints what became of each native fun on the browser's console (`native fun 'shade': C++`).
@@ -244,6 +249,29 @@ columba --export-web /tmp/natives-web examples/Columba/samples/natives
 columba --export-web /tmp/natives-web-nt --no-threads examples/Columba/samples/natives
 node examples/Columba/web/check.mjs /tmp/natives-web /tmp/natives-web-nt
 ```
+
+## Download
+
+A release of the repository carries `columba` for Linux and Windows, `columba-<version>-linux-x86_64.tar.gz` and `columba-<version>-windows-x86_64.zip`. Each unpacks to one folder:
+
+```
+columba/
+  columba            columba.exe on Windows
+  res/  shader/      its engine files
+  runners/           linux/, windows/, web/, web-nothreads/: the prebuilt runner of each target
+  README.md          run, export, the targets (examples/Columba/download/README.md)
+```
+
+A downloaded `columba` runs programs as the built one does, and exports to the four targets from either system with the prebuilt runners only: every `native fun` runs as bytecode. Keep `runners/` with the `columba` it came with.
+
+The folder is made by a release build, whose `columba` holds no path of the tree it was built in and always exports with its runners:
+
+```
+cmake -S . -B rel -DCMAKE_BUILD_TYPE=Release -DCOLUMBA_RELEASE=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_HARFBUZZ=ON
+cmake --build rel --target ColumbaDownload -- -j4
+```
+
+`make ColumbaDownload` lays out `rel/download/columba/` with this system's runner (it runs `ColumbaRunners` first) and whatever other runners `COLUMBA_RUNNERS_DIR` holds; the release job adds the other system's and the web's before it archives the folder.
 
 ## Projects
 

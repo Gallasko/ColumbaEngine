@@ -1237,8 +1237,13 @@ namespace pg
 
                 steps.done("linked " + (dir / "columba.js").string(), link);
 
-                // The page from its template, the three files stamped
+                // The page from its template, the three files stamped. A columba built without its tree (a release)
+                // never takes this path, and has no template to read
+#ifdef COLUMBA_WEB_EXPORT
                 const auto templatePath = fs::path(PG_SOURCE_DIR) / "examples" / "Columba" / "web" / "index.html.in";
+#else
+                const fs::path templatePath;
+#endif
                 const auto pageTemplate = readText(templatePath);
 
                 if (pageTemplate.empty())

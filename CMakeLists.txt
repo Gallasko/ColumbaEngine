@@ -17,6 +17,28 @@ option(CHRONICLE_TESTS "Register the Chronicle game's tests with ctest (else run
 option(PGE_BUILD_COMPARISON_BENCHMARKS "Build cross-engine comparison benchmarks (PgEngine vs EnTT/flecs/Bevy)" OFF)
 option(PG_UNITY_BUILD "Compile the engine libraries as unity batches: faster full builds, slower one-file rebuilds" OFF)
 set(PG_UNITY_BATCH_SIZE 8 CACHE STRING "Source files per unity batch (PG_UNITY_BUILD)")
+option(COLUMBA_RELEASE "Build columba for the download: it exports with prebuilt runners only and holds no path of this tree" OFF)
+
+# The download's executables must not carry the paths of the machine that built them. The logs and the asserts write
+# __FILE__, so the source and build trees are mapped to relative paths. GCC and Clang use the last matching map, so
+# the build tree, which may lie inside the source tree, comes last.
+if(COLUMBA_RELEASE AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}/= -ffile-prefix-map=${CMAKE_BINARY_DIR}/=)
+endif()
+
+# The download's columba runs on any recent Linux, as an export does: libpng and zlib are linked from their static
+# libraries. They are found here, before freetype's FindPNG and FindZLIB look for them, which then keep these cache
+# entries. A tree configured before without COLUMBA_RELEASE keeps the shared ones it found (cmake -U PNG_LIBRARY_RELEASE
+# -U ZLIB_LIBRARY_RELEASE clears them).
+if(COLUMBA_RELEASE AND NOT ANDROID AND NOT CMAKE_SYSTEM_NAME MATCHES "Emscripten")
+    if(WIN32)
+        find_library(PNG_LIBRARY_RELEASE NAMES libpng16.a libpng.a)
+    else()
+        find_library(PNG_LIBRARY_RELEASE NAMES libpng16.a)
+    endif()
+
+    find_library(ZLIB_LIBRARY_RELEASE NAMES libz.a)
+endif()
 
 # Unity build of an engine library: its sources are compiled PG_UNITY_BATCH_SIZE at
 # a time, which shares the header parsing and template instantiations of a batch.
@@ -2370,11 +2392,24 @@ ${COLUMBA_DESKTOP_ENGINE_FILES_SZ}
             endif()
         endif()
 
-        target_compile_definitions(Columba PRIVATE ${COLUMBA_EXPORT_DEFINITIONS})
-        target_link_libraries(Columba PRIVATE ${COLUMBA_EXPORT_LIBRARIES})
+        # A release columba knows no tree: without COLUMBA_WEB_EXPORT and the tree paths, every export takes the
+        # prebuilt runners beside it. It still links the exporter, which compiles the program to bytecode
+        if(COLUMBA_RELEASE)
+            target_link_libraries(Columba PRIVATE ${COLUMBA_EXPORT_LIBRARIES})
 
-        if(TARGET ColumbaDesktopRunner)
-            add_dependencies(Columba ColumbaDesktopRunner PgCompilerBootstrap)
+            # The C++ runtime is linked in as well; with MinGW-w64, winpthread too, so that columba.exe needs no DLL
+            if(MINGW)
+                target_link_options(Columba PRIVATE -static -static-libstdc++ -static-libgcc)
+            elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+                target_link_options(Columba PRIVATE -static-libstdc++ -static-libgcc)
+            endif()
+        else()
+            target_compile_definitions(Columba PRIVATE ${COLUMBA_EXPORT_DEFINITIONS})
+            target_link_libraries(Columba PRIVATE ${COLUMBA_EXPORT_LIBRARIES})
+
+            if(TARGET ColumbaDesktopRunner)
+                add_dependencies(Columba ColumbaDesktopRunner PgCompilerBootstrap)
+            endif()
         endif()
         add_custom_command(TARGET Columba POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/examples/Columba/engine/res $<TARGET_FILE_DIR:Columba>/res
@@ -2383,6 +2418,31 @@ ${COLUMBA_DESKTOP_ENGINE_FILES_SZ}
             COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/res/font/Inter/static/Inter_24pt-Regular.ttf $<TARGET_FILE_DIR:Columba>/res/font/Inter_24pt-Regular.ttf
             COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/res/font/Inter/OFL.txt $<TARGET_FILE_DIR:Columba>/res/font/OFL.txt
         )
+
+        # make ColumbaDownload: download/columba/ made anew, the folder a release archives. It holds columba, its engine
+        # files, the download's README and the runners of COLUMBA_RUNNERS_DIR, whichever targets are there; the
+        # release job adds the runners of the other system and of the web before it archives the folder
+        set(COLUMBA_DOWNLOAD_OUT "${CMAKE_BINARY_DIR}/download/columba")
+
+        add_custom_target(ColumbaDownload
+            COMMAND ${CMAKE_COMMAND} -E remove_directory ${COLUMBA_DOWNLOAD_OUT}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${COLUMBA_DOWNLOAD_OUT}/runners
+            COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:Columba> ${COLUMBA_DOWNLOAD_OUT}
+            COMMAND ${CMAKE_COMMAND} -E copy_directory $<TARGET_FILE_DIR:Columba>/res ${COLUMBA_DOWNLOAD_OUT}/res
+            COMMAND ${CMAKE_COMMAND} -E copy_directory $<TARGET_FILE_DIR:Columba>/shader ${COLUMBA_DOWNLOAD_OUT}/shader
+            COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/examples/Columba/download/README.md ${COLUMBA_DOWNLOAD_OUT}
+            # The runners folder is created first, so that a tree with no runner yet copies an empty folder
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${COLUMBA_RUNNERS_DIR}
+            COMMAND ${CMAKE_COMMAND} -E copy_directory ${COLUMBA_RUNNERS_DIR} ${COLUMBA_DOWNLOAD_OUT}/runners
+            COMMENT "Laying out the download in ${COLUMBA_DOWNLOAD_OUT}"
+            VERBATIM
+        )
+        add_dependencies(ColumbaDownload Columba)
+
+        # The runner of this system is laid out first, so that the download never holds an older one
+        if(TARGET ColumbaRunners)
+            add_dependencies(ColumbaDownload ColumbaRunners)
+        endif()
 
         # The boids sample in C++, next to columba to share its engine files and compare the two
         add_executable(BoidsCpp examples/BoidsCpp/main.cpp)
