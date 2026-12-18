@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -14,6 +15,8 @@
 #include "programexport.h"
 
 #include "columba_build_id.h"
+
+#include "mocklogger.h"
 
 TEST(BuildId, BuildIdIsSixteenHexDigits)
 {
@@ -173,4 +176,259 @@ TEST(FindRunner, FindRunnerRefusesAnotherBuild)
     const auto line = pg::programexport::findRunner(folder.root, "linux", "0123456789abcdef", record);
     EXPECT_NE(line.find("do not read the same bytecode"), std::string::npos) << line;
     EXPECT_NE(line.find("the linux runner was built from 02fb0ffecc88"), std::string::npos) << line;
+}
+
+namespace
+{
+    // A runners folder of stand-in files with records of this build, and a program with a native beside it. The
+    // runner is never started: only what the export copies and writes is looked at
+    struct PrebuiltScratch
+    {
+        fs::path root;
+
+        PrebuiltScratch()
+        {
+            const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
+            root = fs::temp_directory_path() / ("pg_prebuilt_" + std::string(info->name()) + "_" + std::to_string(getpid()));
+            fs::remove_all(root);
+
+            for (const char* desktop : {"linux", "windows"})
+            {
+                const auto dir = runners() / desktop;
+                putFile(dir / (std::string(desktop) == "windows" ? "columba-runner.exe" : "columba-runner"), "runner");
+                putFile(dir / "res" / "logManager.pg", "print(1)");
+                putFile(dir / "shader" / "a.vs", "shader");
+                putRecord(dir, desktop, COLUMBA_BUILD_ID);
+            }
+
+            const auto web = runners() / "web";
+            putFile(web / "columba.js", "js");
+            putFile(web / "columba.wasm", "wasm");
+            putFile(web / "columba.data", "data");
+            putFile(web / "index.html.in", "<title>@TITLE@</title> stamp=@STAMP@ threads=@NEEDS_THREADS@ pack=@PROGRAM_PACK@");
+            putRecord(web, "web", COLUMBA_BUILD_ID);
+
+            putFile(program() / "main.pg", "native fun step(x: int): int\n{\n    return x + 1\n}\n\nprint(step(1))\n");
+            putFile(program() / "sprite.png", "png");
+        }
+
+        ~PrebuiltScratch() { std::error_code ignored; fs::remove_all(root, ignored); }
+
+        fs::path runners() const { return root / "runners"; }
+        fs::path program() const { return root / "natives"; }
+        fs::path out() const { return root / "out"; }
+
+        pg::RunnerOptions desktop() const
+        {
+            pg::RunnerOptions options;
+            options.script = program().string();
+            options.exportDesktop = out().string();
+            return options;
+        }
+
+        pg::RunnerOptions web() const
+        {
+            pg::RunnerOptions options;
+            options.script = program().string();
+            options.exportWeb = out().string();
+            return options;
+        }
+
+        // The export run with its output captured: (exit code, output)
+        std::pair<int, std::string> run(const pg::RunnerOptions& options, const std::string& target) const
+        {
+            pg::MockLogger logger;
+
+            testing::internal::CaptureStdout();
+            const int code = pg::programexport::runPrebuilt(options, target, runners());
+            return {code, testing::internal::GetCapturedStdout()};
+        }
+    };
+
+    std::string readFile(const fs::path& path)
+    {
+        std::ifstream in(path, std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    }
+
+    std::vector<std::string> filesIn(const fs::path& folder)
+    {
+        std::vector<std::string> files;
+
+        for (const auto& entry : fs::recursive_directory_iterator(folder))
+            if (entry.is_regular_file())
+                files.push_back(fs::relative(entry.path(), folder).generic_string());
+
+        std::sort(files.begin(), files.end());
+        return files;
+    }
+}
+
+TEST(RunPrebuilt, RunPrebuiltLaysOutALinuxFolder)
+{
+    PrebuiltScratch scratch;
+
+    const auto [code, text] = scratch.run(scratch.desktop(), "linux");
+    ASSERT_EQ(code, 0) << text;
+
+    const auto out = scratch.out();
+    const auto files = filesIn(out);
+
+    for (const char* expected : {"natives", "res/logManager.pg", "shader/a.vs", "program/program.sz", "program/main.pgc", "program/sprite.png", ".columba_export"})
+        EXPECT_NE(std::find(files.begin(), files.end(), expected), files.end()) << expected << " missing from " << out;
+
+    EXPECT_EQ(std::find(files.begin(), files.end(), "runner.sz"), files.end());
+    EXPECT_EQ(std::find(files.begin(), files.end(), "columba-runner"), files.end());
+    EXPECT_EQ(std::find(files.begin(), files.end(), "program/main.pg"), files.end());
+    EXPECT_NE(fs::status(out / "natives").permissions() & fs::perms::owner_exec, fs::perms::none);
+
+    pg::ProgramFacts facts;
+    std::string error;
+    ASSERT_TRUE(pg::readProgramFacts((out / "program" / "program.sz").string(), facts, error)) << error;
+    EXPECT_EQ(facts.mainPg, "main.pg");
+    EXPECT_EQ(facts.projectFile, "");
+    EXPECT_EQ(facts.saveName, "");
+
+    EXPECT_NE(text.find("Exported " + out.string() + " (linux, prebuilt runner)"), std::string::npos) << text;
+}
+
+TEST(RunPrebuilt, RunPrebuiltNamesAWindowsExecutable)
+{
+    PrebuiltScratch scratch;
+
+    const auto [code, text] = scratch.run(scratch.desktop(), "windows");
+    ASSERT_EQ(code, 0) << text;
+
+    EXPECT_TRUE(fs::is_regular_file(scratch.out() / "natives.exe"));
+    EXPECT_FALSE(fs::exists(scratch.out() / "columba-runner.exe"));
+    EXPECT_FALSE(fs::exists(scratch.out() / "runner.sz"));
+    EXPECT_TRUE(fs::is_regular_file(scratch.out() / "program" / "program.sz"));
+    EXPECT_NE(text.find("(windows, prebuilt runner)"), std::string::npos) << text;
+}
+
+TEST(RunPrebuilt, RunPrebuiltWritesAPage)
+{
+    PrebuiltScratch scratch;
+
+    const auto [code, text] = scratch.run(scratch.web(), "web");
+    ASSERT_EQ(code, 0) << text;
+
+    const auto out = scratch.out();
+
+    EXPECT_EQ(filesIn(out), (std::vector<std::string>{".columba_web", "columba.data", "columba.js", "columba.wasm", "index.html", "program.pack"}));
+
+    const auto stamp = pg::programexport::filesStamp({out / "columba.js", out / "columba.wasm", out / "columba.data", out / "program.pack"});
+    EXPECT_EQ(readFile(out / "index.html"), "<title>natives</title> stamp=" + stamp + " threads=true pack='program.pack'");
+
+    std::vector<std::pair<std::string, std::string>> packed;
+    ASSERT_EQ(pg::programexport::readProgramPack(out / "program.pack", packed), "");
+
+    std::vector<std::string> names;
+    for (const auto& file : packed)
+        names.push_back(file.first);
+
+    EXPECT_NE(std::find(names.begin(), names.end(), "program.sz"), names.end());
+    EXPECT_NE(std::find(names.begin(), names.end(), "main.pgc"), names.end());
+    EXPECT_EQ(std::find(names.begin(), names.end(), "main.pg"), names.end());
+
+    // The page's facts are absolute, under /program, and it saves under the out folder's name
+    const auto facts = std::find_if(packed.begin(), packed.end(), [](const auto& file) { return file.first == "program.sz"; });
+    ASSERT_NE(facts, packed.end());
+    EXPECT_NE(facts->second.find("mainPg: __PGSA string {/program/main.pg}"), std::string::npos) << facts->second;
+    EXPECT_NE(facts->second.find("saveName: __PGSA string {out}"), std::string::npos) << facts->second;
+
+    EXPECT_NE(text.find("Exported " + out.string() + " (web, prebuilt runner)"), std::string::npos) << text;
+}
+
+TEST(RunPrebuilt, RunPrebuiltWritesTheFactsOfAProjectAlone)
+{
+    PrebuiltScratch scratch;
+
+    fs::remove(scratch.program() / "main.pg");
+    putFile(scratch.program() / "project.sz", "1.0.0\nproject: ProjectFile {\n\tname: __PGSA string {Alone}\n}\n");
+
+    const auto [code, text] = scratch.run(scratch.desktop(), "linux");
+    ASSERT_EQ(code, 0) << text;
+
+    pg::ProgramFacts facts;
+    std::string error;
+    ASSERT_TRUE(pg::readProgramFacts((scratch.out() / "program" / "program.sz").string(), facts, error)) << error;
+    EXPECT_EQ(facts.mainPg, "");
+    EXPECT_EQ(facts.projectFile, "project.sz");
+}
+
+TEST(RunPrebuilt, RunPrebuiltRefusesTheProgramsOwnFacts)
+{
+    PrebuiltScratch scratch;
+
+    putFile(scratch.program() / "program.sz", "mine");
+
+    const auto [code, text] = scratch.run(scratch.desktop(), "linux");
+
+    EXPECT_EQ(code, 1);
+    EXPECT_NE(text.find("the program has its own program.sz, which the export writes: rename it"), std::string::npos) << text;
+    EXPECT_FALSE(fs::exists(scratch.out()));
+
+    // A page also writes program.pack
+    fs::remove(scratch.program() / "program.sz");
+    putFile(scratch.program() / "program.pack", "mine");
+
+    const auto [webCode, webText] = scratch.run(scratch.web(), "web");
+
+    EXPECT_EQ(webCode, 1);
+    EXPECT_NE(webText.find("the program has its own program.pack, which the export writes: rename it"), std::string::npos) << webText;
+    EXPECT_FALSE(fs::exists(scratch.out()));
+}
+
+TEST(RunPrebuilt, RunPrebuiltRefusesAMissingTargetBeforeWriting)
+{
+    PrebuiltScratch scratch;
+
+    fs::remove_all(scratch.runners() / "windows");
+
+    const auto [code, text] = scratch.run(scratch.desktop(), "windows");
+
+    EXPECT_EQ(code, 1);
+    EXPECT_NE(text.find("Export failed: no windows runner in " + scratch.runners().string()), std::string::npos) << text;
+    EXPECT_FALSE(fs::exists(scratch.out()));
+}
+
+TEST(RunPrebuilt, RunPrebuiltKeepsSavesOverACompiledExport)
+{
+    PrebuiltScratch scratch;
+
+    // What a compiled export of the same program left, with a save
+    putFile(scratch.out() / ".columba_export", "");
+    putFile(scratch.out() / "natives", "linked");
+    putFile(scratch.out() / "program" / "save" / "a.sz", "progress");
+
+    const auto [code, text] = scratch.run(scratch.desktop(), "linux");
+    ASSERT_EQ(code, 0) << text;
+
+    EXPECT_EQ(readFile(scratch.out() / "program" / "save" / "a.sz"), "progress");
+    EXPECT_EQ(readFile(scratch.out() / "natives"), "runner");
+}
+
+TEST(RunPrebuilt, RunPrebuiltNamesItsNatives)
+{
+    PrebuiltScratch scratch;
+
+    const auto [code, text] = scratch.run(scratch.desktop(), "linux");
+    ASSERT_EQ(code, 0) << text;
+
+    EXPECT_NE(text.find("native fun 'step' runs as bytecode (prebuilt runner)"), std::string::npos) << text;
+}
+
+TEST(RunPrebuilt, RunPrebuiltRefusesATemplateWithoutThePack)
+{
+    PrebuiltScratch scratch;
+
+    // The page template of a web runner built before program.pack existed
+    putFile(scratch.runners() / "web" / "index.html.in", "<title>@TITLE@</title> stamp=@STAMP@");
+
+    const auto [code, text] = scratch.run(scratch.web(), "web");
+
+    EXPECT_EQ(code, 1);
+    EXPECT_NE(text.find("does not load program.pack: rebuild the web runners"), std::string::npos) << text;
+    EXPECT_FALSE(fs::exists(scratch.out()));
 }

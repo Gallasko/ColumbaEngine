@@ -137,7 +137,9 @@ namespace pg
         std::string pageSource(const std::string& pageTemplate, const std::string& title, const std::string& stamp, bool threads,
                                const std::string& programPack = "");
 
-        // The whole export with the trees this columba was configured with: 0 written, 1 not (what failed printed)
+        // The whole export: with the trees this columba was configured with when it has the target's toolchain
+        // (and --prebuilt is not given), otherwise with the prebuilt runners beside it. 0 written, 1 not (what
+        // failed printed)
         int run(const RunnerOptions& options);
 
         // The same with the two web trees given
@@ -147,8 +149,13 @@ namespace pg
         int runDesktop(const RunnerOptions& options, const std::string& tree);
 
         // The executable's name: every character but [A-Za-z0-9._-] made '-', none of '.' or '-' at the start;
-        // "program" when nothing is left
-        std::string executableName(const std::string& folderName);
+        // "game" when nothing is left. For a Windows target, its trailing dots dropped and ".exe" added
+        std::string executableName(const std::string& folderName, bool windows);
+
+        // The export with the prebuilt runner of runnersDir/<target> (target is "linux", "windows", "web" or
+        // "web-nothreads"): the program compiled to bytecode and its facts written to program.sz, nothing compiled
+        // nor linked, every native run as bytecode. 0 written, 1 not (what failed printed)
+        int runPrebuilt(const RunnerOptions& options, const std::string& target, const std::filesystem::path& runnersDir);
 
         // c++ linking the objects with the record's inputs and flags into output
         std::vector<std::string> desktopLinkCommand(const WebToolchain& toolchain, const std::vector<std::filesystem::path>& objects,

@@ -878,34 +878,31 @@ namespace pg
 
         TEST(DesktopExport, ExecutableNameOfAnOddFolder)
         {
-            // On Windows each name ends with .exe
-            auto exe = [](const std::string& name) {
-#ifdef _WIN32
-                return name + ".exe";
-#else
-                return name;
-#endif
-            };
+            // For a Windows target each name ends with .exe, whatever system columba runs on
+            for (const bool windows : {false, true})
+            {
+                auto exe = [windows](const std::string& name) { return windows ? name + ".exe" : name; };
 
-            EXPECT_EQ(programexport::executableName("boids-native"), exe("boids-native"));
-            EXPECT_EQ(programexport::executableName("my game!"), exe("my-game-"));
-            EXPECT_EQ(programexport::executableName(".hidden"), exe("hidden"));
-            EXPECT_EQ(programexport::executableName("***"), exe("game"));
-            EXPECT_EQ(programexport::executableName(""), exe("game"));
+                EXPECT_EQ(programexport::executableName("boids-native", windows), exe("boids-native"));
+                EXPECT_EQ(programexport::executableName("my game!", windows), exe("my-game-"));
+                EXPECT_EQ(programexport::executableName(".hidden", windows), exe("hidden"));
+                EXPECT_EQ(programexport::executableName("***", windows), exe("game"));
+                EXPECT_EQ(programexport::executableName("", windows), exe("game"));
 
-            // Never one of the folder's own entries
-            EXPECT_EQ(programexport::executableName("program"), exe("program-game"));
-            EXPECT_EQ(programexport::executableName("res"), exe("res-game"));
-            EXPECT_EQ(programexport::executableName("shader"), exe("shader-game"));
+                // Never one of the folder's own entries
+                EXPECT_EQ(programexport::executableName("program", windows), exe("program-game"));
+                EXPECT_EQ(programexport::executableName("res", windows), exe("res-game"));
+                EXPECT_EQ(programexport::executableName("shader", windows), exe("shader-game"));
 
-            // A name in any script stays as it is written (UTF-8 is a file name on Linux)
-            EXPECT_EQ(programexport::executableName("caf\xC3\xA9"), exe("caf\xC3\xA9"));
-            EXPECT_EQ(programexport::executableName("\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0"), exe("\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0"));
+                // A name in any script stays as it is written (UTF-8 is a file name on Linux)
+                EXPECT_EQ(programexport::executableName("caf\xC3\xA9", windows), exe("caf\xC3\xA9"));
+                EXPECT_EQ(programexport::executableName("\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0", windows),
+                          exe("\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0"));
+            }
 
-#ifdef _WIN32
-            // Windows drops a name's trailing dots: never a name it would change
-            EXPECT_EQ(programexport::executableName("game."), "game.exe");
-#endif
+            // Windows drops a name's trailing dots: never a name it would change. A Linux name keeps them
+            EXPECT_EQ(programexport::executableName("game.", true), "game.exe");
+            EXPECT_EQ(programexport::executableName("game.", false), "game.");
         }
 
         TEST(DesktopExport, DesktopLinkCommandLinksEverything)
@@ -943,7 +940,7 @@ namespace pg
             std::ofstream(shipped / "main.pgc") << "bytecode";
 
             // Windows sees an executable by its extension
-            const std::string game = programexport::executableName("game");
+            const std::string game = programexport::executableName("game", programexport::hostTarget() == "windows");
 
             ASSERT_EQ(programexport::gatherDesktopFolder(toolchain, executable, game, shipped, scratch.out()), "");
 
